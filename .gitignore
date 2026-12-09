@@ -1,0 +1,28 @@
+# Environment
+.env.local
+.env.*.local
+
+# Local certificates and generated development secrets
+/docker/certs/
+*.pem
+*.key
+
+# Dependencies and build output
+vendor/
+node_modules/
+var/
+/public/assets/
+
+# Tooling caches
+.phpunit.cache/
+.php-cs-fixer.cache
+.phpstan.cache/
+.deptrac.cache
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+
+# Claude Code local settings
+.claude/settings.local.json
