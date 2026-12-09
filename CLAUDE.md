@@ -50,13 +50,15 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 | `make ps` | Show the containers of the stack |
 | `make logs` | Logs of every service or of `service=<name>`. It follows by default and never returns: use `make logs follow=0` in a non-interactive session; `tail=<n>` sets the history |
 | `make sh service=<name>` | Shell in a running container. Reads commands from standard input when there is no terminal |
-| `make build` | Build the images of every service or of `service=<name>` |
+| `make build` | Build the images of every service or of `service=<name>`, the FrankenPHP base images included |
+| `make test-images` | Build the FrankenPHP base images and check them from the inside: required extensions, dev and prod setup, requests in worker mode. Meant to be called by CI |
 
 - Compose profiles are `core`, `events`, `authz`, `temporal` and `obs`; `compose.yaml` documents what belongs in each. Every service belongs to exactly one profile.
-- Until real services exist, a `placeholder` service stands in for all five profiles. The change that adds the first service to a profile removes that profile from the placeholder; the change that empties the list deletes the placeholder and its volume.
+- A `placeholder` service stands in for the profiles that have no service yet (`events`, `authz`, `temporal`, `obs`). The change that adds the first service to a profile removes that profile from the placeholder; the change that empties the list deletes the placeholder and its volume.
+- The FrankenPHP base images are built from `docker/frankenphp/Dockerfile` (targets `dev` and `prod`) through the build-only services `frankenphp-dev` and `frankenphp-prod` in the `core` profile; `scale: 0` keeps `make up` from starting them. A service image builds on one through `build.additional_contexts` (`base: service:frankenphp-dev`) and `FROM base`. A change to the base images runs `make test-images` and updates the versions in `docs/versions.md`.
 - `.env.dist` holds every variable Compose reads. The Makefile copies it to the git-ignored `.env` on first use and never overwrites an existing `.env`. A change that makes Compose read a new variable adds it to `.env.dist`.
 - New targets take lowercase variables (`service=`, `profiles=`, `name=`) and carry a `## description` so that `make help` lists them.
-- `init`, `doctor`, `certs` and the per-service, test and quality targets do not exist yet; they arrive with later stories of `GM-1`.
+- `init`, `doctor`, `certs`, the per-service and quality targets and every test target but `test-images` do not exist yet; they arrive with later stories of `GM-1`.
 
 ## Code conventions
 
