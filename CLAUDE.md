@@ -40,7 +40,23 @@ docs/        versions.md conventions/ runbooks/
 
 Everything runs in Docker through the root Makefile. Do not install anything on the host and do not run PHP, Composer or Node directly on it. The working copy lives on a local disk; do not move it to a network share.
 
-The Makefile and Compose setup are delivered by `GM-1`. Once they exist, use `make help` to list targets, and keep this section in step with them.
+`make help` lists the targets. Keep this section in step with the Makefile in the same change that adds, removes or changes a target.
+
+| Target | Use |
+|---|---|
+| `make up` | Start the stack in the background and wait until it runs. Starts the profiles in `COMPOSE_PROFILES` from `.env` (`core` by default); `profiles="core events"` overrides the set for one call |
+| `make down` | Stop and remove the containers of every profile; volumes are kept |
+| `make reset` | Remove the containers and volumes of every profile. Destroys all local data and does not ask |
+| `make ps` | Show the containers of the stack |
+| `make logs` | Logs of every service or of `service=<name>`. It follows by default and never returns: use `make logs follow=0` in a non-interactive session; `tail=<n>` sets the history |
+| `make sh service=<name>` | Shell in a running container. Reads commands from standard input when there is no terminal |
+| `make build` | Build the images of every service or of `service=<name>` |
+
+- Compose profiles are `core`, `events`, `authz`, `temporal` and `obs`; `compose.yaml` documents what belongs in each. Every service belongs to exactly one profile.
+- Until real services exist, a `placeholder` service stands in for all five profiles. The change that adds the first service to a profile removes that profile from the placeholder; the change that empties the list deletes the placeholder and its volume.
+- `.env.dist` holds every variable Compose reads. The Makefile copies it to the git-ignored `.env` on first use and never overwrites an existing `.env`. A change that makes Compose read a new variable adds it to `.env.dist`.
+- New targets take lowercase variables (`service=`, `profiles=`, `name=`) and carry a `## description` so that `make help` lists them.
+- `init`, `doctor`, `certs` and the per-service, test and quality targets do not exist yet; they arrive with later stories of `GM-1`.
 
 ## Code conventions
 
