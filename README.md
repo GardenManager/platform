@@ -6,7 +6,7 @@ The platform is a set of Symfony microservices in this repository. Every module 
 
 ## Status
 
-Project kickoff. The repository contains conventions and the verified version matrix; there is no application code yet. Work starts with the epic *Platform Base & Developer Experience* (`GM-1`).
+Early platform work. The repository contains the conventions, the verified version matrix, the directory layout and the Makefile-driven Compose stack; there is no application code yet. The epic *Platform Base & Developer Experience* (`GM-1`) is in progress.
 
 ## Where things are
 
@@ -25,4 +25,72 @@ Phase 1 delivers the platform and the first module, Identity & Tenancy, with fou
 
 ## Development
 
-Everything will run in Docker, driven by a Makefile, with nothing installed on the host. The setup is delivered by `GM-1`; until then there is nothing to run.
+Everything runs in Docker, driven by the Makefile at the repository root. Nothing else is installed on the host.
+
+### Prerequisites
+
+- Docker Engine with the Compose plugin (`docker compose`), Make and Git. The versions the setup was verified with are in [docs/versions.md](docs/versions.md).
+- A working copy on a local disk. Do not keep it on a network share: bind mounts and file watching are unreliable over SMB.
+
+### Quick start
+
+```bash
+git clone https://github.com/GardenManager/platform.git garden-manager
+cd garden-manager
+make up      # creates .env from .env.dist on first use, then starts the core profile
+make ps      # shows the running containers
+make down    # stops them again
+```
+
+At this stage the stack is a single placeholder container that proves the frame; the services and the infrastructure arrive with the following stories of `GM-1`.
+
+### Makefile targets
+
+`make help` prints the current list.
+
+| Target | What it does |
+|---|---|
+| `make help` | List the available targets |
+| `make up` | Start the stack in the background and wait until it runs |
+| `make down` | Stop and remove the containers of every profile; volumes are kept |
+| `make reset` | Remove the containers and volumes of every profile; all local data is lost |
+| `make ps` | Show the containers of the stack |
+| `make logs` | Follow the logs of every service, or of one with `service=<name>`; `follow=0` prints and exits, `tail=<n>` sets how many lines of history are shown |
+| `make sh service=<name>` | Open a shell in a running container |
+| `make build` | Build the images of every service, or of one with `service=<name>` |
+
+### Compose profiles
+
+`compose.yaml` splits the stack into profiles so that only what is needed runs.
+
+| Profile | Contains |
+|---|---|
+| `core` | Traefik, the application services, PostgreSQL, Valkey, Authentik, Mailpit |
+| `events` | Kafka, outbox relays and consumers |
+| `authz` | OpenFGA |
+| `temporal` | Temporal, its UI and the workers |
+| `obs` | OpenTelemetry Collector, VictoriaMetrics, VictoriaLogs, VictoriaTraces, Grafana |
+
+`make up` starts the profiles listed in `COMPOSE_PROFILES` in `.env`, which is `core` by default. Pass a list to start a different set once:
+
+```bash
+make up profiles="core events obs"
+```
+
+`make down`, `make reset`, `make ps`, `make logs`, `make sh` and `make build` always act on every profile.
+
+### Configuration
+
+`.env.dist` holds every variable Docker Compose reads, with its default. The Makefile copies it to `.env` on first use; `.env` is git-ignored and is the place for local changes. An existing `.env` is never overwritten, so a variable added to `.env.dist` later has to be copied over by hand.
+
+### Repository layout
+
+```
+apps/        web/ identity/ audit/ notification/
+packages/    platform-*   technical shared code only, no domain types
+contracts/   events/ openapi/ authz/ temporal/
+docker/      images and local infrastructure configuration
+deploy/      charts/ argocd/ environments/
+tests/       e2e/ isolation/ conformance/
+docs/        versions.md conventions/ runbooks/
+```

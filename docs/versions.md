@@ -34,6 +34,16 @@ Several of these versions are newer than most tooling and examples assume. When 
 | VictoriaTraces | 0.13 | Not GA; storage format not frozen |
 | mkcert | 1.4.4 | No official container image |
 
+## Host tooling
+
+The only software the host needs. The Makefile relies on `docker compose up --wait` and on `--profile '*'`.
+
+| Component | Version | Notes |
+|---|---|---|
+| Docker Engine | 29.10 | Version the local stack was verified with (`GM-13`); older versions are untested |
+| Docker Compose plugin | 5.1 | Same; the standalone `docker-compose` v1 binary is not supported |
+| GNU Make | 4.4 | The Makefile uses GNU Make functions |
+
 ## Unverified at kickoff
 
 These were not confirmed from an official source and must be checked by the story that first depends on them:
