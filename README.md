@@ -35,7 +35,7 @@ Everything runs in Docker, driven by the Makefile at the repository root. Nothin
 ### Quick start
 
 ```bash
-git clone <repository-url> garden-manager
+git clone https://github.com/GardenManager/platform.git garden-manager
 cd garden-manager
 make up      # creates .env from .env.dist on first use, then starts the core profile
 make ps      # shows the running containers
