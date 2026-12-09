@@ -15,6 +15,9 @@ COMPOSE := docker compose
 ALL_PROFILES := --profile '*'
 KNOWN_PROFILES := core events authz temporal obs
 
+# Checks a FrankenPHP base image from the inside; see `make test-images`.
+FRANKENPHP_CHECK := docker/frankenphp/check-image.sh
+
 # Variables given on the command line, as in `make up profiles="core events"`.
 profiles ?=
 service ?=
@@ -27,7 +30,7 @@ tail ?= 100
 help: ## List the available targets
 	@awk 'BEGIN { FS = ":.*## "; printf "Usage: make <target> [variable=value ...]\n" } \
 		/^##@ / { printf "\n%s\n", substr($$0, 5) } \
-		/^[a-zA-Z0-9_-]+:.*## / { printf "  %-8s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+		/^[a-zA-Z0-9_-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 	@printf '\nProfiles: %s\n' '$(KNOWN_PROFILES)'
 
 .PHONY: up
@@ -59,6 +62,14 @@ sh: .env ## Open a shell in a running container: make sh service=<name>
 .PHONY: build
 build: .env ## Build the images of every service or of service=<name>
 	$(COMPOSE) $(ALL_PROFILES) build $(service)
+
+##@ Tests
+
+.PHONY: test-images
+test-images: .env ## Build the FrankenPHP base images and check their extensions and setup
+	$(COMPOSE) $(ALL_PROFILES) build frankenphp-dev frankenphp-prod
+	$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-dev -s dev < $(FRANKENPHP_CHECK)
+	$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-prod -s prod < $(FRANKENPHP_CHECK)
 
 # Not a prerequisite on .env.dist: a later change to the defaults must not
 # overwrite local settings.

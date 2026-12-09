@@ -9,16 +9,35 @@
 #   temporal  Temporal, its UI and the workers
 #   obs       OpenTelemetry Collector, VictoriaMetrics, VictoriaLogs, VictoriaTraces, Grafana
 #
-# Compose can only declare a profile through a service that names it, so until
-# real services exist the `placeholder` service below stands in for all five.
-# The story that adds the first service to a profile removes that profile from
-# the placeholder's list; when the list is empty, delete the placeholder and
-# its volume.
+# Compose can only declare a profile through a service that names it, so the
+# `placeholder` service below stands in for the profiles that have no service
+# yet. The story that adds the first service to a profile removes that profile
+# from the placeholder's list; when the list is empty, delete the placeholder
+# and its volume.
 
 services:
+  # FrankenPHP base images of the PHP services, built from docker/frankenphp
+  # (GM-16). They only exist to be built: `scale: 0` keeps `make up` from
+  # starting them. A service image builds on one of them through
+  # `build.additional_contexts`, e.g. `base: service:frankenphp-dev`, and uses
+  # `FROM base` in its Dockerfile; Compose then builds the base image first.
+  frankenphp-dev:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [core]
+    scale: 0
+
+  frankenphp-prod:
+    build:
+      context: docker/frankenphp
+      target: prod
+    profiles: [core]
+    scale: 0
+
   placeholder:
     image: busybox:1.37
-    profiles: [core, events, authz, temporal, obs]
+    profiles: [events, authz, temporal, obs]
     # An init process forwards SIGTERM, so `make down` does not wait for the stop timeout.
     init: true
     command: ["tail", "-f", "/dev/null"]
