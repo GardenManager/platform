@@ -4,7 +4,7 @@
  *
  * The Dockerfile force-includes this header (`-include`) only while it builds
  * rdkafka and protobuf. Drop it once both have a release that builds on
- * PHP 8.6 as published; docs/versions.md names the releases to wait for.
+ * PHP 8.6 and installs reliably; docs/versions.md records the state of upstream.
  */
 #ifndef GM_PHP86_COMPAT_H
 #define GM_PHP86_COMPAT_H

@@ -68,8 +68,11 @@ build: .env ## Build the images of every service or of service=<name>
 .PHONY: test-images
 test-images: .env ## Build the FrankenPHP base images and check their extensions and setup
 	$(COMPOSE) $(ALL_PROFILES) build frankenphp-dev frankenphp-prod
-	$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-dev -s dev < $(FRANKENPHP_CHECK)
-	$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-prod -s prod < $(FRANKENPHP_CHECK)
+	@# Checks both images even when the first fails, so one run reports every failure.
+	@status=0; for target in dev prod; do \
+		echo "$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-$$target -s $$target < $(FRANKENPHP_CHECK)"; \
+		$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-$$target -s $$target < $(FRANKENPHP_CHECK) || status=1; \
+	done; exit $$status
 
 # Not a prerequisite on .env.dist: a later change to the defaults must not
 # overwrite local settings.

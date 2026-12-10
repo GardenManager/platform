@@ -18,9 +18,12 @@
 services:
   # FrankenPHP base images of the PHP services, built from docker/frankenphp
   # (GM-16). They only exist to be built: `scale: 0` keeps `make up` from
-  # starting them. A service image builds on one of them through
-  # `build.additional_contexts`, e.g. `base: service:frankenphp-dev`, and uses
-  # `FROM base` in its Dockerfile; Compose then builds the base image first.
+  # starting them, though Compose still builds them when their image is missing.
+  # A service image builds on one of them through `build.additional_contexts`,
+  # e.g. `base: service:frankenphp-dev`, and uses `FROM base` in its Dockerfile;
+  # Compose then builds the base image first. Compose only knows these services
+  # while `core` is enabled, so a service in another profile that uses them
+  # needs `core` enabled too (docs/versions.md).
   frankenphp-dev:
     build:
       context: docker/frankenphp

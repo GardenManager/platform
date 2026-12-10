@@ -152,17 +152,26 @@ check_prod() {
     fi
 
     found=''
-    for tool in composer git gcc cc make; do
+    for tool in composer git cc gcc c++ g++ cpp as ld make; do
         if command -v "$tool" >/dev/null; then found="$found $tool"; fi
     done
-    if [ -z "$found" ]; then
-        ok 'no Composer, Git or compiler toolchain on the PATH'
+    # Versioned binaries such as gcc-14 are not on the list above; look for the packages.
+    found="$found $(dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' 'binutils*' 'cpp*' 'gcc*' 'g++*' 2>/dev/null \
+        | awk '$1 == "ii" && $2 !~ /^gcc-[0-9]+-base$/ { printf "%s ", $2 }')"
+    if [ -d /usr/libexec/gcc ]; then found="$found /usr/libexec/gcc"; fi
+    if [ -z "$(printf '%s' "$found" | tr -d ' ')" ]; then
+        ok 'no Composer, Git, compiler, assembler or linker installed'
     else
         fail "development tools are installed:$found"
     fi
 
-    caps=$(getcap /usr/local/bin/frankenphp)
-    if [ -z "$caps" ]; then ok 'frankenphp has no file capabilities'; else fail "frankenphp has capabilities: $caps"; fi
+    if ! caps=$(getcap /usr/local/bin/frankenphp 2>&1); then
+        fail "getcap cannot read the capabilities of frankenphp: $caps"
+    elif [ -z "$caps" ]; then
+        ok 'frankenphp has no file capabilities'
+    else
+        fail "frankenphp has capabilities: $caps"
+    fi
 
     settings=$(php -r '
         foreach (["display_errors" => "", "opcache.enable" => "1", "opcache.validate_timestamps" => "0"] as $name => $expected) {
