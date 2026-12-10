@@ -76,6 +76,7 @@ check_subjects() {
     echo '== Commit subjects'
     repository GM-54-review-loop
     commit 'feat(identity): add tenant status machine (GM-54)'
+    commit 'feat(platform-cqrs): add the query bus (GM-54)'
     commit 'fix: close the gaps the review found (GM-54)'
     commit 'docs(versions): record the runner (GM-54)'
     commit 'refactor!: drop the old bus (GM-54)'
@@ -115,12 +116,13 @@ check_subjects() {
 
 check_trailers() {
     echo '== Trailers'
-    for trailer in 'Co-Authored-By: Someone <someone@example.invalid>' 'co-authored-by: someone <someone@example.invalid>'; do
+    for trailer in 'Co-Authored-By: Someone <someone@example.invalid>' 'co-authored-by: someone <someone@example.invalid>' \
+        'Co-Authored-By : Someone <someone@example.invalid>'; do
         repository GM-54-review-loop
         commit "feat: add the review loop (GM-54)
 
 $trailer"
-        expect_fail "a trailer \"${trailer%%:*}\" fails" GM-54-review-loop 'it has a Co-Authored-By trailer'
+        expect_fail "a trailer \"${trailer%%:*}:\" fails" GM-54-review-loop 'it has a Co-Authored-By trailer'
     done
     repository GM-54-review-loop
     commit 'docs: explain why there is no Co-Authored-By trailer (GM-54)
@@ -148,16 +150,49 @@ check_edges() {
     repository GM-54-review-loop
     commit 'feat: add the review loop (GM-54)'
     output=$(cd "$work" && sh "$root/tools/check-conventions" no-such-base HEAD GM-54-review-loop 2>&1)
-    if [ $? -eq 2 ]; then
+    status=$?
+    if [ "$status" -eq 2 ]; then
         ok 'an unknown base stops with status 2'
     else
         fail 'an unknown base does not stop with status 2'
         printf '%s\n' "$output" | indent
     fi
-    if (cd "$work" && sh "$root/tools/check-conventions" main HEAD >/dev/null 2>&1); then
-        fail 'two arguments succeed'
+    for arguments in '"" HEAD GM-54-review-loop' 'main "" GM-54-review-loop' 'main' 'main HEAD GM-54-review-loop extra'; do
+        output=$(cd "$work" && eval "sh \"\$root/tools/check-conventions\" $arguments" 2>&1)
+        status=$?
+        if [ "$status" -eq 2 ]; then
+            ok "arguments $arguments stop with the usage"
+        else
+            fail "arguments $arguments do not stop with the usage"
+            printf '%s\n' "$output" | indent
+        fi
+    done
+
+    output=$(cd "$work" && GITHUB_HEAD_REF=GM-54-review-loop sh "$root/tools/check-conventions" main HEAD 2>&1)
+    status=$?
+    if [ "$status" -eq 0 ] && printf '%s\n' "$output" | grep -qx 'ok    branch GM-54-review-loop'; then
+        ok 'without a branch argument it checks GITHUB_HEAD_REF'
     else
-        ok 'two arguments stop with the usage'
+        fail 'without a branch argument it does not check GITHUB_HEAD_REF'
+        printf '%s\n' "$output" | indent
+    fi
+    output=$(cd "$work" && unset GITHUB_HEAD_REF && sh "$root/tools/check-conventions" main HEAD 2>&1)
+    status=$?
+    if [ "$status" -eq 0 ] && printf '%s\n' "$output" | grep -qx 'ok    branch GM-54-review-loop'; then
+        ok 'without either it checks the current branch'
+    else
+        fail 'without either it does not check the current branch'
+        printf '%s\n' "$output" | indent
+    fi
+    # shellcheck disable=SC2016
+    output=$(cd "$work" && GITHUB_HEAD_REF='GM-54-review$(touch injected)`touch injected`' \
+        sh "$root/tools/check-conventions" main HEAD 2>&1)
+    status=$?
+    if [ "$status" -eq 1 ] && [ ! -e "$work/injected" ] && printf '%s\n' "$output" | grep -qF 'branch GM-54-review$(touch injected)'; then
+        ok 'a branch name with shell syntax is checked as text and fails'
+    else
+        fail 'a branch name with shell syntax is not checked as text'
+        printf '%s\n' "$output" | indent
     fi
 }
 

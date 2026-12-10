@@ -1,7 +1,8 @@
 #!/bin/sh
-# Checks a story branch against the naming rules of CLAUDE.md: tools/check-conventions <base> <head> <branch>
+# Checks a story branch against the naming rules of CLAUDE.md: tools/check-conventions <base> <head> [branch]
 # The branch is GM-<n>-<slug>. Every commit in <base>..<head> has a Conventional Commits subject that ends in the
 # branch's key, such as `feat(identity): add tenant status machine (GM-34)`, one parent, and no Co-Authored-By trailer.
+# Without a branch it checks $GITHUB_HEAD_REF, which GitHub Actions sets for a pull request, or the current branch.
 
 set -u
 
@@ -12,14 +13,22 @@ ok() { printf 'ok    %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
 
 usage() {
-    echo 'usage: tools/check-conventions <base> <head> <branch>' >&2
+    echo 'usage: tools/check-conventions <base> <head> [branch]' >&2
     exit 2
 }
 
-[ $# -eq 3 ] || usage
+if [ $# -lt 2 ] || [ $# -gt 3 ] || [ -z "$1" ] || [ -z "$2" ]; then
+    usage
+fi
 base=$1
 head=$2
-branch=$3
+if [ $# -eq 3 ]; then
+    branch=$3
+elif [ -n "${GITHUB_HEAD_REF:-}" ]; then
+    branch=$GITHUB_HEAD_REF
+else
+    branch=$(git branch --show-current)
+fi
 
 key=''
 if printf '%s\n' "$branch" | grep -Eqx 'GM-[0-9]+-[a-z0-9]+(-[a-z0-9]+)*'; then
@@ -46,7 +55,7 @@ for commit in $commits; do
     if [ "$(git log -1 --format=%P "$commit" | wc -w)" -gt 1 ]; then
         problems="$problems; it is a merge commit: rebase onto main instead"
     fi
-    if git log -1 --format=%B "$commit" | grep -iq '^co-authored-by:'; then
+    if git log -1 --format=%B "$commit" | grep -iqE '^co-authored-by[[:blank:]]*:'; then
         problems="$problems; it has a Co-Authored-By trailer"
     fi
     if [ -n "$problems" ]; then

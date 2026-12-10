@@ -204,7 +204,7 @@ test-ci: ## Check tools/affected and tools/check-conventions, which CI runs, aga
 
 .PHONY: conventions
 conventions: ## Check the branch name and the commits since base=<revision> against the naming rules; base defaults to where HEAD left origin/main
-	@sh tools/check-conventions "$(or $(base),$$(git merge-base origin/main HEAD))" "$(head)" "$(or $(branch),$$(git branch --show-current))"
+	@sh tools/check-conventions "$(or $(base),$$(git merge-base origin/main HEAD))" "$(head)" $(if $(branch),"$(branch)")
 
 .PHONY: affected
 affected: ## List the projects and checks CI runs for the changes since base=<revision>, by default where HEAD left origin/main; base=all for every one
