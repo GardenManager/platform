@@ -75,6 +75,17 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 - Row-level security, OpenFGA and Kafka are not mocked in integration tests.
 - No personal data or secrets in Kafka event topics or Temporal payloads; ids only.
 
+## Comments
+
+These rules hold for every file: code, tests, Dockerfiles, the Makefile, Compose files, shell scripts and configuration.
+
+- Comment only where it gives context the code cannot: a non-obvious constraint, a trap, an opaque value such as a commit hash. Most code needs no comment.
+- Keep it short, one line where possible, and say what, not why.
+- No history: no earlier versions, what was tried, what used to fail, ticket keys or dates.
+- No rationale: decisions and their reasons belong in `docs/versions.md`, Confluence or the commit message.
+- Do not restate what the code or a name already says.
+- A change rewrites or deletes the comments around it that break these rules.
+
 ## User-visible text
 
 - Nothing user-visible is hard-coded.
