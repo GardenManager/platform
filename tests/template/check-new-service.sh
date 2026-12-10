@@ -1,0 +1,205 @@
+#!/bin/sh
+# Checks make new-service from the generator to the running container with the throwaway service "probe",
+# then removes the service, its databases, roles and images: check-new-service.sh <dev domain> <root CA>
+# `make test-new-service` runs it on the host, which needs curl. The rest of the stack keeps running.
+
+set -u
+
+domain=$1
+ca=$2
+name=probe
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
+cd "$root" || exit 1
+work="$root/var/test-new-service"
+api="https://api.$domain/$name"
+failures=0
+
+ok() { printf 'ok    %s\n' "$*"; }
+fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
+step() { printf '\n== %s\n' "$*"; }
+indent() { sed 's/^/      /'; }
+
+compose() { docker compose --progress quiet --profile core "$@"; }
+admin() { compose exec -T --env PGOPTIONS='-c client_min_messages=warning' postgres psql --username=postgres --no-psqlrc --quiet --tuples-only --no-align -v ON_ERROR_STOP=1 "$@"; }
+drop_databases() {
+    admin --dbname=postgres -c "DROP DATABASE IF EXISTS $name WITH (FORCE)" -c "DROP DATABASE IF EXISTS ${name}_test WITH (FORCE)"
+}
+# fingerprint: one checksum of compose.yaml and every file below apps/.
+fingerprint() { { cat compose.yaml; find apps -path 'apps/*/vendor' -prune -o -path 'apps/*/var' -prune -o -type f -exec cksum {} + | sort; } | cksum; }
+
+cleanup() {
+    step 'Cleanup'
+    images=$(compose config --images "$name" "$name-migrate" 2>/dev/null)
+    compose rm --stop --force "$name" >/dev/null 2>&1
+    [ -f "$work/compose.yaml" ] && cat "$work/compose.yaml" >compose.yaml
+    rm -rf "apps/$name"
+    # shellcheck disable=SC2086
+    [ -n "$images" ] && docker image rm --force $images >/dev/null 2>&1
+    docker rm --force "$name-prod-check" >/dev/null 2>&1
+    docker image rm --force "$name-prod-check" >/dev/null 2>&1
+    # postgres-init follows the restored compose.yaml again, so that a later run recreates the roles.
+    if drop_databases && admin --dbname=postgres -c "DROP ROLE IF EXISTS ${name}_owner, ${name}_app, ${name}_system" \
+        && compose up --detach --wait postgres-init >/dev/null 2>&1; then
+        ok "removed apps/$name, its entries in compose.yaml, its databases, roles and images"
+    else
+        fail "could not drop the databases or roles of $name"
+    fi
+    rm -rf "$work"
+    if [ "$failures" -gt 0 ]; then
+        printf '\n== %s check(s) failed\n' "$failures"
+        exit 1
+    fi
+    printf '\n== all checks passed\n'
+}
+
+if [ -e "apps/$name" ]; then
+    echo "apps/$name exists; this check generates and removes it itself." >&2
+    exit 1
+fi
+mkdir -p "$work"
+cp compose.yaml "$work/compose.yaml"
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+
+# Leftovers of an interrupted run would hold the schema that migrate-diff has to create.
+compose up --detach --wait postgres >/dev/null 2>&1 && drop_databases >/dev/null
+
+step 'Generator'
+if output=$(make new-service name="$name" 2>&1); then
+    ok "make new-service name=$name creates apps/$name"
+else
+    fail "make new-service name=$name fails"
+    printf '%s\n' "$output" | indent
+    exit 1
+fi
+if grep -Fq "apps/$name/compose.yaml" compose.yaml; then
+    ok '  includes its compose.yaml'
+else
+    fail '  does not include its compose.yaml'
+fi
+if grep -Eq "SERVICE_DATABASES:.* $name( |$)" compose.yaml; then
+    ok '  adds it to SERVICE_DATABASES'
+else
+    fail '  does not add it to SERVICE_DATABASES'
+fi
+
+for argument in "$name" Probe 9lives web pg platform qa; do
+    before=$(fingerprint)
+    if output=$(make new-service name="$argument" 2>&1); then
+        fail "make new-service name=$argument succeeds"
+    elif printf '%s\n' "$output" | grep -q 'Nothing was changed' && [ "$(fingerprint)" = "$before" ]; then
+        ok "make new-service name=$argument fails and changes nothing: $(printf '%s\n' "$output" | grep 'Nothing was changed')"
+    else
+        fail "make new-service name=$argument fails without the message or changes files"
+        printf '%s\n' "$output" | indent
+    fi
+done
+
+step 'Quality gate'
+if output=$(make qa service="$name" 2>&1); then
+    ok "make qa service=$name passes on the generated service"
+else
+    fail "make qa service=$name fails"
+    printf '%s\n' "$output" | tail -n 60 | indent
+fi
+
+step 'Running service'
+if output=$(make up 2>&1); then
+    ok 'make up starts it'
+else
+    fail 'make up fails'
+    printf '%s\n' "$output" | tail -n 30 | indent
+    exit 1
+fi
+for path in health/live health/ready; do
+    if body=$(curl -fsS --cacert "$ca" "$api/$path") && printf '%s' "$body" | grep -q '"status":"pass"'; then
+        ok "$api/$path answers 200 through Traefik: $body"
+    else
+        fail "$api/$path does not pass: $body"
+    fi
+done
+headers=$(curl -sS --cacert "$ca" -o "$work/problem.json" -D - "$api/v1/nothing-here")
+if printf '%s' "$headers" | grep -q '^HTTP/[0-9.]* 404' \
+    && printf '%s' "$headers" | grep -qi '^content-type: application/problem+json' \
+    && grep -q '"type":"not-found","title":"Not Found","status":404' "$work/problem.json"; then
+    ok "an unknown route under /v1 is a problem: $(cat "$work/problem.json")"
+else
+    fail "an unknown route under /v1 is not a problem response"
+    { printf '%s\n' "$headers"; cat "$work/problem.json"; } | indent
+fi
+
+step 'Migrations'
+rm -f "apps/$name"/migrations/*.php
+if output=$(make migrate-diff service="$name" 2>&1) && grep -lq 'CREATE TABLE example' "apps/$name"/migrations/*.php 2>/dev/null; then
+    ok "make migrate-diff service=$name generates a migration from the mapping"
+else
+    fail "make migrate-diff service=$name generates no migration of the example table"
+    printf '%s\n' "$output" | tail -n 20 | indent
+fi
+if output=$(make migrate service="$name" 2>&1); then
+    ok "make migrate service=$name applies it"
+else
+    fail "make migrate service=$name fails"
+    printf '%s\n' "$output" | tail -n 20 | indent
+fi
+owners=$(admin --dbname="$name" -c "SELECT string_agg(DISTINCT tableowner, ' ') FROM pg_tables WHERE schemaname = 'public'")
+if [ "$owners" = "${name}_owner" ]; then
+    ok "  its tables belong to ${name}_owner"
+else
+    fail "  its tables belong to: ${owners:-nobody}"
+fi
+environment=$(compose exec -T "$name" env)
+if printf '%s\n' "$environment" | grep -q "//${name}_app:" && ! printf '%s\n' "$environment" | grep -q "${name}_owner"; then
+    ok "the running container holds the app role and no owner credentials"
+else
+    fail "the environment of the running container is wrong: $(printf '%s\n' "$environment" | grep -i -E 'owner|database')"
+fi
+
+step 'Mail and Valkey'
+subject="test-new-service $$ $(date +%s)"
+if compose exec -T "$name" php bin/console mailer:test check@example.com --subject="$subject" >/dev/null 2>&1 \
+    && sleep 1 \
+    && curl -fsS --cacert "$ca" "https://mail.$domain/api/v1/search?query=subject:%22$(printf '%s' "$subject" | sed 's/ /%20/g')%22" \
+        | grep -q '"messages_count":1'; then
+    ok 'a test mail sent from the service appears in Mailpit'
+else
+    fail 'the test mail did not reach Mailpit'
+fi
+pong=$(compose exec -T "$name" php -r '$r = new Redis(); $r->connect("valkey", 6379, 2.0); var_export($r->ping());' 2>&1)
+if [ "$pong" = true ]; then
+    ok 'a Valkey PING from its container succeeds'
+else
+    fail "a Valkey PING from its container answers: $pong"
+fi
+
+step 'Prod image'
+base_dev=$(compose config --images frankenphp-dev)
+base_prod=$(compose config --images frankenphp-prod)
+if output=$(docker build --quiet --file "apps/$name/Dockerfile" --target prod \
+    --build-context "base-dev=docker-image://$base_dev" --build-context "base-prod=docker-image://$base_prod" \
+    --tag "$name-prod-check" . 2>&1); then
+    ok 'the prod target builds from the repository root, with the cache warmed up'
+    docker run --detach --name "$name-prod-check" --env APP_SECRET=check "$name-prod-check" >/dev/null
+    tries=0
+    until docker exec "$name-prod-check" curl -fsS -o /dev/null http://localhost:8080/health/live 2>/dev/null; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 30 ] || break
+        sleep 1
+    done
+    live=$(docker exec "$name-prod-check" curl -sS http://localhost:8080/health/live 2>&1)
+    if [ "$live" = '{"status":"pass"}' ]; then
+        ok "  it serves /health/live as uid $(docker exec "$name-prod-check" id -u)"
+    else
+        fail "  /health/live answers: $live"
+    fi
+    tenant=01JF8ZQ7W5W9W1G3Q9V6Y2T3K4
+    denied=$(docker exec "$name-prod-check" curl -sS -w ' %{http_code}' "http://localhost:8080/v1/tenants/$tenant/examples/$tenant" 2>&1)
+    if printf '%s' "$denied" | grep -q '"type":"unauthenticated".* 401$'; then
+        ok "  without an authenticator it refuses the example API: $denied"
+    else
+        fail "  the example API answers: $denied"
+    fi
+else
+    fail 'the prod target does not build'
+    printf '%s\n' "$output" | tail -n 30 | indent
+fi

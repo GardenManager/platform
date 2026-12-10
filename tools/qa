@@ -1,5 +1,6 @@
 #!/bin/sh
 # Runs the quality tools in the qa container: tools/qa <step> [project ...]
+# The step install only installs the dependencies of the projects, for `make up` and `make migrate`.
 # A project is apps/<name>, packages/<name>, tools, or any directory shaped like them.
 # Without projects a step runs on every app and package that has a composer.json, and on tools.
 
@@ -11,7 +12,7 @@ export COMPOSER_HOME="$root/var/qa/composer"
 mkdir -p "$HOME" "$COMPOSER_HOME"
 
 usage() {
-    echo 'usage: tools/qa lint|fix|stan|deptrac|test|qa [project ...]' >&2
+    echo 'usage: tools/qa install|lint|fix|stan|deptrac|test|qa [project ...]' >&2
     exit 2
 }
 
@@ -218,6 +219,15 @@ step_test() {
     return $status
 }
 
+step_install() {
+    status=0
+    for project in "$@"; do
+        is_tools "$project" && continue
+        composer_install "$project" || status=1
+    done
+    return $status
+}
+
 step_qa() {
     failed=''
     for step in lint stan deptrac test; do
@@ -235,7 +245,7 @@ main() {
     step=$1
     shift
     case $step in
-        lint|fix|stan|deptrac|test|qa) ;;
+        install|lint|fix|stan|deptrac|test|qa) ;;
         *) usage ;;
     esac
 

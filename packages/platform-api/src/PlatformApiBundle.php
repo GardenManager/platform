@@ -1,0 +1,107 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Platform\Api;
+
+use ApiPlatform\Metadata\Exception\InvalidArgumentException as ApiPlatformInvalidArgument;
+use ApiPlatform\Validator\Exception\ConstraintViolationListAwareExceptionInterface;
+use GardenManager\Platform\Api\Health\HealthRouteLoader;
+use GardenManager\Platform\Api\Health\LivenessController;
+use GardenManager\Platform\Api\Health\ReadinessCheck;
+use GardenManager\Platform\Api\Health\ReadinessController;
+use GardenManager\Platform\Api\Http\ProblemDetailsListener;
+use Psr\Log\LogLevel;
+use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Kernel\AbstractBundle;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\Messenger\Exception\ValidationFailedException as MessageValidationFailed;
+use Symfony\Component\Serializer\Exception\ExceptionInterface as SerializerException;
+use Symfony\Component\Validator\Exception\ValidationFailedException as ValueValidationFailed;
+
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_iterator;
+
+/**
+ * Renders every exception as an RFC 9457 problem and serves /health/live and /health/ready.
+ * A service imports the health routes with the type "platform_api_health" and registers its ReadinessCheck services.
+ */
+final class PlatformApiBundle extends AbstractBundle
+{
+    public const string READINESS_CHECK_TAG = 'platform_api.readiness_check';
+
+    /**
+     * Statuses of exceptions that other libraries throw for a bad request, as API Platform maps them.
+     * An application's exception_status adds to them.
+     */
+    public const array DEFAULT_EXCEPTION_STATUS = [
+        SerializerException::class => 400,
+        ApiPlatformInvalidArgument::class => 400,
+    ];
+
+    public function configure(DefinitionConfigurator $definition): void
+    {
+        $definition->rootNode()
+            ->children()
+                ->arrayNode('exception_status')
+                    ->info('HTTP status of exceptions that are neither a ProblemException nor an HTTP exception, by class')
+                    ->useAttributeAsKey('class')
+                    ->normalizeKeys(false)
+                    ->integerPrototype()->min(400)->max(599)->end()
+                ->end()
+            ->end();
+    }
+
+    public function prependExtension(ContainerConfigurator $container, ContainerBuilder $builder): void
+    {
+        $statuses = self::exceptionStatus([]);
+        foreach ($builder->getExtensionConfig('platform_api') as $config) {
+            $statuses = array_replace($statuses, self::exceptionStatus(is_array($config) ? $config['exception_status'] ?? [] : []));
+        }
+        $clientErrors = [MessageValidationFailed::class, ValueValidationFailed::class, ConstraintViolationListAwareExceptionInterface::class];
+        foreach ($statuses as $class => $status) {
+            if ($status < 500) {
+                $clientErrors[] = $class;
+            }
+        }
+        $builder->prependExtensionConfig('framework', ['exceptions' => array_fill_keys($clientErrors, ['log_level' => LogLevel::WARNING])]);
+    }
+
+    /**
+     * @param array<array-key, mixed> $config
+     */
+    public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
+    {
+        $builder->registerForAutoconfiguration(ReadinessCheck::class)->addTag(self::READINESS_CHECK_TAG);
+
+        $services = $container->services();
+        $services->set(ProblemDetailsListener::class)
+            ->args(['%kernel.debug%', self::exceptionStatus($config['exception_status'] ?? []), service('logger')])
+            ->tag('kernel.event_listener', ['event' => 'kernel.exception', 'method' => 'onProblemException', 'priority' => ProblemDetailsListener::PROBLEM_EXCEPTION_PRIORITY])
+            ->tag('kernel.event_listener', ['event' => 'kernel.exception', 'priority' => ProblemDetailsListener::PRIORITY]);
+        $services->set(HealthRouteLoader::class)->tag('routing.loader');
+        $services->set(LivenessController::class)->public()->tag('controller.service_arguments');
+        $services->set(ReadinessController::class)
+            ->args([tagged_iterator(self::READINESS_CHECK_TAG), service('logger')])
+            ->public()
+            ->tag('controller.service_arguments');
+    }
+
+    /**
+     * The default statuses with those an application configured on top.
+     *
+     * @return array<string, int>
+     */
+    private static function exceptionStatus(mixed $configured): array
+    {
+        $statuses = self::DEFAULT_EXCEPTION_STATUS;
+        foreach (is_array($configured) ? $configured : [] as $class => $status) {
+            if (is_string($class) && is_int($status)) {
+                $statuses[$class] = $status;
+            }
+        }
+
+        return $statuses;
+    }
+}

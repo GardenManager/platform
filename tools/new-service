@@ -1,0 +1,82 @@
+#!/bin/sh
+# Generates apps/<name> from templates/service: tools/new-service <name>
+# `make new-service` runs it in the qa container. It checks everything before it writes anything, and adds
+# the service to the include list of compose.yaml and its databases to SERVICE_DATABASES of postgres-init.
+
+set -eu
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+template="$root/templates/service"
+compose="$root/compose.yaml"
+
+fail() {
+    printf '%s\n' "$*" >&2
+    exit 1
+}
+
+[ $# -eq 1 ] || fail 'usage: tools/new-service <name>'
+name=$1
+
+# The name becomes a namespace, a host path prefix, a Compose service and the databases <name> and <name>_test.
+case $name in
+    '' | ? | *[!a-z0-9]* | [!a-z]*)
+        fail "\"$name\" is not a service name: use 2 to 30 lowercase letters and digits, starting with a letter. Nothing was changed." ;;
+esac
+[ ${#name} -le 30 ] || fail "\"$name\" is longer than 30 characters. Nothing was changed."
+case $name in
+    web) fail 'web has no database and is not generated from this template. Nothing was changed.' ;;
+    pg | platform | postgres | template0 | template1 | skeleton) fail "\"$name\" is reserved. Nothing was changed." ;;
+esac
+
+target="$root/apps/$name"
+if [ -e "$target" ] && [ -n "$(find "$target" -mindepth 1 ! -name .gitkeep -print -quit)" ]; then
+    fail "apps/$name already exists. Nothing was changed."
+fi
+if grep -Eq "^  ($name|$name-migrate):" "$compose" || grep -Fq "apps/$name/compose.yaml" "$compose"; then
+    fail "compose.yaml already has a service named $name. Nothing was changed."
+fi
+
+work="$root/var/new-service"
+rm -rf "$work"
+mkdir -p "$work"
+trap 'rm -rf "$work"' EXIT
+
+# Same depth as apps/<name>, so that the path repository ../../packages/* resolves the same way.
+app="$work/$name"
+cp -R "$template" "$app"
+rm -rf "${app:?}/vendor" "${app:?}/var"
+pascal=$(printf '%s' "$name" | sed 's/^./\U&/')
+find "$app" -type f ! -name composer.lock -exec sed -i "s/Skeleton/$pascal/g; s/skeleton/$name/g" {} +
+
+awk -v name="$name" '
+    function entry() {
+        printf "  - path: apps/%s/compose.yaml\n    env_file: .env\n", name
+    }
+    /^include:/ { print; inside = 1; next }
+    inside && !/^ / { entry(); inside = 0; done = 1 }
+    /^services:/ && !done && !inside { print "include:"; entry(); print ""; done = 1 }
+    /^ *SERVICE_DATABASES:/ {
+        found = 0
+        for (i = 2; i <= NF; i++) if ($i == name) found = 1
+        if (!found) $0 = $0 " " name
+    }
+    { print }
+' "$compose" >"$work/compose.yaml"
+
+[ -d "$target" ] && rm -f "$target/.gitkeep" && rmdir "$target"
+mv "$app" "$target"
+cat "$work/compose.yaml" >"$compose"
+
+# The order of the imports depends on the name; the fixers settle it. This installs the dependencies too.
+if ! output=$("$root/tools/qa" fix "$target" 2>&1); then
+    printf '%s\n' "$output" >&2
+    fail "Created apps/$name, but make fix failed on it; run make fix service=$name."
+fi
+
+cat <<EOF
+Created apps/$name. Next:
+  make up                          start it; https://api.gm.localtest.me/$name/health/ready answers when it runs
+  make migrate service=$name       apply its migrations as ${name}_owner
+  make qa service=$name            check it
+The Example module only shows the shape of a module: replace it, its migration and its tests.
+EOF

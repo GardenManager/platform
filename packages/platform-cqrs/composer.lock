@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "f4dd0f049e830eb33d66f3adc9400356",
+    "content-hash": "86272ec6722d79859a1e5674a863100c",
     "packages": [
         {
             "name": "doctrine/collections",
@@ -944,6 +944,53 @@
             },
             "time": "2026-02-08T16:21:46+00:00",
             "published-time": "2026-02-08T16:22:50+00:00"
+        },
+        {
+            "name": "garden-manager/platform-api",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../platform-api"
+            },
+            "require": {
+                "doctrine/dbal": "^4.6",
+                "php": ">=8.6",
+                "psr/log": "^3.0.2",
+                "symfony/config": "^8.2.1",
+                "symfony/dependency-injection": "^8.2.1",
+                "symfony/framework-bundle": "^8.2.1",
+                "symfony/http-foundation": "^8.2.1",
+                "symfony/http-kernel": "^8.2.1",
+                "symfony/routing": "^8.2.1",
+                "symfony/uid": "^8.2.1"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^13.5",
+                "symfony/messenger": "^8.2.1",
+                "symfony/serializer": "^8.2.1",
+                "symfony/validator": "^8.2.1"
+            },
+            "suggest": {
+                "ext-redis": "For the Redis readiness check"
+            },
+            "type": "symfony-bundle",
+            "autoload": {
+                "psr-4": {
+                    "GardenManager\\Platform\\Api\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "GardenManager\\Platform\\Api\\Tests\\": "tests/"
+                }
+            },
+            "license": [
+                "proprietary"
+            ],
+            "description": "Problem details, health endpoints and the core exception type of the service APIs",
+            "transport-options": {
+                "relative": true
+            }
         },
         {
             "name": "psr/cache",
@@ -6052,7 +6099,9 @@
     ],
     "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": {},
+    "stability-flags": {
+        "garden-manager/platform-api": 20
+    },
     "prefer-stable": false,
     "prefer-lowest": false,
     "platform": {

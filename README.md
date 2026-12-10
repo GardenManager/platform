@@ -6,7 +6,7 @@ The platform is a set of Symfony microservices in this repository. Every module 
 
 ## Status
 
-Early platform work. The repository contains the conventions, the verified version matrix, the directory layout, the Makefile-driven Compose stack and the first shared package, `packages/platform-cqrs` (command and query buses with fail-closed permission declarations); there are no services yet. The epic *Platform Base & Developer Experience* (`GM-1`) is in progress.
+Early platform work. The repository contains the conventions, the verified version matrix, the directory layout, the Makefile-driven Compose stack, the shared packages `packages/platform-cqrs` (command and query buses with fail-closed permission declarations) and `packages/platform-api` (problem details, health endpoints and the core exception type), and the service template behind `make new-service`; there are no services yet. The epic *Platform Base & Developer Experience* (`GM-1`) is in progress.
 
 ## Where things are
 
@@ -57,7 +57,7 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make help` | List the available targets |
 | `make certs` | Create the wildcard certificate of `*.gm.localtest.me` and restart the running containers; `mkcert=host` or `mkcert=container` picks the mkcert to run |
 | `make doctor` | Check Docker, name resolution, ports 80 and 443 and certificate trust on this machine |
-| `make up` | Start the stack in the background and wait until it runs; creates the certificate when it is missing |
+| `make up` | Install the dependencies of every app and package where needed, then start the stack in the background and wait until it runs; creates the certificate when it is missing |
 | `make down` | Stop and remove the containers of every profile; volumes are kept |
 | `make reset` | Remove the containers and volumes of every profile; all local data is lost |
 | `make ps` | Show the containers of the stack |
@@ -65,6 +65,9 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make sh service=<name>` | Open a shell in a running container |
 | `make psql` | Open psql as the superuser; `db=<database>` connects to a database as its `app` role, `role=owner` or `role=system` as another |
 | `make build` | Build the images of every service, or of one with `service=<name>`; this includes the FrankenPHP base images |
+| `make new-service name=<name>` | Generate a service in `apps/<name>` from the template; see [Services](#services) |
+| `make migrate service=<name>` | Apply the migrations of a service as its `owner` role |
+| `make migrate-diff service=<name>` | Generate a migration of a service from its Doctrine mapping |
 | `make test-images` | Build the FrankenPHP base images and check them from the inside: required PHP extensions, the dev and prod setup, requests served in worker mode |
 | `make test-edge` | Check name resolution and certificate trust through Traefik, from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve and for broken certificates. Needs `curl` and `openssl` on the host |
 | `make test-infra` | Check the databases and roles, and reach PostgreSQL, Valkey and Mailpit from a container of the PHP development image |
@@ -75,6 +78,7 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make test` | Run PHPUnit; `suite=unit` or `suite=integration` runs one suite. Starts PostgreSQL first, unless only the unit suite runs |
 | `make qa` | Run `lint`, `stan`, `deptrac` and `test`; fails when any of them fails |
 | `make test-qa` | Check the QA toolchain itself against passing and failing fixtures |
+| `make test-new-service` | Generate a throwaway service, check it from the generator to the running container and the prod image, and remove it. Needs `curl` on the host |
 
 The quality targets run on every app and package, or on one with `service=<name>`, `package=<name>` or `path=<directory>`.
 
@@ -91,7 +95,7 @@ The stack is reached through Traefik at `https://<name>.gm.localtest.me`. `local
 | Host | What |
 |---|---|
 | `app.gm.localtest.me` | Web application |
-| `api.gm.localtest.me` | Service APIs |
+| `api.gm.localtest.me` | Service APIs, each under `/<service>/`, such as `https://api.gm.localtest.me/identity/v1/…` |
 | `auth.gm.localtest.me` | Authentik |
 | `grafana.gm.localtest.me` | Grafana |
 | `temporal.gm.localtest.me` | Temporal UI |
@@ -133,6 +137,19 @@ PostgreSQL 19 runs in the `core` profile with one database per service and three
 The services are `identity`, `audit` and `notification`. Each database has a test twin, such as `identity_test`, with the same roles, and `platform_test` serves the integration tests of the shared packages. `make up` runs `postgres-init` every time, which creates whatever is missing and takes back privileges granted by hand, so a service added to its list in `compose.yaml` gets its databases on the next `make up`.
 
 `make psql db=identity` opens psql as `identity_app`; add `role=owner` or `role=system` for the other roles. From the host, PostgreSQL listens on `127.0.0.1:5432` (`POSTGRES_PORT` in `.env`), with the password `POSTGRES_PASSWORD` for every role. Valkey (sessions and caches) and Mailpit's SMTP port are reachable inside the Docker network only; https://mail.gm.localtest.me shows the mail.
+
+### Services
+
+A service is generated from `templates/service`:
+
+```bash
+make new-service name=garden   # creates apps/garden and wires it into compose.yaml and postgres-init
+make up                        # installs its dependencies, creates its databases and starts it
+make migrate service=garden    # applies its migrations as garden_owner
+make qa service=garden         # checks it
+```
+
+The generated service is a Symfony 8.2 and API Platform 5 application in FrankenPHP worker mode. It answers at `https://api.gm.localtest.me/<name>/`: the API in plain JSON under `/v1`, `/health/live` and `/health/ready` outside it, and every error as an RFC 9457 problem in `application/problem+json`. It connects to its database as its `app` role, to Valkey and to Mailpit; migrations run in a separate container as the `owner` role. Its `Example` module shows the shape of a module with a command, a query, persistence, an API resource and their tests; replace it with the service's own modules. The Dockerfile builds a `dev` and a `prod` target from the repository root.
 
 ### Compose profiles
 

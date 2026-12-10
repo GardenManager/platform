@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Cqrs\Tests\Integration;
 
+use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
+use GardenManager\Platform\Cqrs\Authorization\DenyingPermissionChecker;
+use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\InMemoryPermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
 use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
@@ -112,6 +115,24 @@ final class PlatformCqrsBundleTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessageIsOrContains(DescribeProbeQuery::class);
         $this->boot('test', null, [], [UnboundProbeHandler::class]);
+    }
+
+    public function testTheDevelopmentEnvironmentsActAsTheDevelopmentPrincipal(): void
+    {
+        $principal = $this->get($this->boot('test'), CurrentPrincipal::class)->get();
+
+        self::assertTrue($principal->equals(Principal::user(Uuid::fromString(DevelopmentPrincipal::ID))));
+    }
+
+    public function testTheProdContainerWithTheDenyingCheckerDeniesEveryPermission(): void
+    {
+        $container = $this->boot('prod', DenyingPermissionChecker::class);
+
+        self::assertFalse($container->has(CurrentPrincipal::class));
+        $denied = $this->failure(fn(): mixed => $this->get($container, QueryBus::class)
+            ->ask(new DescribeProbeQuery(Principal::service('audit'), new Ulid())));
+        self::assertInstanceOf(PermissionDenied::class, $denied);
+        self::assertSame(403, $denied->status());
     }
 
     public function testTheProdContainerAcceptsAnotherChecker(): void

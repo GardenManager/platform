@@ -1,0 +1,9 @@
+# Traefik routes /skeleton/ on the API host here and strips the prefix; X-Forwarded-Prefix carries it.
+api_platform:
+    resource: .
+    type: api_platform
+    prefix: /v1
+
+platform_api_health:
+    resource: .
+    type: platform_api_health

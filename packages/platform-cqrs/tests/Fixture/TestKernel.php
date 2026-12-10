@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Cqrs\Tests\Fixture;
 
+use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\InMemoryPermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
@@ -27,7 +28,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
     use MicroKernelTrait;
 
     private const array PUBLIC = [
-        CommandBus::class, QueryBus::class, InMemoryPermissionChecker::class,
+        CommandBus::class, QueryBus::class, InMemoryPermissionChecker::class, CurrentPrincipal::class,
         RecordingLogger::class, TransactionCounter::class,
     ];
 
@@ -63,7 +64,9 @@ final class TestKernel extends Kernel implements CompilerPassInterface
     public function process(ContainerBuilder $container): void
     {
         foreach (self::PUBLIC as $id) {
-            if ($container->has($id)) {
+            if ($container->hasAlias($id)) {
+                $container->getAlias($id)->setPublic(true);
+            } elseif ($container->has($id)) {
                 $container->findDefinition($id)->setPublic(true);
             }
         }

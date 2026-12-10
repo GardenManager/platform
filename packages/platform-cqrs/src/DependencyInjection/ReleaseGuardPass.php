@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Cqrs\DependencyInjection;
 
+use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\InMemoryPermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\StubPermissionChecker;
@@ -14,11 +15,11 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * Outside the development environments, requires an explicit PermissionChecker
- * and refuses any service of the checkers meant for development and tests.
+ * and refuses any service of the checkers and the principal meant for development and tests.
  */
-final class PermissionCheckerGuardPass implements CompilerPassInterface
+final class ReleaseGuardPass implements CompilerPassInterface
 {
-    private const array NOT_FOR_RELEASE = [StubPermissionChecker::class, InMemoryPermissionChecker::class];
+    private const array NOT_FOR_RELEASE = [StubPermissionChecker::class, InMemoryPermissionChecker::class, DevelopmentPrincipal::class];
 
     public function process(ContainerBuilder $container): void
     {

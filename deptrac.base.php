@@ -18,7 +18,7 @@ use Deptrac\Deptrac\Contract\Config\Ruleset;
  * Namespaces are read from the autoload sections of the composer.json files of the monorepo.
  *
  * In an app every directory in src/ is a module that contains only Domain, Application and Infrastructure:
- * - Domain depends only on its own module's Domain, on PHP except the $ioExtensions, and on $domainVendor.
+ * - Domain depends only on its own module's Domain, on PHP except the $ioExtensions, on $domainVendor and on $domainPlatform.
  * - Application/{Command,Query,View,Dto} without the handlers is the module's API, the only part other
  *   modules may use, and only from their Application layer, API included, and their Infrastructure.
  * - Application does not depend on Infrastructure; only Infrastructure uses the $ioExtensions.
@@ -34,8 +34,8 @@ return static function (string $projectDir): Closure {
         'Doctrine\ORM\Mapping',
         'Doctrine\DBAL\Types\Types',
     ];
-    // Shared package namespaces a Domain layer may use.
-    $domainPlatform = [];
+    // Shared package namespaces a Domain layer may use: the core exception type.
+    $domainPlatform = ['GardenManager\Platform\Api\Exception'];
     // PHP extensions whose classes and functions only Infrastructure, the src/ root and packages may use.
     $ioExtensions = ['pdo', 'pdo_pgsql', 'pdo_sqlite', 'sqlite3', 'redis', 'rdkafka', 'curl', 'opentelemetry', 'protobuf'];
     // Doctrine ORM attributes that declare an entity, and the namespace imported for them.

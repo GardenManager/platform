@@ -3,6 +3,9 @@ MAKEFLAGS += --no-builtin-rules --no-print-directory
 .SUFFIXES:
 
 COMPOSE := docker compose
+# The PHP service containers run as the user of this machine.
+export HOST_UID := $(shell id -u)
+export HOST_GID := $(shell id -g)
 ALL_PROFILES := --profile '*'
 KNOWN_PROFILES := core events authz temporal obs
 
@@ -19,11 +22,13 @@ QA_RUN = $(COMPOSE) --progress quiet $(ALL_PROFILES) run --rm --no-deps --build 
 	--user "$$(id -u):$$(id -g)" --volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
 	$(if $(suite),--env QA_SUITE=$(suite)) qa
 QA_PROJECTS = $(addprefix apps/,$(service)) $(addprefix packages/,$(package)) $(if $(path),"$(path)")
-# PostgreSQL for the integration tests, unless only the unit suite runs.
-QA_DATABASE = $(if $(filter unit,$(suite)),,$(COMPOSE) --progress quiet --profile core up --detach --wait postgres postgres-init)
+# PostgreSQL and Valkey for the integration tests, unless only the unit suite runs.
+QA_DATABASE = $(if $(filter unit,$(suite)),,$(COMPOSE) --progress quiet --profile core up --detach --wait postgres postgres-init valkey)
+SERVICE_CHECK := tests/template/check-new-service.sh
 
 profiles ?=
 service ?=
+name ?=
 package ?=
 path ?=
 suite ?=
@@ -39,7 +44,7 @@ mkcert ?= auto
 help: ## List the available targets
 	@awk 'BEGIN { FS = ":.*## "; printf "Usage: make <target> [variable=value ...]\n" } \
 		/^##@ / { printf "\n%s\n", substr($$0, 5) } \
-		/^[a-zA-Z0-9_-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+		/^[a-zA-Z0-9_-]+:.*## / { printf "  %-16s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 	@printf '\nProfiles: %s\n' '$(KNOWN_PROFILES)'
 
 .PHONY: certs
@@ -55,6 +60,7 @@ doctor: .env ## Check Docker, name resolution, ports 80 and 443 and certificate 
 .PHONY: up
 up: .env $(ROOT_CA) ## Start the stack; profiles="core events" overrides COMPOSE_PROFILES from .env
 	$(if $(filter-out $(KNOWN_PROFILES),$(profiles)),$(error Unknown profile "$(filter-out $(KNOWN_PROFILES),$(profiles))". Known profiles: $(KNOWN_PROFILES)))
+	@$(QA_RUN) tools/qa install
 	$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --remove-orphans
 	@if $(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | grep -qx postgres-init; then \
 		$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --no-deps --force-recreate postgres-init; \
@@ -91,6 +97,25 @@ psql: .env ## Open psql as the superuser, or in db=<database> as role=app|owner|
 .PHONY: build
 build: .env ## Build the images of every service or of service=<name>
 	$(COMPOSE) $(ALL_PROFILES) build $(service)
+
+##@ Services
+
+.PHONY: new-service
+new-service: .env ## Generate apps/<name> from templates/service: make new-service name=<name>
+	$(if $(name),,$(error Usage: make new-service name=<name>))
+	@$(QA_RUN) tools/new-service $(name)
+
+.PHONY: migrate
+migrate: .env ## Apply the migrations of service=<name> as its owner role, in a one-off container
+	$(if $(service),,$(error Usage: make migrate service=<name>))
+	@$(QA_RUN) tools/qa install apps/$(service)
+	$(COMPOSE) --profile core run --rm --build $(service)-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration
+
+.PHONY: migrate-diff
+migrate-diff: .env ## Generate a migration of service=<name> from its mapping, as its owner role
+	$(if $(service),,$(error Usage: make migrate-diff service=<name>))
+	@$(QA_RUN) tools/qa install apps/$(service)
+	$(COMPOSE) --profile core run --rm --build $(service)-migrate doctrine:migrations:diff --no-interaction --formatted
 
 ##@ Quality
 
@@ -157,6 +182,10 @@ test-infra: .env $(ROOT_CA) ## Check the databases and roles, and PostgreSQL, Va
 .PHONY: test-qa
 test-qa: .env ## Check the QA toolchain against the passing and failing fixtures in tests/qa
 	@$(QA_RUN) sh tests/qa/check-qa.sh
+
+.PHONY: test-new-service
+test-new-service: .env $(ROOT_CA) ## Generate a throwaway service, check it from the generator to the running container, and remove it
+	@sh $(SERVICE_CHECK) $(DEV_DOMAIN) $(ROOT_CA)
 
 $(ROOT_CA):
 	@sh docker/mkcert/certs.sh $(DEV_DOMAIN) $(mkcert)

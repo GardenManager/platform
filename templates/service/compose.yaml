@@ -1,0 +1,62 @@
+# The skeleton service; the root compose.yaml includes it with the root .env, not the Symfony .env here.
+services:
+  skeleton:
+    build:
+      context: ../..
+      dockerfile: apps/skeleton/Dockerfile
+      target: dev
+      additional_contexts:
+        base-dev: service:frankenphp-dev
+        base-prod: service:frankenphp-prod
+    profiles: [core]
+    user: "${HOST_UID:?copy HOST_UID from .env.dist to .env}:${HOST_GID:?copy HOST_GID from .env.dist to .env}"
+    depends_on:
+      postgres-init:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://skeleton_app:${POSTGRES_PASSWORD}@postgres:5432/skeleton?serverVersion=19.0&charset=utf8
+      FRANKENPHP_CONFIG: |
+        worker {
+            file ./public/index.php
+            watch ./src/**/*.php
+            watch ./config/**/*.{php,yaml}
+            watch ../../packages/*/src/**/*.php
+        }
+    volumes:
+      - ./:/srv/gm/apps/skeleton
+      - ../../packages:/srv/gm/packages:ro
+      - type: bind
+        source: ../../docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.skeleton.rule: Host(`api.gm.localtest.me`) && PathPrefix(`/skeleton/`)
+      traefik.http.routers.skeleton.middlewares: skeleton-prefix
+      traefik.http.middlewares.skeleton-prefix.stripprefix.prefixes: /skeleton
+      traefik.http.services.skeleton.loadbalancer.server.port: "8080"
+    healthcheck:
+      # The body too: in dev, a fatal error at boot answers 200 with the error page.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/live | grep -q '\"status\":\"pass\"'"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+
+  # Runs the console with the owner role, for the migrations; `make migrate` and `make migrate-diff` start it.
+  skeleton-migrate:
+    extends: skeleton
+    scale: 0
+    entrypoint: ["dev-entrypoint", "php", "bin/console"]
+    command: ["list"]
+    environment:
+      DATABASE_URL: postgresql://skeleton_owner:${POSTGRES_PASSWORD}@postgres:5432/skeleton?serverVersion=19.0&charset=utf8
+    labels:
+      traefik.enable: "false"

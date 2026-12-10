@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Cqrs;
 
+use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
+use GardenManager\Platform\Cqrs\Authorization\DenyingPermissionChecker;
+use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\InMemoryPermissionChecker;
+use GardenManager\Platform\Cqrs\Authorization\NoAuthentication;
 use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\StubPermissionChecker;
 use GardenManager\Platform\Cqrs\DependencyInjection\BusMiddlewarePass;
 use GardenManager\Platform\Cqrs\DependencyInjection\HandlerBusPass;
-use GardenManager\Platform\Cqrs\DependencyInjection\PermissionCheckerGuardPass;
+use GardenManager\Platform\Cqrs\DependencyInjection\ReleaseGuardPass;
 use GardenManager\Platform\Cqrs\Message\Command;
 use GardenManager\Platform\Cqrs\Message\Query;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
@@ -28,6 +32,9 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
  * Configures command.bus (kind, permission, validation, transaction) and query.bus (kind, permission).
  * An application answers permission checks by aliasing PermissionChecker to its own checker; only the
  * development environments get the stub as a default, and only test gets InMemoryPermissionChecker.
+ * Likewise CurrentPrincipal defaults to DevelopmentPrincipal in the development environments only.
+ * DenyingPermissionChecker and NoAuthentication are there to be aliased by an application that has
+ * no real checker or authenticator yet.
  */
 final class PlatformCqrsBundle extends AbstractBundle
 {
@@ -71,10 +78,14 @@ final class PlatformCqrsBundle extends AbstractBundle
         $services->set(PermissionDeclarations::class);
         $services->set(PermissionMiddleware::class)
             ->args([service(PermissionChecker::class), service(PermissionDeclarations::class)]);
+        $services->set(DenyingPermissionChecker::class);
+        $services->set(NoAuthentication::class);
         $environment = $builder->getParameter('kernel.environment');
         if (in_array($environment, self::DEVELOPMENT_ENVIRONMENTS, true)) {
             $services->set(StubPermissionChecker::class)->args([service('logger')]);
             $services->alias(PermissionChecker::class, StubPermissionChecker::class);
+            $services->set(DevelopmentPrincipal::class);
+            $services->alias(CurrentPrincipal::class, DevelopmentPrincipal::class);
         }
         if ('test' === $environment) {
             $services->set(InMemoryPermissionChecker::class);
@@ -87,6 +98,6 @@ final class PlatformCqrsBundle extends AbstractBundle
     {
         $container->addCompilerPass(new BusMiddlewarePass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, 10);
         $container->addCompilerPass(new HandlerBusPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -10);
-        $container->addCompilerPass(new PermissionCheckerGuardPass(), PassConfig::TYPE_BEFORE_REMOVING);
+        $container->addCompilerPass(new ReleaseGuardPass(), PassConfig::TYPE_BEFORE_REMOVING);
     }
 }
