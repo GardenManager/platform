@@ -127,6 +127,10 @@ test-edge: .env $(ROOT_CA) ## Check name resolution and certificate trust throug
 	$(EDGE_COMPOSE) rm --stop --force edge-check; \
 	exit $$status
 
+.PHONY: test-qa
+test-qa: .env ## Check the QA toolchain against the passing and failing fixtures in tests/qa
+	@$(QA_RUN) sh tests/qa/check-qa.sh
+
 $(ROOT_CA):
 	@sh docker/mkcert/certs.sh $(DEV_DOMAIN) $(mkcert)
 

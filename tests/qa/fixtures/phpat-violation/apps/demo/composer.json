@@ -1,0 +1,19 @@
+{
+    "name": "fixture/demo",
+    "description": "Fixture of the QA toolchain",
+    "license": "proprietary",
+    "type": "project",
+    "require": {
+        "php": ">=8.6"
+    },
+    "autoload": {
+        "psr-4": {
+            "Fixture\\Demo\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Fixture\\Demo\\Tests\\": "tests/"
+        }
+    }
+}

@@ -1,0 +1,15 @@
+includes:
+    - ../../../../../../phpstan.base.neon
+
+parameters:
+    paths:
+        - src
+        - tests
+    bootstrapFiles:
+        - vendor/autoload.php
+
+services:
+    -
+        class: Fixture\Demo\Tests\Architecture\DomainTest
+        tags:
+            - phpat.test
