@@ -4,7 +4,7 @@
 
 set -u
 
-# Added to the list for one run of init.sh, then dropped again.
+# Added to the list, drifted by hand and repaired by init.sh, then dropped again.
 ADDED=infra_check_added
 TABLE=infra_check
 
@@ -14,19 +14,20 @@ main() {
     failures=0
     prefixes="$SERVICE_DATABASES $TEST_DATABASES"
     # shellcheck disable=SC2086
-    first=$(first_of $prefixes)
+    other=$(first_of $prefixes)
 
-    echo '== init.sh repairs drift and adds a database without a reset'
-    admin --command="ALTER ROLE ${first}_app BYPASSRLS" --command="GRANT CONNECT ON DATABASE $first TO PUBLIC" >/dev/null
-    if output=$(SERVICE_DATABASES="$SERVICE_DATABASES $ADDED" sh /docker/postgres/init.sh 2>&1); then
-        ok 'init.sh runs again on existing databases'
+    echo '== init.sh adds a database and repairs drift without a reset'
+    run_init "init.sh adds $ADDED"
+    if output=$(admin --command="ALTER ROLE ${ADDED}_app BYPASSRLS" \
+        --command="GRANT CONNECT ON DATABASE $ADDED TO PUBLIC, ${other}_app") &&
+        output=$(psql_at --dbname="$ADDED" \
+            --command="ALTER DEFAULT PRIVILEGES FOR ROLE ${ADDED}_owner GRANT EXECUTE ON FUNCTIONS TO PUBLIC"); then
+        run_init 'init.sh runs again on existing databases'
+        expect "${ADDED}_app has lost the BYPASSRLS set by hand" f \
+            admin --command="SELECT rolbypassrls FROM pg_roles WHERE rolname = '${ADDED}_app'"
     else
-        fail "init.sh failed: $output"
+        fail "cannot introduce drift: $output"
     fi
-    expect "${first}_app has lost the BYPASSRLS set by hand" f \
-        admin --command="SELECT rolbypassrls FROM pg_roles WHERE rolname = '${first}_app'"
-    expect "PUBLIC has lost the CONNECT on $first granted by hand" f \
-        admin --command="SELECT has_database_privilege('public', '$first', 'CONNECT')"
 
     for prefix in $prefixes $ADDED; do
         check_roles "$prefix"
@@ -54,6 +55,14 @@ ok() { printf 'ok    %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
 
 first_of() { echo "$1"; }
+
+run_init() {
+    if output=$(SERVICE_DATABASES="$SERVICE_DATABASES $ADDED" sh /docker/postgres/init.sh 2>&1); then
+        ok "$1"
+    else
+        fail "$1: $output"
+    fi
+}
 
 # A service has a database and a test twin; a test-only name has the twin alone.
 databases_of() {
@@ -117,24 +126,30 @@ check_roles() {
             *) fail "${1}_app with a wrong password failed for another reason: $output" ;;
         esac
     fi
+    for database in postgres template1; do
+        deny "${1}_app cannot connect to $database" as "${1}_app" "$database" 'SELECT 1'
+    done
 }
 
 check_database() {
     prefix=$1 database=$2
     owner=${prefix}_owner app=${prefix}_app system=${prefix}_system
+    intruder=${other}_app
+    [ "$prefix" = "$other" ] && intruder=${ADDED}_app
     echo "== $database"
 
     expect "$database exists and belongs to $owner" "$owner" \
         admin --command="SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '$database'"
-    expect "PUBLIC cannot connect to $database" f \
-        admin --command="SELECT has_database_privilege('public', '$database', 'CONNECT')"
-    for other in $(roles_of_another "$prefix"); do
-        deny "$other cannot connect to $database" as "$other" "$database" 'SELECT 1'
-    done
+    expect "only $app, $owner and $system may connect to $database" "$app $owner $system" \
+        admin --command="SELECT string_agg(rolname, ' ' ORDER BY rolname) FROM pg_roles
+            WHERE rolcanlogin AND NOT rolsuper AND has_database_privilege(oid, '$database', 'CONNECT')"
+    deny "$intruder cannot connect to $database" as "$intruder" "$database" 'SELECT 1'
 
     expect "$owner creates a table and owns it" "$owner" \
         as "$owner" "$database" "DROP TABLE IF EXISTS $TABLE; DROP SEQUENCE IF EXISTS ${TABLE}_seq;
+            DROP FUNCTION IF EXISTS ${TABLE}_fn();
             CREATE TABLE $TABLE (id integer PRIMARY KEY, note text); CREATE SEQUENCE ${TABLE}_seq;
+            CREATE FUNCTION ${TABLE}_fn() RETURNS integer LANGUAGE sql SECURITY DEFINER AS 'SELECT 1';
             SELECT tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = '$TABLE'"
 
     for role in "$app" "$system"; do
@@ -143,12 +158,15 @@ check_database() {
                 DELETE FROM $TABLE RETURNING note"
         expect "$role uses a sequence of $owner" t \
             as "$role" "$database" "SELECT nextval('${TABLE}_seq') > 0"
+        deny "$role cannot call a function of $owner without a grant" as "$role" "$database" "SELECT ${TABLE}_fn()"
         deny "$role cannot create a table" as "$role" "$database" "CREATE TABLE ${TABLE}_denied (id integer)"
         deny "$role cannot create a schema" as "$role" "$database" "CREATE SCHEMA ${TABLE}_denied"
         deny "$role cannot alter the table" as "$role" "$database" "ALTER TABLE $TABLE ADD COLUMN denied integer"
         deny "$role cannot truncate the table" as "$role" "$database" "TRUNCATE $TABLE"
         deny "$role cannot drop the table" as "$role" "$database" "DROP TABLE $TABLE"
     done
+    as "$owner" "$database" "GRANT EXECUTE ON FUNCTION ${TABLE}_fn() TO $app" >/dev/null
+    expect "$app calls the function once $owner grants it" 1 as "$app" "$database" "SELECT ${TABLE}_fn()"
 
     as "$owner" "$database" "ALTER TABLE $TABLE ENABLE ROW LEVEL SECURITY; ALTER TABLE $TABLE FORCE ROW LEVEL SECURITY;
         CREATE POLICY hide_rows ON $TABLE USING (false) WITH CHECK (true)" >/dev/null
@@ -159,17 +177,7 @@ check_database() {
     expect "$system bypasses the policy" 1 \
         as "$system" "$database" "SELECT count(*) FROM $TABLE"
 
-    as "$owner" "$database" "DROP TABLE $TABLE; DROP SEQUENCE ${TABLE}_seq" >/dev/null
-}
-
-# roles_of_another <prefix>: the roles of the first other name in the list.
-roles_of_another() {
-    for name in $SERVICE_DATABASES $TEST_DATABASES; do
-        if [ "$name" != "$1" ]; then
-            echo "${name}_owner ${name}_app ${name}_system"
-            return
-        fi
-    done
+    as "$owner" "$database" "DROP TABLE $TABLE; DROP SEQUENCE ${TABLE}_seq; DROP FUNCTION ${TABLE}_fn()" >/dev/null
 }
 
 main "$@"

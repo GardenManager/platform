@@ -54,6 +54,9 @@ doctor: .env ## Check Docker, name resolution, ports 80 and 443 and certificate 
 up: .env $(ROOT_CA) ## Start the stack; profiles="core events" overrides COMPOSE_PROFILES from .env
 	$(if $(filter-out $(KNOWN_PROFILES),$(profiles)),$(error Unknown profile "$(filter-out $(KNOWN_PROFILES),$(profiles))". Known profiles: $(KNOWN_PROFILES)))
 	$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --remove-orphans
+	@if $(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | grep -qx postgres-init; then \
+		$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --no-deps --force-recreate postgres-init; \
+	fi
 
 .PHONY: down
 down: .env ## Stop and remove the containers of every profile; volumes are kept

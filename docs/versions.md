@@ -182,7 +182,9 @@ Verified on 2026-12-10 by `GM-36` on linux/amd64 with Docker Engine 29.10.1 and 
 - Since PostgreSQL 18 the official image keeps its data in `/var/lib/postgresql/<major>/docker` and declares the volume at `/var/lib/postgresql`. A volume mounted at the old `/var/lib/postgresql/data` is not used.
 - During the first initialisation the image runs a temporary server that listens on the Unix socket only. A health check through the socket reports ready too early; `pg_isready --host=127.0.0.1` waits for the real server.
 - `docker compose up --wait` handles a one-shot container badly. One that is still running when the wait starts counts as ready, so `make up` would return before it finished and miss its failure; one that has already exited with 0 fails the wait with `container ... exited (0)`, unless another service depends on it with `service_completed_successfully`. Which of the two happens depends on timing. `postgres-init` therefore idles after `init.sh` and turns healthy through a marker file.
-- A running container whose configuration has not changed is left alone by `up`, so `init.sh` runs when `postgres-init` is created or restarted, not on every `make up`.
+- `up` leaves a running container with an unchanged configuration alone, and the content of a bind-mounted script is not part of that configuration. `make up` therefore recreates `postgres-init` after starting the stack; on a fresh stack `init.sh` runs twice.
+- The image sets `POSTGRES_PASSWORD` for the superuser only when it creates the data directory. With a changed password `postgres-init` cannot log in, and `make up` fails until `make reset`.
+- By default PostgreSQL grants `EXECUTE` on every new function to `PUBLIC`. Only the global form, `ALTER DEFAULT PRIVILEGES FOR ROLE ... REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`, removes that; the `IN SCHEMA` form can only add privileges.
 - The PHP 8.6 build of phpredis 6.4.0RC3 returns `true` for a `PING` without an argument.
 
 ## Host tooling

@@ -130,7 +130,7 @@ PostgreSQL 19 runs in the `core` profile with one database per service and three
 | `<service>_app` | The running service | Read and write rows; row-level security applies |
 | `<service>_system` | Explicit cross-tenant jobs | Read and write rows, bypassing row-level security |
 
-The services are `identity`, `audit` and `notification`. Each database has a test twin, such as `identity_test`, with the same roles, and `platform_test` serves the integration tests of the shared packages. `postgres-init` creates whatever is missing on every start, so a service added to its list in `compose.yaml` gets its databases on the next `make up`.
+The services are `identity`, `audit` and `notification`. Each database has a test twin, such as `identity_test`, with the same roles, and `platform_test` serves the integration tests of the shared packages. `make up` runs `postgres-init` every time, which creates whatever is missing, so a service added to its list in `compose.yaml` gets its databases on the next `make up`.
 
 `make psql db=identity` opens psql as `identity_app`; add `role=owner` or `role=system` for the other roles. From the host, PostgreSQL listens on `127.0.0.1:5432` (`POSTGRES_PORT` in `.env`), with the password `POSTGRES_PASSWORD` for every role. Valkey (sessions and caches) and Mailpit's SMTP port are reachable inside the Docker network only; https://mail.gm.localtest.me shows the mail.
 

@@ -82,50 +82,34 @@ function checkValkey(): string
     return sprintf('PING to %s answers (Valkey %s)', $url['host'], is_scalar($version) ? (string) $version : '?');
 }
 
-/**
- * @param resource $socket
- */
-function smtp($socket, ?string $line, int $expected): void
-{
-    if ($line !== null) {
-        fwrite($socket, $line . "\r\n");
-    }
-    // A reply continues while the fourth character is a hyphen.
-    do {
-        $reply = fgets($socket);
-        if ($reply === false) {
-            throw new RuntimeException(sprintf('no SMTP reply after %s', $line ?? 'connecting'));
-        }
-    } while (($reply[3] ?? ' ') === '-');
-    if ((int) substr($reply, 0, 3) !== $expected) {
-        throw new RuntimeException(sprintf('SMTP answered "%s" to %s', trim($reply), $line ?? 'connecting'));
-    }
-}
-
 function sendMail(string $subject): string
 {
     $url = url('MAILER_DSN');
-    $address = sprintf('tcp://%s:%d', $url['host'], $url['port'] ?? 25);
-    $socket = @stream_socket_client($address, $errorCode, $errorMessage, 5.0);
-    if ($socket === false) {
-        throw new RuntimeException(sprintf('cannot connect to %s: %s', $address, $errorMessage));
+    $address = sprintf('smtp://%s:%d', $url['host'], $url['port'] ?? 25);
+    $message = fopen('php://memory', 'r+');
+    if ($message === false) {
+        throw new RuntimeException('cannot open a memory stream');
     }
-    stream_set_timeout($socket, 5);
-    smtp($socket, null, 220);
-    smtp($socket, 'EHLO client-check', 250);
-    smtp($socket, 'MAIL FROM:<client-check@gm.localtest.me>', 250);
-    smtp($socket, 'RCPT TO:<developer@gm.localtest.me>', 250);
-    smtp($socket, 'DATA', 354);
-    smtp($socket, implode("\r\n", [
+    fwrite($message, implode("\r\n", [
         'From: client-check@gm.localtest.me',
         'To: developer@gm.localtest.me',
         'Subject: ' . $subject,
         '',
         'Sent by make test-infra.',
-        '.',
-    ]), 250);
-    smtp($socket, 'QUIT', 221);
-    fclose($socket);
+        '',
+    ]));
+    rewind($message);
+    $curl = curl_init($address);
+    curl_setopt_array($curl, [
+        CURLOPT_MAIL_FROM => '<client-check@gm.localtest.me>',
+        CURLOPT_MAIL_RCPT => ['<developer@gm.localtest.me>'],
+        CURLOPT_UPLOAD => true,
+        CURLOPT_INFILE => $message,
+        CURLOPT_TIMEOUT => 5,
+    ]);
+    if (curl_exec($curl) === false) {
+        throw new RuntimeException(sprintf('cannot send through %s: %s', $address, curl_error($curl)));
+    }
 
     return sprintf('SMTP to %s accepts a mail', $address);
 }
@@ -139,20 +123,23 @@ function findMail(string $subject): string
     $search = sprintf('%s/api/v1/search?query=%s', $base, rawurlencode(sprintf('subject:"%s"', $subject)));
     $context = stream_context_create(['http' => ['timeout' => 5]]);
     $found = [];
+    $error = '';
     for ($try = 0; $try < 25 && $found === []; ++$try) {
+        if ($try > 0) {
+            usleep(200_000);
+        }
         $body = @file_get_contents($search, false, $context);
         if ($body === false) {
-            throw new RuntimeException(sprintf('cannot request %s: %s', $search, error_get_last()['message'] ?? ''));
+            $error = sprintf('; the last request failed: %s', error_get_last()['message'] ?? '');
+            continue;
         }
+        $error = '';
         $answer = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
         $messages = is_array($answer) && is_array($answer['messages'] ?? null) ? $answer['messages'] : [];
         $found = array_filter($messages, static fn(mixed $message): bool => is_array($message) && ($message['Subject'] ?? null) === $subject);
-        if ($found === []) {
-            usleep(200_000);
-        }
     }
     if (count($found) !== 1) {
-        throw new RuntimeException(sprintf('%d mails with the subject "%s" in %s', count($found), $subject, $base));
+        throw new RuntimeException(sprintf('%d mails with the subject "%s" in %s%s', count($found), $subject, $base, $error));
     }
 
     return sprintf('the mail appears in the Mailpit API at %s', $base);

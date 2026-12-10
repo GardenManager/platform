@@ -99,7 +99,7 @@ services:
       retries: 30
       start_period: 10s
 
-  # Runs docker/postgres/init.sh at every start, then idles: `up --wait` cannot wait for a container that exits.
+  # Runs docker/postgres/init.sh at every start, then idles; healthy once the script has succeeded.
   postgres-init:
     image: postgres:19.0-trixie@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     profiles: [core]
