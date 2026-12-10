@@ -25,6 +25,7 @@ QA_PROJECTS = $(addprefix apps/,$(service)) $(addprefix packages/,$(package)) $(
 # PostgreSQL and Valkey for the integration tests, unless only the unit suite runs.
 QA_DATABASE = $(if $(filter unit,$(suite)),,$(COMPOSE) --progress quiet --profile core up --detach --wait postgres postgres-init valkey)
 SERVICE_CHECK := tests/template/check-new-service.sh
+BUILD = sh tools/build $(if $(target),--target=$(target)) $(if $(cache),--cache=$(cache))
 
 profiles ?=
 service ?=
@@ -37,6 +38,8 @@ role ?= app
 follow ?= 1
 tail ?= 100
 mkcert ?= auto
+target ?=
+cache ?=
 base ?= origin/main
 
 ##@ Environment
@@ -96,8 +99,10 @@ psql: .env ## Open psql as the superuser, or in db=<database> as role=app|owner|
 		--username=$(if $(db),$(patsubst %_test,%,$(db))_$(role),postgres) --dbname=$(or $(db),postgres)
 
 .PHONY: build
-build: .env ## Build the images of every service or of service=<name>
-	$(COMPOSE) $(ALL_PROFILES) build $(service)
+build: .env ## Build the images of every service or of service=<name>; target=prod builds the prod images of the apps
+	$(if $(filter-out prod,$(target)),$(error Unknown target "$(target)". Targets: prod))
+	$(if $(filter-out gha,$(cache)),$(error Unknown cache "$(cache)". Caches: gha))
+	@$(BUILD) $(service)
 
 ##@ Services
 
@@ -150,7 +155,7 @@ qa: .env ## Run lint, stan, deptrac and test; all of them run, and qa fails when
 
 .PHONY: test-images
 test-images: .env ## Build the FrankenPHP base images and check their extensions and setup
-	$(COMPOSE) $(ALL_PROFILES) build frankenphp-dev frankenphp-prod
+	@$(BUILD) frankenphp-dev frankenphp-prod
 	@status=0; for target in dev prod; do \
 		echo "$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-$$target -s $$target < $(FRANKENPHP_CHECK)"; \
 		$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-$$target -s $$target < $(FRANKENPHP_CHECK) || status=1; \

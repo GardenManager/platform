@@ -11,6 +11,7 @@ name=probe
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 cd "$root" || exit 1
 work="$root/var/test-new-service"
+prod_image="$(docker compose config | sed -n '1s/^name: //p')-$name-prod"
 api="https://api.$domain/$name"
 failures=0
 
@@ -36,7 +37,7 @@ cleanup() {
     # shellcheck disable=SC2086
     [ -n "$images" ] && docker image rm --force $images >/dev/null 2>&1
     docker rm --force "$name-prod-check" >/dev/null 2>&1
-    docker image rm --force "$name-prod-check" >/dev/null 2>&1
+    docker image rm --force "$prod_image" >/dev/null 2>&1
     # postgres-init follows the restored compose.yaml again, so that a later run recreates the roles.
     if drop_databases && admin --dbname=postgres -c "DROP ROLE IF EXISTS ${name}_owner, ${name}_app, ${name}_system" \
         && compose up --detach --wait postgres-init >/dev/null 2>&1; then
@@ -173,13 +174,9 @@ else
 fi
 
 step 'Prod image'
-base_dev=$(compose config --images frankenphp-dev)
-base_prod=$(compose config --images frankenphp-prod)
-if output=$(docker build --quiet --file "apps/$name/Dockerfile" --target prod \
-    --build-context "base-dev=docker-image://$base_dev" --build-context "base-prod=docker-image://$base_prod" \
-    --tag "$name-prod-check" . 2>&1); then
-    ok 'the prod target builds from the repository root, with the cache warmed up'
-    docker run --detach --name "$name-prod-check" --env APP_SECRET=check "$name-prod-check" >/dev/null
+if output=$(make build service="$name" target=prod 2>&1); then
+    ok "make build service=$name target=prod builds $prod_image from the repository root, with the cache warmed up"
+    docker run --detach --name "$name-prod-check" --env APP_SECRET=check "$prod_image" >/dev/null
     tries=0
     until docker exec "$name-prod-check" curl -fsS -o /dev/null http://localhost:8080/health/live 2>/dev/null; do
         tries=$((tries + 1))

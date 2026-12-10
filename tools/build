@@ -1,0 +1,69 @@
+#!/bin/sh
+# Builds images with bake from the definition Compose prints, so tags and build contexts stay Compose's own:
+# tools/build [--target=prod] [--cache=gha] [service ...]
+# Without services it builds every service. --target=prod builds the prod image of the services under apps/,
+# every one of them without services, as <project>-<name>-prod. --cache=gha reads and writes the GitHub Actions
+# cache with one scope per service; it needs the ACTIONS_* variables of a runner.
+
+set -u
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$root" || exit 1
+
+usage() {
+    echo 'usage: tools/build [--target=prod] [--cache=gha] [service ...]' >&2
+    exit 2
+}
+
+compose() { docker compose --progress quiet --profile '*' "$@"; }
+
+target=''
+cache=''
+services=''
+for argument in "$@"; do
+    case $argument in
+        --target=prod) target=prod ;;
+        --cache=gha) cache=gha ;;
+        -*) usage ;;
+        *) services="$services $argument" ;;
+    esac
+done
+
+set --
+if [ "$target" = prod ]; then
+    if [ -z "$services" ]; then
+        for file in apps/*/composer.json; do
+            [ -f "$file" ] && services="$services $(basename "$(dirname "$file")")"
+        done
+        if [ -z "$services" ]; then
+            echo 'No service under apps/ to build.'
+            exit 0
+        fi
+    fi
+    project=$(compose config | sed -n '1s/^name: //p')
+    for service in $services; do
+        if [ ! -f "apps/$service/composer.json" ]; then
+            echo "target=prod builds the services under apps/ only: $service" >&2
+            exit 2
+        fi
+        set -- "$@" --set "$service.target=prod" --set "$service.tags=$project-$service-prod"
+    done
+fi
+
+# shellcheck disable=SC2086
+definition=$(compose build --print $services) || exit 1
+
+if [ "$cache" = gha ]; then
+    scopes=$services
+    if [ -z "$scopes" ]; then
+        scopes=$(printf '%s\n' "$definition" | sed -n '/"targets": \[/,/\]/s/^ *"\([a-z0-9_-]*\)",\{0,1\}$/\1/p')
+    fi
+    for service in $scopes; do
+        scope=$service${target:+-$target}
+        set -- "$@" --set "*.cache-from+=type=gha,scope=$scope" \
+            --set "$service.cache-to=type=gha,mode=max,scope=$scope,ignore-error=true"
+    done
+fi
+
+# shellcheck disable=SC2086
+printf '%s\n' "$definition" | docker buildx bake --file - "$@" $services
