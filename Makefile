@@ -14,8 +14,16 @@ ROOT_CA := docker/certs/rootCA.pem
 FRANKENPHP_CHECK := docker/frankenphp/check-image.sh
 EDGE_COMPOSE := $(COMPOSE) --file compose.yaml --file docker/traefik/compose.check.yaml --profile core
 
+QA_RUN = $(COMPOSE) --progress quiet $(ALL_PROFILES) run --rm --no-deps --build --quiet-build \
+	--user "$$(id -u):$$(id -g)" --volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
+	$(if $(suite),--env QA_SUITE=$(suite)) qa
+QA_PROJECTS = $(addprefix apps/,$(service)) $(addprefix packages/,$(package)) $(if $(path),"$(path)")
+
 profiles ?=
 service ?=
+package ?=
+path ?=
+suite ?=
 follow ?= 1
 tail ?= 100
 mkcert ?= auto
@@ -69,6 +77,32 @@ sh: .env ## Open a shell in a running container: make sh service=<name>
 build: .env ## Build the images of every service or of service=<name>
 	$(COMPOSE) $(ALL_PROFILES) build $(service)
 
+##@ Quality
+
+.PHONY: lint
+lint: .env ## Check PHP with PHP-CS-Fixer and Rector and shell scripts with ShellCheck; service=, package= or path= limit it
+	@$(QA_RUN) tools/qa lint $(QA_PROJECTS)
+
+.PHONY: fix
+fix: .env ## Apply the Rector and PHP-CS-Fixer changes; service=, package= or path= limit it to one project
+	@$(QA_RUN) tools/qa fix $(QA_PROJECTS)
+
+.PHONY: stan
+stan: .env ## Run PHPStan with the architecture tests; service=, package= or path= limit it to one project
+	@$(QA_RUN) tools/qa stan $(QA_PROJECTS)
+
+.PHONY: deptrac
+deptrac: .env ## Check the layer rules with Deptrac; service=, package= or path= limit it to one project
+	@$(QA_RUN) tools/qa deptrac $(QA_PROJECTS)
+
+.PHONY: test
+test: .env ## Run PHPUnit; suite=unit|integration picks one suite, service=, package= or path= one project
+	@$(QA_RUN) tools/qa test $(QA_PROJECTS)
+
+.PHONY: qa
+qa: .env ## Run lint, stan, deptrac and test; all of them run, and qa fails when one of them fails
+	@$(QA_RUN) tools/qa qa $(QA_PROJECTS)
+
 ##@ Tests
 
 .PHONY: test-images
@@ -91,6 +125,10 @@ test-edge: .env $(ROOT_CA) ## Check name resolution and certificate trust throug
 	sh docker/check-doctor.sh $(DEV_HOSTS) || status=1; \
 	$(EDGE_COMPOSE) rm --stop --force edge-check; \
 	exit $$status
+
+.PHONY: test-qa
+test-qa: .env ## Check the QA toolchain against the passing and failing fixtures in tests/qa
+	@$(QA_RUN) sh tests/qa/check-qa.sh
 
 $(ROOT_CA):
 	@sh docker/mkcert/certs.sh $(DEV_DOMAIN) $(mkcert)

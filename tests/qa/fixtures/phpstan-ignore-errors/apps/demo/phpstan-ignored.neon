@@ -1,0 +1,5 @@
+parameters:
+    ignoreErrors:
+        -
+            identifier: method.notFound
+            path: src/Garden/Domain/Entity/Plant.php

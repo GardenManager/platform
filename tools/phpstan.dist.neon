@@ -1,0 +1,14 @@
+includes:
+    - ../phpstan.base.neon
+
+parameters:
+    paths:
+        - ../.php-cs-fixer.dist.php
+        - ../rector.base.php
+        - ../deptrac.base.php
+        - rector.php
+    bootstrapFiles:
+        - php-cs-fixer/vendor/autoload.php
+        - deptrac/vendor/autoload.php
+    scanDirectories:
+        - rector/vendor/rector/rector/src

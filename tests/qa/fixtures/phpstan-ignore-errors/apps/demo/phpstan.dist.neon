@@ -1,0 +1,9 @@
+includes:
+    - ../../../../../../phpstan.base.neon
+    - phpstan-ignored.neon
+
+parameters:
+    paths:
+        - src
+    bootstrapFiles:
+        - vendor/autoload.php

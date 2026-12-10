@@ -23,6 +23,15 @@ services:
     profiles: [core]
     scale: 0
 
+  # Runs the quality tools for the Makefile; never started by `make up`.
+  qa:
+    build:
+      context: docker/qa
+      additional_contexts:
+        base: service:frankenphp-dev
+    profiles: [core]
+    scale: 0
+
   traefik:
     image: traefik:v3.8.1@sha256:e7db1d52872c35deece0a5094549bd49ff8f63f940b88b92b9fc6a48a80c729a
     profiles: [core]

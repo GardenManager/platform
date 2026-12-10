@@ -1,0 +1,25 @@
+{
+    "name": "fixture/platform-sample",
+    "description": "Fixture of the QA toolchain",
+    "license": "proprietary",
+    "type": "project",
+    "require": {
+        "php": ">=8.6"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^13.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "Fixture\\Platform\\Sample\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Fixture\\Platform\\Sample\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

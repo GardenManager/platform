@@ -37,12 +37,14 @@ fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
 
 missing_words() {
     for word in $1; do
+        # shellcheck disable=SC2086
         printf '%s\n' $2 | grep -qixF "$word" || printf '%s ' "$word"
     done
 }
 
 report_versions() {
     frankenphp version
+    # shellcheck disable=SC2086
     php -r '
         printf("PHP %s %s, extensions:\n", PHP_VERSION, PHP_ZTS ? "ZTS" : "NTS");
         foreach (array_slice($argv, 1) as $name) {

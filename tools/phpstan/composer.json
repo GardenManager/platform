@@ -1,0 +1,17 @@
+{
+    "description": "PHPStan with its extensions, run by tools/qa",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.6",
+        "phpat/phpat": "^0.12.5",
+        "phpstan/phpstan": "^2.4.0",
+        "phpstan/phpstan-deprecation-rules": "^2.0.7",
+        "phpstan/phpstan-doctrine": "^2.1.8",
+        "phpstan/phpstan-phpunit": "^2.1.10",
+        "phpstan/phpstan-strict-rules": "^2.1.3",
+        "phpstan/phpstan-symfony": "^2.1.3"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

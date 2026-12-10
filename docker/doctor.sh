@@ -95,11 +95,14 @@ check_dns() {
             return
         fi
         addresses=$(printf '%s' "$addresses" | tr '\n' ' ')
+        # shellcheck disable=SC2086
         other=$(printf '%s\n' $addresses | grep -vE '^(127\.|::1$)' | tr '\n' ' ')
+        # shellcheck disable=SC2086
+        loopback=$(printf '%s\n' $addresses | grep '^127\.')
         if [ -z "$addresses" ]; then
             fail "$fqdn does not resolve"
             dns_ok=0
-        elif ! printf '%s\n' $addresses | grep -q '^127\.'; then
+        elif [ -z "$loopback" ]; then
             fail "$fqdn resolves to $addresses, not to 127.0.0.1"
             dns_ok=0
         elif [ -n "$other" ]; then
