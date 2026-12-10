@@ -6,7 +6,7 @@ The platform is a set of Symfony microservices in this repository. Every module 
 
 ## Status
 
-Early platform work. The repository contains the conventions, the verified version matrix, the directory layout, the Makefile-driven Compose stack, the shared packages `packages/platform-cqrs` (command and query buses with fail-closed permission declarations) and `packages/platform-api` (problem details, health endpoints and the core exception type), the service template behind `make new-service`, and the CI workflow on GitHub Actions; there are no services yet. The epic *Platform Base & Developer Experience* (`GM-1`) is in progress.
+Early platform work. The repository contains the conventions, the verified version matrix, the directory layout, the Makefile-driven Compose stack, the shared packages `packages/platform-cqrs` (command and query buses with fail-closed permission declarations) and `packages/platform-api` (problem details, health endpoints and the core exception type), the service template behind `make new-service`, the CI workflow on GitHub Actions, and the review loop with its naming check; there are no services yet. The epic *Platform Base & Developer Experience* (`GM-1`) is done; the services come with the epics that build them.
 
 ## Where things are
 
@@ -46,7 +46,7 @@ make ps      # shows the running containers
 make down    # stops them again
 ```
 
-The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey and Mailpit; https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard and https://mail.gm.localtest.me/ the mail sent in development. The first `make up` also builds the FrankenPHP base images, which takes about two minutes and needs network access. A placeholder container stands in for the other profiles (`make up profiles=events`). The application services arrive with the following stories of `GM-1`.
+The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey and Mailpit; https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard and https://mail.gm.localtest.me/ the mail sent in development. The first `make up` also builds the FrankenPHP base images, which takes about two minutes and needs network access. A placeholder container stands in for the other profiles (`make up profiles=events`). The application services arrive with the epics that build them.
 
 ### Makefile targets
 
