@@ -1,0 +1,11 @@
+{
+    "name": "fixture/platform-api",
+    "description": "Fixture of the QA toolchain: the namespace of the core exception type",
+    "license": "proprietary",
+    "type": "library",
+    "autoload": {
+        "psr-4": {
+            "GardenManager\\Platform\\Api\\": "src/"
+        }
+    }
+}

@@ -101,7 +101,8 @@ check_deptrac() {
         'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on Symfony\Component\HttpFoundation\Request' \
         'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on Doctrine\DBAL\Connection' \
         'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on PDO' \
-        'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on RedisSentinel'
+        'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on RedisSentinel' \
+        'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on GardenManager\Platform\Api\Http\Problem'
     expect_fail deptrac "$fixtures/deptrac-stray-module-dir/apps/demo" \
         'A module holds only Domain, Application, Infrastructure' \
         'src/Garden/Presentation' \
