@@ -135,11 +135,11 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
   - A change under `packages/<name>/` selects the package and every project whose `composer.json` names it, directly or through other packages, and `test-new-service`.
   - `contracts/` selects every app.
   - `compose.yaml`, `.env.dist`, the `Makefile`, `docker/frankenphp/`, `docker/qa/`, the base configurations, `tools/qa` and the QA tool projects select every project. `tools/affected` and `tools/check-conventions` select the tooling project, `tools/new-service` the tooling project and `test-new-service`, and `tools/build` the tooling project, every app, `test-images` and `test-new-service`.
-  - `deploy/`, `tests/ci/` and `docker/authentik/` select no project; only the cross-cutting job runs.
-  - CI does not run `make test-authentik`, but `make up` starts Authentik in every job that calls it, so `test-new-service` pulls the Authentik image from ghcr.io and waits for `authentik-init`.
+  - `deploy/` and `tests/ci/` select no project; only the cross-cutting job runs.
+  - CI does not run `make test-authentik`, but `make up` starts Authentik in every job that calls it, so `test-new-service` pulls the Authentik image from ghcr.io and waits for `authentik-init`. `docker/authentik/` selects `test-new-service` for that reason.
   - Documentation alone (`*.md`, `docs/`, `LICENSE`, `.gitignore`, `.editorconfig`) selects nothing, so it builds no image.
   - `.github/` and any path no rule names select every project and every check.
-  - The check targets follow the paths listed in `tools/affected`: `test-images` the base images, `test-edge` Traefik, mkcert and the doctor scripts, `test-new-service` the template and what it is built from, `test-qa` the QA toolchain, `test-infra` `docker/postgres`.
+  - The check targets follow the paths listed in `tools/affected`: `test-images` the base images, `test-edge` Traefik, mkcert and the doctor scripts, `test-new-service` the template, what it is built from and `docker/authentik`, `test-qa` the QA toolchain, `test-infra` `docker/postgres`.
 - `test-ci` runs on every change, because `plan` runs the `tools/affected` of the change itself.
 - The `conventions` job runs on every pull request: `make conventions` on the commits of the pull request, the second parent of its merge commit, and on its branch name, which `tools/check-conventions` reads from `GITHUB_HEAD_REF`. A branch passed as `branch=` goes through make, which expands a `$` in it.
 - One `qa <project>` job per selected project runs `make qa path=<project>`; for an app it then builds the prod image with `make build service=<name> target=prod cache=gha`, even when `qa` failed.

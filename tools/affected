@@ -93,7 +93,7 @@ classify() {
         tests/ci/* | deploy/*) ;;
         docker/traefik/* | docker/mkcert/* | docker/doctor.sh | docker/check-doctor.sh) turn_on test-edge ;;
         docker/postgres/*) turn_on test-infra test-new-service ;;
-        docker/authentik/*) ;;
+        docker/authentik/*) turn_on test-new-service ;;
         docker/qa/*)
             select_every_project
             turn_on test-qa
