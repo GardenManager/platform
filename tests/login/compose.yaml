@@ -1,0 +1,24 @@
+# A browser of web on the dev base image, run by `make test-login` only.
+services:
+  login-check:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [core]
+    user: "10000:10000"
+    environment:
+      APP_URL: https://app.gm.localtest.me
+      AUTHENTIK_URL: https://auth.gm.localtest.me
+      VALKEY_HOST: valkey
+      DEV_USER_PASSWORD: ${DEV_USER_PASSWORD}
+      CELL_NAMESPACE: ${CELL_NAMESPACE}
+      WEB_TOKEN_KEY: ${WEB_TOKEN_KEY}
+    volumes:
+      - ./tests/login:/tests/login:ro
+      - ./docker/authentik:/docker/authentik:ro
+      - type: bind
+        source: ./docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false

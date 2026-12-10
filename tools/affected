@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -76,6 +76,7 @@ classify() {
             app=${1#apps/}
             app=apps/${app%%/*}
             if [ -f "$app/composer.json" ]; then select_project "$app"; fi
+            if [ "$app" = apps/web ]; then turn_on test-login; fi
             ;;
         packages/*/*)
             package=${1#packages/}
@@ -90,21 +91,22 @@ classify() {
         contracts/*) select_every_app ;;
         templates/* | tests/template/*) turn_on test-new-service ;;
         tests/qa/*) turn_on test-qa ;;
+        tests/login/*) turn_on test-login ;;
         tests/ci/* | deploy/*) ;;
         docker/traefik/* | docker/mkcert/* | docker/doctor.sh | docker/check-doctor.sh) turn_on test-edge ;;
         docker/postgres/*) turn_on test-infra test-new-service ;;
-        docker/authentik/*) turn_on test-new-service ;;
+        docker/authentik/*) turn_on test-new-service test-login ;;
         docker/qa/*)
             select_every_project
             turn_on test-qa
             ;;
         docker/frankenphp/*)
             select_every_project
-            turn_on test-images test-edge test-new-service test-qa test-infra
+            turn_on test-images test-edge test-new-service test-qa test-infra test-login
             ;;
         compose.yaml | .env.dist)
             select_every_project
-            turn_on test-images test-edge test-new-service test-qa test-infra
+            turn_on test-images test-edge test-new-service test-qa test-infra test-login
             ;;
         phpstan.base.neon | rector.base.php | deptrac.base.php | .php-cs-fixer.dist.php | .shellcheckrc)
             select_every_project
@@ -122,7 +124,7 @@ classify() {
         tools/build)
             select_project tools
             select_every_app
-            turn_on test-images test-new-service
+            turn_on test-images test-new-service test-login
             ;;
         tools/*)
             select_every_project
@@ -155,6 +157,29 @@ select_dependents() {
         done
         names=$found
     done
+}
+
+# Whether a project requires a changed package, directly or through other packages.
+requires_changed_package() {
+    [ -f "$1/composer.json" ] || return 1
+    pending=$(package_dependencies "$1")
+    seen=''
+    while [ -n "$pending" ]; do
+        next=''
+        for name in $pending; do
+            case " $seen " in *" $name "*) continue ;; esac
+            seen="$seen $name"
+            for package in $changed_packages; do
+                [ "$(package_name "$package")" = "$name" ] && return 0
+            done
+            for file in packages/*/composer.json; do
+                [ -f "$file" ] && [ "$(package_name "${file%/composer.json}")" = "$name" ] \
+                    && next="$next $(package_dependencies "${file%/composer.json}")"
+            done
+        done
+        pending=$next
+    done
+    return 1
 }
 
 print_projects() {
@@ -204,6 +229,7 @@ main() {
 $paths
 EOF
             select_dependents
+            if [ -n "$changed_packages" ] && requires_changed_package apps/web; then turn_on test-login; fi
             ;;
     esac
     print_projects
