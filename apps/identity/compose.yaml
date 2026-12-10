@@ -65,6 +65,13 @@ services:
     scale: 0
     entrypoint: ["dev-entrypoint", "php", "bin/console"]
     command: ["list"]
+    depends_on: !override
+      postgres-init:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
     environment:
       DATABASE_URL: postgresql://identity_owner:${POSTGRES_PASSWORD}@postgres:5432/identity?serverVersion=19.0&charset=utf8
     labels:
