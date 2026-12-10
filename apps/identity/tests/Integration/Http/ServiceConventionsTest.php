@@ -26,7 +26,7 @@ final class ServiceConventionsTest extends WebTestCase
         ));
     }
 
-    public function testLivenessAndReadinessAnswerOutsideTheVersionPrefix(): void
+    public function testLivenessAndReadinessAnswerOutsideTheVersionPrefixWithoutAToken(): void
     {
         $client = self::createClient();
 

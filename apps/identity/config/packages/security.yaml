@@ -1,0 +1,21 @@
+# Every request but the health endpoints needs an access token of the cell's OIDC provider, which platform-security
+# checks with the settings of ADR-020; a request without one, or with a refused one, gets a 401 problem.
+security:
+    providers:
+        api:
+            id: GardenManager\Platform\Security\AccessToken\ApiUserProvider
+
+    firewalls:
+        health:
+            pattern: ^/health/
+            security: false
+        api:
+            stateless: true
+            provider: api
+            entry_point: GardenManager\Platform\Security\Http\BearerChallenge
+            access_token:
+                token_handler: GardenManager\Platform\Security\AccessToken\ConfiguredAccessTokenHandler
+                failure_handler: GardenManager\Platform\Security\Http\BearerChallenge
+
+    access_control:
+        - { path: ^/, roles: IS_AUTHENTICATED }

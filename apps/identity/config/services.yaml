@@ -21,8 +21,14 @@ services:
     GardenManager\Platform\Api\Health\Check\DatabaseCheck: ~
     GardenManager\Platform\Api\Health\Check\RedisCheck: ~
 
-# Until the OpenFGA checker and the API authenticator exist, prod denies every permission and authenticates no request.
+    # The user that the access token of the request authenticates, in every environment.
+    GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal: '@GardenManager\Platform\Cqrs\Authorization\AuthenticatedPrincipal'
+
+when@test:
+    services:
+        GardenManager\Platform\Security\Testing\StubOidcProvider: ~
+
+# Until the OpenFGA checker exists, prod denies every permission that a message requires.
 when@prod:
     services:
         GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\DenyingPermissionChecker'
-        GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal: '@GardenManager\Platform\Cqrs\Authorization\NoAuthentication'
