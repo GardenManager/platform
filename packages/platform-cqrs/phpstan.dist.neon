@@ -1,0 +1,13 @@
+includes:
+    - ../../phpstan.base.neon
+    - extension.neon
+
+parameters:
+    paths:
+        - src
+        - tests
+    excludePaths:
+        - tests/Fixture/PHPStan
+        - tests/Fixture/Invalid
+    bootstrapFiles:
+        - vendor/autoload.php

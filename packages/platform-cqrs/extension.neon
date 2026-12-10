@@ -1,0 +1,5 @@
+# Architecture rules for the commands, queries and handlers of a project that uses platform-cqrs.
+rules:
+    - GardenManager\Platform\Cqrs\PHPStan\PermissionDeclarationRule
+    - GardenManager\Platform\Cqrs\PHPStan\MessageClassRule
+    - GardenManager\Platform\Cqrs\PHPStan\MessageHandlerRule

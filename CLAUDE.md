@@ -62,8 +62,8 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 | `make fix` | Apply the Rector and then the PHP-CS-Fixer changes |
 | `make stan` | PHPStan at the maximum level, with the PHPat architecture tests |
 | `make deptrac` | The layer rules |
-| `make test` | PHPUnit; `suite=unit` or `suite=integration` runs one suite |
-| `make qa` | `lint`, `stan`, `deptrac` and `test` in sequence. Every step runs; `qa` fails when one of them fails. The gate of the definition of done |
+| `make test` | PHPUnit; `suite=unit` or `suite=integration` runs one suite. Starts PostgreSQL and `postgres-init` first, unless only the unit suite runs |
+| `make qa` | `lint`, `stan`, `deptrac` and `test` in sequence, PostgreSQL started first. Every step runs; `qa` fails when one of them fails. The gate of the definition of done |
 | `make test-qa` | Check the QA toolchain against the passing and failing fixtures in `tests/qa/fixtures`. Meant to be called by CI |
 
 - Compose profiles are `core`, `events`, `authz`, `temporal` and `obs`; `compose.yaml` documents what belongs in each. Every service belongs to exactly one profile.
@@ -91,7 +91,9 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 - ShellCheck comes from the Debian package in the `qa` image. `.shellcheckrc` at the root holds its repository-wide settings; a single exception is a `# shellcheck disable=SCxxxx` directive on the line before.
 - A project is a directory under `apps/` or `packages/` with a `composer.json`. It has `phpstan.dist.neon`, `rector.php`, `deptrac.php` and `phpunit.dist.xml`; the first three extend `phpstan.base.neon`, `rector.base.php` and `deptrac.base.php` at the root. PHP-CS-Fixer has one configuration for everything, `.php-cs-fixer.dist.php`. PHPUnit configurations cannot extend each other: start from `tests/qa/fixtures/valid/apps/demo/phpunit.dist.xml`.
 - No PHPStan baseline or `ignoreErrors`, in any included file, no level below `max`, and no Deptrac `skip_violations`: `make stan` fails when the resolved PHPStan configuration ignores errors or lowers the level. Where an exception is unavoidable, use an inline `@phpstan-ignore <identifier>`.
-- Tests: `tests/Unit` and `tests/Integration` mirror `src/` and are the PHPUnit suites `unit` and `integration`. `tests/Architecture` holds PHPat test classes, registered in the project's `phpstan.dist.neon` with the tag `phpat.test`; `make stan` runs them.
+- Tests: `tests/Unit` and `tests/Integration` mirror `src/` and are the PHPUnit suites `unit` and `integration`. `tests/Architecture` holds PHPat test classes, registered in the project's `phpstan.dist.neon` with the tag `phpat.test`; `make stan` runs them. Shared test doubles and fixtures live in `tests/Fixture`.
+- Integration tests of a package use `platform_test`: the `qa` container gets `PLATFORM_TEST_DATABASE_URL` (`platform_app`) for the code under test and `PLATFORM_TEST_OWNER_DATABASE_URL` (`platform_owner`) to create the tables.
+- A package that ships PHPStan rules keeps them in `src/PHPStan` and lists them in an `extension.neon` at its root, which the projects using it include from their `phpstan.dist.neon`. Its rule tests extend PHPStan's `RuleTestCase`, which `tests/bootstrap.php` loads from `tools/phpstan`; `tools/qa` installs that tool before PHPUnit. Rule fixtures are one class per file under `tests/Fixture/PHPStan`, excluded from the package's own analysis.
 - Layer rules, enforced by `deptrac.base.php`. In an app every directory in `src/` is a module, and a module holds only `Domain`, `Application` and `Infrastructure`:
   - `Domain` depends only on its own module's `Domain`, on PHP and on an allowlist: `Symfony\Component\Uid`, `Doctrine\Common\Collections`, the `Doctrine\ORM\Mapping` namespace for the mapping attributes, and `Doctrine\DBAL\Types\Types`.
   - `Application/{Command,Query,View,Dto}` without the handlers is a module's API. Another module uses only that API, and only from its `Application` layer, its API included, and its `Infrastructure`.
@@ -106,13 +108,18 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 ## Code conventions
 
 - Module shape inside every service: `Application/{Command,Query,View,Dto}`, `Domain`, `Infrastructure`.
-- CQRS: `command.bus` (permission, then validation, then transaction) and `query.bus`. API Platform providers and processors only translate HTTP to messages.
-- Fail-closed permissions: every command and query declares `#[RequiresPermission(...)]` or `#[NoPermissionRequired(reason: '...')]`. Nothing else is accepted.
+- CQRS: `packages/platform-cqrs` (`PlatformCqrsBundle`) configures `command.bus` (message kind, permission, validation, transaction) and `query.bus` (message kind, permission). Code dispatches through the `CommandBus` and `QueryBus` services, which take only a `Command` or a `Query`; both buses throw the exception of a single failing handler unwrapped. A `Query` names its result type with `@implements Query<Result>`, which `QueryBus::ask()` returns.
+- A handler of a `Command` or `Query` sets `bus:` in `#[AsMessageHandler]`: one without it lands on every bus, and the bundle refuses a command or query handler on another bus. An application that sets its own middleware list for `command.bus` or `query.bus` keeps the bundle's middleware in it, in order and without anything between them, or the container does not build.
+- A command or query that arrives from a transport is handled only when the transport verified it (`sign: true`), because the principal travels inside the message. API Platform providers and processors only translate HTTP to messages.
+- Messages implement `Command` or `Query` from `platform-cqrs`, which require a `public Principal $principal`: `Principal::user()` with the principal id or `Principal::service()` with the service name.
+- Fail-closed permissions: every command and query declares exactly one of `#[RequiresPermission('can_manage_members')]` or `#[NoPermissionRequired(reason: '...')]` with a constant, non-blank reason. Nothing else is accepted, at runtime or by the PHPStan rules in `packages/platform-cqrs/extension.neon`. `RequiresPermission` checks the tenant in the message's `tenantId` by default; `object: 'organization'` checks the one in `organizationId`, and so on: the `<object>Id` property is a public uid.
+- Permission checks go to the `PermissionChecker` service. In `dev` and `test` it defaults to `StubPermissionChecker`, which allows everything and logs a warning per check, and `test` also has `InMemoryPermissionChecker`, which allows only what was granted. Any other environment has no default: the application aliases `PermissionChecker` to its checker, and the container refuses to build with either of the two. Another checker takes only an alias of `PermissionChecker`. The bundle's exceptions are unrecoverable, so a worker does not retry a denied message.
+- Changing the declaration format, the checker interface or the middleware order is an architecture decision: raise it with the owner first.
 - Tenant boundary: repository lookups on tenant data take the tenant as the first parameter. A method that spans tenants carries an explicit attribute with a reason.
 - Every route is declared tenant-scoped or tenant-less, and carries an audit classification.
 - Classes are `final`; messages are `final readonly` and carry the tenant and the acting principal.
 - Identifiers are ULIDs generated in the domain. Principal ids are the one exception.
-- Tests mirror `src/` under `tests/Unit` and `tests/Integration`. Cross-cutting rules live in the PHPat architecture tests in `tests/Architecture`.
+- Tests mirror `src/` under `tests/Unit` and `tests/Integration`. Cross-cutting rules live in the PHPat architecture tests in `tests/Architecture` and in the PHPStan rules that shared packages ship.
 - Shared packages never contain domain types; Deptrac enforces it.
 - Tenant-defined fields use the shared custom-attribute (EAV) mechanism, not a per-module solution.
 - Row-level security, OpenFGA and Kafka are not mocked in integration tests.

@@ -19,6 +19,8 @@ QA_RUN = $(COMPOSE) --progress quiet $(ALL_PROFILES) run --rm --no-deps --build 
 	--user "$$(id -u):$$(id -g)" --volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
 	$(if $(suite),--env QA_SUITE=$(suite)) qa
 QA_PROJECTS = $(addprefix apps/,$(service)) $(addprefix packages/,$(package)) $(if $(path),"$(path)")
+# PostgreSQL for the integration tests, unless only the unit suite runs.
+QA_DATABASE = $(if $(filter unit,$(suite)),,$(COMPOSE) --progress quiet --profile core up --detach --wait postgres postgres-init)
 
 profiles ?=
 service ?=
@@ -109,11 +111,13 @@ deptrac: .env ## Check the layer rules with Deptrac; service=, package= or path=
 	@$(QA_RUN) tools/qa deptrac $(QA_PROJECTS)
 
 .PHONY: test
-test: .env ## Run PHPUnit; suite=unit|integration picks one suite, service=, package= or path= one project
+test: .env ## Run PHPUnit, starting PostgreSQL first; suite=unit|integration picks one suite, service=, package= or path= one project
+	@$(QA_DATABASE)
 	@$(QA_RUN) tools/qa test $(QA_PROJECTS)
 
 .PHONY: qa
 qa: .env ## Run lint, stan, deptrac and test; all of them run, and qa fails when one of them fails
+	@$(QA_DATABASE)
 	@$(QA_RUN) tools/qa qa $(QA_PROJECTS)
 
 ##@ Tests

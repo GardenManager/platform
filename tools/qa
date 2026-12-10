@@ -206,7 +206,11 @@ step_test() {
     for project in "$@"; do
         is_tools "$project" && continue
         say "PHPUnit: ${project#"$root"/}${QA_SUITE:+ ($QA_SUITE)}"
-        composer_install "$project" || { status=1; continue; }
+        # Rule tests of PHPStan extensions load PHPStan from tools/phpstan.
+        if ! install_tool phpstan || ! composer_install "$project"; then
+            status=1
+            continue
+        fi
         # With one suite picked, a project without tests in it passes.
         (cd "$project" && php vendor/bin/phpunit --configuration=phpunit.dist.xml \
             ${QA_SUITE:+--testsuite="$QA_SUITE" --do-not-fail-on-empty-test-suite}) || status=1
