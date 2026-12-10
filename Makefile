@@ -17,6 +17,7 @@ ROOT_CA := docker/certs/rootCA.pem
 FRANKENPHP_CHECK := docker/frankenphp/check-image.sh
 EDGE_COMPOSE := $(COMPOSE) --file compose.yaml --file docker/traefik/compose.check.yaml --profile core
 INFRA_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/frankenphp/compose.check.yaml --profile core
+AUTHENTIK_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/authentik/compose.check.yaml --profile core
 
 QA_RUN = $(COMPOSE) --progress quiet $(ALL_PROFILES) run --rm --no-deps --build --quiet-build \
 	--user "$$(id -u):$$(id -g)" --volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
@@ -186,6 +187,17 @@ test-infra: .env $(ROOT_CA) ## Check the databases and roles, and PostgreSQL, Va
 	if $(COMPOSE) --profile core up --detach --wait traefik postgres postgres-init valkey mailpit; then \
 		$(INFRA_COMPOSE) run --rm --no-deps -T postgres-init sh /docker/postgres/check-roles.sh || status=1; \
 		$(INFRA_COMPOSE) run --rm --no-deps --build --quiet-build -T client-check php < docker/frankenphp/check-clients.php || status=1; \
+	else \
+		status=1; \
+	fi; \
+	exit $$status
+
+.PHONY: test-authentik
+test-authentik: .env $(ROOT_CA) ## Start authentik, then check its discovery document, blueprints, worker and test users from a service container and from the host
+	@status=0; \
+	if $(COMPOSE) --profile core up --detach --wait traefik authentik-server authentik-worker; then \
+		$(AUTHENTIK_COMPOSE) run --rm --no-deps --build --quiet-build -T authentik-check php < docker/authentik/check-authentik.php || status=1; \
+		sh docker/authentik/check-host.sh $(DEV_DOMAIN) $(ROOT_CA) || status=1; \
 	else \
 		status=1; \
 	fi; \

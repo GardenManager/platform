@@ -154,6 +154,9 @@ check_checks() {
     expect 'a deployment file runs no project' \
         'deploy/charts/cell/values.yaml' \
         '' 'cross-cutting'
+    expect 'an authentik blueprint runs no project' \
+        'docker/authentik/blueprints/web.yaml' \
+        '' 'cross-cutting'
 }
 
 check_documentation() {
