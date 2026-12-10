@@ -1,0 +1,11 @@
+{
+    "description": "Deptrac, run by tools/qa",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.6",
+        "deptrac/deptrac": "^4.7.3"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

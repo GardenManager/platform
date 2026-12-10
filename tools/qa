@@ -1,0 +1,192 @@
+#!/bin/sh
+# Runs the quality tools in the qa container: tools/qa <step> [project ...]
+# A project is apps/<name>, packages/<name>, tools, or any directory shaped like them.
+# Without projects a step runs on every app and package that has a composer.json, and on tools.
+
+set -u
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+export HOME="$root/var/qa/home"
+export COMPOSER_HOME="$root/var/qa/composer"
+mkdir -p "$HOME" "$COMPOSER_HOME"
+
+usage() {
+    echo 'usage: tools/qa lint|fix|stan|deptrac|test|qa [project ...]' >&2
+    exit 2
+}
+
+say() { printf '\n== %s\n' "$*"; }
+
+# Installs the dependencies of a Composer project when vendor/ is missing or older than composer.lock.
+composer_install() {
+    installed="$1/vendor/composer/installed.json"
+    if [ ! -f "$installed" ] || [ "$1/composer.lock" -nt "$installed" ]; then
+        if ! output=$(composer install --working-dir="$1" --no-interaction --no-progress 2>&1); then
+            printf '%s\ncomposer install failed in %s\n' "$output" "$1" >&2
+            return 1
+        fi
+    fi
+}
+
+install_tool() { composer_install "$root/tools/$1"; }
+
+is_tools() { [ "$1" = "$root/tools" ]; }
+
+# One path per line, read by .php-cs-fixer.dist.php.
+lint_paths() {
+    for project in "$@"; do
+        if is_tools "$project"; then
+            printf '%s\n' "$root/tools" "$root/.php-cs-fixer.dist.php" "$root/rector.base.php" "$root/deptrac.base.php"
+        else
+            printf '%s\n' "$project"
+        fi
+    done
+}
+
+php_cs_fixer() {
+    command=$1
+    shift
+    install_tool php-cs-fixer || return 1
+    if [ "$explicit" = 1 ]; then
+        QA_LINT_PATHS=$(lint_paths "$@")
+        export QA_LINT_PATHS
+    fi
+    # PHP-CS-Fixer reads the PHP version of the code from the composer.json in its working directory.
+    (cd "$root/tools/php-cs-fixer" && php vendor/bin/php-cs-fixer "$command" \
+        --config="$root/.php-cs-fixer.dist.php" --show-progress=none --diff)
+}
+
+# PFA code crashes Rector 2.9.4 when assertions are on.
+rector() {
+    project=$1
+    shift
+    install_tool rector || return 1
+    is_tools "$project" || composer_install "$project" || return 1
+    (cd "$project" && php -d zend.assertions=0 "$root/tools/rector/vendor/bin/rector" process \
+        --config="$project/rector.php" --no-progress-bar "$@")
+}
+
+step_lint() {
+    status=0
+    say 'PHP-CS-Fixer'
+    php_cs_fixer check "$@" || status=1
+    for project in "$@"; do
+        say "Rector: ${project#"$root"/}"
+        rector "$project" --dry-run || status=1
+    done
+    return $status
+}
+
+step_fix() {
+    status=0
+    for project in "$@"; do
+        say "Rector: ${project#"$root"/}"
+        rector "$project" || status=1
+    done
+    say 'PHP-CS-Fixer'
+    php_cs_fixer fix "$@" || status=1
+    return $status
+}
+
+step_stan() {
+    status=0
+    install_tool phpstan || return 1
+    for project in "$@"; do
+        say "PHPStan: ${project#"$root"/}"
+        if grep -qi baseline "$project/phpstan.dist.neon"; then
+            echo "$project/phpstan.dist.neon refers to a baseline; baselines are not allowed" >&2
+            status=1
+            continue
+        fi
+        is_tools "$project" || composer_install "$project" || { status=1; continue; }
+        (cd "$project" && php "$root/tools/phpstan/vendor/bin/phpstan" analyse \
+            --configuration=phpstan.dist.neon --no-progress) || status=1
+    done
+    return $status
+}
+
+# tools has no layers and no tests.
+has_code() {
+    for project in "$@"; do
+        is_tools "$project" || return 0
+    done
+    return 1
+}
+
+step_deptrac() {
+    status=0
+    if ! has_code "$@"; then
+        say 'Deptrac: no apps or packages yet'
+        return 0
+    fi
+    install_tool deptrac || return 1
+    for project in "$@"; do
+        is_tools "$project" && continue
+        say "Deptrac: ${project#"$root"/}"
+        (cd "$project" && php "$root/tools/deptrac/vendor/bin/deptrac" analyse \
+            --config-file=deptrac.php --no-progress) || status=1
+    done
+    return $status
+}
+
+step_test() {
+    status=0
+    has_code "$@" || say 'PHPUnit: no apps or packages yet'
+    for project in "$@"; do
+        is_tools "$project" && continue
+        say "PHPUnit: ${project#"$root"/}${QA_SUITE:+ ($QA_SUITE)}"
+        composer_install "$project" || { status=1; continue; }
+        (cd "$project" && php vendor/bin/phpunit --configuration=phpunit.dist.xml \
+            ${QA_SUITE:+--testsuite="$QA_SUITE"}) || status=1
+    done
+    return $status
+}
+
+step_qa() {
+    failed=''
+    for step in lint stan deptrac test; do
+        "step_$step" "$@" || failed="$failed $step"
+    done
+    if [ -n "$failed" ]; then
+        say "qa failed:$failed"
+        return 1
+    fi
+    say 'qa passed'
+}
+
+main() {
+    [ $# -ge 1 ] || usage
+    step=$1
+    shift
+    case $step in
+        lint|fix|stan|deptrac|test|qa) ;;
+        *) usage ;;
+    esac
+
+    explicit=0
+    if [ $# -gt 0 ]; then
+        explicit=1
+        count=$#
+        for project in "$@"; do
+            dir=$(CDPATH='' cd -- "$project" 2>/dev/null && pwd) || {
+                echo "No such project: $project" >&2
+                exit 2
+            }
+            if ! is_tools "$dir" && [ ! -f "$dir/composer.json" ]; then
+                echo "Not a project, it has no composer.json: $project" >&2
+                exit 2
+            fi
+            set -- "$@" "$dir"
+        done
+        shift "$count"
+    else
+        for file in "$root"/apps/*/composer.json "$root"/packages/*/composer.json; do
+            [ -f "$file" ] && set -- "$@" "${file%/composer.json}"
+        done
+        set -- "$@" "$root/tools"
+    fi
+
+    "step_$step" "$@"
+}
+
+main "$@"

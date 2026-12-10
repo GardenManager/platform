@@ -1,0 +1,11 @@
+{
+    "description": "PHP-CS-Fixer, run by tools/qa",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.6",
+        "friendsofphp/php-cs-fixer": "^3.95.33"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

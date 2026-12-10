@@ -1,0 +1,27 @@
+includes:
+    - tools/phpstan/vendor/phpstan/phpstan/conf/bleedingEdge.neon
+    - tools/phpstan/vendor/phpstan/phpstan-strict-rules/rules.neon
+    - tools/phpstan/vendor/phpstan/phpstan-deprecation-rules/rules.neon
+    - tools/phpstan/vendor/phpstan/phpstan-phpunit/extension.neon
+    - tools/phpstan/vendor/phpstan/phpstan-phpunit/rules.neon
+    - tools/phpstan/vendor/phpstan/phpstan-symfony/extension.neon
+    - tools/phpstan/vendor/phpstan/phpstan-symfony/rules.neon
+    - tools/phpstan/vendor/phpstan/phpstan-doctrine/extension.neon
+    - tools/phpstan/vendor/phpstan/phpstan-doctrine/rules.neon
+    - tools/phpstan/vendor/phpat/phpat/extension.neon
+
+parameters:
+    level: max
+    tmpDir: %currentWorkingDirectory%/var/qa/phpstan
+    checkUninitializedProperties: true
+    checkBenevolentUnionTypes: true
+    checkTooWideReturnTypesInProtectedAndPublicMethods: true
+    reportAlwaysTrueInLastCondition: true
+    reportAnyTypeWideningInVarTag: true
+    reportPossiblyNonexistentGeneralArrayOffset: true
+    reportPossiblyNonexistentConstantArrayOffset: true
+    reportWrongPhpDocTypeInVarTag: true
+    reportUnmatchedIgnoredErrors: true
+    phpat:
+        ignore_built_in_classes: true
+        show_rule_names: true

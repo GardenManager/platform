@@ -1,0 +1,11 @@
+{
+    "description": "Rector, run by tools/qa",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.6",
+        "rector/rector": "^2.9.4"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

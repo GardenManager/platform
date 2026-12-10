@@ -14,8 +14,17 @@ ROOT_CA := docker/certs/rootCA.pem
 FRANKENPHP_CHECK := docker/frankenphp/check-image.sh
 EDGE_COMPOSE := $(COMPOSE) --file compose.yaml --file docker/traefik/compose.check.yaml --profile core
 
+# The repository is mounted at its host path, so paths in reports are the host's.
+QA_RUN = $(COMPOSE) --progress quiet $(ALL_PROFILES) run --rm --no-deps --build --quiet-build \
+	--user "$$(id -u):$$(id -g)" --volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
+	$(if $(suite),--env QA_SUITE=$(suite)) qa
+QA_PROJECTS = $(addprefix apps/,$(service)) $(addprefix packages/,$(package)) $(path)
+
 profiles ?=
 service ?=
+package ?=
+path ?=
+suite ?=
 follow ?= 1
 tail ?= 100
 mkcert ?= auto
@@ -68,6 +77,32 @@ sh: .env ## Open a shell in a running container: make sh service=<name>
 .PHONY: build
 build: .env ## Build the images of every service or of service=<name>
 	$(COMPOSE) $(ALL_PROFILES) build $(service)
+
+##@ Quality
+
+.PHONY: lint
+lint: .env ## Check code style with PHP-CS-Fixer and Rector; service=, package= or path= limit it to one project
+	@$(QA_RUN) tools/qa lint $(QA_PROJECTS)
+
+.PHONY: fix
+fix: .env ## Apply the Rector and PHP-CS-Fixer changes; service=, package= or path= limit it to one project
+	@$(QA_RUN) tools/qa fix $(QA_PROJECTS)
+
+.PHONY: stan
+stan: .env ## Run PHPStan with the architecture tests; service=, package= or path= limit it to one project
+	@$(QA_RUN) tools/qa stan $(QA_PROJECTS)
+
+.PHONY: deptrac
+deptrac: .env ## Check the layer rules with Deptrac; service=, package= or path= limit it to one project
+	@$(QA_RUN) tools/qa deptrac $(QA_PROJECTS)
+
+.PHONY: test
+test: .env ## Run PHPUnit; suite=unit|integration picks one suite, service=, package= or path= one project
+	@$(QA_RUN) tools/qa test $(QA_PROJECTS)
+
+.PHONY: qa
+qa: .env ## Run lint, stan, deptrac and test; all of them run, and qa fails when one of them fails
+	@$(QA_RUN) tools/qa qa $(QA_PROJECTS)
 
 ##@ Tests
 
