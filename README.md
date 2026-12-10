@@ -6,7 +6,7 @@ The platform is a set of Symfony microservices in this repository. Every module 
 
 ## Status
 
-Early platform work. The repository contains the conventions, the verified version matrix, the directory layout, the Makefile-driven Compose stack, the shared packages `packages/platform-cqrs` (command and query buses with fail-closed permission declarations) and `packages/platform-api` (problem details, health endpoints and the core exception type), the service template behind `make new-service`, the CI workflow on GitHub Actions, and the review loop with its naming check; there are no services yet. The epic *Platform Base & Developer Experience* (`GM-1`) is done; the services come with the epics that build them.
+Early platform work. The repository contains the conventions, the verified version matrix, the directory layout, the Makefile-driven Compose stack, the shared packages `packages/platform-cqrs` (command and query buses with fail-closed permission declarations), `packages/platform-api` (problem details, health endpoints and the core exception type) and `packages/platform-security` (principal ids), the service template behind `make new-service`, the CI workflow on GitHub Actions, and the review loop with its naming check. The web application `apps/web` signs users in through Authentik and keeps their session and tokens server-side. The epic *Platform Base & Developer Experience* (`GM-1`) is done; the other services come with the epics that build them.
 
 ## Where things are
 
@@ -46,7 +46,7 @@ make ps      # shows the running containers
 make down    # stops them again
 ```
 
-The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey, Mailpit and Authentik; https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard, https://mail.gm.localtest.me/ the mail sent in development, and https://auth.gm.localtest.me/ is Authentik, the OpenID Connect provider of development. There the admin `akadmin` signs in with `AUTHENTIK_BOOTSTRAP_PASSWORD` and the test users `alice` and `bob` with `DEV_USER_PASSWORD` from `.env`. The first `make up` also builds the FrankenPHP base images and pulls the Authentik image, which takes a few minutes and needs network access; Authentik then needs about two more minutes to set up its database. A placeholder container stands in for the other profiles (`make up profiles=events`). The application services arrive with the epics that build them.
+The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey, Mailpit, Authentik and the web application; https://app.gm.localtest.me/ sends you to Authentik to sign in and then shows who is signed in, https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard, https://mail.gm.localtest.me/ the mail sent in development, and https://auth.gm.localtest.me/ is Authentik, the OpenID Connect provider of development. There the admin `akadmin` signs in with `AUTHENTIK_BOOTSTRAP_PASSWORD` and the test users `alice` and `bob` with `DEV_USER_PASSWORD` from `.env`. The first `make up` also builds the FrankenPHP base images and pulls the Authentik image, which takes a few minutes and needs network access; Authentik then needs about two more minutes to set up its database. A placeholder container stands in for the other profiles (`make up profiles=events`). The application services arrive with the epics that build them.
 
 ### Makefile targets
 
@@ -72,6 +72,7 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make test-edge` | Check name resolution and certificate trust through Traefik, from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve and for broken certificates. Needs `curl` and `openssl` on the host |
 | `make test-infra` | Check the databases and roles, and reach PostgreSQL, Valkey and Mailpit from a container of the PHP development image |
 | `make test-authentik` | Check Authentik: the discovery document, the blueprints and what they provision, applying them again, the worker, a login of each test user and the token profile, from a container of the PHP development image and from the host; `tokens=write` writes the token fixtures again. Needs `curl` on the host |
+| `make test-login` | Sign in to the web application as `alice` twice, through Traefik and Authentik, and check the redirect, the landing page, the session cookie, and the session and token store in Valkey |
 | `make lint` | Check the PHP code with PHP-CS-Fixer and Rector and the shell scripts with ShellCheck |
 | `make fix` | Apply the Rector and PHP-CS-Fixer changes |
 | `make stan` | Run PHPStan at the maximum level, including the architecture tests |
@@ -95,7 +96,7 @@ Every app and package extends the shared configuration at the repository root: `
 
 ### Continuous integration
 
-GitHub Actions runs [.github/workflows/ci.yaml](.github/workflows/ci.yaml) on every pull request and every push to `main`. It runs only what a change affects: `make qa` for each app and package that changed or depends on a changed package, the prod image of each such app, and the image, edge, template, QA toolchain and infrastructure checks when their files change. Deptrac and ShellCheck run on every change; documentation alone runs nothing. `make affected` prints locally what CI would run. The single `ci` check sums up the jobs and is required before merging. The rules are in [CLAUDE.md](CLAUDE.md#continuous-integration).
+GitHub Actions runs [.github/workflows/ci.yaml](.github/workflows/ci.yaml) on every pull request and every push to `main`. It runs only what a change affects: `make qa` for each app and package that changed or depends on a changed package, the prod image of each such app, and the image, edge, template, QA toolchain, infrastructure and login checks when their files change. Deptrac and ShellCheck run on every change; documentation alone runs nothing. `make affected` prints locally what CI would run. The single `ci` check sums up the jobs and is required before merging. The rules are in [CLAUDE.md](CLAUDE.md#continuous-integration).
 
 ### Contributing
 
@@ -115,7 +116,7 @@ The stack is reached through Traefik at `https://<name>.gm.localtest.me`. `local
 | `mail.gm.localtest.me` | Mailpit |
 | `traefik.gm.localtest.me` | Traefik dashboard |
 
-The Traefik dashboard and Mailpit answer today; the other hosts return 404 until their services exist.
+The web application, Authentik, the Traefik dashboard and Mailpit answer today; the other hosts return 404 until their services exist.
 
 `make certs` writes a wildcard certificate, its key and the root certificate of the issuing CA to the git-ignored `docker/certs/`:
 
