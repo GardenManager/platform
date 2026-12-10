@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-// The authentik API for init.php and check-authentik.php.
+// The authentik API for init.php, check-authentik.php and check-tokens.php.
 
 const BLUEPRINTS = ['custom/users.yaml', 'custom/web.yaml'];
 
@@ -17,7 +17,7 @@ function env(string $name): string
 }
 
 /**
- * An HTTP client with its own cookies; every response must be JSON.
+ * An HTTP client with its own cookies. get(), post() and form() require a 2xx answer in JSON.
  */
 final class Client
 {
@@ -27,10 +27,13 @@ final class Client
         private readonly string $base,
         private readonly ?string $token = null,
     ) {
-        $this->curl = curl_init();
+        $curl = curl_init();
+        if ($curl === false) {
+            throw new RuntimeException('curl_init() failed');
+        }
+        $this->curl = $curl;
         curl_setopt_array($this->curl, [
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_TIMEOUT => 30,
             CURLOPT_COOKIEFILE => '',
         ]);
@@ -41,9 +44,7 @@ final class Client
      */
     public function get(string $path): array
     {
-        curl_setopt($this->curl, CURLOPT_HTTPGET, true);
-
-        return $this->send('GET', $path, []);
+        return $this->json($this->request('GET', $path));
     }
 
     /**
@@ -55,20 +56,36 @@ final class Client
      */
     public function post(string $path, array $body = []): array
     {
-        curl_setopt_array($this->curl, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode($body, JSON_THROW_ON_ERROR),
-        ]);
-
-        return $this->send('POST', $path, ['Content-Type: application/json']);
+        return $this->json($this->request('POST', $path, json_encode($body, JSON_THROW_ON_ERROR), ['Content-Type: application/json']));
     }
 
     /**
-     * @param list<string> $headers
+     * @param array<string, string> $fields
+     * @param list<string>          $headers
      *
      * @return array<mixed>
      */
-    private function send(string $method, string $path, array $headers): array
+    public function form(string $path, array $fields, array $headers = []): array
+    {
+        return $this->json($this->request('POST', $path, http_build_query($fields), [...$headers, 'Content-Type: application/x-www-form-urlencoded']));
+    }
+
+    public function delete(string $path): void
+    {
+        $response = $this->request('DELETE', $path);
+        if ($response['status'] !== 204) {
+            throw new RuntimeException(sprintf('DELETE %s answered %d: %s', $response['url'], $response['status'], substr($response['body'], 0, 200)));
+        }
+    }
+
+    /**
+     * Any answer; redirects are followed unless $follow is false, and then the location is returned.
+     *
+     * @param list<string> $headers
+     *
+     * @return array{url: string, status: int, location: string|null, body: string}
+     */
+    public function request(string $method, string $path, ?string $body = null, array $headers = [], bool $follow = true): array
     {
         $url = str_starts_with($path, 'https://') ? $path : $this->base . $path;
         if ($url === '') {
@@ -78,22 +95,67 @@ final class Client
         if ($this->token !== null) {
             $headers[] = 'Authorization: Bearer ' . $this->token;
         }
-        curl_setopt_array($this->curl, [CURLOPT_URL => $url, CURLOPT_HTTPHEADER => $headers]);
-        $body = curl_exec($this->curl);
-        if (!is_string($body)) {
+        $location = null;
+        curl_setopt_array($this->curl, [
+            CURLOPT_URL => $url,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_FOLLOWLOCATION => $follow,
+            CURLOPT_CUSTOMREQUEST => $method === 'DELETE' ? 'DELETE' : null,
+            CURLOPT_HEADERFUNCTION => static function (CurlHandle $curl, string $header) use (&$location): int {
+                if (preg_match('/^location:\s*(\S+)/i', $header, $match) === 1) {
+                    $location = $match[1];
+                }
+
+                return strlen($header);
+            },
+        ]);
+        if ($method === 'POST') {
+            curl_setopt_array($this->curl, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body ?? '']);
+        } else {
+            curl_setopt($this->curl, CURLOPT_HTTPGET, true);
+        }
+        $answer = curl_exec($this->curl);
+        if (!is_string($answer)) {
             throw new RuntimeException(sprintf('%s %s failed: %s', $method, $url, curl_error($this->curl)));
         }
-        $status = curl_getinfo($this->curl, CURLINFO_RESPONSE_CODE);
+
+        return ['url' => $url, 'status' => curl_getinfo($this->curl, CURLINFO_RESPONSE_CODE), 'location' => $location, 'body' => $answer];
+    }
+
+    /**
+     * @param array{url: string, status: int, location: string|null, body: string} $response
+     *
+     * @return array<mixed>
+     */
+    private function json(array $response): array
+    {
+        ['url' => $url, 'status' => $status, 'body' => $body] = $response;
         if ($status < 200 || $status > 299) {
-            throw new RuntimeException(sprintf('%s %s answered %d: %s', $method, $url, $status, substr($body, 0, 200)));
+            throw new RuntimeException(sprintf('%s answered %d: %s', $url, $status, substr($body, 0, 200)));
         }
         $answer = json_decode($body, true);
         if (!is_array($answer)) {
-            throw new RuntimeException(sprintf('%s %s did not answer with JSON: %s', $method, $url, substr($body, 0, 200)));
+            throw new RuntimeException(sprintf('%s did not answer with JSON: %s', $url, substr($body, 0, 200)));
         }
 
         return $answer;
     }
+}
+
+/**
+ * Signs in through the default authentication flow, as the login page does.
+ *
+ * @return array<mixed> the last answer of the flow executor
+ */
+function signIn(Client $browser, string $username, string $password): array
+{
+    $flow = '/api/v3/flows/executor/default-authentication-flow/?query=';
+    $stage = $browser->get($flow);
+    expect(field($stage, 'component') === 'ak-stage-identification', sprintf('the flow starts with %s', json_encode(field($stage, 'component'), JSON_THROW_ON_ERROR)));
+    $stage = $browser->post($flow, ['component' => 'ak-stage-identification', 'uid_field' => $username]);
+    expect(field($stage, 'component') === 'ak-stage-password', sprintf('after the username of %s the flow asks for %s', $username, json_encode(field($stage, 'component'), JSON_THROW_ON_ERROR)));
+
+    return $browser->post($flow, ['component' => 'ak-stage-password', 'password' => $password]);
 }
 
 /**
@@ -144,11 +206,12 @@ function nested(array $array, string $key): array
 function one(Client $api, string $path): array
 {
     $results = nested($api->get($path), 'results');
-    if (count($results) !== 1 || !is_array($results[0])) {
+    $result = $results[0] ?? null;
+    if (count($results) !== 1 || !is_array($result)) {
         throw new RuntimeException(sprintf('%d objects at %s, expected one', count($results), $path));
     }
 
-    return $results[0];
+    return $result;
 }
 
 /**
@@ -159,6 +222,9 @@ function lookup(Client $api, string $path): array
     return nested($api->get($path), 'results');
 }
 
+/**
+ * @phpstan-assert true $condition
+ */
 function expect(bool $condition, string $message): void
 {
     if (!$condition) {

@@ -1,0 +1,119 @@
+{
+    "token response": {
+        "access_token": "{JWS}",
+        "expires_in": 300,
+        "id_token": "{JWS}",
+        "refresh_token": "{opaque, 128 characters}",
+        "scope": "email offline_access openid profile",
+        "token_type": "Bearer"
+    },
+    "access token": {
+        "header": {
+            "alg": "RS256",
+            "kid": "{key id}",
+            "typ": "JWT"
+        },
+        "payload": {
+            "acr": "goauthentik.io/providers/oauth2/default",
+            "amr": [
+                "pwd"
+            ],
+            "aud": "web",
+            "auth_time": "{timestamp}",
+            "azp": "web",
+            "email": "alice@example.com",
+            "email_verified": false,
+            "exp": "{timestamp}",
+            "given_name": "Alice Example",
+            "groups": [
+                "gm-admins",
+                "gm-users"
+            ],
+            "iat": "{timestamp}",
+            "iss": "https://auth.gm.localtest.me/",
+            "jti": "{random}",
+            "name": "Alice Example",
+            "nickname": "alice",
+            "nonce": "{nonce}",
+            "preferred_username": "alice",
+            "scope": "email offline_access openid profile",
+            "sid": "{random}",
+            "sub": "{UUID of alice}",
+            "uid": "{random}"
+        }
+    },
+    "ID token": {
+        "header": {
+            "alg": "RS256",
+            "kid": "{key id}",
+            "typ": "JWT"
+        },
+        "payload": {
+            "acr": "goauthentik.io/providers/oauth2/default",
+            "amr": [
+                "pwd"
+            ],
+            "aud": "web",
+            "auth_time": "{timestamp}",
+            "email": "alice@example.com",
+            "email_verified": false,
+            "exp": "{timestamp}",
+            "given_name": "Alice Example",
+            "groups": [
+                "gm-admins",
+                "gm-users"
+            ],
+            "iat": "{timestamp}",
+            "iss": "https://auth.gm.localtest.me/",
+            "jti": "{random}",
+            "name": "Alice Example",
+            "nickname": "alice",
+            "nonce": "{nonce}",
+            "preferred_username": "alice",
+            "sid": "{random}",
+            "sub": "{UUID of alice}"
+        }
+    },
+    "userinfo": {
+        "email": "alice@example.com",
+        "email_verified": false,
+        "given_name": "Alice Example",
+        "groups": [
+            "gm-admins",
+            "gm-users"
+        ],
+        "name": "Alice Example",
+        "nickname": "alice",
+        "nonce": "{nonce}",
+        "preferred_username": "alice",
+        "sub": "{UUID of alice}"
+    },
+    "introspection by the same client": {
+        "acr": "goauthentik.io/providers/oauth2/default",
+        "active": true,
+        "amr": [
+            "pwd"
+        ],
+        "aud": "web",
+        "auth_time": "{timestamp}",
+        "client_id": "web",
+        "email": "alice@example.com",
+        "email_verified": false,
+        "exp": "{timestamp}",
+        "given_name": "Alice Example",
+        "groups": [
+            "gm-admins",
+            "gm-users"
+        ],
+        "iat": "{timestamp}",
+        "iss": "https://auth.gm.localtest.me/",
+        "jti": "{random}",
+        "name": "Alice Example",
+        "nickname": "alice",
+        "nonce": "{nonce}",
+        "preferred_username": "alice",
+        "scope": "email offline_access openid profile",
+        "sid": "{random}",
+        "sub": "{UUID of alice}"
+    }
+}

@@ -9,7 +9,7 @@ Several of these versions are newer than most tooling and examples assume. When 
 | Component | Version | Notes |
 |---|---|---|
 | PHP | 8.6.0 | Released 2026-11-19. Thread-safe (ZTS) build from the FrankenPHP image; see [FrankenPHP base images](#frankenphp-base-images) |
-| Symfony | 8.2.1 | Requires PHP 8.4+. Native `oidc_login` authenticator is new in 8.2 and has no logout support. Bundle and kernel base classes moved to `Symfony\Component\DependencyInjection\Kernel` in 8.1; see [platform-cqrs](#platform-cqrs) |
+| Symfony | 8.2.1 | Requires PHP 8.4+. Native `oidc_login` authenticator is new in 8.2; see [Symfony security and OIDC](#symfony-security-and-oidc). Bundle and kernel base classes moved to `Symfony\Component\DependencyInjection\Kernel` in 8.1; see [platform-cqrs](#platform-cqrs) |
 | API Platform | 5.0.13 | Breaking changes from 4.x; OpenAPI output defaults to 3.2. `api-platform/symfony`; see [Service template](#service-template) |
 | Doctrine ORM / DBAL | 3.8.0 / 4.6.0 | |
 | DoctrineBundle | 3.4.2 | |
@@ -252,7 +252,7 @@ Measured on 2026-12-10 on the machine of the [FrankenPHP base images](#frankenph
 | `make up` after `make reset`, until `authentik-init` is healthy | 3 min 11 s; Authentik alone, from `up` to healthy server and worker on a new database: 2 min 22 s, most of it the migrations. `authentik-init` then waits for the blueprints |
 | `make up` on a running stack | 9 s, most of it `authentik-init` applying the blueprints again |
 | `make up` after a change of `WEB_OIDC_CLIENT_SECRET` | 43 s: server and worker restart with the new environment |
-| `make test-authentik` right after `make up` | 11 s |
+| `make test-authentik` right after `make up` | 20 s, the token profile included |
 
 The pull of the Authentik image was not timed; it is 2.11 GB uncompressed.
 
@@ -270,6 +270,46 @@ The pull of the Authentik image was not timed; it is 2.11 GB uncompressed.
 - New OAuth2 provider defaults in 2026.11: a reused refresh token revokes its whole family after a grace period of 30 s (`refresh_token_revoke_family_on_reuse`, `refresh_token_reuse_grace_period`), claims are included in the ID token, and the logout method is back-channel.
 - Redirect URIs carry a type, `authorization` or `logout`; the post-logout redirect of RP-initiated logout is a `logout` URI.
 - The flow executor API (`/api/v3/flows/executor/<slug>/`) answers a JSON POST with a redirect to a GET of the next challenge and needs no CSRF token; `make test-authentik` signs in through it.
+- A provider created through the API has no grant types: `grant_types` is empty by default, and the token endpoint then refuses every grant with `invalid_grant`.
+
+### Token profile
+
+Observed on 2026-12-10 by `GM-60` with authentik 2026.11.0, through the authorization code flow with PKCE as `alice`, and read in the source of the image. `docker/authentik/check-tokens.php`, run by `make test-authentik`, checks these points and compares the tokens, normalized, with the fixtures in [docker/authentik/tokens](../docker/authentik/tokens); `make test-authentik tokens=write` writes them again. The default modes are observed on a temporary client that the check creates and deletes; it leaves the issuer mode and the subject mode at authentik's defaults and copies everything else from `web`, the signing key and the token lifetime included.
+
+| Point | Issuer mode global, subject mode user UUID (`web`) | Default issuer mode (per provider) and subject mode (hashed user id) |
+|---|---|---|
+| Discovery document | `/application/o/<slug>/.well-known/openid-configuration`; nothing answers at the issuer | The same path, which lies under the issuer |
+| `iss` | `https://auth.gm.localtest.me/` | `https://auth.gm.localtest.me/application/o/<slug>/` |
+| `sub` | The user's UUID | SHA-256 of the user's numeric id and the installation id: 64 hexadecimal digits |
+| Access token | A JWS, RS256, header `typ` `JWT`; `aud` and `azp` the client id as a string; 5 minutes | The same, with the signing key and lifetime of `web` |
+| ID token | The header and claims of the access token without `azp`, `scope` and `uid` | The same |
+| Refresh token | Opaque, 128 characters | The same |
+
+- Both tokens carry the claims of the requested scopes (`email`, `email_verified`, `name`, `given_name`, `preferred_username`, `nickname`, `groups`) and share their `jti`. `email_verified` is `false`.
+- Neither token is typed `at+jwt` (RFC 9068), so Symfony's `enforce_at_jwt_type` has to stay off, and the `oidc` handler then accepts an ID token of the same client as well.
+- Another client of the instance gets the same `iss` and `sub`, and its own client id as `aud` and `azp`, never a list. With the same signing key the JWKS of `web` verifies its tokens; the userinfo endpoint accepts them, and introspection by `web` calls them inactive.
+- authentik's own defaults for a new provider are no signing key, which signs with HS256 and the client secret so that the JWKS cannot verify the tokens, and an access token lifetime of one hour. The blueprint of `web` sets the signing key and five minutes.
+- `iss` is built from the scheme and host of the request that obtains the token. A client that calls the token endpoint at another address, such as the container's own port inside the Docker network, gets another `iss`; services reach authentik at `https://auth.gm.localtest.me` through the alias of `traefik`.
+- Introspection needs the credentials of the client that the token was issued to, or of a client whose provider the token's provider lists in `jwt_federation_providers`.
+- The userinfo endpoint refuses an ID token with 401 and answers the `nonce` of the authorization request.
+- A scope mapping can replace `aud`, with a list too, in both tokens: the claims of the mappings are merged over the standard ones. This is not documented upstream.
+- The callback carries no `iss` parameter (RFC 9207), and the discovery document announces none.
+- The order of the scopes in `scope` changes from one token to the next.
+- `exp` is set when the token is created and `iat` when it is encoded, so `exp - iat` is sometimes 299.
+- The installation id lives in the authentik database, so after `make reset` the hashed user id differs; so does the UUID, because the users are created again.
+
+## Symfony security and OIDC
+
+Read on 2026-12-10 by `GM-60` in the source of `symfony/security-http` and `symfony/security-bundle` 8.2.1 and in the 8.2 documentation.
+
+- `access_token` with the `oidc` handler: `audience` takes a list, and `aud`, a string or a list, has to name one of them; `azp` is not checked. `issuers` defaults to what the discovery documents announce. `discovery.base_uri` resolves `.well-known/openid-configuration` as a relative URL, so a base with a path ends with a slash. `algorithms` defaults to `RS256`. `iat`, `exp`, `aud` and `iss` are required, `nbf` is checked when present.
+- `enforce_at_jwt_type` defaults to false in 8.2 and to true in 9.0; leaving it unset triggers a deprecation.
+- The `oidc` handler refuses two discovery documents that announce the same issuer, so with one issuer per cell every API reads one discovery document, and every client whose tokens reach the APIs signs with the key that document publishes.
+- `oidc_user_info` calls the userinfo endpoint on every request, does not cache the answer, and checks neither the issuer nor an audience.
+- An `oauth2` handler validates tokens by introspection (RFC 7662), with `issuer`, `audience` and a cache.
+- `oidc_login` takes one provider per firewall: `provider_uri` is the issuer, and `discovery_uri` a discovery document elsewhere, whose announced issuer is still compared with `provider_uri`, a trailing slash aside. It checks the ID token's `iss` against the issuer that discovery announces, `aud` against `client_id`, `azp` when present, and `nonce`, and requires `sub`. The `iss` parameter of the callback is required only when discovery announces it.
+- `oidc_login` keeps the tokens in the attributes `oauth2_access_token`, `oidc_id_token`, `oauth2_refresh_token` and `oauth2_access_token_expires_at` of the security token; the 8.2 blog post names the first one `oidc_access_token`. Its default paths are `/oidc/start` and `/oidc/callback`.
+- `oidc_login` in 8.2.1 offers RP-initiated logout (`enable_end_session`) and back-channel logout (`backchannel_logout`).
 
 ## Continuous integration
 
@@ -336,7 +376,5 @@ The only software the host needs. The Makefile relies on `docker compose up --wa
 These were not confirmed from an official source and must be checked by the story that first depends on them:
 
 - Whether librdkafka 2.8.0, the version in Debian 13, works with Apache Kafka 4.3 (the Kafka spike)
-- Whether the `oidc_login` authenticator allows more than one provider per firewall
-- Whether Authentik's access token `aud` claim equals the client id
 - PostGIS support for PostgreSQL 19
 - Traefik enrolled in an Istio ambient mesh

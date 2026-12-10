@@ -147,25 +147,9 @@ function checkWorker(Client $api): string
     foreach ($workers as $worker) {
         expect(is_array($worker) && field($worker, 'version_matching') === true, sprintf('a worker runs another version: %s', json_encode($worker)));
     }
-    $first = $workers[0];
+    $first = $workers[0] ?? null;
 
     return sprintf('%d worker(s) connected, version %s', count($workers), is_array($first) ? text($first, 'version') : '?');
-}
-
-/**
- * Signs in through the default authentication flow, as the login page does.
- *
- * @return array<mixed> the last answer of the flow executor
- */
-function signIn(Client $browser, string $username, string $password): array
-{
-    $flow = '/api/v3/flows/executor/default-authentication-flow/?query=';
-    $stage = $browser->get($flow);
-    expect(field($stage, 'component') === 'ak-stage-identification', sprintf('the flow starts with %s', json_encode(field($stage, 'component'))));
-    $stage = $browser->post($flow, ['component' => 'ak-stage-identification', 'uid_field' => $username]);
-    expect(field($stage, 'component') === 'ak-stage-password', sprintf('after the username of %s the flow asks for %s', $username, json_encode(field($stage, 'component'))));
-
-    return $browser->post($flow, ['component' => 'ak-stage-password', 'password' => $password]);
 }
 
 function checkLogin(string $base): string

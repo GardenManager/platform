@@ -18,6 +18,8 @@ FRANKENPHP_CHECK := docker/frankenphp/check-image.sh
 EDGE_COMPOSE := $(COMPOSE) --file compose.yaml --file docker/traefik/compose.check.yaml --profile core
 INFRA_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/frankenphp/compose.check.yaml --profile core
 AUTHENTIK_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/authentik/compose.check.yaml --profile core
+# tokens=write: the token check writes its fixtures as the user of this machine.
+TOKEN_FIXTURES = $(if $(tokens),--user "$$(id -u):$$(id -g)" --volume "$(CURDIR)/docker/authentik/tokens:/docker/authentik/tokens")
 
 QA_RUN = $(COMPOSE) --progress quiet $(ALL_PROFILES) run --rm --no-deps --build --quiet-build \
 	--user "$$(id -u):$$(id -g)" --volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
@@ -44,6 +46,7 @@ cache ?=
 base ?=
 head ?= HEAD
 branch ?=
+tokens ?=
 
 ##@ Environment
 
@@ -194,11 +197,13 @@ test-infra: .env $(ROOT_CA) ## Check the databases and roles, and PostgreSQL, Va
 	exit $$status
 
 .PHONY: test-authentik
-test-authentik: .env $(ROOT_CA) ## Start authentik, then check its discovery document, blueprints, worker and test users from a service container and from the host
+test-authentik: .env $(ROOT_CA) ## Start authentik, then check its discovery document, blueprints, worker, test users and token profile from a service container and from the host; tokens=write rewrites the token fixtures
+	$(if $(filter-out write,$(tokens)),$(error tokens= takes only write))
 	@status=0; \
 	if $(COMPOSE) --profile core up --detach --wait authentik-init \
 		&& $(COMPOSE) --profile core up --detach --wait --no-deps --force-recreate authentik-init; then \
 		$(AUTHENTIK_COMPOSE) run --rm --no-deps --build --quiet-build -T authentik-check php /docker/authentik/check-authentik.php || status=1; \
+		$(AUTHENTIK_COMPOSE) run --rm --no-deps -T $(TOKEN_FIXTURES) authentik-check php /docker/authentik/check-tokens.php $(if $(tokens),--write) || status=1; \
 		sh docker/authentik/check-host.sh $(DEV_DOMAIN) $(ROOT_CA) || status=1; \
 	else \
 		status=1; \
