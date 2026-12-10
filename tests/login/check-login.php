@@ -232,6 +232,19 @@ $checks = [
 
         return sprintf('%s goes from the landing page to authentik with an S256 code challenge and back to the landing page with the name; the browser holds only %s (Secure, HttpOnly, SameSite=Lax); no token is in a cookie, in the HTML or in the session payload, all are encrypted under %s<session id>', USER, SESSION_COOKIE, TOKEN_PREFIX);
     },
+    'lifetime' => static function () use ($valkey, &$logins): string {
+        $login = $logins[0] ?? null;
+        expect($login instanceof Login, 'the first login failed');
+        $valkey->expire(TOKEN_PREFIX . $login->sessionId, 60);
+
+        $next = $login->browser->get(env('APP_URL') . '/');
+        expect($next['status'] === 200, sprintf('the landing page answered %d', $next['status']));
+        $session = $valkey->ttl(SESSION_PREFIX . $login->sessionId);
+        $tokens = $valkey->ttl(TOKEN_PREFIX . $login->sessionId);
+        expect(is_int($session) && is_int($tokens) && $tokens > 60 && abs($session - $tokens) <= 5, sprintf('after a request the session expires in %s s and its tokens in %s s', var_export($session, true), var_export($tokens, true)));
+
+        return sprintf('a request restarts the lifetime of the tokens with that of the session, %d s', $tokens);
+    },
     'second login' => static function () use ($valkey, &$logins): string {
         expect(count($logins) === 1, 'the first login failed');
         $logins[] = login($valkey);
@@ -250,6 +263,17 @@ $checks = [
         expect($next['status'] === 302 && str_starts_with($next['location'] ?? '', env('AUTHENTIK_URL') . '/application/o/authorize/?'), sprintf('without its session the landing page answered %d to %s', $next['status'], $next['location'] ?? 'nowhere'));
 
         return 'without its session key in Valkey the next request starts a new login at authentik';
+    },
+    'failed callback' => static function (): string {
+        $app = env('APP_URL');
+        $browser = new Browser();
+        $callback = $browser->get($app . '/oidc/callback?' . http_build_query(['code' => 'outdated', 'state' => 'outdated']));
+        expect($callback['status'] === 302 && in_array($callback['location'], [$app . '/login/failed', '/login/failed'], true), sprintf('a callback with an outdated state answered %d to %s', $callback['status'], $callback['location'] ?? 'nowhere'));
+
+        $page = $browser->get($app . '/login/failed');
+        expect($page['status'] === 200 && str_contains($page['body'], 'href="/oidc/start"'), sprintf('the page of a failed login answered %d without a link to /oidc/start', $page['status']));
+
+        return 'a callback with an outdated state lands on /login/failed, which links to /oidc/start';
     },
 ];
 

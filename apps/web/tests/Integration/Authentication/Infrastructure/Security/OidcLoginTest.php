@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Tests\Integration\Authentication\Infrastructure\Security;
 
+use GardenManager\Web\Authentication\Infrastructure\Http\LoginFailedController;
 use GardenManager\Web\Authentication\Infrastructure\Security\OidcUserProvider;
 use GardenManager\Web\Authentication\Infrastructure\Security\StoreTokensOnLogin;
 use GardenManager\Web\Authentication\Infrastructure\Security\WebUser;
@@ -13,6 +14,8 @@ use GardenManager\Web\Home\Infrastructure\Http\LandingController;
 use GardenManager\Web\Tests\Fixture\StubOidcProvider;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Redis;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\BrowserKit\Cookie;
@@ -29,6 +32,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 #[CoversClass(WebUser::class)]
 #[CoversClass(TokenStore::class)]
 #[CoversClass(LandingController::class)]
+#[CoversClass(LoginFailedController::class)]
 final class OidcLoginTest extends WebTestCase
 {
     private const string APP = 'https://app.gm.localtest.me';
@@ -60,6 +64,59 @@ final class OidcLoginTest extends WebTestCase
         self::assertMatchesRegularExpression('/^[A-Za-z0-9_-]{43}$/', $query['code_challenge'] ?? '');
         self::assertNotSame('', $query['state'] ?? '');
         self::assertNotSame('', $query['nonce'] ?? '');
+    }
+
+    public function testTheLoginEntryRouteRedirectsToTheProvider(): void
+    {
+        $this->browser->request('GET', self::APP . '/oidc/start');
+
+        $query = $this->authorizationRequest($this->browser->getResponse());
+        self::assertSame('S256', $query['code_challenge_method'] ?? null);
+        self::assertSame(self::APP . '/oidc/callback', $query['redirect_uri'] ?? null);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>}>
+     */
+    public static function failedCallbacks(): iterable
+    {
+        yield 'an outdated state' => [['code' => 'the-code', 'state' => 'outdated']];
+        yield 'an error of the provider' => [['error' => 'access_denied', 'state' => 'outdated']];
+    }
+
+    /**
+     * @param array<string, string> $query
+     */
+    #[DataProvider('failedCallbacks')]
+    public function testAFailedCallbackLandsOnAPageThatStartsAgain(array $query): void
+    {
+        $this->browser->request('GET', self::APP . '/oidc/callback?' . http_build_query($query));
+
+        self::assertResponseRedirects(self::APP . '/login/failed');
+        $this->browser->followRedirect();
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('h1', 'Sign-in failed');
+        self::assertSelectorExists('a[data-test="retry"][href="/oidc/start"]');
+        self::assertNull($this->signedInUserOrNull());
+    }
+
+    public function testALoginWhoseTokensCannotBeStoredLeavesNoLoginAndNoToken(): void
+    {
+        $this->browser->disableReboot();
+        $this->browser->request('GET', self::APP . '/');
+        $query = $this->authorizationRequest($this->browser->getResponse());
+        self::getContainer()->set(TokenStore::class, new TokenStore(new Redis(), random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES), 600));
+
+        $this->returnFromProvider($query);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_INTERNAL_SERVER_ERROR);
+        $payload = serialize($this->browser->getRequest()->getSession()->all());
+        foreach (StubOidcProvider::lastIssued() as $kind => $value) {
+            self::assertStringNotContainsString($value, $payload, $kind . ' in the session');
+        }
+        self::assertStringNotContainsString(self::PRINCIPAL_ID, $payload);
+        $this->browser->request('GET', self::APP . '/');
+        $this->authorizationRequest($this->browser->getResponse());
     }
 
     public function testTheCodeIsExchangedWithTheVerifierOfTheChallengeAndTheClientCredentials(): void
@@ -218,12 +275,19 @@ final class OidcLoginTest extends WebTestCase
 
     private function signedInUser(): WebUser
     {
-        $tokenStorage = self::getContainer()->get('security.token_storage');
-        self::assertInstanceOf(TokenStorageInterface::class, $tokenStorage);
-        $user = $tokenStorage->getToken()?->getUser();
+        $user = $this->signedInUserOrNull();
         self::assertInstanceOf(WebUser::class, $user);
 
         return $user;
+    }
+
+    private function signedInUserOrNull(): ?WebUser
+    {
+        $tokenStorage = self::getContainer()->get('security.token_storage');
+        self::assertInstanceOf(TokenStorageInterface::class, $tokenStorage);
+        $user = $tokenStorage->getToken()?->getUser();
+
+        return $user instanceof WebUser ? $user : null;
     }
 
     private function tokenStore(): TokenStore
