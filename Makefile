@@ -3,7 +3,7 @@ MAKEFLAGS += --no-builtin-rules --no-print-directory
 .SUFFIXES:
 
 COMPOSE := docker compose
-# The PHP service containers run as the user of this machine, so that what they write in a bind mount belongs to it.
+# The PHP service containers run as the user of this machine.
 export HOST_UID := $(shell id -u)
 export HOST_GID := $(shell id -g)
 ALL_PROFILES := --profile '*'

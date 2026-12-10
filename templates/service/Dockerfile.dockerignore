@@ -6,5 +6,9 @@
 **/var/
 **/.env.local
 **/.env.*.local
+**/*.pem
+**/*.key
+apps/skeleton/.env.dev
+apps/skeleton/.env.test
 apps/skeleton/tests/
 packages/*/tests/

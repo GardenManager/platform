@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Api\Tests\Unit\Http;
 
+use ApiPlatform\Validator\Exception\ValidationException;
 use GardenManager\Platform\Api\Http\Problem;
 use GardenManager\Platform\Api\Http\ProblemDetailsListener;
 use GardenManager\Platform\Api\Tests\Fixture\PlantNotFound;
+use GardenManager\Platform\Api\Tests\Fixture\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LogLevel;
 use RuntimeException;
 use stdClass;
 use Symfony\Component\HttpFoundation\Request;
@@ -21,6 +25,8 @@ use Symfony\Component\Messenger\Exception\ValidationFailedException;
 use Symfony\Component\Serializer\Exception\NotEncodableValueException;
 use Symfony\Component\Validator\ConstraintViolation;
 use Symfony\Component\Validator\ConstraintViolationList;
+use Symfony\Component\Validator\Exception\ValidationFailedException as ValueValidationFailed;
+use Throwable;
 
 #[CoversClass(ProblemDetailsListener::class)]
 final class ProblemDetailsListenerTest extends TestCase
@@ -32,13 +38,24 @@ final class ProblemDetailsListenerTest extends TestCase
         self::assertEquals(new Problem(404, 'plant-not-found', 'Plant not found', 'Plant 7 does not exist.'), $problem);
     }
 
-    public function testAFailedValidationListsTheViolations(): void
+    /**
+     * @return iterable<string, array{Throwable}>
+     */
+    public static function failedValidations(): iterable
     {
         $violations = new ConstraintViolationList([
             new ConstraintViolation('This value should not be blank.', null, [], null, 'name', '', code: 'c1051bb4-d103-4f74-8988-acbcafc7fdc3'),
         ]);
 
-        $problem = new ProblemDetailsListener(false)->problem(new ValidationFailedException(new stdClass(), $violations, new Envelope(new stdClass())));
+        yield 'message' => [new ValidationFailedException(new stdClass(), $violations, new Envelope(new stdClass()))];
+        yield 'value' => [new ValueValidationFailed('', $violations)];
+        yield 'API Platform resource' => [new ValidationException($violations)];
+    }
+
+    #[DataProvider('failedValidations')]
+    public function testAFailedValidationListsTheViolations(Throwable $exception): void
+    {
+        $problem = new ProblemDetailsListener(false)->problem($exception);
 
         self::assertSame([422, 'validation-failed', null], [$problem->status, $problem->type, $problem->detail]);
         self::assertSame(
@@ -74,6 +91,30 @@ final class ProblemDetailsListenerTest extends TestCase
         $listener = new ProblemDetailsListener(false, [NotEncodableValueException::class => 400]);
 
         self::assertSame('bad-request', $listener->problem(new NotEncodableValueException('Syntax error'))->type);
+    }
+
+    public function testAProblemExceptionIsAnsweredEarlyAndLoggedWithItsContext(): void
+    {
+        $logger = new RecordingLogger();
+        $exception = new PlantNotFound('Plant 7 does not exist.', ['plant' => 7]);
+        $event = new ExceptionEvent(self::createStub(HttpKernelInterface::class), new Request(), HttpKernelInterface::MAIN_REQUEST, $exception);
+
+        new ProblemDetailsListener(false, logger: $logger)->onProblemException($event);
+
+        self::assertSame(404, $event->getResponse()?->getStatusCode());
+        self::assertSame(
+            [['level' => LogLevel::WARNING, 'message' => 'Plant 7 does not exist.', 'context' => ['exception' => $exception, 'problem_type' => 'plant-not-found', 'plant' => 7]]],
+            $logger->records,
+        );
+    }
+
+    public function testLeavesAnyOtherExceptionToTheLaterListener(): void
+    {
+        $event = new ExceptionEvent(self::createStub(HttpKernelInterface::class), new Request(), HttpKernelInterface::MAIN_REQUEST, new NotFoundHttpException());
+
+        new ProblemDetailsListener(false)->onProblemException($event);
+
+        self::assertNull($event->getResponse());
     }
 
     public function testSetsTheResponseOfTheEvent(): void

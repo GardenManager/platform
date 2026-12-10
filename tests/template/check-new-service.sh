@@ -24,8 +24,8 @@ admin() { compose exec -T --env PGOPTIONS='-c client_min_messages=warning' postg
 drop_databases() {
     admin --dbname=postgres -c "DROP DATABASE IF EXISTS $name WITH (FORCE)" -c "DROP DATABASE IF EXISTS ${name}_test WITH (FORCE)"
 }
-# fingerprint: one checksum of compose.yaml and every file below apps/$name.
-fingerprint() { { cat compose.yaml; find "apps/$name" -type f -exec cksum {} + 2>/dev/null | sort; } | cksum; }
+# fingerprint: one checksum of compose.yaml and every file below apps/.
+fingerprint() { { cat compose.yaml; find apps -path 'apps/*/vendor' -prune -o -path 'apps/*/var' -prune -o -type f -exec cksum {} + | sort; } | cksum; }
 
 cleanup() {
     step 'Cleanup'
@@ -83,7 +83,7 @@ else
     fail '  does not add it to SERVICE_DATABASES'
 fi
 
-for argument in "$name" Probe 9lives web; do
+for argument in "$name" Probe 9lives web pg platform qa; do
     before=$(fingerprint)
     if output=$(make new-service name="$argument" 2>&1); then
         fail "make new-service name=$argument succeeds"
@@ -193,8 +193,8 @@ if output=$(docker build --quiet --file "apps/$name/Dockerfile" --target prod \
         fail "  /health/live answers: $live"
     fi
     tenant=01JF8ZQ7W5W9W1G3Q9V6Y2T3K4
-    denied=$(docker exec "$name-prod-check" curl -sS "http://localhost:8080/v1/tenants/$tenant/examples/$tenant" 2>&1)
-    if printf '%s' "$denied" | grep -q '"type":"unauthenticated"'; then
+    denied=$(docker exec "$name-prod-check" curl -sS -w ' %{http_code}' "http://localhost:8080/v1/tenants/$tenant/examples/$tenant" 2>&1)
+    if printf '%s' "$denied" | grep -q '"type":"unauthenticated".* 401$'; then
         ok "  without an authenticator it refuses the example API: $denied"
     else
         fail "  the example API answers: $denied"

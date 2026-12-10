@@ -25,7 +25,7 @@ esac
 [ ${#name} -le 30 ] || fail "\"$name\" is longer than 30 characters. Nothing was changed."
 case $name in
     web) fail 'web has no database and is not generated from this template. Nothing was changed.' ;;
-    platform | postgres | template0 | template1 | skeleton) fail "\"$name\" is reserved. Nothing was changed." ;;
+    pg | platform | postgres | template0 | template1 | skeleton) fail "\"$name\" is reserved. Nothing was changed." ;;
 esac
 
 target="$root/apps/$name"

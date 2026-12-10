@@ -13,7 +13,7 @@ use GardenManager\Platform\Cqrs\Messenger\QueryBus;
 use GardenManager\Skeleton\Example\Application\Command\CreateExampleCommand;
 use GardenManager\Skeleton\Example\Application\Dto\CreateExampleInput;
 use GardenManager\Skeleton\Example\Application\Query\GetExampleQuery;
-use Symfony\Component\Uid\Ulid;
+use GardenManager\Skeleton\Example\Domain\Entity\Example;
 
 /**
  * @implements ProcessorInterface<CreateExampleInput, ExampleResource>
@@ -30,7 +30,7 @@ final readonly class CreateExampleProcessor implements ProcessorInterface
     {
         $principal = $this->principal->get();
         $tenantId = UriVariables::ulid($uriVariables, 'tenantId');
-        $exampleId = new Ulid();
+        $exampleId = Example::newId();
 
         $this->commands->dispatch(new CreateExampleCommand($principal, $tenantId, $exampleId, $data->name));
 

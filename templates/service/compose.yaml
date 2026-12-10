@@ -1,5 +1,4 @@
-# The skeleton service, included by the root compose.yaml with its .env, so that the Symfony .env here
-# is not read by Compose.
+# The skeleton service; the root compose.yaml includes it with the root .env, not the Symfony .env here.
 services:
   skeleton:
     build:

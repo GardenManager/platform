@@ -4,21 +4,30 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Api\Http;
 
+use ApiPlatform\Validator\Exception\ConstraintViolationListAwareExceptionInterface;
 use GardenManager\Platform\Api\Exception\ProblemException;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
-use Symfony\Component\Messenger\Exception\ValidationFailedException;
+use Symfony\Component\Messenger\Exception\ValidationFailedException as MessageValidationFailed;
+use Symfony\Component\Validator\ConstraintViolationListInterface;
+use Symfony\Component\Validator\Exception\ValidationFailedException as ValueValidationFailed;
 use Throwable;
 
 /**
- * Turns every exception of a request into a problem response. It runs after the security listeners,
- * which turn authentication failures into HTTP exceptions, and after the framework has logged the exception,
- * and before API Platform and the framework render one themselves.
+ * Turns every exception of a request into a problem response.
+ *
+ * onProblemException() answers a ProblemException early and logs it as a warning with its context, so that the
+ * framework does not log it again. __invoke() answers every other exception after the security listeners,
+ * which turn authentication failures into HTTP exceptions, and after the framework has logged it, and before
+ * API Platform and the framework render one themselves.
  *
  * The message of an exception reaches the client only for a ProblemException, or in debug mode.
  */
 final readonly class ProblemDetailsListener
 {
+    public const int PROBLEM_EXCEPTION_PRIORITY = 8;
     public const int PRIORITY = -64;
 
     /**
@@ -27,7 +36,18 @@ final readonly class ProblemDetailsListener
     public function __construct(
         private bool $debug,
         private array $exceptionStatus = [],
+        private LoggerInterface $logger = new NullLogger(),
     ) {}
+
+    public function onProblemException(ExceptionEvent $event): void
+    {
+        $exception = $event->getThrowable();
+        if (!$exception instanceof ProblemException) {
+            return;
+        }
+        $this->logger->warning($exception->getMessage(), ['exception' => $exception, 'problem_type' => $exception->type()] + $exception->context());
+        $event->setResponse($this->problem($exception)->toResponse());
+    }
 
     public function __invoke(ExceptionEvent $event): void
     {
@@ -39,16 +59,8 @@ final readonly class ProblemDetailsListener
         if ($exception instanceof ProblemException) {
             return new Problem($exception->status(), $exception->type(), $exception->title(), $exception->getMessage());
         }
-        if ($exception instanceof ValidationFailedException) {
-            $violations = [];
-            foreach ($exception->getViolations() as $violation) {
-                $violations[] = [
-                    'propertyPath' => $violation->getPropertyPath(),
-                    'code' => $violation->getCode(),
-                    'message' => (string) $violation->getMessage(),
-                ];
-            }
-
+        $violations = $this->violations($exception);
+        if (null !== $violations) {
             return new Problem(422, 'validation-failed', 'Validation failed', extensions: ['violations' => $violations]);
         }
         if ($exception instanceof HttpExceptionInterface) {
@@ -64,6 +76,33 @@ final readonly class ProblemDetailsListener
         }
 
         return Problem::forStatus(500, $this->detail($exception));
+    }
+
+    /**
+     * The violations of a failed validation of a message, a value or an API Platform resource; null for any other exception.
+     *
+     * @return list<array{propertyPath: string, code: string|null, message: string}>|null
+     */
+    private function violations(Throwable $exception): ?array
+    {
+        $list = match (true) {
+            $exception instanceof MessageValidationFailed, $exception instanceof ValueValidationFailed => $exception->getViolations(),
+            $exception instanceof ConstraintViolationListAwareExceptionInterface => $exception->getConstraintViolationList(),
+            default => null,
+        };
+        if (!$list instanceof ConstraintViolationListInterface) {
+            return null;
+        }
+        $violations = [];
+        foreach ($list as $violation) {
+            $violations[] = [
+                'propertyPath' => $violation->getPropertyPath(),
+                'code' => $violation->getCode(),
+                'message' => (string) $violation->getMessage(),
+            ];
+        }
+
+        return $violations;
     }
 
     private function detail(Throwable $exception): ?string

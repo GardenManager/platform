@@ -22,6 +22,11 @@ final class Example
         private string $name,
     ) {}
 
+    public static function newId(): Ulid
+    {
+        return new Ulid();
+    }
+
     public function id(): Ulid
     {
         return $this->id;

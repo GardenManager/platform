@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Api;
 
-use GardenManager\Platform\Api\Exception\ProblemException;
+use ApiPlatform\Metadata\Exception\InvalidArgumentException as ApiPlatformInvalidArgument;
+use ApiPlatform\Validator\Exception\ConstraintViolationListAwareExceptionInterface;
 use GardenManager\Platform\Api\Health\HealthRouteLoader;
 use GardenManager\Platform\Api\Health\LivenessController;
 use GardenManager\Platform\Api\Health\ReadinessCheck;
@@ -15,8 +16,9 @@ use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Kernel\AbstractBundle;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
-use Symfony\Component\Messenger\Exception\ValidationFailedException;
+use Symfony\Component\Messenger\Exception\ValidationFailedException as MessageValidationFailed;
 use Symfony\Component\Serializer\Exception\ExceptionInterface as SerializerException;
+use Symfony\Component\Validator\Exception\ValidationFailedException as ValueValidationFailed;
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_iterator;
@@ -35,7 +37,7 @@ final class PlatformApiBundle extends AbstractBundle
      */
     public const array DEFAULT_EXCEPTION_STATUS = [
         SerializerException::class => 400,
-        'ApiPlatform\Metadata\Exception\InvalidArgumentException' => 400,
+        ApiPlatformInvalidArgument::class => 400,
     ];
 
     public function configure(DefinitionConfigurator $definition): void
@@ -57,7 +59,7 @@ final class PlatformApiBundle extends AbstractBundle
         foreach ($builder->getExtensionConfig('platform_api') as $config) {
             $statuses = array_replace($statuses, self::exceptionStatus(is_array($config) ? $config['exception_status'] ?? [] : []));
         }
-        $clientErrors = [ProblemException::class, ValidationFailedException::class];
+        $clientErrors = [MessageValidationFailed::class, ValueValidationFailed::class, ConstraintViolationListAwareExceptionInterface::class];
         foreach ($statuses as $class => $status) {
             if ($status < 500) {
                 $clientErrors[] = $class;
@@ -75,7 +77,8 @@ final class PlatformApiBundle extends AbstractBundle
 
         $services = $container->services();
         $services->set(ProblemDetailsListener::class)
-            ->args(['%kernel.debug%', self::exceptionStatus($config['exception_status'] ?? [])])
+            ->args(['%kernel.debug%', self::exceptionStatus($config['exception_status'] ?? []), service('logger')])
+            ->tag('kernel.event_listener', ['event' => 'kernel.exception', 'method' => 'onProblemException', 'priority' => ProblemDetailsListener::PROBLEM_EXCEPTION_PRIORITY])
             ->tag('kernel.event_listener', ['event' => 'kernel.exception', 'priority' => ProblemDetailsListener::PRIORITY]);
         $services->set(HealthRouteLoader::class)->tag('routing.loader');
         $services->set(LivenessController::class)->public()->tag('controller.service_arguments');

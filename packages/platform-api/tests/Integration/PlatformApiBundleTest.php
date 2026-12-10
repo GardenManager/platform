@@ -41,7 +41,11 @@ final class PlatformApiBundleTest extends TestCase
             ['type' => 'plant-not-found', 'title' => 'Plant not found', 'status' => 404, 'detail' => 'Plant 7 does not exist.'],
             $this->json($response),
         );
-        self::assertContains(LogLevel::WARNING, array_column($this->logger()->records, 'level'));
+        $records = array_values(array_filter($this->logger()->records, static fn(array $record): bool => 'Plant 7 does not exist.' === $record['message']));
+        self::assertCount(1, $records);
+        self::assertSame(LogLevel::WARNING, $records[0]['level']);
+        self::assertSame(7, $records[0]['context']['plant'] ?? null);
+        self::assertNotContains(LogLevel::CRITICAL, array_column($this->logger()->records, 'level'));
     }
 
     public function testAMappedExceptionOfAnotherLibraryIsAClientErrorLoggedAsAWarning(): void

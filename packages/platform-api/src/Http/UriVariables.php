@@ -24,7 +24,7 @@ final class UriVariables
         if (!is_string($value)) {
             throw new LogicException(sprintf('The operation has no URI variable "%s".', $name));
         }
-        if (!Ulid::isValid($value)) {
+        if (!Ulid::isValid($value, Ulid::FORMAT_BASE_32)) {
             throw new NotFoundHttpException(sprintf('The URI variable "%s" is not a ULID.', $name));
         }
 
