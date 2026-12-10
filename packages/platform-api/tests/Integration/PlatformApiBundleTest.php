@@ -44,6 +44,21 @@ final class PlatformApiBundleTest extends TestCase
         self::assertContains(LogLevel::WARNING, array_column($this->logger()->records, 'level'));
     }
 
+    public function testAMappedExceptionOfAnotherLibraryIsAClientErrorLoggedAsAWarning(): void
+    {
+        $response = $this->request('/throw/serializer');
+
+        self::assertSame(['type' => 'bad-request', 'title' => 'Bad Request', 'status' => 400], $this->json($response));
+        self::assertContains(LogLevel::WARNING, array_column($this->logger()->records, 'level'));
+        self::assertNotContains(LogLevel::CRITICAL, array_column($this->logger()->records, 'level'));
+    }
+
+    public function testAnApplicationsMappingAddsToTheDefaults(): void
+    {
+        self::assertSame(409, $this->request('/throw/conflict')->getStatusCode());
+        self::assertNotContains(LogLevel::CRITICAL, array_column($this->logger()->records, 'level'));
+    }
+
     public function testAnUnexpectedExceptionHidesItsMessageOutsideDebugMode(): void
     {
         $response = $this->request('/throw/other');

@@ -31,6 +31,7 @@ final class PlatformApiBundle extends AbstractBundle
 
     /**
      * Statuses of exceptions that other libraries throw for a bad request, as API Platform maps them.
+     * An application's exception_status adds to them.
      */
     public const array DEFAULT_EXCEPTION_STATUS = [
         SerializerException::class => 400,
@@ -46,17 +47,23 @@ final class PlatformApiBundle extends AbstractBundle
                     ->useAttributeAsKey('class')
                     ->normalizeKeys(false)
                     ->integerPrototype()->min(400)->max(599)->end()
-                    ->defaultValue(self::DEFAULT_EXCEPTION_STATUS)
                 ->end()
             ->end();
     }
 
     public function prependExtension(ContainerConfigurator $container, ContainerBuilder $builder): void
     {
-        $builder->prependExtensionConfig('framework', ['exceptions' => [
-            ProblemException::class => ['log_level' => LogLevel::WARNING],
-            ValidationFailedException::class => ['log_level' => LogLevel::WARNING],
-        ]]);
+        $statuses = self::exceptionStatus([]);
+        foreach ($builder->getExtensionConfig('platform_api') as $config) {
+            $statuses = array_replace($statuses, self::exceptionStatus(is_array($config) ? $config['exception_status'] ?? [] : []));
+        }
+        $clientErrors = [ProblemException::class, ValidationFailedException::class];
+        foreach ($statuses as $class => $status) {
+            if ($status < 500) {
+                $clientErrors[] = $class;
+            }
+        }
+        $builder->prependExtensionConfig('framework', ['exceptions' => array_fill_keys($clientErrors, ['log_level' => LogLevel::WARNING])]);
     }
 
     /**
@@ -68,7 +75,7 @@ final class PlatformApiBundle extends AbstractBundle
 
         $services = $container->services();
         $services->set(ProblemDetailsListener::class)
-            ->args(['%kernel.debug%', $config['exception_status'] ?? []])
+            ->args(['%kernel.debug%', self::exceptionStatus($config['exception_status'] ?? [])])
             ->tag('kernel.event_listener', ['event' => 'kernel.exception', 'priority' => ProblemDetailsListener::PRIORITY]);
         $services->set(HealthRouteLoader::class)->tag('routing.loader');
         $services->set(LivenessController::class)->public()->tag('controller.service_arguments');
@@ -76,5 +83,22 @@ final class PlatformApiBundle extends AbstractBundle
             ->args([tagged_iterator(self::READINESS_CHECK_TAG), service('logger')])
             ->public()
             ->tag('controller.service_arguments');
+    }
+
+    /**
+     * The default statuses with those an application configured on top.
+     *
+     * @return array<string, int>
+     */
+    private static function exceptionStatus(mixed $configured): array
+    {
+        $statuses = self::DEFAULT_EXCEPTION_STATUS;
+        foreach (is_array($configured) ? $configured : [] as $class => $status) {
+            if (is_string($class) && is_int($status)) {
+                $statuses[$class] = $status;
+            }
+        }
+
+        return $statuses;
     }
 }

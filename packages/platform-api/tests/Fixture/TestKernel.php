@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Api\Tests\Fixture;
 
+use DomainException;
 use GardenManager\Platform\Api\Health\HealthRouteLoader;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -11,7 +12,8 @@ use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 
 /**
- * A kernel with the bundles of bundles.php, the health routes, /throw/{kind} and two readiness checks.
+ * A kernel with the bundles of bundles.php, the health routes, /throw/{kind}, two readiness checks
+ * and DomainException mapped to 409.
  */
 final class TestKernel extends Kernel
 {
@@ -45,6 +47,7 @@ final class TestKernel extends Kernel
     private function configureContainer(ContainerConfigurator $container): void
     {
         $container->extension('framework', ['secret' => 'platform-api', 'test' => true]);
+        $container->extension('platform_api', ['exception_status' => [DomainException::class => 409]]);
 
         $services = $container->services()->defaults()->autowire()->autoconfigure();
         $services->set(RecordingLogger::class)->public();
