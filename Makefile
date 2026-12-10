@@ -1,21 +1,13 @@
-# Garden Manager: the single entry point to the local environment.
-#
-# Everything runs in Docker. This file needs Docker with the Compose plugin,
-# Make and a POSIX shell on the host, and nothing else.
-#
-# A target is listed by `make help` when it carries a `## description`;
-# `##@ Name` starts a group in that listing.
-
 .DEFAULT_GOAL := help
 MAKEFLAGS += --no-builtin-rules --no-print-directory
 .SUFFIXES:
 
 COMPOSE := docker compose
-# Selects every service whatever its profile, for targets that act on whatever is running.
 ALL_PROFILES := --profile '*'
 KNOWN_PROFILES := core events authz temporal obs
 
-# Variables given on the command line, as in `make up profiles="core events"`.
+FRANKENPHP_CHECK := docker/frankenphp/check-image.sh
+
 profiles ?=
 service ?=
 follow ?= 1
@@ -27,7 +19,7 @@ tail ?= 100
 help: ## List the available targets
 	@awk 'BEGIN { FS = ":.*## "; printf "Usage: make <target> [variable=value ...]\n" } \
 		/^##@ / { printf "\n%s\n", substr($$0, 5) } \
-		/^[a-zA-Z0-9_-]+:.*## / { printf "  %-8s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+		/^[a-zA-Z0-9_-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 	@printf '\nProfiles: %s\n' '$(KNOWN_PROFILES)'
 
 .PHONY: up
@@ -60,8 +52,16 @@ sh: .env ## Open a shell in a running container: make sh service=<name>
 build: .env ## Build the images of every service or of service=<name>
 	$(COMPOSE) $(ALL_PROFILES) build $(service)
 
-# Not a prerequisite on .env.dist: a later change to the defaults must not
-# overwrite local settings.
+##@ Tests
+
+.PHONY: test-images
+test-images: .env ## Build the FrankenPHP base images and check their extensions and setup
+	$(COMPOSE) $(ALL_PROFILES) build frankenphp-dev frankenphp-prod
+	@status=0; for target in dev prod; do \
+		echo "$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-$$target -s $$target < $(FRANKENPHP_CHECK)"; \
+		$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-$$target -s $$target < $(FRANKENPHP_CHECK) || status=1; \
+	done; exit $$status
+
 .env:
 	@cp .env.dist .env
 	@echo "Created .env from .env.dist"

@@ -1,29 +1,35 @@
-# Local development stack. Drive it through the root Makefile: `make help`.
-#
-# Every service belongs to exactly one profile. `make up` starts the profiles
-# named by COMPOSE_PROFILES in .env (`core` by default).
+# Every service belongs to exactly one profile:
 #
 #   core      Traefik, the application services, PostgreSQL, Valkey, Authentik, Mailpit
 #   events    Kafka, outbox relays and consumers
 #   authz     OpenFGA
 #   temporal  Temporal, its UI and the workers
 #   obs       OpenTelemetry Collector, VictoriaMetrics, VictoriaLogs, VictoriaTraces, Grafana
-#
-# Compose can only declare a profile through a service that names it, so until
-# real services exist the `placeholder` service below stands in for all five.
-# The story that adds the first service to a profile removes that profile from
-# the placeholder's list; when the list is empty, delete the placeholder and
-# its volume.
 
 services:
+  # Build-only base images; a service uses one through
+  # `build.additional_contexts: {base: service:frankenphp-dev}` and `FROM base`.
+  frankenphp-dev:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [core]
+    scale: 0
+
+  frankenphp-prod:
+    build:
+      context: docker/frankenphp
+      target: prod
+    profiles: [core]
+    scale: 0
+
+  # Declares the profiles that have no service yet.
   placeholder:
     image: busybox:1.37
-    profiles: [core, events, authz, temporal, obs]
-    # An init process forwards SIGTERM, so `make down` does not wait for the stop timeout.
+    profiles: [events, authz, temporal, obs]
     init: true
     command: ["tail", "-f", "/dev/null"]
     volumes:
-      # Gives `make reset` a volume to remove while no real service has one.
       - placeholder-data:/data
 
 volumes:

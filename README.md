@@ -42,7 +42,7 @@ make ps      # shows the running containers
 make down    # stops them again
 ```
 
-At this stage the stack is a single placeholder container that proves the frame; the services and the infrastructure arrive with the following stories of `GM-1`.
+At this stage the `core` profile holds only the build-only FrankenPHP base images, so `make up` starts no container, but its first run builds them, which takes about two minutes and needs network access. A placeholder container stands in for the other profiles (`make up profiles=events`). The services and the infrastructure arrive with the following stories of `GM-1`.
 
 ### Makefile targets
 
@@ -57,7 +57,19 @@ At this stage the stack is a single placeholder container that proves the frame;
 | `make ps` | Show the containers of the stack |
 | `make logs` | Follow the logs of every service, or of one with `service=<name>`; `follow=0` prints and exits, `tail=<n>` sets how many lines of history are shown |
 | `make sh service=<name>` | Open a shell in a running container |
-| `make build` | Build the images of every service, or of one with `service=<name>` |
+| `make build` | Build the images of every service, or of one with `service=<name>`; this includes the FrankenPHP base images |
+| `make test-images` | Build the FrankenPHP base images and check them from the inside: required PHP extensions, the dev and prod setup, requests served in worker mode |
+
+### PHP base images
+
+Every PHP service builds on one image from [docker/frankenphp/Dockerfile](docker/frankenphp/Dockerfile): FrankenPHP 1.14 on thread-safe PHP 8.6 with the extensions the platform needs.
+
+| Target | Compose service | Contents |
+|---|---|---|
+| `dev` | `frankenphp-dev` | Xdebug (off until `XDEBUG_MODE` is set), Composer, Git, `php.ini-development`. Trusts the mkcert root CA mounted at `/usr/local/share/mkcert/rootCA.pem` |
+| `prod` | `frankenphp-prod` | No development tooling and no compiler, `php.ini-production`, OPcache without timestamp checks. Runs as user `app` (uid 10001) without capabilities |
+
+Both serve plain HTTP on port 8080; TLS terminates in front of them. The two services exist only to be built (`scale: 0`), so `make up` never starts them. The extension versions, and why some of them are pinned or patched, are in [docs/versions.md](docs/versions.md).
 
 ### Compose profiles
 

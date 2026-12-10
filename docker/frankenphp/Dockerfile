@@ -1,0 +1,75 @@
+# syntax=docker/dockerfile:1
+
+# Pins and patches are explained in docs/versions.md.
+ARG FRANKENPHP_IMAGE=dunglas/frankenphp:1.14.1-php8.6.0-trixie@sha256:73beb7cdadacdd8bfd1872de5c73ae8c7511a75fd07d98127ec1ac1a4560e9fe
+
+FROM ${FRANKENPHP_IMAGE} AS base
+
+ENV SERVER_NAME=:8080
+EXPOSE 8080
+
+RUN set -eux; \
+    install-php-extensions \
+        intl \
+        mbstring \
+        pdo_pgsql \
+        opentelemetry-1.5.0 \
+        redis-6.4.0RC3
+
+RUN --mount=type=bind,source=php86-compat.h,target=/usr/local/src/gm/php86-compat.h \
+    set -eux; \
+    CFLAGS='-g -O2 -include /usr/local/src/gm/php86-compat.h' install-php-extensions \
+        rdkafka-6.0.5 \
+        protobuf-5.37.0
+
+COPY conf.d/10-app.ini $PHP_INI_DIR/conf.d/
+
+
+FROM base AS dev
+
+ENV XDEBUG_MODE=off \
+    COMPOSER_ALLOW_SUPERUSER=1 \
+    MKCERT_ROOT_CA=/usr/local/share/mkcert/rootCA.pem
+
+# The Xdebug commit is the 3.6.0alpha1 tag.
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends git unzip; \
+    rm -rf /var/lib/apt/lists/*; \
+    install-php-extensions xdebug/xdebug@653e0443683790877b99e4e7a8adedf84b8e298b; \
+    cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"
+
+ADD --checksum=sha256:564e8ef1c09f08d3e3244b652e61379ee5153a8ea014debce0490ac9f81ec8de \
+    --chmod=0755 \
+    https://getcomposer.org/download/2.11.4/composer.phar /usr/local/bin/composer
+
+COPY conf.d/20-app.dev.ini $PHP_INI_DIR/conf.d/
+COPY --chmod=0755 dev-entrypoint.sh /usr/local/bin/dev-entrypoint
+
+# ENTRYPOINT resets the inherited CMD.
+ENTRYPOINT ["dev-entrypoint"]
+CMD ["--config", "/etc/frankenphp/Caddyfile", "--adapter", "caddyfile"]
+
+
+FROM base AS prod
+
+ARG APP_UID=10001
+
+# Removes the build toolchain except gcc-N-base, a libstdc++6 dependency.
+RUN set -eux; \
+    toolchain="$(dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' \
+        'binutils*' 'cpp*' 'gcc*' 'g++*' 'libc6-dev' 'libcrypt-dev' 'linux-libc-dev' \
+        'libgcc-*-dev' 'libstdc++-*-dev' 2>/dev/null \
+        | awk '$1 == "ii" && $2 !~ /^gcc-[0-9]+-base$/ { print $2 }')"; \
+    apt-get purge -y --auto-remove $PHPIZE_DEPS $toolchain; \
+    rm -rf /var/lib/apt/lists/*; \
+    cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"; \
+    groupadd --gid "$APP_UID" app; \
+    useradd --uid "$APP_UID" --gid app --no-create-home --home-dir /nonexistent \
+        --shell /usr/sbin/nologin app; \
+    setcap -r /usr/local/bin/frankenphp; \
+    chown -R app:app /config/caddy /data/caddy
+
+COPY conf.d/20-app.prod.ini $PHP_INI_DIR/conf.d/
+
+USER ${APP_UID}:${APP_UID}

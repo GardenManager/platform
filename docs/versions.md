@@ -8,17 +8,108 @@ Several of these versions are newer than most tooling and examples assume. When 
 
 | Component | Version | Notes |
 |---|---|---|
-| PHP | 8.6 | Released 2026-11-19 |
+| PHP | 8.6.0 | Released 2026-11-19. Thread-safe (ZTS) build from the FrankenPHP image; see [FrankenPHP base images](#frankenphp-base-images) |
 | Symfony | 8.2 | Requires PHP 8.4+. Native `oidc_login` authenticator is new in 8.2 and has no logout support |
 | API Platform | 5.0 | Breaking changes from 4.x; OpenAPI output defaults to 3.2 |
 | Doctrine ORM / DBAL | 3.8 / 4.6 | |
-| FrankenPHP | 1.14 | Worker mode supported natively since Symfony 7.4; image `dunglas/frankenphp` |
+| FrankenPHP | 1.14.1 | Caddy 2.11.9. Worker mode supported natively since Symfony 7.4; image `dunglas/frankenphp:1.14.1-php8.6.0-trixie`, pinned by digest |
 | RoadRunner | 3.x | Only for Temporal workers |
 | Symfony UX | 3.8 | UX Toolkit with the shadcn kit; needs Tailwind CSS v4 |
 | symfonycasts/tailwind-bundle | 1.0 | Tailwind v4 without Node |
 | Temporal PHP SDK | 2.21 | Workers require RoadRunner 3; `vanta/temporal-bundle` 0.5 for Symfony |
-| ext-opentelemetry | 1.5 | `opentelemetry-auto-symfony` 1.7; flush per request in worker mode |
-| Kafka client | ext-rdkafka | `koco/messenger-kafka` 0.19 or a thin own loop, decided by a spike. No official Symfony transport exists |
+| ext-opentelemetry | 1.5.0 | `opentelemetry-auto-symfony` 1.7; flush per request in worker mode |
+| Kafka client | ext-rdkafka 6.0.5 | Patched to build on PHP 8.6; librdkafka 2.8.0 from Debian 13. `koco/messenger-kafka` 0.19 or a thin own loop, decided by a spike. No official Symfony transport exists |
+
+## FrankenPHP base images
+
+Verified on 2026-12-09 by `GM-16` on linux/amd64 (8 cores, 30 GB RAM, Docker Engine 29.10.1). [docker/frankenphp/Dockerfile](../docker/frankenphp/Dockerfile) builds a `dev` and a `prod` target, `make build` builds both, and `make test-images` checks them from the inside. arm64 was not built.
+
+### Base
+
+| Component | Version | Notes |
+|---|---|---|
+| FrankenPHP image | `dunglas/frankenphp:1.14.1-php8.6.0-trixie` | Pinned by digest `sha256:73beb7cdadacdd8bfd1872de5c73ae8c7511a75fd07d98127ec1ac1a4560e9fe`; upstream checks daily and rebuilds the tag when the official PHP image changed (last pushed 2026-12-03). `1.14`, `php8.6` and `latest` pointed to the same image |
+| PHP | 8.6.0 ZTS | Extension API `20261112` |
+| Caddy | 2.11.9 | Embedded in FrankenPHP |
+| Debian | 13 "trixie" | The bookworm and Alpine variants were not tried |
+| install-php-extensions | 2.13.4 | Ships in the image |
+| Composer (dev) | 2.11.4 | Security release of 2026-12-09. Downloaded from getcomposer.org with a SHA-256 check, because no `composer/composer:2.11.4` image existed yet |
+
+### Extensions and decisions
+
+| Extension | Version | Library | Decision | Reason | Lift the pin or patch when |
+|---|---|---|---|---|---|
+| `intl` | 8.6.0, bundled | ICU 76.1 | Use as is | | |
+| `pdo_pgsql` | 8.6.0, bundled | libpq 17.12 | Use as is | Debian 13 ships libpq 17. A connection to PostgreSQL 19 was not tested here | |
+| `mbstring` | 8.6.0, bundled | | Use as is, added | The PHP 8.6 images no longer enable it, and PHPUnit requires it | |
+| `opentelemetry` | 1.5.0 | | Use as is | | |
+| `redis` | 6.4.0RC3 | | Pin | 6.3.0, the latest stable release, does not compile. 6.4.0RC1 brought the PHP 8.6 fixes, including session handlers and INI APIs | 6.4.0 is released |
+| `rdkafka` | 6.0.5 | librdkafka 2.8.0 | Patch | 6.0.5, 7.0.0alpha1 and the head of the `7.x` branch (`1686d4b`) all fail to compile. No upstream work on PHP 8.6 is visible: the last commit on any branch is from 2026-04-20, and the repository has no issue tracker | A release compiles on PHP 8.6 |
+| `protobuf` | 5.37.0 | | Patch | 5.37.0, the latest stable release, and 5.36.2 fail to compile. The fix, protocolbuffers/protobuf#31752, is in 5.38.0RC1, which could not be installed reliably yet (see below) | 5.38.0 is released |
+| `xdebug` (dev only) | 3.6.0alpha1 | | Pin | 3.5.3 declares PHP ≤ 8.5.99, so PECL refuses it. 3.6.0alpha1 supports 8.6 but exists only as a GitHub tag; it is built from the tag's commit `653e044` | A 3.6 release is on PECL |
+
+The patch is [docker/frankenphp/php86-compat.h](../docker/frankenphp/php86-compat.h). PHP 8.6 removed the `XtOffsetOf()`, `zval_dtor()` and `EMPTY_SWITCH_DEFAULT_CASE()` aliases from its C API (php-src `UPGRADING.INTERNALS`); the header defines them again and is force-included through `CFLAGS` for the rdkafka and protobuf builds only. With it, both compile (rdkafka with two deprecation warnings about the librdkafka API, unrelated to PHP 8.6) and load without startup warnings, in the CLI and in FrankenPHP worker threads. Loading is all this story proves for rdkafka and protobuf: the Kafka and OpenTelemetry stories exercise them.
+
+protobuf 5.38.0RC1, the first release with the upstream fix, reached PECL late on 2026-12-09. The fallback order below prefers such a pre-release to a patch, but for the rest of that night `pecl install protobuf-5.38.0RC1` failed at random, because the PECL channel still answered that 5.37.0 was the latest release; one of three cold builds failed that way. Installing from the release archive does not help: given the archive's URL, install-php-extensions 2.13.4 failed on both the protobuf and the opentelemetry archive, because pecl then looks for the files next to `package.xml`. So the image patches 5.37.0, the latest stable release, until 5.38.0 is out.
+
+ICU, libpq and librdkafka come from the Debian 13 mirror at build time, not from the pinned image, so a rebuild can bring newer patch releases. `make test-images` prints the versions it finds.
+
+### Fallback for an extension that is not ready
+
+Try in this order:
+
+1. Pin a pre-release or a tagged commit that builds and installs reliably (done for redis and Xdebug).
+2. Build the newest stable release with `php86-compat.h` when only the removed aliases break it (done for rdkafka and protobuf), and confirm with `make test-images`.
+3. Leave the extension out of the base image until a service needs it. protobuf has a pure PHP runtime, `google/protobuf`, which the OpenTelemetry OTLP exporter can use at a lower throughput. rdkafka has no substitute, so the Kafka stories would be blocked.
+4. Go back to PHP 8.5: `dunglas/frankenphp:1.14.1-php8.5-trixie` exists. A last resort, because the stack targets 8.6.
+
+### Image setup
+
+| | `dev` | `prod` |
+|---|---|---|
+| php.ini | `php.ini-development` | `php.ini-production`; OPcache with 256 MB, 32 MB interned strings, 32531 files and no timestamp validation |
+| User | root, so the mkcert hook can update the trust store | `app`, uid and gid 10001, set numerically for Kubernetes `runAsNonRoot` |
+| Capabilities | Upstream default: `cap_net_bind_service` on `frankenphp` | None |
+| Listens on | `:8080`, plain HTTP (`SERVER_NAME`) | `:8080`, plain HTTP |
+| Tooling | Xdebug (`XDEBUG_MODE=off` by default), Composer, Git, unzip, the upstream build toolchain | No Composer or Git. The build toolchain is purged: `PHPIZE_DEPS`, gcc, g++, cpp, binutils and the C library headers. The PHP headers, phpize and PEAR stay, but cannot build anything without a compiler |
+| Entrypoint | `dev-entrypoint`: trusts the root CA mounted at `$MKCERT_ROOT_CA` (default `/usr/local/share/mkcert/rootCA.pem`), then runs the upstream entrypoint | Upstream `docker-php-entrypoint` |
+
+Shared by both: `expose_php` off, UTC, and the upstream health check (`curl http://localhost:2019/metrics`), which works as the non-root user. `prod` also keeps resolved paths for 600 s in a 4 MB realpath cache. Worker mode, the Caddyfile and `opcache.preload` are left to the service images.
+
+Trade-offs that later stories have to take into account:
+
+- **dev runs as root**, so that the mkcert hook can update the system trust store. On a Linux host, files the container writes into a bind mount (`vendor/`, `var/`) then belong to root. A service that sets `user:` to avoid that loses the hook: it only prints a warning. A hook that works without root would build a CA bundle in a writable path and point `SSL_CERT_FILE`, `openssl.cafile` and `curl.cainfo` at it; the local HTTPS story (`GM-27`) decides.
+- **`additional_contexts: base: service:frankenphp-dev` needs the `core` profile.** Compose only knows the base services when `core` is enabled, so a service in another profile that builds on them fails to build or start with `profiles=events` alone; `make build` enables every profile and works. The service template (`GM-29`) decides between starting such profiles together with `core` and taking the base services out of the profile rule.
+- **The first `make up` builds both base images** (about two minutes, with network access), because Compose builds a service's image even when `scale: 0` keeps it from starting.
+
+### Size and build time
+
+Measured on 2026-12-10 on the machine above with the final Dockerfile. Two earlier runs with the first version of this change (protobuf 5.36.2, the smaller toolchain purge) gave the ranges in brackets.
+
+| Image | Size | Cold build | Cached build |
+|---|---|---|---|
+| `dunglas/frankenphp:1.14.1-php8.6.0-trixie` (upstream) | 872 MB | 8 s to pull | |
+| `dev` (`gm-frankenphp-dev`) | 1,020 MB (+148 MB) | 128 s (120–142 s) | 1.1 s |
+| `prod` (`gm-frankenphp-prod`) | 1,039 MB (+167 MB) | 117 s (106–118 s) | 1.1 s |
+| Both, as `make build` builds them | | 133 s (122–124 s) | 1.0 to 1.5 s |
+
+- Size is the uncompressed size that `docker image inspect` reports with the containerd image store.
+- Cold is `docker compose --profile '*' build --no-cache [service]`: no build cache, the upstream image already pulled. It includes the downloads from PECL, GitHub, Debian and getcomposer.org, so it varies with the network.
+- Cached is the same command without `--no-cache` and without any change, which is what `make build` and `make test-images` do on every run.
+- In a cold build of both, the bundled extensions with opentelemetry and redis take about 78 s (the C++ build of intl dominates), rdkafka and protobuf about 34 s, and the dev layer with Git and Xdebug about 18 s. `make build` builds the two targets in parallel and shares the `base` stage, so building both costs little more than building one.
+- `prod` is larger than `dev` because `setcap -r` copies the 60 MB `frankenphp` binary into a new layer (changing a file's capabilities rewrites the whole file in an overlay filesystem). Purging the build toolchain adds less than 1 MB.
+
+### Surprises
+
+- The PHP 8.6 images ship neither `mbstring` nor PECL. install-php-extensions installs PEAR on its first PECL build, and `mbstring` has to be installed explicitly.
+- PHP 8.6 removed long-deprecated C API aliases, which breaks every PECL extension that still uses them, including the latest stable releases of rdkafka, redis and protobuf.
+- Xdebug's PECL package caps the PHP version in its metadata, so `pecl install xdebug` fails on a new PHP minor before compiling anything.
+- PECL lags: a release can be listed by the REST API and still be refused by `pecl install` for hours.
+- The upstream Debian image keeps the extension build toolchain (`PHPIZE_DEPS`, a 366 MB layer). install-php-extensions marks every package it finds as manually installed, so `apt-get purge --auto-remove $PHPIZE_DEPS` leaves `gcc-14`, `cpp-14` and binutils behind; they have to be purged by name. Purging removes the compiler from the container but saves no space; a smaller image needs a distroless runtime stage, which FrankenPHP documents and this story did not try.
+- Removing the file capability from `frankenphp`, as the FrankenPHP documentation recommends for running without capabilities, adds 60 MB to the image.
+- OPcache is always loaded since PHP 8.5; there is no `opcache.ini` to enable it.
+- Setting `ENTRYPOINT` in a Dockerfile clears the `CMD` inherited from the base image; the `dev` target repeats the upstream `CMD`.
+- `update-ca-certificates` always warns that `ca-certificates.crt` holds more than one certificate; the dev entrypoint only prints its output on failure.
 
 ## Platform
 
@@ -48,7 +139,7 @@ The only software the host needs. The Makefile relies on `docker compose up --wa
 
 These were not confirmed from an official source and must be checked by the story that first depends on them:
 
-- Whether the PHP extensions above build on the FrankenPHP (ZTS) image for PHP 8.6
+- Whether librdkafka 2.8.0, the version in Debian 13, works with Apache Kafka 4.3 (the Kafka spike)
 - Whether the `oidc_login` authenticator allows more than one provider per firewall
 - Whether Authentik's access token `aud` claim equals the client id
 - PostGIS support for PostgreSQL 19
