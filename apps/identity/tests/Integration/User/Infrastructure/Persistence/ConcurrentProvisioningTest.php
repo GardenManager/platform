@@ -33,9 +33,13 @@ final class ConcurrentProvisioningTest extends KernelTestCase
             for ($i = 0; $i < self::CALLERS; ++$i) {
                 $callers[] = $this->start($subject, $lock);
             }
-            $this->waitUntilAllWait($connection, $lock, $callers);
+            $waiting = $this->waiting($connection, $lock);
         } finally {
             $connection->executeQuery('SELECT pg_advisory_unlock(CAST(? AS BIGINT))', [$lock]);
+        }
+        if (self::CALLERS !== $waiting) {
+            $outputs = array_map(fn(array $caller): string => $this->finish($caller)['output'], $callers);
+            self::fail(sprintf("%d of %d callers waited for the lock:\n%s", $waiting, self::CALLERS, implode("\n", $outputs)));
         }
 
         $principalIds = [];
@@ -66,9 +70,9 @@ final class ConcurrentProvisioningTest extends KernelTestCase
     }
 
     /**
-     * @param list<array{process: resource, stdout: resource, stderr: resource}> $callers
+     * How many sessions wait for the lock once all callers do, or when the time is up.
      */
-    private function waitUntilAllWait(Connection $connection, int $lock, array $callers): void
+    private function waiting(Connection $connection, int $lock): int
     {
         $deadline = time() + self::WAIT_SECONDS;
         do {
@@ -76,14 +80,14 @@ final class ConcurrentProvisioningTest extends KernelTestCase
                     SELECT count(*) FROM pg_locks
                     WHERE locktype = 'advisory' AND classid = 0 AND objid::bigint = ? AND objsubid = 1 AND NOT granted
                 SQL, [$lock]);
+            $waiting = is_int($waiting) ? $waiting : 0;
             if (self::CALLERS === $waiting) {
-                return;
+                return $waiting;
             }
             usleep(50_000);
         } while (time() < $deadline);
 
-        $outputs = array_map(fn(array $caller): string => $this->finish($caller)['output'], $callers);
-        self::fail(sprintf("%d of %d callers waited for the lock:\n%s", is_int($waiting) ? $waiting : 0, self::CALLERS, implode("\n", $outputs)));
+        return $waiting;
     }
 
     /**
