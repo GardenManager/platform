@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+version: 1
+metadata:
+  name: Garden Manager - test users and groups
+  labels:
+    blueprints.goauthentik.io/description: Development-only users and groups with the password in DEV_USER_PASSWORD.
+entries:
+  # Users are only created: updating one sets its password and timestamp again on every apply.
+  - model: authentik_core.user
+    state: created
+    id: alice
+    identifiers:
+      username: alice
+    attrs:
+      name: Alice Example
+      email: alice@example.com
+      type: internal
+      password: !Env DEV_USER_PASSWORD
+  - model: authentik_core.user
+    state: created
+    id: bob
+    identifiers:
+      username: bob
+    attrs:
+      name: Bob Example
+      email: bob@example.com
+      type: internal
+      password: !Env DEV_USER_PASSWORD
+  - model: authentik_core.group
+    identifiers:
+      name: gm-users
+    attrs:
+      users:
+        - !KeyOf alice
+        - !KeyOf bob
+  - model: authentik_core.group
+    identifiers:
+      name: gm-admins
+    attrs:
+      users:
+        - !KeyOf alice
