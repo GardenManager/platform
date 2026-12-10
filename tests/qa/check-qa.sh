@@ -131,6 +131,15 @@ check_stan() {
         'The PHPStan level must stay at max'
 }
 
+check_shellcheck() {
+    echo '== ShellCheck'
+    expect_fail lint "$fixtures/shellcheck-violation/apps/demo" \
+        'bin/setup.sh line 4' \
+        'SC2086' \
+        'bin/run line 4' \
+        'SC2034'
+}
+
 check_fix() {
     echo '== Lint and fix'
     project="$work/lint/apps/demo"
@@ -157,6 +166,7 @@ main() {
     check_qa
     check_deptrac
     check_stan
+    check_shellcheck
     check_fix
 
     if [ "$failures" -gt 0 ]; then

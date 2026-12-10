@@ -124,6 +124,7 @@ Verified on 2026-12-10 by `GM-43` against Packagist and the upstream release pag
 | PHP-CS-Fixer | 3.95.33 | **Does not support PHP 8.6 yet**: its syntax support ends at 8.5. Runs with `setUnsupportedPhpVersionAllowed(true)` and prints a warning on every run. Rule sets `@PER-CS3x0`, `@PER-CS3x0:risky`, `@PHP8x5Migration` and `@PHP8x5Migration:risky` |
 | Rector | 2.9.4 | `withPhpSets(php86: true)`; the Symfony, Doctrine, PHPUnit and Twig rules come from `withComposerBased()`, matched to the project's installed versions. Runs with `zend.assertions=0` (see below) |
 | Deptrac | 4.7.3 | `deptrac/deptrac`; `qossmic/deptrac` ended at 2.0.4. Configured in PHP (`deptrac.php`). Not a scoped build: it depends on Symfony components. PHP 8.6 is not stated upstream; it works here |
+| ShellCheck | 0.10.0 | Debian 13 package `shellcheck` 0.10.0-1 in the `qa` image, so its version follows the Debian mirror at build time. `SC2016` is off in `.shellcheckrc`, because the scripts pass PHP code in single quotes |
 | PHPUnit | 13.5.2 | Installed per project. Requires PHP 8.4.1+, tested upstream on 8.6. PHPUnit 14 is planned for 2027-02-05 |
 
 Lift the workaround or add the set when:

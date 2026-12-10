@@ -1,0 +1,2 @@
+# PHP code and literal dollar signs are passed in single quotes.
+disable=SC2016

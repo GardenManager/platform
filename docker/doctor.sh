@@ -95,7 +95,9 @@ check_dns() {
             return
         fi
         addresses=$(printf '%s' "$addresses" | tr '\n' ' ')
+        # shellcheck disable=SC2086
         other=$(printf '%s\n' $addresses | grep -vE '^(127\.|::1$)' | tr '\n' ' ')
+        # shellcheck disable=SC2086
         if [ -z "$addresses" ]; then
             fail "$fqdn does not resolve"
             dns_ok=0

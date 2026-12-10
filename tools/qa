@@ -20,7 +20,7 @@ say() { printf '\n== %s\n' "$*"; }
 # Installs the dependencies of a Composer project when vendor/ is missing or older than composer.lock.
 composer_install() {
     installed="$1/vendor/composer/installed.json"
-    if [ ! -f "$installed" ] || [ "$1/composer.lock" -nt "$installed" ]; then
+    if [ ! -f "$installed" ] || { [ -f "$1/composer.lock" ] && [ -n "$(find "$1/composer.lock" -newer "$installed")" ]; }; then
         if ! output=$(composer install --working-dir="$1" --no-interaction --no-progress 2>&1); then
             printf '%s\ncomposer install failed in %s\n' "$output" "$1" >&2
             return 1
@@ -77,10 +77,43 @@ rector() {
         --config="$project/rector.php" --no-progress-bar "$@")
 }
 
+# Shell scripts below the given paths, by extension or by shebang, one per line.
+shell_scripts() {
+    find "$@" \( -name .git -o -name vendor -o -name var -o -name node_modules -o -path "$root/tests/qa/fixtures" \) -prune \
+        -o -type f -print | while IFS= read -r file; do
+            case $file in
+                *.sh) printf '%s\n' "$file" ;;
+                *) head -n 1 "$file" 2>/dev/null | grep -qE '^#!.*[/ ](ba|da)?sh( |$)' && printf '%s\n' "$file" ;;
+            esac
+        done
+}
+
+shellcheck_scripts() {
+    if [ "$explicit" = 1 ]; then
+        scripts=$(for project in "$@"; do shell_scripts "$project"; done)
+    else
+        scripts=$(shell_scripts "$root")
+    fi
+    if [ -z "$scripts" ]; then
+        echo 'No shell scripts'
+        return 0
+    fi
+    result=0
+    while IFS= read -r script; do
+        shellcheck "$script" || result=1
+    done <<EOF
+$scripts
+EOF
+    [ "$result" -eq 0 ] && echo "$(printf '%s\n' "$scripts" | wc -l | tr -d ' ') shell scripts checked"
+    return $result
+}
+
 step_lint() {
     status=0
     say 'PHP-CS-Fixer'
     php_cs_fixer check "$@" || status=1
+    say 'ShellCheck'
+    shellcheck_scripts "$@" || status=1
     for project in "$@"; do
         say "Rector: ${project#"$root"/}"
         rector "$project" --dry-run || status=1

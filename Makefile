@@ -80,7 +80,7 @@ build: .env ## Build the images of every service or of service=<name>
 ##@ Quality
 
 .PHONY: lint
-lint: .env ## Check code style with PHP-CS-Fixer and Rector; service=, package= or path= limit it to one project
+lint: .env ## Check PHP with PHP-CS-Fixer and Rector and shell scripts with ShellCheck; service=, package= or path= limit it
 	@$(QA_RUN) tools/qa lint $(QA_PROJECTS)
 
 .PHONY: fix
