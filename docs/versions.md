@@ -274,21 +274,23 @@ The pull of the Authentik image was not timed; it is 2.11 GB uncompressed.
 
 ### Token profile
 
-Observed on 2026-12-10 by `GM-60` with authentik 2026.11.0, through the authorization code flow with PKCE as `alice`, and read in the source of the image. `docker/authentik/check-tokens.php`, run by `make test-authentik`, checks these points and compares the tokens, normalized, with the fixtures in [docker/authentik/tokens](../docker/authentik/tokens); `make test-authentik tokens=write` writes them again. The default modes are observed on a temporary client that the check creates and deletes.
+Observed on 2026-12-10 by `GM-60` with authentik 2026.11.0, through the authorization code flow with PKCE as `alice`, and read in the source of the image. `docker/authentik/check-tokens.php`, run by `make test-authentik`, checks these points and compares the tokens, normalized, with the fixtures in [docker/authentik/tokens](../docker/authentik/tokens); `make test-authentik tokens=write` writes them again. The default modes are observed on a temporary client that the check creates and deletes; it leaves the issuer mode and the subject mode at authentik's defaults and copies everything else from `web`, the signing key and the token lifetime included.
 
-| Point | Issuer mode global, subject mode user UUID (`web`) | authentik's defaults: issuer per provider, hashed user id |
+| Point | Issuer mode global, subject mode user UUID (`web`) | Default issuer mode (per provider) and subject mode (hashed user id) |
 |---|---|---|
 | Discovery document | `/application/o/<slug>/.well-known/openid-configuration`; nothing answers at the issuer | The same path, which lies under the issuer |
 | `iss` | `https://auth.gm.localtest.me/` | `https://auth.gm.localtest.me/application/o/<slug>/` |
 | `sub` | The user's UUID | SHA-256 of the user's numeric id and the installation id: 64 hexadecimal digits |
-| Access token | A JWS, RS256, header `typ` `JWT`; `aud` and `azp` the client id as a string; 5 minutes | The same |
+| Access token | A JWS, RS256, header `typ` `JWT`; `aud` and `azp` the client id as a string; 5 minutes | The same, with the signing key and lifetime of `web` |
 | ID token | The header and claims of the access token without `azp`, `scope` and `uid` | The same |
 | Refresh token | Opaque, 128 characters | The same |
 
 - Both tokens carry the claims of the requested scopes (`email`, `email_verified`, `name`, `given_name`, `preferred_username`, `nickname`, `groups`) and share their `jti`. `email_verified` is `false`.
 - Neither token is typed `at+jwt` (RFC 9068), so Symfony's `enforce_at_jwt_type` has to stay off, and the `oidc` handler then accepts an ID token of the same client as well.
 - Another client of the instance gets the same `iss` and `sub`, and its own client id as `aud` and `azp`, never a list. With the same signing key the JWKS of `web` verifies its tokens; the userinfo endpoint accepts them, and introspection by `web` calls them inactive.
-- Introspection needs the credentials of the client that the token was issued to, or of a provider that lists its provider in `jwt_federation_providers`.
+- authentik's own defaults for a new provider are no signing key, which signs with HS256 and the client secret so that the JWKS cannot verify the tokens, and an access token lifetime of one hour. The blueprint of `web` sets the signing key and five minutes.
+- `iss` is built from the scheme and host of the request that obtains the token. A client that calls the token endpoint at another address, such as the container's own port inside the Docker network, gets another `iss`; services reach authentik at `https://auth.gm.localtest.me` through the alias of `traefik`.
+- Introspection needs the credentials of the client that the token was issued to, or of a client whose provider the token's provider lists in `jwt_federation_providers`.
 - The userinfo endpoint refuses an ID token with 401 and answers the `nonce` of the authorization request.
 - A scope mapping can replace `aud`, with a list too, in both tokens: the claims of the mappings are merged over the standard ones. This is not documented upstream.
 - The callback carries no `iss` parameter (RFC 9207), and the discovery document announces none.
