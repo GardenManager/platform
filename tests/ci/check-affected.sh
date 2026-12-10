@@ -1,0 +1,206 @@
+#!/bin/sh
+# Checks tools/affected against the project tree in tests/ci/fixtures; `make test-ci` runs it on the host.
+
+set -u
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
+fixtures="$root/tests/ci/fixtures"
+failures=0
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-ci'
+ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-unused tools'
+
+ok() { printf 'ok    %s\n' "$*"; }
+fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
+indent() { sed 's/^/      /'; }
+
+# The output tools/affected gives for these projects, in its order, and these checks enabled.
+expected_output() {
+    printf 'projects=['
+    separator=''
+    for project in $1; do
+        case $project in
+            apps/*) kind=app ;;
+            packages/*) kind=package ;;
+            *) kind=tools ;;
+        esac
+        printf '%s{"path":"%s","kind":"%s","name":"%s"}' "$separator" "$project" "$kind" "${project##*/}"
+        separator=','
+    done
+    printf ']\n'
+    for check in $CHECKS; do
+        case " $2 " in
+            *" $check "*) printf '%s=true\n' "$check" ;;
+            *) printf '%s=false\n' "$check" ;;
+        esac
+    done
+}
+
+# expect <description> <changed paths, one per line> <projects> <checks>
+expect() {
+    output=$(cd "$fixtures" && printf '%s\n' "$2" | sh "$root/tools/affected" - 2>&1)
+    expected=$(expected_output "$3" "$4")
+    if [ "$output" = "$expected" ]; then
+        ok "$1"
+    else
+        fail "$1"
+        echo '    expected:'
+        printf '%s\n' "$expected" | indent
+        echo '    got:'
+        printf '%s\n' "$output" | indent
+    fi
+}
+
+check_projects() {
+    echo '== Projects'
+    expect 'a change in one app runs that app only' \
+        'apps/identity/src/Tenancy/Domain/Tenant.php' \
+        'apps/identity' 'cross-cutting'
+    expect 'a change in two apps runs both' \
+        'apps/web/config/services.yaml
+apps/identity/composer.lock' \
+        'apps/identity apps/web' 'cross-cutting'
+    expect 'a package runs itself and the apps that require it' \
+        'packages/platform-cqrs/src/CommandBus.php' \
+        'apps/identity packages/platform-cqrs' 'cross-cutting test-new-service'
+    expect 'a package runs its dependents through other packages' \
+        'packages/platform-api/src/Problem.php' \
+        'apps/audit apps/identity packages/platform-api packages/platform-cqrs' 'cross-cutting test-new-service'
+    expect 'a package nobody requires runs itself' \
+        'packages/platform-unused/composer.json' \
+        'packages/platform-unused' 'cross-cutting test-new-service'
+    expect 'a removed package runs every project' \
+        'packages/platform-gone/composer.json' \
+        "$ALL_PROJECTS" 'cross-cutting test-new-service'
+    expect 'an app directory without a composer.json runs no project' \
+        'apps/empty/.gitkeep' \
+        '' 'cross-cutting'
+    expect 'a contract runs every app' \
+        'contracts/events/tenant-created.json' \
+        'apps/audit apps/identity apps/web' 'cross-cutting'
+}
+
+check_shared() {
+    echo '== Shared paths'
+    expect 'the FrankenPHP base images run every project and the image checks' \
+        'docker/frankenphp/Dockerfile' \
+        "$ALL_PROJECTS" 'cross-cutting test-images test-edge test-new-service test-qa test-infra'
+    expect 'compose.yaml runs every project and the image checks' \
+        'compose.yaml' \
+        "$ALL_PROJECTS" 'cross-cutting test-images test-edge test-new-service test-qa test-infra'
+    expect 'the Makefile runs everything' \
+        'Makefile' \
+        "$ALL_PROJECTS" "$CHECKS"
+    expect 'a base configuration runs every project and the QA toolchain check' \
+        'deptrac.base.php' \
+        "$ALL_PROJECTS" 'cross-cutting test-qa'
+    expect 'tools/qa runs every project, the QA toolchain and the template' \
+        'tools/qa' \
+        "$ALL_PROJECTS" 'cross-cutting test-qa test-new-service'
+    expect 'a QA tool runs every project and the QA toolchain check' \
+        'tools/phpstan/composer.lock' \
+        "$ALL_PROJECTS" 'cross-cutting test-qa'
+    expect 'the qa image runs every project and the QA toolchain check' \
+        'docker/qa/Dockerfile' \
+        "$ALL_PROJECTS" 'cross-cutting test-qa'
+    expect 'tools/build runs the tools, every app and the image checks' \
+        'tools/build' \
+        'apps/audit apps/identity apps/web tools' 'cross-cutting test-images test-new-service'
+    expect 'the workflow runs everything' \
+        '.github/workflows/ci.yaml' \
+        "$ALL_PROJECTS" "$CHECKS"
+    expect 'a path no rule names runs everything' \
+        'tests/e2e/login.spec' \
+        "$ALL_PROJECTS" "$CHECKS"
+}
+
+check_checks() {
+    echo '== Checks'
+    expect 'Traefik runs the edge check only' \
+        'docker/traefik/check-edge.sh' \
+        '' 'cross-cutting test-edge'
+    expect 'a doctor script runs the edge check only' \
+        'docker/check-doctor.sh' \
+        '' 'cross-cutting test-edge'
+    expect 'mkcert runs the edge check only' \
+        'docker/mkcert/Dockerfile' \
+        '' 'cross-cutting test-edge'
+    expect 'the template runs the new-service check only' \
+        'templates/service/src/Kernel.php' \
+        '' 'cross-cutting test-new-service'
+    expect 'the new-service check runs itself' \
+        'tests/template/check-new-service.sh' \
+        '' 'cross-cutting test-new-service'
+    expect 'the generator runs the tools and the new-service check' \
+        'tools/new-service' \
+        'tools' 'cross-cutting test-new-service'
+    expect 'PostgreSQL runs the infrastructure and new-service checks' \
+        'docker/postgres/init.sh' \
+        '' 'cross-cutting test-infra test-new-service'
+    expect 'a QA fixture runs the QA toolchain check only' \
+        'tests/qa/fixtures/valid/apps/demo/src/Kernel.php' \
+        '' 'cross-cutting test-qa'
+    expect 'tools/affected runs the tools and this check' \
+        'tools/affected' \
+        'tools' 'cross-cutting test-ci'
+    expect 'a case of this check runs this check only' \
+        'tests/ci/fixtures/apps/web/composer.json' \
+        '' 'cross-cutting test-ci'
+}
+
+check_documentation() {
+    echo '== Documentation'
+    expect 'documentation alone runs nothing' \
+        'README.md
+docs/versions.md
+apps/identity/README.md
+CLAUDE.md
+LICENSE' \
+        '' ''
+    expect 'no change runs nothing' \
+        '' \
+        '' ''
+    expect 'documentation next to code runs the code' \
+        'docs/versions.md
+apps/web/src/Kernel.php' \
+        'apps/web' 'cross-cutting'
+}
+
+check_modes() {
+    echo '== Modes'
+    output=$(cd "$fixtures" && sh "$root/tools/affected" --all 2>&1)
+    if [ "$output" = "$(expected_output "$ALL_PROJECTS" "$CHECKS")" ]; then
+        ok '--all runs everything'
+    else
+        fail '--all does not run everything'
+        printf '%s\n' "$output" | indent
+    fi
+    for arguments in '' '--other' 'a b'; do
+        # shellcheck disable=SC2086
+        if (cd "$fixtures" && sh "$root/tools/affected" $arguments >/dev/null 2>&1); then
+            fail "tools/affected $arguments succeeds"
+        else
+            ok "tools/affected ${arguments:-without arguments} fails"
+        fi
+    done
+    if (cd "$root" && sh tools/affected no-such-revision >/dev/null 2>&1); then
+        fail 'an unknown base revision succeeds'
+    else
+        ok 'an unknown base revision fails'
+    fi
+}
+
+main() {
+    check_projects
+    check_shared
+    check_checks
+    check_documentation
+    check_modes
+
+    if [ "$failures" -gt 0 ]; then
+        printf '\n== %s check(s) failed\n' "$failures"
+        exit 1
+    fi
+    printf '\n== all checks passed\n'
+}
+
+main "$@"

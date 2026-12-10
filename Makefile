@@ -37,6 +37,7 @@ role ?= app
 follow ?= 1
 tail ?= 100
 mkcert ?= auto
+base ?= origin/main
 
 ##@ Environment
 
@@ -182,6 +183,14 @@ test-infra: .env $(ROOT_CA) ## Check the databases and roles, and PostgreSQL, Va
 .PHONY: test-qa
 test-qa: .env ## Check the QA toolchain against the passing and failing fixtures in tests/qa
 	@$(QA_RUN) sh tests/qa/check-qa.sh
+
+.PHONY: test-ci
+test-ci: ## Check tools/affected, which picks the CI jobs, against the cases in tests/ci
+	@sh tests/ci/check-affected.sh
+
+.PHONY: affected
+affected: ## List the projects and checks CI runs for the changes since base=<revision> (origin/main); base=all for every one
+	@sh tools/affected $(if $(filter all,$(base)),--all,$(base))
 
 .PHONY: test-new-service
 test-new-service: .env $(ROOT_CA) ## Generate a throwaway service, check it from the generator to the running container, and remove it
