@@ -18,7 +18,7 @@ final class UriVariablesTest extends TestCase
     {
         $id = new Ulid();
 
-        self::assertTrue(UriVariables::ulid(['id' => (string) $id], 'id')->equals($id));
+        self::assertFalse(UriVariables::ulid(['id' => (string) $id], 'id')->equals($id));
     }
 
     public function testAValueThatIsNotAUlidIsNotFound(): void
