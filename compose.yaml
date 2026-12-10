@@ -6,6 +6,10 @@
 #   temporal  Temporal, its UI and the workers
 #   obs       OpenTelemetry Collector, VictoriaMetrics, VictoriaLogs, VictoriaTraces, Grafana
 
+include:
+  - path: apps/web/compose.yaml
+    env_file: .env
+
 services:
   # Build-only base images; a service uses one through
   # `build.additional_contexts: {base: service:frankenphp-dev}` and `FROM base`.

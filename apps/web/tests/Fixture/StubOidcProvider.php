@@ -1,0 +1,238 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Web\Tests\Fixture;
+
+use LogicException;
+use OpenSSLAsymmetricKey;
+use Symfony\Component\HttpClient\Response\MockResponse;
+
+/**
+ * The OIDC provider of the kernel tests, as the mock response factory of the HTTP client: discovery, JWKS, token and
+ * userinfo endpoints at https://oidc.test. It signs ID tokens with a key made once per process, for the subject and
+ * name that start() sets and the nonce that the test hands over with callback().
+ */
+final class StubOidcProvider
+{
+    public const string ISSUER = 'https://oidc.test/';
+    public const string DISCOVERY = 'https://oidc.test/application/o/web/.well-known/openid-configuration';
+    public const string AUTHORIZE = 'https://oidc.test/authorize';
+    public const string TOKEN = 'https://oidc.test/token';
+    public const string USERINFO = 'https://oidc.test/userinfo';
+    public const string JWKS = 'https://oidc.test/jwks';
+    public const string CLIENT_ID = 'web';
+    public const string CLIENT_SECRET = 'web-test-client-secret';
+    private const string KEY_ID = 'stub-key';
+
+    private static ?OpenSSLAsymmetricKey $key = null;
+    private static string $subject = '';
+    private static string $name = '';
+    private static string $nonce = '';
+
+    /** @var list<array<string, string>> the forms of the token requests */
+    private static array $tokenRequests = [];
+
+    /** @var list<string> the authorization headers of the token requests */
+    private static array $tokenAuthorizations = [];
+
+    /** @var list<array{access_token: string, id_token: string, refresh_token: string}> */
+    private static array $issued = [];
+
+    /**
+     * Forgets earlier logins and signs the next ones in as this user.
+     */
+    public static function start(string $subject, string $name): void
+    {
+        self::$subject = $subject;
+        self::$name = $name;
+        self::$nonce = '';
+        self::$tokenRequests = [];
+        self::$tokenAuthorizations = [];
+        self::$issued = [];
+    }
+
+    /**
+     * The nonce of the authorization request whose callback comes next.
+     */
+    public static function expectNonce(string $nonce): void
+    {
+        self::$nonce = $nonce;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function lastTokenRequest(): array
+    {
+        $form = end(self::$tokenRequests);
+
+        return false === $form ? throw new LogicException('No token request yet.') : $form;
+    }
+
+    public static function lastTokenAuthorization(): string
+    {
+        $authorization = end(self::$tokenAuthorizations);
+
+        return false === $authorization ? throw new LogicException('No token request yet.') : $authorization;
+    }
+
+    /**
+     * @return array{access_token: string, id_token: string, refresh_token: string}
+     */
+    public static function lastIssued(): array
+    {
+        $issued = end(self::$issued);
+
+        return false === $issued ? throw new LogicException('No tokens issued yet.') : $issued;
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    public function __invoke(string $method, string $url, array $options = []): MockResponse
+    {
+        return match ($url) {
+            self::DISCOVERY => self::json([
+                'issuer' => self::ISSUER,
+                'authorization_endpoint' => self::AUTHORIZE,
+                'token_endpoint' => self::TOKEN,
+                'userinfo_endpoint' => self::USERINFO,
+                'jwks_uri' => self::JWKS,
+                'response_types_supported' => ['code'],
+                'subject_types_supported' => ['public'],
+                'id_token_signing_alg_values_supported' => ['RS256'],
+                'code_challenge_methods_supported' => ['S256'],
+                'token_endpoint_auth_methods_supported' => ['client_secret_basic'],
+            ]),
+            self::JWKS => self::json(['keys' => [self::jwk()]]),
+            self::TOKEN => self::token($options),
+            self::USERINFO => self::userinfo($options),
+            default => new MockResponse('', ['http_code' => 404]),
+        };
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    private static function token(array $options): MockResponse
+    {
+        $body = $options['body'] ?? '';
+        parse_str(is_string($body) ? $body : '', $form);
+        $fields = [];
+        foreach ($form as $field => $value) {
+            if (is_string($value)) {
+                $fields[(string) $field] = $value;
+            }
+        }
+        self::$tokenRequests[] = $fields;
+        self::$tokenAuthorizations[] = self::header($options, 'authorization');
+
+        $now = time();
+        $issued = [
+            'access_token' => 'stub-access-' . bin2hex(random_bytes(16)),
+            'id_token' => self::sign([
+                'iss' => self::ISSUER,
+                'sub' => self::$subject,
+                'aud' => self::CLIENT_ID,
+                'iat' => $now,
+                'exp' => $now + 300,
+                'auth_time' => $now,
+                'nonce' => self::$nonce,
+            ]),
+            'refresh_token' => 'stub-refresh-' . bin2hex(random_bytes(16)),
+        ];
+        self::$issued[] = $issued;
+
+        return self::json([...$issued, 'token_type' => 'Bearer', 'expires_in' => 300, 'scope' => 'openid profile email offline_access']);
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    private static function userinfo(array $options): MockResponse
+    {
+        $issued = end(self::$issued);
+        if (false === $issued || self::header($options, 'authorization') !== 'Bearer ' . $issued['access_token']) {
+            return new MockResponse('', ['http_code' => 401]);
+        }
+
+        return self::json([
+            'sub' => self::$subject,
+            'name' => self::$name,
+            'preferred_username' => 'stub-user',
+            'email' => 'stub-user@example.com',
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    private static function header(array $options, string $name): string
+    {
+        $headers = $options['normalized_headers'] ?? [];
+        $values = is_array($headers) ? $headers[$name] ?? [] : [];
+        $value = is_array($values) ? $values[0] ?? '' : '';
+
+        return is_string($value) ? (string) preg_replace('/^[^:]+:\s*/', '', $value) : '';
+    }
+
+    /**
+     * @param array<string, mixed> $claims
+     */
+    private static function sign(array $claims): string
+    {
+        $input = self::base64url(self::encode(['alg' => 'RS256', 'kid' => self::KEY_ID, 'typ' => 'JWT']))
+            . '.' . self::base64url(self::encode($claims));
+        if (!openssl_sign($input, $signature, self::key(), OPENSSL_ALGO_SHA256) || !is_string($signature)) {
+            throw new LogicException('openssl_sign() failed.');
+        }
+
+        return $input . '.' . self::base64url($signature);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function jwk(): array
+    {
+        $details = openssl_pkey_get_details(self::key());
+        $rsa = is_array($details) ? $details['rsa'] ?? null : null;
+        if (!is_array($rsa) || !is_string($rsa['n'] ?? null) || !is_string($rsa['e'] ?? null)) {
+            throw new LogicException('The stub key is not an RSA key.');
+        }
+
+        return ['kty' => 'RSA', 'kid' => self::KEY_ID, 'use' => 'sig', 'alg' => 'RS256', 'n' => self::base64url($rsa['n']), 'e' => self::base64url($rsa['e'])];
+    }
+
+    private static function key(): OpenSSLAsymmetricKey
+    {
+        if (null === self::$key) {
+            $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
+            self::$key = false === $key ? throw new LogicException('openssl_pkey_new() failed.') : $key;
+        }
+
+        return self::$key;
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private static function json(array $data): MockResponse
+    {
+        return new MockResponse(self::encode($data), ['response_headers' => ['Content-Type' => 'application/json']]);
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private static function encode(array $data): string
+    {
+        return json_encode($data, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    }
+
+    private static function base64url(string $bytes): string
+    {
+        return rtrim(strtr(base64_encode($bytes), '+/', '-_'), '=');
+    }
+}

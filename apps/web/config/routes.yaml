@@ -1,0 +1,14 @@
+controllers:
+    resource:
+        path: ../src/
+        namespace: GardenManager\Web
+    type: attribute
+
+# /oidc/start and /oidc/callback of the oidc_login firewall.
+security:
+    resource: security.route_loader
+    type: service
+
+platform_api_health:
+    resource: .
+    type: platform_api_health

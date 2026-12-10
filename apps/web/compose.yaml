@@ -1,0 +1,56 @@
+# The web application; the root compose.yaml includes it with the root .env, not the Symfony .env here.
+services:
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+      target: dev
+      additional_contexts:
+        base-dev: service:frankenphp-dev
+        base-prod: service:frankenphp-prod
+    profiles: [core]
+    user: "${HOST_UID:?copy HOST_UID from .env.dist to .env}:${HOST_GID:?copy HOST_GID from .env.dist to .env}"
+    depends_on:
+      valkey:
+        condition: service_healthy
+      authentik-init:
+        condition: service_healthy
+    environment:
+      # Through Traefik: authentik builds the issuer of its tokens from the host it is called at.
+      OIDC_DISCOVERY_URL: https://auth.gm.localtest.me/application/o/web/.well-known/openid-configuration
+      OIDC_ISSUER: https://auth.gm.localtest.me/
+      OIDC_SUBJECT_CLAIM: sub
+      OIDC_CLIENT_ID: web
+      OIDC_CLIENT_SECRET: ${WEB_OIDC_CLIENT_SECRET:?copy WEB_OIDC_CLIENT_SECRET from .env.dist to .env}
+      CELL_NAMESPACE: ${CELL_NAMESPACE:?copy CELL_NAMESPACE from .env.dist to .env}
+      WEB_TOKEN_KEY: ${WEB_TOKEN_KEY:?copy WEB_TOKEN_KEY from .env.dist to .env}
+      FRANKENPHP_CONFIG: |
+        worker {
+            file ./public/index.php
+            watch ./src/**/*.php
+            watch ./config/**/*.{php,yaml}
+            watch ./templates/**/*.twig
+            watch ./translations/**/*.yaml
+            watch ../../packages/*/src/**/*.php
+        }
+    volumes:
+      - ./:/srv/gm/apps/web
+      - ../../packages:/srv/gm/packages:ro
+      - type: bind
+        source: ../../docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.web.rule: Host(`app.gm.localtest.me`)
+      traefik.http.services.web.loadbalancer.server.port: "8080"
+    healthcheck:
+      # The body too: in dev, a fatal error at boot answers 200 with the error page.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/live | grep -q '\"status\":\"pass\"'"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
