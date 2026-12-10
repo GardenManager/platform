@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Security\Oidc;
 
 use InvalidArgumentException;
+use Symfony\Component\Security\Http\Oidc\OidcDiscovery;
 
 /**
  * The OIDC settings of ADR-020 that a service API reads from the environment.
@@ -47,6 +48,9 @@ final readonly class OidcSettings
                 $discoveryUrl,
                 self::DISCOVERY_DOCUMENT,
             ));
+        }
+        if (!OidcDiscovery::isSecureUrl($discoveryUrl)) {
+            throw new InvalidArgumentException(sprintf('OIDC_DISCOVERY_URL "%s" uses neither HTTPS nor a loopback host.', $discoveryUrl));
         }
         if ('' === $issuer) {
             throw new InvalidArgumentException('OIDC_ISSUER is empty.');

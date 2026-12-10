@@ -32,9 +32,16 @@ final class OidcSettingsTest extends TestCase
 
     public function testTheBaseOfADocumentUnderTheIssuerIsTheIssuerWithASlash(): void
     {
-        $settings = OidcSettings::fromEnvironment('http://mock.test/default/.well-known/openid-configuration', 'http://mock.test/default', 'web', 'sub', 'oidc');
+        $settings = OidcSettings::fromEnvironment('https://mock.gm.localtest.me/default/.well-known/openid-configuration', 'https://mock.gm.localtest.me/default', 'web', 'sub', 'oidc');
 
-        self::assertSame('http://mock.test/default/', $settings->discoveryBaseUri());
+        self::assertSame('https://mock.gm.localtest.me/default/', $settings->discoveryBaseUri());
+    }
+
+    public function testALoopbackHostMayUsePlainHttp(): void
+    {
+        $settings = OidcSettings::fromEnvironment('http://localhost:8080/default/.well-known/openid-configuration', 'http://localhost:8080/default', 'web', 'sub', 'oidc');
+
+        self::assertSame('http://localhost:8080/default/', $settings->discoveryBaseUri());
     }
 
     public function testAudiencesAreACommaSeparatedListWithoutBlanks(): void
@@ -54,6 +61,7 @@ final class OidcSettingsTest extends TestCase
         yield 'a base instead of a document' => ['https://auth.gm.localtest.me/application/o/web/', self::ISSUER, 'web', 'sub', 'oidc', 'OIDC_DISCOVERY_URL'];
         yield 'a document without a host' => ['/application/o/web/.well-known/openid-configuration', self::ISSUER, 'web', 'sub', 'oidc', 'OIDC_DISCOVERY_URL'];
         yield 'a document with a query' => [self::DISCOVERY_URL . '?x=1', self::ISSUER, 'web', 'sub', 'oidc', 'OIDC_DISCOVERY_URL'];
+        yield 'a document over plain HTTP' => ['http://auth.gm.localtest.me/application/o/web/.well-known/openid-configuration', self::ISSUER, 'web', 'sub', 'oidc', 'OIDC_DISCOVERY_URL'];
         yield 'no issuer' => [self::DISCOVERY_URL, '', 'web', 'sub', 'oidc', 'OIDC_ISSUER'];
         yield 'no audience' => [self::DISCOVERY_URL, self::ISSUER, ' , ', 'sub', 'oidc', 'OIDC_AUDIENCES'];
         yield 'no subject claim' => [self::DISCOVERY_URL, self::ISSUER, 'web', '', 'oidc', 'OIDC_SUBJECT_CLAIM'];
