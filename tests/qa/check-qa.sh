@@ -92,6 +92,7 @@ check_qa() {
 check_deptrac() {
     echo '== Deptrac layer rules'
     expect_pass deptrac "$fixtures/deptrac-domain-allowed-vendor/apps/demo"
+    expect_pass deptrac "$fixtures/deptrac-platform-orm-filter/packages/platform-tenancy"
     expect_fail deptrac "$fixtures/deptrac-layer-direction/apps/demo" \
         'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on Fixture\Demo\Garden\Infrastructure\Persistence\DoctrinePlantRepository' \
         'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on Fixture\Demo\Garden\Infrastructure\Persistence\plant_table()' \
@@ -99,7 +100,8 @@ check_deptrac() {
     expect_fail deptrac "$fixtures/deptrac-domain-vendor/apps/demo" \
         'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on Symfony\Component\HttpFoundation\Request' \
         'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on Doctrine\DBAL\Connection' \
-        'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on PDO'
+        'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on PDO' \
+        'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on RedisSentinel'
     expect_fail deptrac "$fixtures/deptrac-stray-module-dir/apps/demo" \
         'A module holds only Domain, Application, Infrastructure' \
         'src/Garden/Presentation' \
@@ -125,6 +127,8 @@ check_stan() {
         'phpat.testDomainClassesAreFinal'
     expect_fail stan "$fixtures/phpstan-ignore-errors/apps/demo" \
         'ignoreErrors and baselines are not allowed'
+    expect_fail stan "$fixtures/phpstan-lowered-level/apps/demo" \
+        'The PHPStan level must stay at max'
 }
 
 check_fix() {

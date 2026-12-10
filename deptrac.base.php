@@ -18,12 +18,12 @@ use Deptrac\Deptrac\Contract\Config\Ruleset;
  * Namespaces are read from the autoload sections of the composer.json files of the monorepo.
  *
  * In an app every directory in src/ is a module that contains only Domain, Application and Infrastructure:
- * - Domain depends only on its own module's Domain, on PHP except $phpInfrastructure, and on $domainVendor.
+ * - Domain depends only on its own module's Domain, on PHP except the $ioExtensions, and on $domainVendor.
  * - Application/{Command,Query,View,Dto} without the handlers is the module's API, the only part other
  *   modules may use, and only from their Application layer, API included, and their Infrastructure.
- * - Application does not depend on Infrastructure; only Infrastructure uses $phpInfrastructure.
+ * - Application does not depend on Infrastructure; only Infrastructure uses the $ioExtensions.
  *
- * A package depends on no app, uses no Doctrine ORM mapping and has no Domain directory.
+ * A package depends on no app, declares no Doctrine ORM entity and has no Domain directory.
  * A directory layout that breaks these rules stops the analysis with an error.
  */
 return static function (string $projectDir): Closure {
@@ -36,13 +36,20 @@ return static function (string $projectDir): Closure {
     ];
     // Shared package namespaces a Domain layer may use.
     $domainPlatform = [];
-    // PHP extension classes and namespaces for Infrastructure, the src/ root and packages only.
-    $phpInfrastructure = [
-        'PDO', 'PDOStatement', 'PDOException', 'Pdo',
-        'Redis', 'RedisCluster', 'RedisException', 'RedisClusterException',
-        'RdKafka', 'OpenTelemetry', 'Google\Protobuf',
-    ];
+    // PHP extensions whose classes and functions only Infrastructure, the src/ root and packages may use.
+    $ioExtensions = ['pdo', 'pdo_pgsql', 'pdo_sqlite', 'sqlite3', 'redis', 'rdkafka', 'curl', 'opentelemetry', 'protobuf'];
+    // Doctrine ORM attributes that declare an entity, and the namespace imported for them.
+    $ormEntity = '^Doctrine\\\\ORM\\\\Mapping(\\\\(Entity|MappedSuperclass|Embeddable))?$';
     $moduleLayers = ['Domain', 'Application', 'Infrastructure'];
+
+    $phpInfrastructure = [];
+    foreach ($ioExtensions as $extension) {
+        if (!extension_loaded($extension)) {
+            throw new LogicException(sprintf('The PHP extension %s is not loaded; run Deptrac through tools/qa.', $extension));
+        }
+        $reflection = new ReflectionExtension($extension);
+        array_push($phpInfrastructure, ...$reflection->getClassNames(), ...array_keys($reflection->getFunctions()));
+    }
 
     $kind = basename(dirname($projectDir));
     $monorepo = dirname($projectDir, 2);
@@ -92,7 +99,7 @@ return static function (string $projectDir): Closure {
      * @return list<CollectorConfig>
      */
     $names = static function (string $regex, array $mustNot = []) use ($pattern): array {
-        $class = $pattern(CollectorType::TYPE_CLASS_NAME_REGEX, '/' . $regex . '/');
+        $class = $pattern(CollectorType::TYPE_CLASS_NAME_REGEX, '/' . $regex . '/i');
         $function = $pattern(CollectorType::TYPE_FUNCTION_NAME, $regex);
 
         return [] === $mustNot
@@ -123,8 +130,8 @@ return static function (string $projectDir): Closure {
     $platformLayer = Layer::withName('Platform')->collectors(
         ...$names($regex(...$platform), $names($regex(...$domainPlatform))),
     );
-    $vendor = static fn(array $excluded): Layer => Layer::withName('Vendor')->collectors(
-        ...$names('.', [...$names($regex(...$excluded)), $phpInternal]),
+    $vendor = static fn(array $excluded, string $excludedRegex = '(?!)'): Layer => Layer::withName('Vendor')->collectors(
+        ...$names('.', [...$names($regex(...$excluded)), ...$names($excludedRegex), $phpInternal]),
     );
 
     if ('packages' === $kind) {
@@ -143,11 +150,11 @@ return static function (string $projectDir): Closure {
         $stop('A package has no Domain directory', $domainDirectories);
 
         $package = Layer::withName('Package')->collectors($directory('src/'));
-        $ormMapping = Layer::withName('DoctrineOrmMapping')->collectors(...$names($regex('Doctrine\ORM\Mapping')));
+        $ormEntityLayer = Layer::withName('DoctrineOrmEntity')->collectors(...$names($ormEntity));
         $appLayer = Layer::withName('Apps')->collectors(...$names($regex(...$apps)));
-        $vendorLayer = $vendor([...$own, ...$platform, ...$apps, 'Doctrine\ORM\Mapping']);
+        $vendorLayer = $vendor([...$own, ...$platform, ...$apps], $ormEntity);
 
-        $layers = [$package, $php, $phpInfrastructureLayer, $platformLayer, $ormMapping, $appLayer, $vendorLayer];
+        $layers = [$package, $php, $phpInfrastructureLayer, $platformLayer, $ormEntityLayer, $appLayer, $vendorLayer];
         $rulesets = [Ruleset::forLayer($package)->accesses($php, $phpInfrastructureLayer, $platformLayer, $vendorLayer)];
     } else {
         $strays = [];

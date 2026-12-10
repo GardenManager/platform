@@ -1,0 +1,14 @@
+{
+    "name": "fixture/platform-tenancy",
+    "description": "Fixture of the QA toolchain",
+    "license": "proprietary",
+    "type": "project",
+    "require": {
+        "php": ">=8.6"
+    },
+    "autoload": {
+        "psr-4": {
+            "Fixture\\Platform\\Tenancy\\": "src/"
+        }
+    }
+}

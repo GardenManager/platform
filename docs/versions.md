@@ -131,7 +131,7 @@ Lift the workaround or add the set when:
 | Item | Today | Lift when |
 |---|---|---|
 | PHP-CS-Fixer on PHP 8.6 | `setUnsupportedPhpVersionAllowed(true)`; no `@PHP8x6Migration`, which exists only on the master branch | A release supports PHP 8.6: remove the flag, use `@PHP8x6Migration` |
-| Rector and partial function application | Rector 2.9.4 crashes on such code when `zend.assertions=1` (the development `php.ini`); `tools/qa` runs Rector with `zend.assertions=0`. The fix, rector-src #9193, was merged on 2026-12-08 | A Rector release after 2.9.4 contains it |
+| Rector and partial function application | Rector 2.9.4 crashes on such code when `zend.assertions=1` (the development `php.ini`). `tools/qa` adds `docker/qa/rector.ini` with `zend.assertions=0` through `PHP_INI_SCAN_DIR`, which Rector's parallel workers inherit; `make test-qa` runs Rector on such code. The fix, rector-src #9193, was merged on 2026-12-08 | A Rector release after 2.9.4 contains it: remove `rector.ini` and `PHP_INI_SCAN_DIR` |
 
 ### Surprises
 
@@ -143,6 +143,9 @@ Lift the workaround or add the set when:
 - `docker compose run` rebuilds the image of a `service:` build context on every run (about one second when cached).
 - Deptrac records a call to a function only when the function is defined in the analysed code, so calls to vendor functions such as `Symfony\Component\String\u()` are not checked against the layer rules.
 - Deptrac reports dependencies, not classes: a class without dependencies passes any rule. `deptrac.base.php` therefore checks the directory layout itself when Deptrac loads it, and stops on a stray directory in a module or a `Domain` directory in a package.
+- Rector runs in parallel by default, and its workers start a bare PHP binary: options given with `php -d` do not reach them, an ini file in `PHP_INI_SCAN_DIR` does.
+- PHP-CS-Fixer 3.95.33 leaves partial function application (`trim(?, ' ')`) unchanged; only that one form was tried.
+- Deptrac counts every class and function of a loaded extension as PHP. `deptrac.base.php` lists the I/O extensions by name and reads their classes and functions from the running PHP, so it has to run in the `qa` container, where all of them are loaded.
 - PHPUnit 13 fails a run without tests. `make test suite=<name>` passes `--do-not-fail-on-empty-test-suite`, so a project without tests in that suite passes; `make test` without a suite still fails for a project without any test.
 - `phpstan dump-parameters --json` prints the resolved configuration, includes merged; `tools/qa` uses it to refuse `ignoreErrors`.
 

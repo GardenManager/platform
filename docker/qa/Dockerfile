@@ -4,6 +4,8 @@
 FROM base
 
 COPY qa.ini $PHP_INI_DIR/conf.d/30-qa.ini
+# Rector's parallel workers ignore -d options; tools/qa adds this directory through PHP_INI_SCAN_DIR.
+COPY rector.ini $PHP_INI_DIR/rector.d/rector.ini
 
 ENTRYPOINT []
 CMD ["sh"]

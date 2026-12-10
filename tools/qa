@@ -67,13 +67,13 @@ php_cs_fixer() {
         --config="$root/.php-cs-fixer.dist.php" --show-progress=none --diff)
 }
 
-# PFA code crashes Rector 2.9.4 when assertions are on.
+# Rector 2.9.4 crashes on partial function application when assertions are on.
 rector() {
     project=$1
     shift
     install_tool rector || return 1
     install_for "$project" || return 1
-    (cd "$project" && php -d zend.assertions=0 "$root/tools/rector/vendor/bin/rector" process \
+    (cd "$project" && PHP_INI_SCAN_DIR=":$PHP_INI_DIR/rector.d" php "$root/tools/rector/vendor/bin/rector" process \
         --config="$project/rector.php" --no-progress-bar "$@")
 }
 
@@ -99,20 +99,29 @@ step_fix() {
     return $status
 }
 
-# A baseline is a list of ignoreErrors entries, so none may be configured, in any included file.
-no_ignored_errors() {
-    (cd "$1" && php "$root/tools/phpstan/vendor/bin/phpstan" dump-parameters \
-        --configuration=phpstan.dist.neon --json 2>/dev/null) | php -r '
-            $parameters = json_decode(stream_get_contents(STDIN), true);
-            if (!is_array($parameters)) {
-                fwrite(STDERR, "Could not read the PHPStan parameters.\n");
-                exit(1);
-            }
-            if ([] !== ($parameters["ignoreErrors"] ?? [])) {
-                fwrite(STDERR, "ignoreErrors and baselines are not allowed; fix the code or use @phpstan-ignore with an identifier.\n");
-                exit(1);
-            }
-        '
+# Fails when the resolved configuration of a project lowers the level or ignores errors, includes merged.
+check_stan_config() {
+    errors="$root/var/qa/phpstan-parameters.err"
+    if ! parameters=$(cd "$1" && php "$root/tools/phpstan/vendor/bin/phpstan" dump-parameters \
+        --configuration=phpstan.dist.neon --json 2>"$errors"); then
+        cat "$errors" >&2
+        return 1
+    fi
+    printf '%s' "$parameters" | php -r '
+        $parameters = json_decode(stream_get_contents(STDIN), true);
+        if (!is_array($parameters)) {
+            fwrite(STDERR, "Could not read the PHPStan parameters.\n");
+            exit(1);
+        }
+        if (!in_array($parameters["level"] ?? null, ["max", 10, "10"], true)) {
+            fwrite(STDERR, "The PHPStan level must stay at max.\n");
+            exit(1);
+        }
+        if ([] !== ($parameters["ignoreErrors"] ?? [])) {
+            fwrite(STDERR, "ignoreErrors and baselines are not allowed; fix the code or use @phpstan-ignore with an identifier.\n");
+            exit(1);
+        }
+    '
 }
 
 step_stan() {
@@ -121,7 +130,7 @@ step_stan() {
     for project in "$@"; do
         say "PHPStan: ${project#"$root"/}"
         install_for "$project" || { status=1; continue; }
-        if ! no_ignored_errors "$project"; then
+        if ! check_stan_config "$project"; then
             status=1
             continue
         fi
