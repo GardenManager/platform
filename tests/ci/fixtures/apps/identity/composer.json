@@ -2,7 +2,8 @@
     "type": "project",
     "require": {
         "php": ">=8.6",
-        "garden-manager/platform-cqrs": "dev-main"
+        "garden-manager/platform-cqrs": "dev-main",
+        "garden-manager/platform-security": "dev-main"
     },
     "repositories": [
         {
@@ -11,7 +12,8 @@
             "options": {
                 "reference": "none",
                 "versions": {
-                    "garden-manager/platform-cqrs": "dev-main"
+                    "garden-manager/platform-cqrs": "dev-main",
+                    "garden-manager/platform-security": "dev-main"
                 }
             }
         }

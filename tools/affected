@@ -76,7 +76,7 @@ classify() {
             app=${1#apps/}
             app=apps/${app%%/*}
             if [ -f "$app/composer.json" ]; then select_project "$app"; fi
-            if [ "$app" = apps/web ]; then turn_on test-login; fi
+            if [ "$app" = apps/web ] || [ "$app" = apps/identity ]; then turn_on test-login; fi
             ;;
         packages/*/*)
             package=${1#packages/}
@@ -229,7 +229,9 @@ main() {
 $paths
 EOF
             select_dependents
-            if [ -n "$changed_packages" ] && requires_changed_package apps/web; then turn_on test-login; fi
+            if [ -n "$changed_packages" ] && { requires_changed_package apps/web || requires_changed_package apps/identity; }; then
+                turn_on test-login
+            fi
             ;;
     esac
     print_projects

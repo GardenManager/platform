@@ -185,7 +185,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           job: test-login
-      - run: make build service="frankenphp-dev qa web" cache=gha
+      - run: make build service="frankenphp-dev qa web identity" cache=gha
       - run: make test-login
 
   # Runs on every change; plan runs the tools/affected of the change itself.
