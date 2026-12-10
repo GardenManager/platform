@@ -110,6 +110,20 @@ final class MeApiTest extends WebTestCase
         self::assertNull($me['email']);
     }
 
+    public function testAnOverlongNameIsCutAndAnOverlongEmailLeftOut(): void
+    {
+        $client = self::createClient();
+
+        $me = self::call($client, 'POST', '/v1/me/session', StubOidcProvider::accessToken(Uuid::v4()->toRfc4122(), [
+            'name' => str_repeat('é', 300),
+            'email' => str_repeat('a', 312) . '@example.com',
+        ]));
+
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame(str_repeat('é', 255), $me['displayName'] ?? null);
+        self::assertNull($me['email'] ?? null);
+    }
+
     public function testWithTheUserinfoHandlerTheProviderAnswersForTheToken(): void
     {
         $saved = [$_SERVER['OIDC_ACCESS_TOKEN_HANDLER'] ?? null, $_ENV['OIDC_ACCESS_TOKEN_HANDLER'] ?? null];

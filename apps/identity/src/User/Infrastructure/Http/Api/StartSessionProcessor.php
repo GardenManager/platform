@@ -17,13 +17,16 @@ use Symfony\Bundle\SecurityBundle\Security;
 
 /**
  * POST /v1/me/session, the login hook: provisions the user record from the claims of the access token and answers it.
- * The display name is "name", else "preferred_username"; without either, and without "email", the record has null.
+ * The display name is "name", else "preferred_username", cut to the length of its column; without either it is null,
+ * as is an email that is missing or longer than an address can be.
  *
  * @implements ProcessorInterface<null, MeResource>
  */
 final readonly class StartSessionProcessor implements ProcessorInterface
 {
     private const array DISPLAY_NAME_CLAIMS = ['name', 'preferred_username'];
+    private const int DISPLAY_NAME_LENGTH = 255;
+    private const int EMAIL_LENGTH = 320;
 
     public function __construct(
         private CommandBus $commands,
@@ -43,8 +46,13 @@ final readonly class StartSessionProcessor implements ProcessorInterface
         foreach (self::DISPLAY_NAME_CLAIMS as $claim) {
             $displayName ??= $user->stringClaim($claim);
         }
+        $email = $user->stringClaim('email');
 
-        $this->commands->dispatch(new ProvisionUserCommand($principal, $displayName, $user->stringClaim('email')));
+        $this->commands->dispatch(new ProvisionUserCommand(
+            $principal,
+            null === $displayName ? null : mb_substr($displayName, 0, self::DISPLAY_NAME_LENGTH),
+            null !== $email && mb_strlen($email) <= self::EMAIL_LENGTH ? $email : null,
+        ));
 
         return MeResource::fromView($this->queries->ask(new GetCurrentUserQuery($principal)));
     }
