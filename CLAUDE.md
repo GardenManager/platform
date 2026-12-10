@@ -189,11 +189,12 @@ These rules hold for every file: code, tests, Dockerfiles, the Makefile, Compose
 ## Git workflow
 
 - One branch and one pull request per Jira story. The branch is `GM-<n>-<slug>`, its slug lowercase words joined by hyphens: `GM-12-outbox-emitter`.
+- A small fix that no open story covers, such as correcting the documentation of a finished epic, takes the key of its epic: `GM-1-make-up-is-init`. Its pull request title summarises the fix, its description states the fix's own acceptance criteria in place of a story's, and it goes through the same review loop.
 - Every commit subject is a Conventional Commit that ends in the branch's key in parentheses: `feat(identity): add tenant status machine (GM-34)`. The types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` and `revert`; the scope is optional, lowercase, and may contain hyphens; a `!` after the type or scope marks a breaking change.
 - **Never add a `Co-Authored-By` trailer to a commit message.**
 - A story branch has no merge commits: rebase it onto `main` to take in newer changes.
 - `make conventions` checks the branch name and the commits locally; the `conventions` job of CI checks every pull request, and fails `ci` when a rule is broken.
-- The pull request title is `GM-<n>: <story summary>`, and its description follows `.github/pull_request_template.md`.
+- The pull request title is `GM-<n>: <story or fix summary>`, and its description follows `.github/pull_request_template.md`.
 - A pull request merges only with a passing `ci` check; a ruleset on `main` enforces it. The owner merges, with a merge commit, the only method the repository allows; GitHub then deletes the branch.
 - The repository is public and licensed under the AGPL-3.0. Nothing secret is committed; the development defaults in `.env.dist` and the Symfony `.env` files are not secrets.
 - Pushing the story branch, opening its draft pull request, and on it posting the reviews and answers, updating the description, and marking it ready are part of the review loop. Anything else visible outside this machine needs the owner's go-ahead.
