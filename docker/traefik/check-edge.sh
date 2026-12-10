@@ -4,7 +4,7 @@
 # The script is read from stdin, so all code stays inside main(), called on the last line.
 
 # The hosts compose.check.yaml routes to this container.
-ROUTED='app api auth'
+ROUTED='app api'
 
 main() {
     exec </dev/null
