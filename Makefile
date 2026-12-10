@@ -40,7 +40,7 @@ tail ?= 100
 mkcert ?= auto
 target ?=
 cache ?=
-base ?= origin/main
+base ?=
 
 ##@ Environment
 
@@ -198,8 +198,8 @@ test-ci: ## Check tools/affected, which picks the CI jobs, against the cases in 
 	@sh tests/ci/check-affected.sh
 
 .PHONY: affected
-affected: ## List the projects and checks CI runs for the changes since base=<revision> (origin/main); base=all for every one
-	@sh tools/affected $(if $(filter all,$(base)),--all,$(base))
+affected: ## List the projects and checks CI runs for the changes since base=<revision>, by default where HEAD left origin/main; base=all for every one
+	@sh tools/affected $(if $(filter all,$(base)),--all,$(or $(base),"$$(git merge-base origin/main HEAD)"))
 
 .PHONY: test-new-service
 test-new-service: .env $(ROOT_CA) ## Generate a throwaway service, check it from the generator to the running container, and remove it

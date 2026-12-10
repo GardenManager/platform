@@ -11,7 +11,8 @@ name=probe
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 cd "$root" || exit 1
 work="$root/var/test-new-service"
-prod_image="$(docker compose config | sed -n '1s/^name: //p')-$name-prod"
+config=$(docker compose config) || exit 1
+prod_image="$(printf '%s\n' "$config" | sed -n '1s/^name: //p')-$name-prod"
 api="https://api.$domain/$name"
 failures=0
 

@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-ci'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -68,7 +68,7 @@ everything() {
 
 classify() {
     case $1 in
-        *.md | docs/* | deploy/* | LICENSE | .gitignore | .editorconfig) return ;;
+        *.md | docs/* | LICENSE | .gitignore | .editorconfig) return ;;
     esac
     turn_on cross-cutting
     case $1 in
@@ -90,7 +90,7 @@ classify() {
         contracts/*) select_every_app ;;
         templates/* | tests/template/*) turn_on test-new-service ;;
         tests/qa/*) turn_on test-qa ;;
-        tests/ci/*) turn_on test-ci ;;
+        tests/ci/* | deploy/*) ;;
         docker/traefik/* | docker/mkcert/* | docker/doctor.sh | docker/check-doctor.sh) turn_on test-edge ;;
         docker/postgres/*) turn_on test-infra test-new-service ;;
         docker/qa/*)
@@ -117,10 +117,7 @@ classify() {
             select_project tools
             turn_on test-new-service
             ;;
-        tools/affected)
-            select_project tools
-            turn_on test-ci
-            ;;
+        tools/affected) select_project tools ;;
         tools/build)
             select_project tools
             select_every_app

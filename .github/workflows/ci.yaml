@@ -9,8 +9,9 @@ on:
 permissions:
   contents: read
 
+# A push to main gets a group of its own: GitHub cancels a queued run when a newer one joins its group.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -30,7 +31,6 @@ jobs:
       test-new-service: ${{ steps.affected.outputs.test-new-service }}
       test-qa: ${{ steps.affected.outputs.test-qa }}
       test-infra: ${{ steps.affected.outputs.test-infra }}
-      test-ci: ${{ steps.affected.outputs.test-ci }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,9 +60,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          job: cross-cutting
       - run: make build service=qa cache=gha
       - run: make deptrac
-      - run: make shellcheck
+      - if: ${{ !cancelled() }}
+        run: make shellcheck
 
   project:
     name: qa ${{ matrix.project.path }}
@@ -82,6 +85,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          job: qa-${{ matrix.project.kind }}-${{ matrix.project.name }}
       - run: make build service=qa cache=gha
       - run: make qa path="$PROJECT"
       - if: ${{ !cancelled() && matrix.project.kind == 'app' }}
@@ -98,6 +103,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          job: test-images
       - run: make test-images cache=gha
 
   test-edge:
@@ -111,6 +118,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          job: test-edge
       - run: make build service=frankenphp-dev cache=gha
       - run: make test-edge
 
@@ -125,6 +134,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          job: test-new-service
       - run: make build service="frankenphp-dev frankenphp-prod qa" cache=gha
       - run: make test-new-service cache=gha
 
@@ -139,6 +150,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          job: test-qa
       - run: make build service=qa cache=gha
       - run: make test-qa
 
@@ -153,13 +166,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          job: test-infra
       - run: make build service=frankenphp-dev cache=gha
       - run: make test-infra
 
+  # Runs on every change; plan runs the tools/affected of the change itself.
   test-ci:
     name: test-ci
-    needs: plan
-    if: needs.plan.outputs.test-ci == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

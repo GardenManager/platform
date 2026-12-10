@@ -6,7 +6,7 @@ set -u
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 fixtures="$root/tests/ci/fixtures"
 failures=0
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-ci'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra'
 ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-unused tools'
 
 ok() { printf 'ok    %s\n' "$*"; }
@@ -139,12 +139,15 @@ check_checks() {
     expect 'a QA fixture runs the QA toolchain check only' \
         'tests/qa/fixtures/valid/apps/demo/src/Kernel.php' \
         '' 'cross-cutting test-qa'
-    expect 'tools/affected runs the tools and this check' \
+    expect 'tools/affected runs the tools' \
         'tools/affected' \
-        'tools' 'cross-cutting test-ci'
-    expect 'a case of this check runs this check only' \
+        'tools' 'cross-cutting'
+    expect 'a case of this check runs no project' \
         'tests/ci/fixtures/apps/web/composer.json' \
-        '' 'cross-cutting test-ci'
+        '' 'cross-cutting'
+    expect 'a deployment file runs no project' \
+        'deploy/charts/cell/values.yaml' \
+        '' 'cross-cutting'
 }
 
 check_documentation() {

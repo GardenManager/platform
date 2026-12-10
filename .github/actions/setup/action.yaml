@@ -3,6 +3,11 @@ description: >-
   The runner's Docker Engine with the containerd image store, Compose and Buildx at the versions of docs/versions.md,
   the GitHub Actions cache for BuildKit, and the Composer cache of tools/qa.
 
+inputs:
+  job:
+    description: The job's part of the Composer cache key, so that every job keeps its own downloads
+    required: true
+
 runs:
   using: composite
   steps:
@@ -38,5 +43,7 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: var/qa/composer/cache
-        key: composer-${{ runner.os }}-${{ hashFiles('**/composer.lock') }}
-        restore-keys: composer-${{ runner.os }}-
+        key: composer-${{ runner.os }}-${{ inputs.job }}-${{ hashFiles('**/composer.lock') }}
+        restore-keys: |
+          composer-${{ runner.os }}-${{ inputs.job }}-
+          composer-${{ runner.os }}-

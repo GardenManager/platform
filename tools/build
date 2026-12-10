@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds images with bake from the definition Compose prints, so tags and build contexts stay Compose's own:
+# Builds images with bake from the definition `docker compose build --print` gives:
 # tools/build [--target=prod] [--cache=gha] [service ...]
 # Without services it builds every service. --target=prod builds the prod image of the services under apps/,
 # every one of them without services, as <project>-<name>-prod. --cache=gha reads and writes the GitHub Actions
@@ -40,7 +40,8 @@ if [ "$target" = prod ]; then
             exit 0
         fi
     fi
-    project=$(compose config | sed -n '1s/^name: //p')
+    config=$(compose config) || exit 1
+    project=$(printf '%s\n' "$config" | sed -n '1s/^name: //p')
     for service in $services; do
         if [ ! -f "apps/$service/composer.json" ]; then
             echo "target=prod builds the services under apps/ only: $service" >&2
