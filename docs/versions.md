@@ -240,6 +240,7 @@ Settings that differ from the upstream compose file:
 - `AUTHENTIK_WEB__BASE_URL` is `https://auth.gm.localtest.me`; since 2026.11 authentik does not start without a base URL.
 - Startup analytics, the update check and error reporting are off; mail goes to Mailpit.
 - The blueprints are mounted read-only at `/blueprints/custom`, beside the built-in ones.
+- `authentik-init`, on the dev base image, applies the blueprints of the repository again and waits for the result; upstream has no such step.
 - The health check keeps the image's command and intervals and adds `start_interval: 2s`, so that `make up` notices the healthy state early; the start period is 300 s, for the migrations of a new database.
 
 ### Time
@@ -248,16 +249,18 @@ Measured on 2026-12-10 on the machine of the [FrankenPHP base images](#frankenph
 
 | Step | Time |
 |---|---|
-| `make up` after `make reset`, until every container is healthy | 3 min 5 s, with `make qa` running at the same time; Authentik alone, from `up` to healthy on a new database: 2 min 22 s. Most of it is the migrations |
-| `make test-authentik` right after that `make up` | 26 s, most of it waiting until the worker has applied every blueprint |
-| `make test-authentik` on a settled stack | 10 s |
+| `make up` after `make reset`, until `authentik-init` is healthy | 3 min 11 s; Authentik alone, from `up` to healthy server and worker on a new database: 2 min 22 s, most of it the migrations. `authentik-init` then waits for the blueprints |
+| `make up` on a running stack | 9 s, most of it `authentik-init` applying the blueprints again |
+| `make up` after a change of `WEB_OIDC_CLIENT_SECRET` | 43 s: server and worker restart with the new environment |
+| `make test-authentik` right after `make up` | 11 s |
 
 The pull of the Authentik image was not timed; it is 2.11 GB uncompressed.
 
 ### Surprises
 
 - authentik 2026.11 sets `jit = off` for its own role in its database when it starts (`ALTER ROLE … IN DATABASE … SET jit = off`), if `jit` still has the PostgreSQL default. `init.sh` of the service databases resets every role setting, so an authentik database there would be changed back at every `make up`.
-- Server and worker report healthy before the worker has applied the blueprints: for up to about a minute after `make up`, many blueprint instances show the status `unknown`. `make test-authentik` waits up to 180 s for every enabled instance to be successful.
+- Server and worker report healthy before the worker has applied the blueprints: for up to about a minute after they turn healthy, many blueprint instances show the status `unknown`, and the client `web` and the test users may not exist yet. `authentik-init` waits until every enabled instance is successful, so `make up` returns only then.
+- The worker applies a blueprint file again only when its content changes; a changed `!Env` value, such as `WEB_OIDC_CLIENT_SECRET`, is not part of that hash. `authentik-init` therefore applies the blueprints of the repository again at every `make up`.
 - A blueprint entry for a user with `state: present` and a `password` sets the password again on every apply, with a new `password_change_date`, and any `present` entry for a user moves its `last_updated` even when nothing differs. Providers, applications and groups stay unchanged. The users are therefore `state: created`, and the groups list their members.
 - `authentik_blueprints.metaapplyblueprint` takes the blueprint to apply in `attrs.identifiers`; given as the entry's own `identifiers`, validation fails with `identifiers: This field is required`.
 - The worker watches the blueprint directory and applies a changed file again, so editing a blueprint takes effect without a restart.
