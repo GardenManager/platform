@@ -215,8 +215,8 @@ services:
       start_interval: 2s
     labels:
       traefik.enable: "true"
-      traefik.http.routers.authentik.rule: Host(`auth.gm.localtest.me`)
-      traefik.http.services.authentik.loadbalancer.server.port: "9000"
+      traefik.http.routers.authentik-server.rule: Host(`auth.gm.localtest.me`)
+      traefik.http.services.authentik-server.loadbalancer.server.port: "9000"
 
   # Runs the background tasks and applies the blueprints.
   authentik-worker:
