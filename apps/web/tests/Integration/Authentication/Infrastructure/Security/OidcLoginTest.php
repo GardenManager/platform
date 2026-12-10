@@ -76,20 +76,25 @@ final class OidcLoginTest extends WebTestCase
     }
 
     /**
-     * @return iterable<string, array{array<string, string>}>
+     * @return iterable<string, array{array<string, string>, bool}>
      */
     public static function failedCallbacks(): iterable
     {
-        yield 'an outdated state' => [['code' => 'the-code', 'state' => 'outdated']];
-        yield 'an error of the provider' => [['error' => 'access_denied', 'state' => 'outdated']];
+        yield 'an outdated state' => [['code' => 'the-code', 'state' => 'outdated'], false];
+        yield 'an error of the provider for a started login' => [['error' => 'access_denied'], true];
     }
 
     /**
      * @param array<string, string> $query
      */
     #[DataProvider('failedCallbacks')]
-    public function testAFailedCallbackLandsOnAPageThatStartsAgain(array $query): void
+    public function testAFailedCallbackLandsOnAPageThatStartsAgain(array $query, bool $started): void
     {
+        if ($started) {
+            $this->browser->request('GET', self::APP . '/');
+            $query['state'] = $this->authorizationRequest($this->browser->getResponse())['state'] ?? '';
+        }
+
         $this->browser->request('GET', self::APP . '/oidc/callback?' . http_build_query($query));
 
         self::assertResponseRedirects(self::APP . '/login/failed');
@@ -98,6 +103,19 @@ final class OidcLoginTest extends WebTestCase
         self::assertSelectorTextSame('h1', 'Sign-in failed');
         self::assertSelectorExists('a[data-test="retry"][href="/oidc/start"]');
         self::assertNull($this->signedInUserOrNull());
+    }
+
+    public function testAFailedCallbackOfASignedInUserLeadsBackToTheLandingPage(): void
+    {
+        $this->signIn();
+
+        $this->browser->request('GET', self::APP . '/oidc/callback?' . http_build_query(['code' => 'the-code', 'state' => 'used']));
+        self::assertResponseRedirects(self::APP . '/login/failed');
+        $this->browser->followRedirect();
+
+        self::assertResponseRedirects('/');
+        $this->browser->followRedirect();
+        self::assertSelectorTextSame('[data-test="signed-in-as"]', 'Signed in as ' . self::NAME);
     }
 
     public function testALoginWhoseTokensCannotBeStoredLeavesNoLoginAndNoToken(): void
