@@ -6,7 +6,7 @@ The platform is a set of Symfony microservices in this repository. Every module 
 
 ## Status
 
-Early platform work. The repository contains the conventions, the verified version matrix, the directory layout and the Makefile-driven Compose stack; there is no application code yet. The epic *Platform Base & Developer Experience* (`GM-1`) is in progress.
+Early platform work. The repository contains the conventions, the verified version matrix, the directory layout, the Makefile-driven Compose stack and the first shared package, `packages/platform-cqrs` (command and query buses with fail-closed permission declarations); there are no services yet. The epic *Platform Base & Developer Experience* (`GM-1`) is in progress.
 
 ## Where things are
 
@@ -72,7 +72,7 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make fix` | Apply the Rector and PHP-CS-Fixer changes |
 | `make stan` | Run PHPStan at the maximum level, including the architecture tests |
 | `make deptrac` | Check the layer rules with Deptrac |
-| `make test` | Run PHPUnit; `suite=unit` or `suite=integration` runs one suite |
+| `make test` | Run PHPUnit; `suite=unit` or `suite=integration` runs one suite. Starts PostgreSQL first, unless only the unit suite runs |
 | `make qa` | Run `lint`, `stan`, `deptrac` and `test`; fails when any of them fails |
 | `make test-qa` | Check the QA toolchain itself against passing and failing fixtures |
 

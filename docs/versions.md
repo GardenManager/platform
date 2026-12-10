@@ -9,9 +9,10 @@ Several of these versions are newer than most tooling and examples assume. When 
 | Component | Version | Notes |
 |---|---|---|
 | PHP | 8.6.0 | Released 2026-11-19. Thread-safe (ZTS) build from the FrankenPHP image; see [FrankenPHP base images](#frankenphp-base-images) |
-| Symfony | 8.2 | Requires PHP 8.4+. Native `oidc_login` authenticator is new in 8.2 and has no logout support |
+| Symfony | 8.2.1 | Requires PHP 8.4+. Native `oidc_login` authenticator is new in 8.2 and has no logout support. Bundle and kernel base classes moved to `Symfony\Component\DependencyInjection\Kernel` in 8.1; see [platform-cqrs](#platform-cqrs) |
 | API Platform | 5.0 | Breaking changes from 4.x; OpenAPI output defaults to 3.2 |
-| Doctrine ORM / DBAL | 3.8 / 4.6 | |
+| Doctrine ORM / DBAL | 3.8.0 / 4.6.0 | |
+| DoctrineBundle | 3.4.2 | |
 | FrankenPHP | 1.14.1 | Caddy 2.11.9. Worker mode supported natively since Symfony 7.4; image `dunglas/frankenphp:1.14.1-php8.6.0-trixie`, pinned by digest |
 | RoadRunner | 3.x | Only for Temporal workers |
 | Symfony UX | 3.8 | UX Toolkit with the shadcn kit; needs Tailwind CSS v4 |
@@ -166,6 +167,19 @@ Lift the workaround or add the set when:
 | VictoriaTraces | 0.13 | Not GA; storage format not frozen |
 | Traefik | 3.8.1 | Image `traefik:v3.8.1`, pinned by digest. Configured by command-line flags only: Traefik reads its static configuration from one source, and the flags can take `COMPOSE_PROJECT_NAME` |
 | mkcert | 1.4.4 | No official container image. `make certs` uses the host's binary, or builds [docker/mkcert/Dockerfile](../docker/mkcert/Dockerfile) with `go install filippo.io/mkcert@v1.4.4` on `golang:1.27.5-alpine` (pinned by digest) into a 7 MB image from scratch. The Go checksum database verifies the source, so no per-architecture binary and checksum are needed; arm64 was not built |
+
+## platform-cqrs
+
+Verified on 2026-12-10 by `GM-33` with the lockfile of `packages/platform-cqrs`: Symfony 8.2.1, DoctrineBundle 3.4.2, ORM 3.8.0, DBAL 4.6.0, PHPUnit 13.5.2 and PHPStan 2.4.0, on PHP 8.6.0.
+
+### Surprises
+
+- Symfony 8.1 moved `AbstractBundle` and `BundleInterface` to `Symfony\Component\DependencyInjection\Kernel` and deprecated the ones in `HttpKernel\Bundle`; the kernel wraps a new-style bundle in an adapter. `HttpKernel\KernelInterface::registerBundles()` still documents the deprecated interface, so a kernel that overrides it fails PHPStan either way. The test kernel lists its bundles in a `bundles.php` instead.
+- DoctrineBundle registers a DBAL middleware once per connection, as a copy of the tagged service. State the test reads has to live in a separate service the middleware receives.
+- A kernel built without debug never notices that its configuration changed; the test bootstrap deletes the cached test kernels.
+- PHPStan's `RuleTestCase` only reflects fixture classes it can autoload, so a fixture file with several classes misreports; the fixtures are one class per file.
+- PHP 8.4 interface properties let `Command` and `Query` require `public Principal $principal { get; }`, which a readonly promoted property satisfies.
+- PHPUnit 13 deprecates `expectNotToPerformAssertions()`.
 
 ## Data services
 
