@@ -30,7 +30,7 @@ services:
     GardenManager\Platform\Security\PrincipalIdFactory:
         arguments: ['%env(CELL_NAMESPACE)%']
 
-    # The health endpoints of platform-api without its bundle, which answers every error as a problem document.
+    # The health endpoints of platform-api, without PlatformApiBundle.
     GardenManager\Platform\Api\Health\HealthRouteLoader:
         tags: [routing.loader]
     GardenManager\Platform\Api\Health\LivenessController:

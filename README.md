@@ -197,7 +197,7 @@ packages/    platform-*   technical shared code only, no domain types
 contracts/   events/ openapi/ authz/ temporal/
 docker/      images and local infrastructure configuration
 deploy/      charts/ argocd/ environments/
-tests/       e2e/ isolation/ conformance/ qa/ template/ ci/
+tests/       e2e/ isolation/ conformance/ qa/ template/ ci/ login/
 tools/       qa, new-service, build, affected, and one Composer project per QA tool
 docs/        versions.md conventions/ runbooks/
 .github/     the CI workflow

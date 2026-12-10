@@ -8,7 +8,7 @@ use InvalidArgumentException;
 use SensitiveParameter;
 
 /**
- * The tokens the provider issued at login. The ID token never goes to an API: the APIs would accept it too.
+ * The tokens the provider issued at login. The ID token never goes to an API.
  */
 final readonly class OidcTokens
 {

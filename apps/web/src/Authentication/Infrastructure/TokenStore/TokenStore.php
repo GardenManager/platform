@@ -14,7 +14,7 @@ use SensitiveParameter;
  * Keeps the tokens of a session in Valkey under web:tokens:<session id>, next to the session and not in it.
  *
  * The value is the nonce and the XChaCha20-Poly1305 ciphertext of the tokens in JSON, with the key name as
- * associated data, so that a value copied to another session does not decrypt.
+ * associated data.
  */
 final readonly class TokenStore
 {

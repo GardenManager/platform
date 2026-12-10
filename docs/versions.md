@@ -222,6 +222,8 @@ Verified on 2026-12-10 by `GM-63` with the lockfile of `apps/web`: Symfony 8.2.1
 - The mock session storage of the test environment names its cookie `MOCKSESSID` whatever `framework.session.name` says; the session listener still gives it the cookie flags of the session options.
 - `framework.http_client.mock_response_factory` in `when@test` turns the default HTTP client, the one `oidc_login` calls discovery, JWKS, token and userinfo with, into a `MockHttpClient`. The pool `cache.security.discovery` extends `cache.app`, an array adapter in the tests, so a stub key made per process is never read from an earlier run.
 - `security.route_loader` declares `/oidc/start` and `/oidc/callback` only when the routes import it as a `service` resource.
+- `AuthenticatorManager` puts the new security token into the token storage before it dispatches `LoginSuccessEvent`, outside the `try` that turns an `AuthenticationException` into a failed login. An exception from a listener therefore answers 500 while the `ContextListener` still saves the token in the session; `StoreTokensOnLogin` empties the token storage before it lets the exception through.
+- Without `failure_path`, a failed `oidc_login` callback, such as a reloaded callback URL whose state was used already, redirects to the default `login_path` `/login`. `web` sends it to `/login/failed`.
 
 ## Data services
 

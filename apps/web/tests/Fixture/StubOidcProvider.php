@@ -11,7 +11,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 /**
  * The OIDC provider of the kernel tests, as the mock response factory of the HTTP client: discovery, JWKS, token and
  * userinfo endpoints at https://oidc.test. It signs ID tokens with a key made once per process, for the subject and
- * name that start() sets and the nonce that the test hands over with callback().
+ * name that start() sets and the nonce that the test hands over with expectNonce().
  */
 final class StubOidcProvider
 {
