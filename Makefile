@@ -14,11 +14,10 @@ ROOT_CA := docker/certs/rootCA.pem
 FRANKENPHP_CHECK := docker/frankenphp/check-image.sh
 EDGE_COMPOSE := $(COMPOSE) --file compose.yaml --file docker/traefik/compose.check.yaml --profile core
 
-# The repository is mounted at its host path, so paths in reports are the host's.
 QA_RUN = $(COMPOSE) --progress quiet $(ALL_PROFILES) run --rm --no-deps --build --quiet-build \
 	--user "$$(id -u):$$(id -g)" --volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
 	$(if $(suite),--env QA_SUITE=$(suite)) qa
-QA_PROJECTS = $(addprefix apps/,$(service)) $(addprefix packages/,$(package)) $(path)
+QA_PROJECTS = $(addprefix apps/,$(service)) $(addprefix packages/,$(package)) $(if $(path),"$(path)")
 
 profiles ?=
 service ?=

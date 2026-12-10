@@ -81,13 +81,16 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 - PHPStan with its extensions and PHPat, Rector, PHP-CS-Fixer and Deptrac are installed in their own Composer projects under `tools/<tool>`, with committed lockfiles: one version for the whole repository. Each is its own project so that the tools' dependencies never mix with an app's autoloader. A version bump updates the lockfile and `docs/versions.md` in the same change.
 - PHPUnit is a `require-dev` dependency of each app and package, because it runs their code.
 - A project is a directory under `apps/` or `packages/` with a `composer.json`. It has `phpstan.dist.neon`, `rector.php`, `deptrac.php` and `phpunit.dist.xml`; the first three extend `phpstan.base.neon`, `rector.base.php` and `deptrac.base.php` at the root. PHP-CS-Fixer has one configuration for everything, `.php-cs-fixer.dist.php`. PHPUnit configurations cannot extend each other: start from `tests/qa/fixtures/valid/apps/demo/phpunit.dist.xml`.
-- No PHPStan baseline and no Deptrac `skip_violations`. `tools/qa` refuses a `phpstan.dist.neon` that mentions a baseline.
+- No PHPStan baseline or `ignoreErrors`, in any included file, and no Deptrac `skip_violations`: `make stan` fails when the resolved PHPStan configuration ignores errors. Where an exception is unavoidable, use an inline `@phpstan-ignore <identifier>`.
 - Tests: `tests/Unit` and `tests/Integration` mirror `src/` and are the PHPUnit suites `unit` and `integration`. `tests/Architecture` holds PHPat test classes, registered in the project's `phpstan.dist.neon` with the tag `phpat.test`; `make stan` runs them.
-- Layer rules, enforced by `deptrac.base.php`. In an app every directory in `src/` is a module:
-  - `Domain` depends only on its own module's `Domain`, PHP itself and an allowlist: `Symfony\Component\Uid`, `Doctrine\Common\Collections`, the `Doctrine\ORM\Mapping` attributes and `Doctrine\DBAL\Types\Types`.
-  - `Application/{Command,Query,View,Dto}` without the handlers is a module's API. Another module uses only that API, and only from its `Application` and `Infrastructure` layers.
+- Layer rules, enforced by `deptrac.base.php`. In an app every directory in `src/` is a module, and a module holds only `Domain`, `Application` and `Infrastructure`:
+  - `Domain` depends only on its own module's `Domain`, on PHP and on an allowlist: `Symfony\Component\Uid`, `Doctrine\Common\Collections`, the `Doctrine\ORM\Mapping` namespace for the mapping attributes, and `Doctrine\DBAL\Types\Types`.
+  - `Application/{Command,Query,View,Dto}` without the handlers is a module's API. Another module uses only that API, and only from its `Application` layer, its API included, and its `Infrastructure`.
   - `Application` does not depend on `Infrastructure`.
-  - A package under `packages/` depends on no app, maps no Doctrine ORM entity and has no `Domain` namespace.
+  - Only `Infrastructure` uses the infrastructure extensions of PHP: PDO, Redis, RdKafka, OpenTelemetry and protobuf.
+  - A package under `packages/` depends on no app, uses no Doctrine ORM mapping and has no `Domain` directory.
+  - A module with another directory or file in it, or a package with a `Domain` directory, stops `make deptrac` with an error.
+  - Deptrac does not see calls to functions defined outside the project, such as `Symfony\Component\String\u()`.
 - Changing the allowlists or the rules in `deptrac.base.php` is an architecture decision: raise it with the owner first.
 - A change to a base configuration, `tools/qa`, the `qa` image or `tests/qa` runs `make test-qa`. The failing fixtures in `tests/qa/fixtures` fail on purpose; the repository-wide runs skip `tests/qa/fixtures`.
 

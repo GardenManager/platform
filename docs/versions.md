@@ -141,6 +141,10 @@ Lift the workaround or add the set when:
 - `SymfonySetList::SYMFONY_82` and `withSymfonySets()` do not exist in Rector 2.9; `LevelSetList::UP_TO_PHP_86` exists but is deprecated.
 - PHPat's `shouldBeFinal()` and similar shortcuts are deprecated in favour of `should()->beFinal()`; the deprecation rules report them.
 - `docker compose run` rebuilds the image of a `service:` build context on every run (about one second when cached).
+- Deptrac records a call to a function only when the function is defined in the analysed code, so calls to vendor functions such as `Symfony\Component\String\u()` are not checked against the layer rules.
+- Deptrac reports dependencies, not classes: a class without dependencies passes any rule. `deptrac.base.php` therefore checks the directory layout itself when Deptrac loads it, and stops on a stray directory in a module or a `Domain` directory in a package.
+- PHPUnit 13 fails a run without tests. `make test suite=<name>` passes `--do-not-fail-on-empty-test-suite`, so a project without tests in that suite passes; `make test` without a suite still fails for a project without any test.
+- `phpstan dump-parameters --json` prints the resolved configuration, includes merged; `tools/qa` uses it to refuse `ignoreErrors`.
 
 ## Platform
 

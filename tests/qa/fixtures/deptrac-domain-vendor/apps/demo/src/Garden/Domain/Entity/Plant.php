@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Fixture\Demo\Garden\Domain\Entity;
 
 use Doctrine\DBAL\Connection;
+use PDO;
 use Symfony\Component\HttpFoundation\Request;
 
 final class Plant
@@ -14,5 +15,5 @@ final class Plant
         return new self();
     }
 
-    public function store(Connection $connection): void {}
+    public function store(Connection $connection, PDO $pdo): void {}
 }

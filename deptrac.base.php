@@ -14,28 +14,35 @@ use Deptrac\Deptrac\Contract\Config\Layer;
 use Deptrac\Deptrac\Contract\Config\Ruleset;
 
 /**
- * Layer rules of one project: an app in apps/<name> or a shared package in packages/platform-<name>.
- * Namespaces are read from the autoload sections of the composer.json files of the monorepo,
- * so the rules hold for whatever namespaces the projects choose.
+ * Layer rules of one project: an app in apps/<name> or a shared package in packages/<name>.
+ * Namespaces are read from the autoload sections of the composer.json files of the monorepo.
  *
- * In an app every directory in src/ is a module with Domain, Application and Infrastructure layers:
- * - Domain depends only on its own module's Domain, PHP and the vendor code in DOMAIN_VENDOR.
- * - Application/{Command,Query,View,Dto} without the handlers is the module's API, the only part
- *   other modules may use, and only from their Application and Infrastructure layers.
- * - Application does not depend on Infrastructure.
+ * In an app every directory in src/ is a module that contains only Domain, Application and Infrastructure:
+ * - Domain depends only on its own module's Domain, on PHP except $phpInfrastructure, and on $domainVendor.
+ * - Application/{Command,Query,View,Dto} without the handlers is the module's API, the only part other
+ *   modules may use, and only from their Application layer, API included, and their Infrastructure.
+ * - Application does not depend on Infrastructure; only Infrastructure uses $phpInfrastructure.
  *
- * A package depends on no app, maps no Doctrine ORM entity and has no Domain namespace.
+ * A package depends on no app, uses no Doctrine ORM mapping and has no Domain directory.
+ * A directory layout that breaks these rules stops the analysis with an error.
  */
 return static function (string $projectDir): Closure {
-    // Vendor code a Domain layer may use: identifiers, collections and Doctrine mapping attributes.
+    // Vendor namespaces and classes a Domain layer may use.
     $domainVendor = [
-        'Symfony\Component\Uid\\',
-        'Doctrine\Common\Collections\\',
-        'Doctrine\ORM\Mapping\\',
+        'Symfony\Component\Uid',
+        'Doctrine\Common\Collections',
+        'Doctrine\ORM\Mapping',
         'Doctrine\DBAL\Types\Types',
     ];
     // Shared package namespaces a Domain layer may use.
     $domainPlatform = [];
+    // PHP extension classes and namespaces for Infrastructure, the src/ root and packages only.
+    $phpInfrastructure = [
+        'PDO', 'PDOStatement', 'PDOException', 'Pdo',
+        'Redis', 'RedisCluster', 'RedisException', 'RedisClusterException',
+        'RdKafka', 'OpenTelemetry', 'Google\Protobuf',
+    ];
+    $moduleLayers = ['Domain', 'Application', 'Infrastructure'];
 
     $kind = basename(dirname($projectDir));
     $monorepo = dirname($projectDir, 2);
@@ -55,12 +62,13 @@ return static function (string $projectDir): Closure {
             $autoload = is_array($composer) ? $composer['autoload'] ?? null : null;
             $psr4 = is_array($autoload) ? $autoload['psr-4'] ?? null : null;
             foreach (is_array($psr4) ? array_keys($psr4) : [] as $namespace) {
-                $found[] = (string) $namespace;
+                $found[] = rtrim((string) $namespace, '\\');
             }
         }
 
         return array_values(array_unique($found));
     };
+
     // The create() methods of Deptrac's collector configs double every backslash; this keeps the pattern as it is.
     $pattern = static fn(CollectorType $type, string $value): CollectorConfig => new class ($type, $value) extends CollectorConfig {
         public function __construct(CollectorType $type, private readonly string $value)
@@ -73,62 +81,96 @@ return static function (string $projectDir): Closure {
             return [...parent::toArray(), 'value' => $this->value];
         }
     };
-    $className = static fn(string $regex): CollectorConfig => $pattern(CollectorType::TYPE_CLASS_NAME_REGEX, $regex);
-    $prefixes = static fn(array $prefixes): CollectorConfig => $className(
-        [] === $prefixes
-            ? '/(?!)/'
-            : '/^(' . implode('|', array_map(
-                static fn(string $prefix): string => preg_quote(rtrim($prefix, '\\'), '/'),
-                $prefixes,
-            )) . ')(\\\\|$)/',
-    );
+    // A regex without delimiters for the names in $prefixes and everything below them.
+    $regex = static fn(string ...$prefixes): string => [] === $prefixes
+        ? '(?!)'
+        : '^(' . implode('|', array_map(static fn(string $prefix): string => preg_quote($prefix, '/'), $prefixes)) . ')(\\\\|$)';
+    /**
+     * Class and function collectors for the names matching $regex and none of $mustNot.
+     *
+     * @param list<CollectorConfig> $mustNot
+     * @return list<CollectorConfig>
+     */
+    $names = static function (string $regex, array $mustNot = []) use ($pattern): array {
+        $class = $pattern(CollectorType::TYPE_CLASS_NAME_REGEX, '/' . $regex . '/');
+        $function = $pattern(CollectorType::TYPE_FUNCTION_NAME, $regex);
+
+        return [] === $mustNot
+            ? [$class, $function]
+            : [BoolConfig::create(must: [$class], mustNot: $mustNot), BoolConfig::create(must: [$function], mustNot: $mustNot)];
+    };
     $directory = static fn(string $relative, string $suffix = ''): CollectorConfig => $pattern(
         CollectorType::TYPE_DIRECTORY,
         '^' . preg_quote($projectDir . '/' . $relative, '#') . $suffix,
     );
-    $layer = static fn(Layer $layer): LayerConfig => LayerConfig::create($layer->name);
+    $layer = static fn(Layer $layer): CollectorConfig => LayerConfig::create($layer->name);
+    $stop = static function (string $rule, array $paths) use ($projectDir): void {
+        if ([] !== $paths) {
+            throw new LogicException(sprintf("%s\n%s. Found:\n  %s", $projectDir, $rule, implode("\n  ", $paths)));
+        }
+    };
 
     $own = $namespaces($projectDir . '/composer.json');
     $apps = $namespaces($monorepo . '/apps/*/composer.json');
     $platform = array_values(array_diff($namespaces($monorepo . '/packages/*/composer.json'), $own));
+    $phpInternal = PhpInteralConfig::create('.*');
 
-    $php = PhpInteralConfig::create('.*');
-    $platformLayer = Layer::withName('Platform')->collectors($prefixes($platform));
+    $php = Layer::withName('Php')->collectors(BoolConfig::create(
+        must: [$phpInternal],
+        mustNot: $names($regex(...$phpInfrastructure)),
+    ));
+    $phpInfrastructureLayer = Layer::withName('PhpInfrastructure')->collectors(...$names($regex(...$phpInfrastructure)));
+    $platformLayer = Layer::withName('Platform')->collectors(
+        ...$names($regex(...$platform), $names($regex(...$domainPlatform))),
+    );
+    $vendor = static fn(array $excluded): Layer => Layer::withName('Vendor')->collectors(
+        ...$names('.', [...$names($regex(...$excluded)), $phpInternal]),
+    );
 
     if ('packages' === $kind) {
-        $packageDomain = Layer::withName('PackageDomain')->collectors(BoolConfig::create(
-            must: [$directory('src/', '(.+/)?Domain/')],
-        ));
-        $package = Layer::withName('Package')->collectors(BoolConfig::create(
-            must: [$directory('src/')],
-            mustNot: [$layer($packageDomain)],
-        ));
-        $ormMapping = Layer::withName('DoctrineOrmMapping')->collectors($prefixes(['Doctrine\ORM\Mapping\\']));
-        $appLayer = Layer::withName('Apps')->collectors($prefixes($apps));
-        $vendor = Layer::withName('Vendor')->collectors(BoolConfig::create(
-            must: [$className('/./')],
-            mustNot: [$prefixes([...$own, ...$platform, ...$apps, 'Doctrine\ORM\Mapping\\']), $php],
-        ));
+        $domainDirectories = [];
+        if (is_dir($projectDir . '/src')) {
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($projectDir . '/src', FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::SELF_FIRST,
+            );
+            foreach ($iterator as $file) {
+                if ($file instanceof SplFileInfo && $file->isDir() && 0 === strcasecmp($file->getFilename(), 'Domain')) {
+                    $domainDirectories[] = substr($file->getPathname(), strlen($projectDir) + 1);
+                }
+            }
+        }
+        $stop('A package has no Domain directory', $domainDirectories);
 
-        $layers = [$package, $packageDomain, $platformLayer, $ormMapping, $appLayer, $vendor];
-        $rulesets = [
-            Ruleset::forLayer($package)->accesses($platformLayer, $vendor),
-            Ruleset::forLayer($packageDomain),
-        ];
+        $package = Layer::withName('Package')->collectors($directory('src/'));
+        $ormMapping = Layer::withName('DoctrineOrmMapping')->collectors(...$names($regex('Doctrine\ORM\Mapping')));
+        $appLayer = Layer::withName('Apps')->collectors(...$names($regex(...$apps)));
+        $vendorLayer = $vendor([...$own, ...$platform, ...$apps, 'Doctrine\ORM\Mapping']);
+
+        $layers = [$package, $php, $phpInfrastructureLayer, $platformLayer, $ormMapping, $appLayer, $vendorLayer];
+        $rulesets = [Ruleset::forLayer($package)->accesses($php, $phpInfrastructureLayer, $platformLayer, $vendorLayer)];
     } else {
-        $domainVendorLayer = Layer::withName('DomainVendor')->collectors($prefixes($domainVendor));
-        $domainPlatformLayer = Layer::withName('DomainPlatform')->collectors($prefixes($domainPlatform));
-        $vendor = Layer::withName('Vendor')->collectors(BoolConfig::create(
-            must: [$className('/./')],
-            mustNot: [$prefixes([...$own, ...$platform, ...$domainVendor]), $php],
-        ));
+        $strays = [];
+        foreach ($glob($projectDir . '/src/*', GLOB_ONLYDIR) as $moduleDir) {
+            foreach ($glob($moduleDir . '/*') as $path) {
+                $entry = basename($path);
+                if (!in_array($entry, $moduleLayers, true) || !is_dir($path)) {
+                    $strays[] = 'src/' . basename($moduleDir) . '/' . $entry;
+                }
+            }
+        }
+        $stop('A module holds only ' . implode(', ', $moduleLayers), $strays);
+
+        $domainPlatformLayer = Layer::withName('DomainPlatform')->collectors(...$names($regex(...$domainPlatform)));
+        $domainVendorLayer = Layer::withName('DomainVendor')->collectors(...$names($regex(...$domainVendor)));
+        $vendorLayer = $vendor([...$own, ...$platform, ...$domainVendor]);
 
         $modules = [];
         foreach ($glob($projectDir . '/src/*', GLOB_ONLYDIR) as $moduleDir) {
             $module = basename($moduleDir);
             $api = Layer::withName($module . '.Api')->collectors(BoolConfig::create(
                 must: [$directory('src/' . $module . '/Application/', '(Command|Query|View|Dto)/')],
-                mustNot: [$className('/Handler$/')],
+                mustNot: [$pattern(CollectorType::TYPE_CLASS_NAME_REGEX, '/Handler$/')],
             ));
             $modules[$module] = [
                 'domain' => Layer::withName($module . '.Domain')->collectors($directory('src/' . $module . '/Domain/')),
@@ -143,27 +185,32 @@ return static function (string $projectDir): Closure {
             ];
         }
 
-        $moduleLayers = array_merge(...array_values(array_map(array_values(...), $modules)));
+        $moduleLayerList = array_merge(...array_values(array_map(array_values(...), $modules)));
         $project = Layer::withName('Project')->collectors(BoolConfig::create(
             must: [$directory('src/')],
-            mustNot: array_map($layer, $moduleLayers),
+            mustNot: array_map($layer, $moduleLayerList),
         ));
 
-        $layers = [...$moduleLayers, $project, $platformLayer, $domainPlatformLayer, $domainVendorLayer, $vendor];
+        $shared = [$php, $platformLayer, $domainPlatformLayer, $domainVendorLayer, $vendorLayer];
+        $layers = [...$moduleLayerList, $project, $phpInfrastructureLayer, ...$shared];
         $rulesets = [Ruleset::forLayer($project)->accesses(...$layers)];
         foreach ($modules as $name => $module) {
             $otherApis = array_values(array_map(
                 static fn(array $other): Layer => $other['api'],
                 array_filter($modules, static fn(string $other): bool => $other !== $name, ARRAY_FILTER_USE_KEY),
             ));
-            $shared = [$platformLayer, $domainPlatformLayer, $domainVendorLayer, $vendor];
 
-            $rulesets[] = Ruleset::forLayer($module['domain'])->accesses($domainPlatformLayer, $domainVendorLayer);
-            $rulesets[] = Ruleset::forLayer($module['api'])->accesses($module['domain'], ...$shared);
+            $rulesets[] = Ruleset::forLayer($module['domain'])->accesses($php, $domainPlatformLayer, $domainVendorLayer);
+            $rulesets[] = Ruleset::forLayer($module['api'])->accesses($module['domain'], ...$otherApis, ...$shared);
             $rulesets[] = Ruleset::forLayer($module['application'])
                 ->accesses($module['api'], $module['domain'], ...$otherApis, ...$shared);
-            $rulesets[] = Ruleset::forLayer($module['infrastructure'])
-                ->accesses($module['application'], $module['api'], $module['domain'], ...$otherApis, ...$shared);
+            $rulesets[] = Ruleset::forLayer($module['infrastructure'])->accesses(
+                $module['application'],
+                $module['api'],
+                $module['domain'],
+                ...$otherApis,
+                ...[$phpInfrastructureLayer, ...$shared],
+            );
         }
     }
 
@@ -171,7 +218,12 @@ return static function (string $projectDir): Closure {
         $config
             ->paths($projectDir . '/src')
             ->cacheFile($projectDir . '/var/qa/deptrac.cache')
-            ->analyser(AnalyserConfig::create([EmitterType::CLASS_TOKEN, EmitterType::FUNCTION_TOKEN, EmitterType::USE_TOKEN]))
+            ->analyser(AnalyserConfig::create([
+                EmitterType::CLASS_TOKEN,
+                EmitterType::FUNCTION_TOKEN,
+                EmitterType::FUNCTION_CALL,
+                EmitterType::USE_TOKEN,
+            ]))
             ->layers(...$layers)
             ->rulesets(...$rulesets);
     };

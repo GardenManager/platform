@@ -54,7 +54,7 @@ expect_fail() {
     [ "$missing" -eq 0 ] || show_output
 }
 
-# Deptrac reports no violation when no class matches a layer, so the valid app must have allowed dependencies.
+# Deptrac reports no violations when no class is in any layer.
 expect_classified() {
     run deptrac "$1"
     allowed=$(printf '%s\n' "$output" | sed -n 's/^ *Allowed *\([0-9][0-9]*\).*/\1/p')
@@ -71,6 +71,22 @@ check_valid() {
     expect_pass qa "$fixtures/valid/apps/demo"
     expect_pass qa "$fixtures/valid/packages/platform-sample"
     expect_classified "$fixtures/valid/apps/demo"
+    export QA_SUITE=integration
+    expect_pass test "$fixtures/valid/apps/demo"
+    unset QA_SUITE
+}
+
+check_qa() {
+    echo '== qa runs every step'
+    expect_fail qa "$fixtures/qa-stan-fails/apps/demo" \
+        '== Deptrac: ' \
+        '== PHPUnit: '
+    if printf '%s\n' "$output" | grep -qx '== qa failed: stan'; then
+        ok '  reports stan as the only failed step'
+    else
+        fail '  does not report stan as the only failed step'
+        show_output
+    fi
 }
 
 check_deptrac() {
@@ -78,10 +94,17 @@ check_deptrac() {
     expect_pass deptrac "$fixtures/deptrac-domain-allowed-vendor/apps/demo"
     expect_fail deptrac "$fixtures/deptrac-layer-direction/apps/demo" \
         'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on Fixture\Demo\Garden\Infrastructure\Persistence\DoctrinePlantRepository' \
+        'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on Fixture\Demo\Garden\Infrastructure\Persistence\plant_table()' \
         'Fixture\Demo\Garden\Application\Command\PlantCommandHandler must not depend on Fixture\Demo\Garden\Infrastructure\Persistence\DoctrinePlantRepository'
     expect_fail deptrac "$fixtures/deptrac-domain-vendor/apps/demo" \
         'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on Symfony\Component\HttpFoundation\Request' \
-        'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on Doctrine\DBAL\Connection'
+        'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on Doctrine\DBAL\Connection' \
+        'Fixture\Demo\Garden\Domain\Entity\Plant must not depend on PDO'
+    expect_fail deptrac "$fixtures/deptrac-stray-module-dir/apps/demo" \
+        'A module holds only Domain, Application, Infrastructure' \
+        'src/Garden/Presentation' \
+        'src/Garden/Infrastucture' \
+        'src/Garden/GardenModule.php'
     expect_fail deptrac "$fixtures/deptrac-module-boundary/apps/demo" \
         'Fixture\Demo\Ordering\Domain\Entity\Order must not depend on Fixture\Demo\Catalog\Application\Query\FindProductQuery' \
         'Fixture\Demo\Ordering\Application\Command\PlaceOrderCommandHandler must not depend on Fixture\Demo\Catalog\Domain\Entity\Product' \
@@ -89,17 +112,19 @@ check_deptrac() {
     expect_fail deptrac "$fixtures/deptrac-entity-in-platform/packages/platform-leaky" \
         'Fixture\Platform\Leaky\Entity\Plant must not depend on Doctrine\ORM\Mapping\Entity'
     expect_fail deptrac "$fixtures/deptrac-domain-in-platform/packages/platform-leaky" \
-        'Fixture\Platform\Leaky\Domain\PlantName must not depend on Symfony\Component\String\UnicodeString' \
-        'Fixture\Platform\Leaky\Naming\Namer must not depend on Fixture\Platform\Leaky\Domain\PlantName'
+        'A package has no Domain directory' \
+        'src/Domain'
     expect_fail deptrac "$fixtures/deptrac-platform-uses-app/packages/platform-leaky" \
         'Fixture\Platform\Leaky\Garden\PlantCounter must not depend on Fixture\Demo\Garden\Domain\Entity\Plant'
 }
 
-check_architecture_tests() {
-    echo '== PHPat architecture tests'
+check_stan() {
+    echo '== PHPStan'
     expect_fail stan "$fixtures/phpat-violation/apps/demo" \
         'src/Garden/Domain/Entity/Plant.php' \
         'phpat.testDomainClassesAreFinal'
+    expect_fail stan "$fixtures/phpstan-ignore-errors/apps/demo" \
+        'ignoreErrors and baselines are not allowed'
 }
 
 check_fix() {
@@ -107,8 +132,9 @@ check_fix() {
     project="$work/lint/apps/demo"
     rm -rf "$work"
     mkdir -p "$project"
-    cp -R "$fixtures/lint/apps/demo/composer.json" "$fixtures/lint/apps/demo/rector.php" \
-        "$fixtures/lint/apps/demo/src" "$project/"
+    for file in composer.json composer.lock rector.php src; do
+        cp -R "$fixtures/lint/apps/demo/$file" "$project/"
+    done
     expect_fail lint "$project" \
         'ClassPropertyAssignToConstructorPromotionRector' \
         "$project/src/Garden/Domain/Entity/Seed.php"
@@ -124,8 +150,9 @@ check_fix() {
 
 main() {
     check_valid
+    check_qa
     check_deptrac
-    check_architecture_tests
+    check_stan
     check_fix
 
     if [ "$failures" -gt 0 ]; then

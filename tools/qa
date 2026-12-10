@@ -99,17 +99,32 @@ step_fix() {
     return $status
 }
 
+# A baseline is a list of ignoreErrors entries, so none may be configured, in any included file.
+no_ignored_errors() {
+    (cd "$1" && php "$root/tools/phpstan/vendor/bin/phpstan" dump-parameters \
+        --configuration=phpstan.dist.neon --json 2>/dev/null) | php -r '
+            $parameters = json_decode(stream_get_contents(STDIN), true);
+            if (!is_array($parameters)) {
+                fwrite(STDERR, "Could not read the PHPStan parameters.\n");
+                exit(1);
+            }
+            if ([] !== ($parameters["ignoreErrors"] ?? [])) {
+                fwrite(STDERR, "ignoreErrors and baselines are not allowed; fix the code or use @phpstan-ignore with an identifier.\n");
+                exit(1);
+            }
+        '
+}
+
 step_stan() {
     status=0
     install_tool phpstan || return 1
     for project in "$@"; do
         say "PHPStan: ${project#"$root"/}"
-        if grep -qi baseline "$project/phpstan.dist.neon"; then
-            echo "$project/phpstan.dist.neon refers to a baseline; baselines are not allowed" >&2
+        install_for "$project" || { status=1; continue; }
+        if ! no_ignored_errors "$project"; then
             status=1
             continue
         fi
-        install_for "$project" || { status=1; continue; }
         (cd "$project" && php "$root/tools/phpstan/vendor/bin/phpstan" analyse \
             --configuration=phpstan.dist.neon --no-progress) || status=1
     done
@@ -147,8 +162,9 @@ step_test() {
         is_tools "$project" && continue
         say "PHPUnit: ${project#"$root"/}${QA_SUITE:+ ($QA_SUITE)}"
         composer_install "$project" || { status=1; continue; }
+        # With one suite picked, a project without tests in it passes.
         (cd "$project" && php vendor/bin/phpunit --configuration=phpunit.dist.xml \
-            ${QA_SUITE:+--testsuite="$QA_SUITE"}) || status=1
+            ${QA_SUITE:+--testsuite="$QA_SUITE" --do-not-fail-on-empty-test-suite}) || status=1
     done
     return $status
 }
