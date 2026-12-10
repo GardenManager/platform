@@ -1,5 +1,5 @@
 <!--
-Title: GM-<n>: <story summary>. Branch: GM-<n>-<slug>.
+Title: GM-<n>: <story or fix summary>. Branch: GM-<n>-<slug>.
 Open the pull request as a draft; the review loop in CLAUDE.md marks it ready.
 -->
 
