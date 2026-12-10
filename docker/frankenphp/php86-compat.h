@@ -1,11 +1,4 @@
-/*
- * Aliases that PHP 8.6 removed from its C API (php-src UPGRADING.INTERNALS),
- * restored for PECL extensions that have no PHP 8.6 release yet.
- *
- * The Dockerfile force-includes this header (`-include`) only while it builds
- * rdkafka and protobuf. Drop it once both have a release that builds on
- * PHP 8.6 and installs reliably; docs/versions.md records the state of upstream.
- */
+/* C API aliases removed in PHP 8.6, for extensions that still use them. */
 #ifndef GM_PHP86_COMPAT_H
 #define GM_PHP86_COMPAT_H
 

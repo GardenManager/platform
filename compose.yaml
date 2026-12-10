@@ -1,29 +1,14 @@
-# Local development stack. Drive it through the root Makefile: `make help`.
-#
-# Every service belongs to exactly one profile. `make up` starts the profiles
-# named by COMPOSE_PROFILES in .env (`core` by default).
+# Every service belongs to exactly one profile:
 #
 #   core      Traefik, the application services, PostgreSQL, Valkey, Authentik, Mailpit
 #   events    Kafka, outbox relays and consumers
 #   authz     OpenFGA
 #   temporal  Temporal, its UI and the workers
 #   obs       OpenTelemetry Collector, VictoriaMetrics, VictoriaLogs, VictoriaTraces, Grafana
-#
-# Compose can only declare a profile through a service that names it, so the
-# `placeholder` service below stands in for the profiles that have no service
-# yet. The story that adds the first service to a profile removes that profile
-# from the placeholder's list; when the list is empty, delete the placeholder
-# and its volume.
 
 services:
-  # FrankenPHP base images of the PHP services, built from docker/frankenphp
-  # (GM-16). They only exist to be built: `scale: 0` keeps `make up` from
-  # starting them, though Compose still builds them when their image is missing.
-  # A service image builds on one of them through `build.additional_contexts`,
-  # e.g. `base: service:frankenphp-dev`, and uses `FROM base` in its Dockerfile;
-  # Compose then builds the base image first. Compose only knows these services
-  # while `core` is enabled, so a service in another profile that uses them
-  # needs `core` enabled too (docs/versions.md).
+  # Build-only base images; a service uses one through
+  # `build.additional_contexts: {base: service:frankenphp-dev}` and `FROM base`.
   frankenphp-dev:
     build:
       context: docker/frankenphp
@@ -38,14 +23,13 @@ services:
     profiles: [core]
     scale: 0
 
+  # Declares the profiles that have no service yet.
   placeholder:
     image: busybox:1.37
     profiles: [events, authz, temporal, obs]
-    # An init process forwards SIGTERM, so `make down` does not wait for the stop timeout.
     init: true
     command: ["tail", "-f", "/dev/null"]
     volumes:
-      # Gives `make reset` a volume to remove while no real service has one.
       - placeholder-data:/data
 
 volumes:

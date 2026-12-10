@@ -1,24 +1,13 @@
-# Garden Manager: the single entry point to the local environment.
-#
-# Everything runs in Docker. This file needs Docker with the Compose plugin,
-# Make and a POSIX shell on the host, and nothing else.
-#
-# A target is listed by `make help` when it carries a `## description`;
-# `##@ Name` starts a group in that listing.
-
 .DEFAULT_GOAL := help
 MAKEFLAGS += --no-builtin-rules --no-print-directory
 .SUFFIXES:
 
 COMPOSE := docker compose
-# Selects every service whatever its profile, for targets that act on whatever is running.
 ALL_PROFILES := --profile '*'
 KNOWN_PROFILES := core events authz temporal obs
 
-# Checks a FrankenPHP base image from the inside; see `make test-images`.
 FRANKENPHP_CHECK := docker/frankenphp/check-image.sh
 
-# Variables given on the command line, as in `make up profiles="core events"`.
 profiles ?=
 service ?=
 follow ?= 1
@@ -68,14 +57,11 @@ build: .env ## Build the images of every service or of service=<name>
 .PHONY: test-images
 test-images: .env ## Build the FrankenPHP base images and check their extensions and setup
 	$(COMPOSE) $(ALL_PROFILES) build frankenphp-dev frankenphp-prod
-	@# Checks both images even when the first fails, so one run reports every failure.
 	@status=0; for target in dev prod; do \
 		echo "$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-$$target -s $$target < $(FRANKENPHP_CHECK)"; \
 		$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-$$target -s $$target < $(FRANKENPHP_CHECK) || status=1; \
 	done; exit $$status
 
-# Not a prerequisite on .env.dist: a later change to the defaults must not
-# overwrite local settings.
 .env:
 	@cp .env.dist .env
 	@echo "Created .env from .env.dist"

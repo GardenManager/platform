@@ -1,22 +1,10 @@
 #!/bin/sh
-# Checks a FrankenPHP base image from the inside: the required PHP extensions,
-# the dev or prod setup, and requests served by the image's own server in worker
-# mode. Prints the versions it finds and exits 1 if any check fails.
-#
-# `make test-images` runs it in a throwaway container of each image:
-#
-#   docker compose run --rm --no-deps -T --entrypoint sh frankenphp-dev -s dev < check-image.sh
-#
-# The body is one function, called on the last line, so the shell has read the
-# whole script from standard input before any command runs.
+# Checks a FrankenPHP base image from the inside: sh -s dev|prod < check-image.sh
+# The script is read from stdin, so all code stays inside main(), called on the last line.
 
-# Extensions the Dockerfile adds.
 ADDED='intl mbstring opentelemetry pdo_pgsql protobuf rdkafka redis'
-# Extensions the platform relies on that the upstream image provides. They are
-# checked as well because upstream images drop extensions: PHP 8.6 dropped mbstring.
 UPSTREAM='ctype curl dom fileinfo filter iconv json openssl pcre PDO session SimpleXML sodium tokenizer xml xmlwriter zlib'
 DEV_ONLY='xdebug'
-# Address of the server that the upstream Caddyfile starts with SERVER_NAME=:8080.
 URL='http://127.0.0.1:8080/'
 
 main() {
@@ -47,7 +35,6 @@ main() {
 ok() { printf 'ok    %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
 
-# Lists the words of $1 that are missing from the words of $2, ignoring case.
 missing_words() {
     for word in $1; do
         printf '%s\n' $2 | grep -qixF "$word" || printf '%s ' "$word"
@@ -121,8 +108,6 @@ check_dev() {
     check_mkcert_hook
 }
 
-# Signs a server certificate with a throwaway root CA, then checks that PHP
-# rejects it before the entrypoint hook has trusted the CA and accepts it after.
 check_mkcert_hook() {
     dir=$(mktemp -d)
     openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 1 \
@@ -155,7 +140,6 @@ check_prod() {
     for tool in composer git cc gcc c++ g++ cpp as ld make; do
         if command -v "$tool" >/dev/null; then found="$found $tool"; fi
     done
-    # Versioned binaries such as gcc-14 are not on the list above; look for the packages.
     found="$found $(dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' 'binutils*' 'cpp*' 'gcc*' 'g++*' 2>/dev/null \
         | awk '$1 == "ii" && $2 !~ /^gcc-[0-9]+-base$/ { printf "%s ", $2 }')"
     if [ -d /usr/libexec/gcc ]; then found="$found /usr/libexec/gcc"; fi
@@ -187,8 +171,6 @@ check_prod() {
     fi
 }
 
-# Starts the server the way the image does, with a worker script, and checks
-# what a request sees inside a FrankenPHP thread.
 check_worker() {
     root=$(mktemp -d)
     cat >"$root/index.php" <<'PHP'
@@ -224,7 +206,6 @@ PHP
 
     response=$(curl -fsS "$URL")
 
-    # The command of the image's HEALTHCHECK.
     if curl -fsS -o /dev/null http://localhost:2019/metrics; then
         ok 'the health check endpoint answers'
     else
@@ -242,7 +223,7 @@ PHP
         fail "unexpected SAPI or thread safety: sapi=$(field sapi) zts=$(field zts)"
     fi
 
-    # The first request is the readiness probe above; the worker counts both.
+    # The readiness probe is the first request.
     if [ "$(field requests)" = 2 ]; then
         ok 'a worker serves consecutive requests'
     else
