@@ -13,6 +13,7 @@ ROOT_CA := docker/certs/rootCA.pem
 
 FRANKENPHP_CHECK := docker/frankenphp/check-image.sh
 EDGE_COMPOSE := $(COMPOSE) --file compose.yaml --file docker/traefik/compose.check.yaml --profile core
+INFRA_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/frankenphp/compose.check.yaml --profile core
 
 QA_RUN = $(COMPOSE) --progress quiet $(ALL_PROFILES) run --rm --no-deps --build --quiet-build \
 	--user "$$(id -u):$$(id -g)" --volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
@@ -24,6 +25,8 @@ service ?=
 package ?=
 path ?=
 suite ?=
+db ?=
+role ?= app
 follow ?= 1
 tail ?= 100
 mkcert ?= auto
@@ -72,6 +75,12 @@ logs: .env ## Follow the logs of every service or of service=<name>; follow=0 pr
 sh: .env ## Open a shell in a running container: make sh service=<name>
 	$(if $(service),,$(error Usage: make sh service=<name>))
 	$(COMPOSE) $(ALL_PROFILES) exec $(service) sh
+
+.PHONY: psql
+psql: .env ## Open psql as the superuser, or in db=<database> as role=app|owner|system (app by default)
+	$(if $(filter-out owner app system,$(role)),$(error Unknown role "$(role)". Roles: owner app system))
+	$(COMPOSE) $(ALL_PROFILES) exec postgres psql \
+		--username=$(if $(db),$(patsubst %_test,%,$(db))_$(role),postgres) --dbname=$(or $(db),postgres)
 
 .PHONY: build
 build: .env ## Build the images of every service or of service=<name>
@@ -124,6 +133,17 @@ test-edge: .env $(ROOT_CA) ## Check name resolution and certificate trust throug
 	fi; \
 	sh docker/check-doctor.sh $(DEV_HOSTS) || status=1; \
 	$(EDGE_COMPOSE) rm --stop --force edge-check; \
+	exit $$status
+
+.PHONY: test-infra
+test-infra: .env $(ROOT_CA) ## Check the databases and roles, and PostgreSQL, Valkey and Mailpit from a service container
+	@status=0; \
+	if $(COMPOSE) --profile core up --detach --wait traefik postgres postgres-init valkey mailpit; then \
+		$(INFRA_COMPOSE) run --rm --no-deps -T postgres-init sh /docker/postgres/check-roles.sh || status=1; \
+		$(INFRA_COMPOSE) run --rm --no-deps --build --quiet-build -T client-check php < docker/frankenphp/check-clients.php || status=1; \
+	else \
+		status=1; \
+	fi; \
 	exit $$status
 
 .PHONY: test-qa
