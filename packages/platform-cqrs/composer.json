@@ -3,10 +3,22 @@
     "description": "Command and query buses with fail-closed permission declarations",
     "license": "proprietary",
     "type": "symfony-bundle",
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../platform-api",
+            "options": {
+                "versions": {
+                    "garden-manager/platform-api": "dev-main"
+                }
+            }
+        }
+    ],
     "require": {
         "php": ">=8.6",
         "doctrine/doctrine-bundle": "^3.4.2",
         "doctrine/orm": "^3.8",
+        "garden-manager/platform-api": "dev-main",
         "psr/log": "^3.0.2",
         "symfony/config": "^8.2.1",
         "symfony/dependency-injection": "^8.2.1",
