@@ -117,7 +117,7 @@ classify() {
             select_project tools
             turn_on test-new-service
             ;;
-        tools/affected) select_project tools ;;
+        tools/affected | tools/check-conventions) select_project tools ;;
         tools/build)
             select_project tools
             select_every_app

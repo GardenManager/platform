@@ -71,7 +71,8 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 | `make test` | PHPUnit; `suite=unit` or `suite=integration` runs one suite. Starts PostgreSQL and `postgres-init` first, unless only the unit suite runs |
 | `make qa` | `lint`, `stan`, `deptrac` and `test` in sequence, PostgreSQL started first. Every step runs; `qa` fails when one of them fails. The gate of the definition of done |
 | `make test-qa` | Check the QA toolchain against the passing and failing fixtures in `tests/qa/fixtures`. Meant to be called by CI |
-| `make test-ci` | Check `tools/affected`, which picks the CI jobs, against the cases in `tests/ci`. Runs on the host and needs only `sh` and `git` |
+| `make test-ci` | Check `tools/affected`, which picks the CI jobs, and `tools/check-conventions` against the cases in `tests/ci`. Runs on the host and needs only `sh` and `git` |
+| `make conventions` | Check the branch name and every commit since `base=<revision>` (by default since `HEAD` left `origin/main`) against the naming rules of [Git workflow](#git-workflow); `head=` overrides `HEAD`; the branch is `branch=`, else `GITHUB_HEAD_REF`, else the current branch |
 | `make affected` | Print the projects and checks CI runs for the changes since `base=<revision>`, by default since `HEAD` left `origin/main`, the working tree and untracked files included; `base=all` prints everything |
 | `make test-new-service` | Generate the throwaway service `probe`, check the generator, `make qa`, the routes through Traefik, the migrations and their owner, mail, Valkey and the prod image, then remove the service, its databases, roles and images. Needs `curl` on the host. Meant to be called by CI |
 
@@ -129,12 +130,13 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
   - A change under `apps/<name>/` selects that app, if it has a `composer.json`.
   - A change under `packages/<name>/` selects the package and every project whose `composer.json` names it, directly or through other packages, and `test-new-service`.
   - `contracts/` selects every app.
-  - `compose.yaml`, `.env.dist`, the `Makefile`, `docker/frankenphp/`, `docker/qa/`, the base configurations, `tools/qa` and the QA tool projects select every project. `tools/new-service` and `tools/affected` select the tooling project; `tools/build` selects it with every app, `test-images` and `test-new-service`.
+  - `compose.yaml`, `.env.dist`, the `Makefile`, `docker/frankenphp/`, `docker/qa/`, the base configurations, `tools/qa` and the QA tool projects select every project. `tools/affected` and `tools/check-conventions` select the tooling project, `tools/new-service` the tooling project and `test-new-service`, and `tools/build` the tooling project, every app, `test-images` and `test-new-service`.
   - `deploy/` and `tests/ci/` select no project; only the cross-cutting job runs.
   - Documentation alone (`*.md`, `docs/`, `LICENSE`, `.gitignore`, `.editorconfig`) selects nothing, so it builds no image.
   - `.github/` and any path no rule names select every project and every check.
   - The check targets follow the paths listed in `tools/affected`: `test-images` the base images, `test-edge` Traefik, mkcert and the doctor scripts, `test-new-service` the template and what it is built from, `test-qa` the QA toolchain, `test-infra` `docker/postgres`.
 - `test-ci` runs on every change, because `plan` runs the `tools/affected` of the change itself.
+- The `conventions` job runs on every pull request: `make conventions` on the commits of the pull request, the second parent of its merge commit, and on its branch name, which `tools/check-conventions` reads from `GITHUB_HEAD_REF`. A branch passed as `branch=` goes through make, which expands a `$` in it.
 - One `qa <project>` job per selected project runs `make qa path=<project>`; for an app it then builds the prod image with `make build service=<name> target=prod cache=gha`, even when `qa` failed.
 - The `Cross-cutting` job runs on every change that is not documentation alone: `make deptrac` on every project and `make shellcheck`, which runs even when Deptrac failed. A repository-wide guard belongs here.
 - A service image installs its Composer dependencies with a BuildKit cache mount. On a runner the mount starts empty; there the layer cache covers unchanged dependencies.
@@ -186,18 +188,38 @@ These rules hold for every file: code, tests, Dockerfiles, the Makefile, Compose
 
 ## Git workflow
 
-- One branch and one pull request per Jira story, named after the issue: `GM-12-outbox-emitter`.
-- Conventional Commits with the issue key: `feat(identity): add tenant status machine (GM-34)`.
+- One branch and one pull request per Jira story. The branch is `GM-<n>-<slug>`, its slug lowercase words joined by hyphens: `GM-12-outbox-emitter`.
+- Every commit subject is a Conventional Commit that ends in the branch's key in parentheses: `feat(identity): add tenant status machine (GM-34)`. The types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` and `revert`; the scope is optional, lowercase, and may contain hyphens; a `!` after the type or scope marks a breaking change.
 - **Never add a `Co-Authored-By` trailer to a commit message.**
-- Code review is performed by an AI agent in a loop; the owner merges. The mechanics are defined by a story in `GM-1`.
-- A pull request merges only with a passing `ci` check; a ruleset on `main` enforces it.
+- A story branch has no merge commits: rebase it onto `main` to take in newer changes.
+- `make conventions` checks the branch name and the commits locally; the `conventions` job of CI checks every pull request, and fails `ci` when a rule is broken.
+- The pull request title is `GM-<n>: <story summary>`, and its description follows `.github/pull_request_template.md`.
+- A pull request merges only with a passing `ci` check; a ruleset on `main` enforces it. The owner merges, with a merge commit, the only method the repository allows; GitHub then deletes the branch.
 - The repository is public and licensed under the AGPL-3.0. Nothing secret is committed; the development defaults in `.env.dist` and the Symfony `.env` files are not secrets.
-- Pushing, creating repositories and anything else visible outside this machine needs the owner's go-ahead.
+- Pushing the story branch, opening its draft pull request, and on it posting the reviews and answers, updating the description, and marking it ready are part of the review loop. Anything else visible outside this machine needs the owner's go-ahead.
+
+## Review loop
+
+Every story pull request goes through this loop before the owner merges it.
+
+1. When `make qa` and the story's own checks pass, the implementing agent commits, pushes the branch and opens the pull request as a draft, filled in from the template.
+2. It starts a review agent with a fresh context. The agent gets the diff against `main`, the story, this file and the ADRs the change touches, but none of the implementing agent's conclusions. It reviews without changing anything.
+3. The review agent posts the round on the pull request with `gh pr review --comment`. Each finding names a file and line, gives a concrete failing scenario, and is marked blocking or non-blocking.
+4. A finding is blocking when it is a correctness bug, a security issue, an unmet acceptance criterion, a broken rule of this file or of an ADR, a missing or wrong test for changed behaviour, or a failing check. Everything else is non-blocking: naming, optional simplification, wording, style the tools do not enforce.
+5. The implementing agent verifies every finding against the code. It fixes the blocking ones in commits and answers each non-blocking one on the pull request, fixed or not and why.
+6. A second round runs only when the first had blocking findings, and it checks only their fixes. There is no third round.
+7. When no blocking finding remains, the implementing agent marks the pull request ready with `gh pr ready`. When one remains after the second round, the pull request stays a draft, and a comment lists the open findings for the owner to decide.
+8. The section *Review rounds* of the pull request description links every round.
 
 ## Definition of done
 
-- Acceptance criteria met and shown by tests.
-- `make qa` passes.
-- User-visible text uses translation keys.
-- Documentation updated where behaviour or a convention changed.
-- A spike ends with its finding written down in Confluence, a recorded decision, and a test that pins the behaviour found.
+A story is done when:
+
+- its acceptance criteria are met and shown by tests;
+- `make qa` passes and the `ci` check is green;
+- user-visible text uses translation keys;
+- the documentation is updated where behaviour or a convention changed;
+- the review loop finished with no open blocking finding;
+- the owner merged it.
+
+A spike is done when, in addition, its finding is written down in Confluence, a decision is recorded, and a test pins the behaviour found.

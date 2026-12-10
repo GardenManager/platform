@@ -182,10 +182,24 @@ jobs:
           persist-credentials: false
       - run: make test-ci
 
+  # The commits of a pull request are those of the second parent of its merge commit. tools/check-conventions
+  # reads the branch from GITHUB_HEAD_REF; make would expand a `$` in a branch passed as branch=.
+  conventions:
+    name: conventions
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: make conventions base=HEAD^1 head=HEAD^2
+
   # The required check. A skipped job counts as passed; a failed or cancelled one fails it.
   ci:
     name: ci
-    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-ci]
+    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-ci, conventions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

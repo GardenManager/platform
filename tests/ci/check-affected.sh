@@ -142,6 +142,12 @@ check_checks() {
     expect 'tools/affected runs the tools' \
         'tools/affected' \
         'tools' 'cross-cutting'
+    expect 'tools/check-conventions runs the tools' \
+        'tools/check-conventions' \
+        'tools' 'cross-cutting'
+    expect 'the pull request template runs nothing' \
+        '.github/pull_request_template.md' \
+        '' ''
     expect 'a case of this check runs no project' \
         'tests/ci/fixtures/apps/web/composer.json' \
         '' 'cross-cutting'
