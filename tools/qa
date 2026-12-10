@@ -83,14 +83,14 @@ shell_scripts() {
         -o -type f -print | while IFS= read -r file; do
             case $file in
                 *.sh) printf '%s\n' "$file" ;;
-                *) head -n 1 "$file" 2>/dev/null | grep -qE '^#!.*[/ ](ba|da)?sh( |$)' && printf '%s\n' "$file" ;;
+                *) head -n 1 "$file" 2>/dev/null | grep -qE '^#!.*[/ ](ba|da)?sh([[:space:]]|$)' && printf '%s\n' "$file" ;;
             esac
         done
 }
 
 shellcheck_scripts() {
     if [ "$explicit" = 1 ]; then
-        scripts=$(for project in "$@"; do shell_scripts "$project"; done)
+        scripts=$(for project in "$@"; do shell_scripts "$project"; done | sort -u)
     else
         scripts=$(shell_scripts "$root")
     fi
@@ -104,7 +104,10 @@ shellcheck_scripts() {
     done <<EOF
 $scripts
 EOF
-    [ "$result" -eq 0 ] && echo "$(printf '%s\n' "$scripts" | wc -l | tr -d ' ') shell scripts checked"
+    if [ "$result" -eq 0 ]; then
+        count=$(printf '%s\n' "$scripts" | wc -l | tr -d ' ')
+        if [ "$count" -eq 1 ]; then echo '1 shell script checked'; else echo "$count shell scripts checked"; fi
+    fi
     return $result
 }
 
