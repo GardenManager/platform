@@ -1,0 +1,19 @@
+<?php
+
+declare(strict_types=1);
+
+use ApiPlatform\Symfony\Bundle\ApiPlatformBundle;
+use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
+use Doctrine\Bundle\MigrationsBundle\DoctrineMigrationsBundle;
+use GardenManager\Platform\Api\PlatformApiBundle;
+use GardenManager\Platform\Cqrs\PlatformCqrsBundle;
+use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
+
+return [
+    FrameworkBundle::class => ['all' => true],
+    DoctrineBundle::class => ['all' => true],
+    DoctrineMigrationsBundle::class => ['all' => true],
+    ApiPlatformBundle::class => ['all' => true],
+    PlatformApiBundle::class => ['all' => true],
+    PlatformCqrsBundle::class => ['all' => true],
+];

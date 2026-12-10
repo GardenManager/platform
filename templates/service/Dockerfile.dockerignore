@@ -1,0 +1,10 @@
+# The build context is the repository root; only the service and the shared packages enter it.
+*
+!apps/skeleton/
+!packages/
+**/vendor/
+**/var/
+**/.env.local
+**/.env.*.local
+apps/skeleton/tests/
+packages/*/tests/

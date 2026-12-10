@@ -1,0 +1,20 @@
+includes:
+    - ../../phpstan.base.neon
+    - vendor/garden-manager/platform-cqrs/extension.neon
+
+parameters:
+    paths:
+        - bin/console
+        - config
+        - migrations
+        - public
+        - src
+        - tests
+    bootstrapFiles:
+        - vendor/autoload.php
+
+services:
+    -
+        class: GardenManager\Skeleton\Tests\Architecture\ConventionsTest
+        tags:
+            - phpat.test

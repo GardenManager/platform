@@ -1,0 +1,28 @@
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    GardenManager\Skeleton\:
+        resource: '../src/'
+        exclude:
+            - '../src/Kernel.php'
+            - '../src/*/Application/Command/*Command.php'
+            - '../src/*/Application/Query/*Query.php'
+            - '../src/*/Application/{Dto,View}/'
+            - '../src/*/Domain/{Entity,Enum,Exception,ValueObject}/'
+            - '../src/*/Infrastructure/Http/Api/*Resource.php'
+
+    Redis:
+        class: Redis
+        factory: ['Symfony\Component\Cache\Adapter\RedisAdapter', 'createConnection']
+        arguments: ['%env(REDIS_URL)%', { lazy: true }]
+
+    GardenManager\Platform\Api\Health\Check\DatabaseCheck: ~
+    GardenManager\Platform\Api\Health\Check\RedisCheck: ~
+
+# Until the OpenFGA checker and the API authenticator exist, prod denies every permission and authenticates no request.
+when@prod:
+    services:
+        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\DenyingPermissionChecker'
+        GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal: '@GardenManager\Platform\Cqrs\Authorization\NoAuthentication'

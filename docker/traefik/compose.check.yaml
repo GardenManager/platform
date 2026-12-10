@@ -17,4 +17,6 @@ services:
     labels:
       traefik.enable: "true"
       traefik.http.routers.edge-check.rule: Host(`app.gm.localtest.me`) || Host(`api.gm.localtest.me`) || Host(`auth.gm.localtest.me`)
+      # Below every other router, so that running services keep their routes.
+      traefik.http.routers.edge-check.priority: "1"
       traefik.http.services.edge-check.loadbalancer.server.port: "8080"
