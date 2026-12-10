@@ -82,6 +82,7 @@ sh: .env ## Open a shell in a running container: make sh service=<name>
 .PHONY: psql
 psql: .env ## Open psql as the superuser, or in db=<database> as role=app|owner|system (app by default)
 	$(if $(filter-out owner app system,$(role)),$(error Unknown role "$(role)". Roles: owner app system))
+	$(if $(and $(filter command line,$(origin role)),$(if $(db),,1)),$(error role= needs db=<database>))
 	$(COMPOSE) $(ALL_PROFILES) exec postgres psql \
 		--username=$(if $(db),$(patsubst %_test,%,$(db))_$(role),postgres) --dbname=$(or $(db),postgres)
 
