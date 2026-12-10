@@ -163,7 +163,7 @@ Lift the workaround or add the set when:
 | Strimzi | 1.3 | Needs Kubernetes 1.32+; v1 CRDs only |
 | Temporal server / Helm chart | 1.32 / 1.9 | PostgreSQL is sufficient for visibility. Schema setup uses Helm hooks |
 | OpenFGA | pin at implementation | No official PHP SDK |
-| Authentik | 2026.11 | No Redis since 2025.10. Issuer is per provider unless issuer mode is global |
+| Authentik | 2026.11.0 | Image `ghcr.io/goauthentik/server:2026.11.0`, pinned by digest, with a PostgreSQL 18.7 of its own; see [Authentik](#authentik). No Redis since 2025.10. Issuer is per provider unless issuer mode is global |
 | Istio | 1.32 | Ambient mode is GA. See Confluence for the Cilium prerequisites |
 | VictoriaTraces | 0.13 | Not GA; storage format not frozen |
 | Traefik | 3.8.1 | Image `traefik:v3.8.1`, pinned by digest. Configured by command-line flags only: Traefik reads its static configuration from one source, and the flags can take `COMPOSE_PROJECT_NAME` |
@@ -224,6 +224,49 @@ Verified on 2026-12-10 by `GM-36` on linux/amd64 with Docker Engine 29.10.1 and 
 - A superuser's `REVOKE` acts as the owner of the object, so it does not remove a privilege that another role passed on with a grant option, and it fails on dependent privileges without `CASCADE`. `init.sh` revokes with `CASCADE` from every grantee except the owner.
 - By default PostgreSQL grants `EXECUTE` on every new function to `PUBLIC`. Only the global form, `ALTER DEFAULT PRIVILEGES FOR ROLE ... REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`, removes that; the `IN SCHEMA` form can only add privileges.
 - The PHP 8.6 build of phpredis 6.4.0RC3 returns `true` for a `PING` without an argument.
+
+## Authentik
+
+Verified on 2026-12-10 by `GM-57` on linux/amd64 with Docker Engine 29.10.1 and Compose 5.1.3. `make test-authentik` checks what the blueprints provision, from a container of the dev base image and from the host.
+
+| Component | Image digest | Notes |
+|---|---|---|
+| authentik 2026.11.0 | `sha256:2621c13c611ef730d1c8bbc807bd4d7e2e786738347352f1c9cc05dcbd005398` | Released 2026-12-03. One image for `server` and `worker`; 2.11 GB uncompressed. Runs as uid 1000 with its own health check, `ak healthcheck` |
+| PostgreSQL 18.7 for authentik | `sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | `postgres:18.7-trixie`, Debian 13 (`18.7-1.pgdg13+5`). authentik supports PostgreSQL 14 to 18; 19 is not named. Its superuser `authentik` owns the database |
+
+Settings that differ from the upstream compose file:
+
+- No Docker socket and no root on the worker: upstream mounts the socket to manage outposts, which development does not use.
+- `AUTHENTIK_WEB__BASE_URL` is `https://auth.gm.localtest.me`; since 2026.11 authentik does not start without a base URL.
+- Startup analytics, the update check and error reporting are off; mail goes to Mailpit.
+- The blueprints are mounted read-only at `/blueprints/custom`, beside the built-in ones.
+- The health check keeps the image's command and intervals and adds `start_interval: 2s`, so that `make up` notices the healthy state early; the start period is 300 s, for the migrations of a new database.
+
+### Time
+
+Measured on 2026-12-10 on the machine of the [FrankenPHP base images](#frankenphp-base-images), with the images already pulled.
+
+| Step | Time |
+|---|---|
+| `make up` after `make reset`, until every container is healthy | 3 min 5 s, with `make qa` running at the same time; Authentik alone, from `up` to healthy on a new database: 2 min 22 s. Most of it is the migrations |
+| `make test-authentik` right after that `make up` | 26 s, most of it waiting until the worker has applied every blueprint |
+| `make test-authentik` on a settled stack | 10 s |
+
+The pull of the Authentik image was not timed; it is 2.11 GB uncompressed.
+
+### Surprises
+
+- authentik 2026.11 sets `jit = off` for its own role in its database when it starts (`ALTER ROLE … IN DATABASE … SET jit = off`), if `jit` still has the PostgreSQL default. `init.sh` of the service databases resets every role setting, so an authentik database there would be changed back at every `make up`.
+- Server and worker report healthy before the worker has applied the blueprints: for up to about a minute after `make up`, many blueprint instances show the status `unknown`. `make test-authentik` waits up to 180 s for every enabled instance to be successful.
+- A blueprint entry for a user with `state: present` and a `password` sets the password again on every apply, with a new `password_change_date`, and any `present` entry for a user moves its `last_updated` even when nothing differs. Providers, applications and groups stay unchanged. The users are therefore `state: created`, and the groups list their members.
+- `authentik_blueprints.metaapplyblueprint` takes the blueprint to apply in `attrs.identifiers`; given as the entry's own `identifiers`, validation fails with `identifiers: This field is required`.
+- The worker watches the blueprint directory and applies a changed file again, so editing a blueprint takes effect without a restart.
+- `POST /api/v3/managed/blueprints/{uuid}/apply/` only queues the task and answers at once. The outcome, with the importer's warnings, is in `/api/v3/tasks/tasks/?rel_obj_id={uuid}`. Changes made by a blueprint create no `model_created` or `model_updated` events.
+- In issuer mode global the issuer is `https://auth.gm.localtest.me/`, while the discovery document stays under the application, at `/application/o/web/.well-known/openid-configuration`, and the end-session endpoint too (`/application/o/web/end-session/`). The discovery URL and the expected issuer are separate settings for that reason.
+- The provider signs with the built-in `authentik Self-signed Certificate`; its JWKS at `/application/o/web/jwks/` holds one RS256 key.
+- New OAuth2 provider defaults in 2026.11: a reused refresh token revokes its whole family after a grace period of 30 s (`refresh_token_revoke_family_on_reuse`, `refresh_token_reuse_grace_period`), claims are included in the ID token, and the logout method is back-channel.
+- Redirect URIs carry a type, `authorization` or `logout`; the post-logout redirect of RP-initiated logout is a `logout` URI.
+- The flow executor API (`/api/v3/flows/executor/<slug>/`) answers a JSON POST with a redirect to a GET of the next challenge and needs no CSRF token; `make test-authentik` signs in through it.
 
 ## Continuous integration
 
