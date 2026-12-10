@@ -95,7 +95,7 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 - Changing the role model, its privileges or the connection contract is an architecture decision: raise it with the owner first. A change to `docker/postgres` runs `make test-infra`.
 - New targets take lowercase variables (`service=`, `profiles=`, `name=`) and carry a `## description` so that `make help` lists them.
 - `make build` runs `tools/build`: it takes the build definition that `docker compose build --print` gives and builds it with `docker buildx bake`, so tags and build contexts stay those of Compose. `make up`, `make migrate` and the `run --build` of the Makefile still build through Compose and reuse the same local build cache.
-- `init` and the end-to-end, isolation and conformance test targets do not exist yet; they arrive with later stories of `GM-1`.
+- There is no `make init`: `make up` sets up a fresh clone, creating `.env` and the certificate when they are missing and installing the dependencies. The end-to-end, isolation and conformance test targets do not exist yet; they arrive with the stories of the epics that need them.
 - `templates/service` is a project in the shape of an app: `skeleton` and `Skeleton` are the placeholders `make new-service` replaces. It has its own lockfile, which `composer update` in `templates/service` refreshes (run Composer through the `qa` container). The packages come from the path repository `../../packages/*`, pinned to `dev-main` with no reference. A change to the template, `tools/new-service` or a package it uses runs `make test-new-service`.
 
 ## Quality toolchain
