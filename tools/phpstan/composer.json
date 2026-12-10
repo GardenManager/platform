@@ -1,6 +1,6 @@
 {
     "description": "PHPStan with its extensions, run by tools/qa",
-    "license": "proprietary",
+    "license": "AGPL-3.0-only",
     "require": {
         "php": ">=8.6",
         "phpat/phpat": "^0.12.5",

@@ -225,6 +225,55 @@ Verified on 2026-12-10 by `GM-36` on linux/amd64 with Docker Engine 29.10.1 and 
 - By default PostgreSQL grants `EXECUTE` on every new function to `PUBLIC`. Only the global form, `ALTER DEFAULT PRIVILEGES FOR ROLE ... REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`, removes that; the `IN SCHEMA` form can only add privileges.
 - The PHP 8.6 build of phpredis 6.4.0RC3 returns `true` for a `PING` without an argument.
 
+## Continuous integration
+
+Verified on 2026-12-10 by `GM-51` on GitHub-hosted runners, in the run of the pull request that added the workflow and in a rerun of it. [.github/workflows/ci.yaml](../.github/workflows/ci.yaml) is the workflow; [.github/actions/setup](../.github/actions/setup/action.yaml) prepares Docker in every job that needs it.
+
+| Component | Version | Notes |
+|---|---|---|
+| Runner image | `ubuntu-24.04` | GitHub-hosted, x64 |
+| Docker Engine | 28.0.4 | Preinstalled on the runner, already with the containerd image store, so the setup step leaves the daemon alone. Older than the 29.10 the local stack is verified with; every check passes on it |
+| Docker Compose | 5.1.3 | Installed by `docker/setup-compose-action`, the version of the local stack |
+| Buildx | 0.33.0 | Installed by `docker/setup-buildx-action` with the `docker` driver |
+| `actions/checkout` | 7.0.1 | Every action is pinned by commit SHA, the release in a comment |
+| `actions/cache` | 6.1.0 | Composer downloads in `var/qa/composer/cache`, one key per job |
+| `docker/setup-compose-action` | 2.4.0 | |
+| `docker/setup-buildx-action` | 4.4.1 | |
+| `crazy-max/ghaction-github-runtime` | 4.1.0 | Exposes `ACTIONS_RUNTIME_TOKEN` and the cache URLs, which BuildKit's `type=gha` cache needs, to `run` steps |
+
+### Run time
+
+The first run of the pull request ran every job, because it changed `.github/`; no cache existed yet. The rerun used the caches the first run wrote.
+
+| Job | First run | Rerun |
+|---|---|---|
+| Plan | 5 s | 7 s |
+| test-ci | 12 s | 7 s |
+| Cross-cutting | 2 min 38 s | 56 s |
+| qa (each package, the tooling) | 2 min 44 s to 3 min 44 s | 1 min 2 s to 1 min 14 s |
+| test-images | 2 min 18 s | 65 s |
+| test-edge | 3 min 40 s | 1 min 20 s |
+| test-infra | 3 min 1 s | 1 min 38 s |
+| test-new-service | 4 min 4 s | 2 min 33 s |
+| test-qa | 3 min 59 s | 1 min 10 s |
+| Whole run | about 4 min 15 s | about 3 min |
+
+In the rerun every layer of the FrankenPHP base images came from the cache (`CACHED` in the build log, the PECL builds included), and each job restored its Composer downloads from its own key.
+
+### Surprises
+
+- On GitHub Free, a private repository has neither branch protection nor rulesets; the API answers 403. No check can be made required there.
+- `docker compose build --print` prints the bake definition Compose would build, with the project's tags and `service:` build contexts turned into `target:` contexts. `docker buildx bake --file -` reads it from standard input.
+- `docker buildx bake --set` fails for a target that is not in the definition. `--set '*.cache-from+=…'` appends to a list instead of replacing it.
+- A `type=gha` cache scope holds one index. Two targets that write the same scope overwrite each other's index, so `tools/build` gives every service its own scope and writes it with `mode=max`, which also keeps the base image layers.
+- BuildKit's `type=gha` cache needs `ACTIONS_RUNTIME_TOKEN` and the cache URL, which GitHub passes to actions but not to `run` steps.
+- The `docker` driver exports caches only with the containerd image store.
+- `docker/setup-docker-action` starts a second Docker daemon with its own socket. Traefik watches `/var/run/docker.sock`, the runner's preinstalled daemon, and would not see the containers of the other one, so CI keeps the preinstalled daemon.
+- A required check that is skipped counts as passed. The `ci` job therefore runs with `if: always()` and fails itself when a job it needs failed or was cancelled.
+- A matrix over an empty list fails the workflow; the per-project job is skipped when `plan` selects no project.
+- With `cancel-in-progress: false`, GitHub still cancels a queued run when a newer one joins the same concurrency group. Pushes to `main` therefore get a group per run.
+- `actions/cache` saves only under a key it did not restore exactly. With one key for every job, the first job to finish would fix the cache's content until a lockfile changes.
+
 ## Host tooling
 
 The only software the host needs. The Makefile relies on `docker compose up --wait` and on `--profile '*'`.
@@ -232,7 +281,8 @@ The only software the host needs. The Makefile relies on `docker compose up --wa
 | Component | Version | Notes |
 |---|---|---|
 | Docker Engine | 29.10 | Version the local stack was verified with (`GM-13`); older versions are untested |
-| Docker Compose plugin | 5.1 | Same; the standalone `docker-compose` v1 binary is not supported |
+| Docker Compose plugin | 5.1 | Same; the standalone `docker-compose` v1 binary is not supported. CI pins 5.1.3 |
+| Docker Buildx | 0.33 | `make build` builds through `docker buildx bake`; CI pins 0.33.0 |
 | GNU Make | 4.4 | The Makefile uses GNU Make functions |
 
 ## Unverified at kickoff

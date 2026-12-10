@@ -1,0 +1,212 @@
+#!/bin/sh
+# Lists what a change affects, for CI: tools/affected <base> | --all | -
+# <base> compares the working tree and the untracked files with that revision; - reads the changed paths from stdin.
+# Prints key=value lines for $GITHUB_OUTPUT: projects, a JSON array of the affected projects, and one line per
+# check, true or false. Paths are relative to the working directory, which is the repository root.
+
+set -u
+
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra'
+
+usage() {
+    echo 'usage: tools/affected <base>|--all|-' >&2
+    exit 2
+}
+
+# Every project: the apps and packages with a composer.json, then tools.
+all_projects() {
+    for file in apps/*/composer.json packages/*/composer.json; do
+        [ -f "$file" ] && printf '%s\n' "${file%/composer.json}"
+    done
+    printf 'tools\n'
+}
+
+package_name() {
+    sed -n 's/^ *"name": *"\(garden-manager\/[a-z0-9-]*\)".*/\1/p' "$1/composer.json" | head -n 1
+}
+
+# The garden-manager packages a project names anywhere in its composer.json, its own name excluded.
+package_dependencies() {
+    own=$(package_name "$1")
+    grep -o '"garden-manager/[a-z0-9-]*"' "$1/composer.json" | tr -d '"' | sort -u | grep -vxF "${own:-garden-manager/}"
+}
+
+selected=''
+changed_packages=''
+
+select_project() {
+    case " $selected " in
+        *" $1 "*) ;;
+        *) selected="$selected $1" ;;
+    esac
+}
+
+select_every_project() {
+    for project in $(all_projects); do
+        select_project "$project"
+    done
+}
+
+select_every_app() {
+    for project in $(all_projects); do
+        case $project in apps/*) select_project "$project" ;; esac
+    done
+}
+
+# Checks are variables named after them: test-new-service is check_test_new_service.
+turn_on() {
+    for check in "$@"; do
+        eval "check_$(printf '%s' "$check" | tr '-' '_')=true"
+    done
+}
+
+everything() {
+    select_every_project
+    # shellcheck disable=SC2086
+    turn_on $CHECKS
+}
+
+classify() {
+    case $1 in
+        *.md | docs/* | LICENSE | .gitignore | .editorconfig) return ;;
+    esac
+    turn_on cross-cutting
+    case $1 in
+        apps/*/*)
+            app=${1#apps/}
+            app=apps/${app%%/*}
+            if [ -f "$app/composer.json" ]; then select_project "$app"; fi
+            ;;
+        packages/*/*)
+            package=${1#packages/}
+            package=packages/${package%%/*}
+            if [ -f "$package/composer.json" ]; then
+                changed_packages="$changed_packages $package"
+            else
+                select_every_project
+            fi
+            turn_on test-new-service
+            ;;
+        contracts/*) select_every_app ;;
+        templates/* | tests/template/*) turn_on test-new-service ;;
+        tests/qa/*) turn_on test-qa ;;
+        tests/ci/* | deploy/*) ;;
+        docker/traefik/* | docker/mkcert/* | docker/doctor.sh | docker/check-doctor.sh) turn_on test-edge ;;
+        docker/postgres/*) turn_on test-infra test-new-service ;;
+        docker/qa/*)
+            select_every_project
+            turn_on test-qa
+            ;;
+        docker/frankenphp/*)
+            select_every_project
+            turn_on test-images test-edge test-new-service test-qa test-infra
+            ;;
+        compose.yaml | .env.dist)
+            select_every_project
+            turn_on test-images test-edge test-new-service test-qa test-infra
+            ;;
+        phpstan.base.neon | rector.base.php | deptrac.base.php | .php-cs-fixer.dist.php | .shellcheckrc)
+            select_every_project
+            turn_on test-qa
+            ;;
+        tools/qa)
+            select_every_project
+            turn_on test-qa test-new-service
+            ;;
+        tools/new-service)
+            select_project tools
+            turn_on test-new-service
+            ;;
+        tools/affected) select_project tools ;;
+        tools/build)
+            select_project tools
+            select_every_app
+            turn_on test-images test-new-service
+            ;;
+        tools/*)
+            select_every_project
+            turn_on test-qa
+            ;;
+        *) everything ;;
+    esac
+}
+
+# Selects every project that depends on a changed package, directly or through other packages.
+select_dependents() {
+    names=''
+    for package in $changed_packages; do
+        select_project "$package"
+        names="$names $(package_name "$package")"
+    done
+    while [ -n "$names" ]; do
+        found=''
+        for project in $(all_projects); do
+            [ "$project" = tools ] && continue
+            case " $selected " in *" $project "*) continue ;; esac
+            dependencies=$(package_dependencies "$project")
+            for name in $names; do
+                if printf '%s\n' "$dependencies" | grep -qxF "$name"; then
+                    select_project "$project"
+                    found="$found $(package_name "$project")"
+                    break
+                fi
+            done
+        done
+        names=$found
+    done
+}
+
+print_projects() {
+    printf 'projects=['
+    separator=''
+    for project in $(all_projects); do
+        case " $selected " in *" $project "*) ;; *) continue ;; esac
+        case $project in
+            apps/*) kind=app ;;
+            packages/*) kind=package ;;
+            *) kind=tools ;;
+        esac
+        printf '%s{"path":"%s","kind":"%s","name":"%s"}' "$separator" "$project" "$kind" "${project##*/}"
+        separator=','
+    done
+    printf ']\n'
+}
+
+print_checks() {
+    for check in $CHECKS; do
+        value=false
+        eval "value=\${check_$(printf '%s' "$check" | tr '-' '_'):-false}"
+        printf '%s=%s\n' "$check" "$value"
+    done
+}
+
+changed_paths() {
+    case $1 in
+        -) cat ;;
+        *)
+            git diff --name-only --no-renames "$1" -- || return 1
+            git ls-files --others --exclude-standard
+            ;;
+    esac
+}
+
+main() {
+    [ $# -eq 1 ] || usage
+    case $1 in
+        --all) everything ;;
+        --* | '') usage ;;
+        *)
+            paths=$(changed_paths "$1") || exit 1
+            while IFS= read -r path; do
+                [ -n "$path" ] && classify "$path"
+            done <<EOF
+$paths
+EOF
+            select_dependents
+            ;;
+    esac
+    print_projects
+    print_checks
+}
+
+main "$@"

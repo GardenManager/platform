@@ -1,0 +1,49 @@
+name: Set up Docker and the caches
+description: >-
+  The runner's Docker Engine with the containerd image store, Compose and Buildx at the versions of docs/versions.md,
+  the GitHub Actions cache for BuildKit, and the Composer cache of tools/qa.
+
+inputs:
+  job:
+    description: The job's part of the Composer cache key, so that every job keeps its own downloads
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # The docker driver exports BuildKit caches only with the containerd image store.
+    - name: Use the containerd image store
+      shell: bash
+      run: |
+        if ! docker info --format '{{json .DriverStatus}}' | grep -q io.containerd.snapshotter; then
+          config=/etc/docker/daemon.json
+          { sudo cat "$config" 2>/dev/null || echo '{}'; } \
+            | jq '.features["containerd-snapshotter"] = true' | sudo tee "$config.new" >/dev/null
+          sudo mv "$config.new" "$config"
+          sudo systemctl restart docker
+        fi
+        docker info --format 'Docker Engine {{.ServerVersion}}, storage {{json .DriverStatus}}'
+
+    - name: Set up Compose
+      uses: docker/setup-compose-action@54042514f505b273907334ae2b9cdbb9a0213c1a # v2.4.0
+      with:
+        version: v5.1.3
+
+    - name: Set up Buildx
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      with:
+        version: v0.33.0
+        driver: docker
+
+    # Exposes ACTIONS_RUNTIME_TOKEN and the cache URLs to the steps, for `make build cache=gha`.
+    - name: Expose the GitHub Actions runtime
+      uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
+
+    - name: Cache Composer downloads
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: var/qa/composer/cache
+        key: composer-${{ runner.os }}-${{ inputs.job }}-${{ hashFiles('**/composer.lock') }}
+        restore-keys: |
+          composer-${{ runner.os }}-${{ inputs.job }}-
+          composer-${{ runner.os }}-

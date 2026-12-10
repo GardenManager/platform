@@ -1,0 +1,7 @@
+{
+    "name": "garden-manager/platform-api",
+    "type": "library",
+    "require": {
+        "php": ">=8.6"
+    }
+}

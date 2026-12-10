@@ -1,0 +1,6 @@
+{
+    "type": "project",
+    "require": {
+        "php": ">=8.6"
+    }
+}

@@ -1,0 +1,19 @@
+{
+    "type": "project",
+    "require": {
+        "php": ">=8.6",
+        "garden-manager/platform-cqrs": "dev-main"
+    },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../../packages/*",
+            "options": {
+                "reference": "none",
+                "versions": {
+                    "garden-manager/platform-cqrs": "dev-main"
+                }
+            }
+        }
+    ]
+}

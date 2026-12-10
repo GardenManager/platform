@@ -25,6 +25,7 @@ QA_PROJECTS = $(addprefix apps/,$(service)) $(addprefix packages/,$(package)) $(
 # PostgreSQL and Valkey for the integration tests, unless only the unit suite runs.
 QA_DATABASE = $(if $(filter unit,$(suite)),,$(COMPOSE) --progress quiet --profile core up --detach --wait postgres postgres-init valkey)
 SERVICE_CHECK := tests/template/check-new-service.sh
+BUILD = sh tools/build $(if $(target),--target=$(target)) $(if $(cache),--cache=$(cache))
 
 profiles ?=
 service ?=
@@ -37,6 +38,9 @@ role ?= app
 follow ?= 1
 tail ?= 100
 mkcert ?= auto
+target ?=
+cache ?=
+base ?=
 
 ##@ Environment
 
@@ -95,8 +99,10 @@ psql: .env ## Open psql as the superuser, or in db=<database> as role=app|owner|
 		--username=$(if $(db),$(patsubst %_test,%,$(db))_$(role),postgres) --dbname=$(or $(db),postgres)
 
 .PHONY: build
-build: .env ## Build the images of every service or of service=<name>
-	$(COMPOSE) $(ALL_PROFILES) build $(service)
+build: .env ## Build the images of every service or of service=<name>; target=prod builds the prod images of the apps
+	$(if $(filter-out prod,$(target)),$(error Unknown target "$(target)". Targets: prod))
+	$(if $(filter-out gha,$(cache)),$(error Unknown cache "$(cache)". Caches: gha))
+	@$(BUILD) $(service)
 
 ##@ Services
 
@@ -135,6 +141,10 @@ stan: .env ## Run PHPStan with the architecture tests; service=, package= or pat
 deptrac: .env ## Check the layer rules with Deptrac; service=, package= or path= limit it to one project
 	@$(QA_RUN) tools/qa deptrac $(QA_PROJECTS)
 
+.PHONY: shellcheck
+shellcheck: .env ## Check every shell script of the repository with ShellCheck
+	@$(QA_RUN) tools/qa shellcheck
+
 .PHONY: test
 test: .env ## Run PHPUnit, starting PostgreSQL first; suite=unit|integration picks one suite, service=, package= or path= one project
 	@$(QA_DATABASE)
@@ -149,7 +159,7 @@ qa: .env ## Run lint, stan, deptrac and test; all of them run, and qa fails when
 
 .PHONY: test-images
 test-images: .env ## Build the FrankenPHP base images and check their extensions and setup
-	$(COMPOSE) $(ALL_PROFILES) build frankenphp-dev frankenphp-prod
+	@$(BUILD) frankenphp-dev frankenphp-prod
 	@status=0; for target in dev prod; do \
 		echo "$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-$$target -s $$target < $(FRANKENPHP_CHECK)"; \
 		$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-$$target -s $$target < $(FRANKENPHP_CHECK) || status=1; \
@@ -182,6 +192,14 @@ test-infra: .env $(ROOT_CA) ## Check the databases and roles, and PostgreSQL, Va
 .PHONY: test-qa
 test-qa: .env ## Check the QA toolchain against the passing and failing fixtures in tests/qa
 	@$(QA_RUN) sh tests/qa/check-qa.sh
+
+.PHONY: test-ci
+test-ci: ## Check tools/affected, which picks the CI jobs, against the cases in tests/ci
+	@sh tests/ci/check-affected.sh
+
+.PHONY: affected
+affected: ## List the projects and checks CI runs for the changes since base=<revision>, by default where HEAD left origin/main; base=all for every one
+	@sh tools/affected $(if $(filter all,$(base)),--all,$(or $(base),"$$(git merge-base origin/main HEAD)"))
 
 .PHONY: test-new-service
 test-new-service: .env $(ROOT_CA) ## Generate a throwaway service, check it from the generator to the running container, and remove it

@@ -33,8 +33,9 @@ contracts/   events/ openapi/ authz/ temporal/
 docker/      images and local infrastructure configuration
 deploy/      charts/ argocd/ environments/
 templates/   service/     the template of make new-service
-tests/       e2e/ isolation/ conformance/ qa/ template/
-tools/       qa, new-service, and one Composer project per QA tool
+tests/       e2e/ isolation/ conformance/ qa/ template/ ci/
+tools/       qa, new-service, build, affected, and one Composer project per QA tool
+.github/     workflows/ci.yaml and the actions it uses
 docs/        versions.md conventions/ runbooks/
 ```
 
@@ -55,7 +56,7 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 | `make logs` | Logs of every service or of `service=<name>`. It follows by default and never returns: use `make logs follow=0` in a non-interactive session; `tail=<n>` sets the history |
 | `make sh service=<name>` | Shell in a running container. Reads commands from standard input when there is no terminal |
 | `make psql` | psql in the running PostgreSQL as the superuser; `db=<database>` connects to that database as its `app` role, `role=owner` or `role=system` picks another of its roles. Uses the socket, without a password |
-| `make build` | Build the images of every service or of `service=<name>`, the FrankenPHP base images included |
+| `make build` | Build the images of every service or of `service=<name>` (several names in quotes), the FrankenPHP base images included. `target=prod` builds the prod image of every app or of `service=<name>` as `<project>-<name>-prod`. `cache=gha` reads and writes the GitHub Actions cache and works on a runner only |
 | `make new-service name=<name>` | Generate `apps/<name>` from `templates/service`, include its `compose.yaml` from the root one and add its databases to `postgres-init`, then run `make fix` on it. Refuses an invalid name, a reserved one (`web`, `platform`, …) or an existing service before writing anything |
 | `make migrate service=<name>` | Apply the migrations of a service in its one-off `<name>-migrate` container, as the `owner` role |
 | `make migrate-diff service=<name>` | Generate a migration of a service from its mapping in the same container; run `make migrate` first, and `make fix` after |
@@ -66,9 +67,12 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 | `make fix` | Apply the Rector and then the PHP-CS-Fixer changes |
 | `make stan` | PHPStan at the maximum level, with the PHPat architecture tests |
 | `make deptrac` | The layer rules |
+| `make shellcheck` | ShellCheck on every shell script of the repository, found by extension or shebang |
 | `make test` | PHPUnit; `suite=unit` or `suite=integration` runs one suite. Starts PostgreSQL and `postgres-init` first, unless only the unit suite runs |
 | `make qa` | `lint`, `stan`, `deptrac` and `test` in sequence, PostgreSQL started first. Every step runs; `qa` fails when one of them fails. The gate of the definition of done |
 | `make test-qa` | Check the QA toolchain against the passing and failing fixtures in `tests/qa/fixtures`. Meant to be called by CI |
+| `make test-ci` | Check `tools/affected`, which picks the CI jobs, against the cases in `tests/ci`. Runs on the host and needs only `sh` and `git` |
+| `make affected` | Print the projects and checks CI runs for the changes since `base=<revision>`, by default since `HEAD` left `origin/main`, the working tree and untracked files included; `base=all` prints everything |
 | `make test-new-service` | Generate the throwaway service `probe`, check the generator, `make qa`, the routes through Traefik, the migrations and their owner, mail, Valkey and the prod image, then remove the service, its databases, roles and images. Needs `curl` on the host. Meant to be called by CI |
 
 - Compose profiles are `core`, `events`, `authz`, `temporal` and `obs`; `compose.yaml` documents what belongs in each. Every service belongs to exactly one profile.
@@ -89,6 +93,7 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 - Development credentials: the superuser `postgres` and every role share `POSTGRES_PASSWORD` from `.env`. The superuser gets it only when the data directory is created, so changing it needs `make reset`. PostgreSQL is published on `127.0.0.1:${POSTGRES_PORT}`; Valkey, without a password, and Mailpit's SMTP port are reachable inside the Docker network only.
 - Changing the role model, its privileges or the connection contract is an architecture decision: raise it with the owner first. A change to `docker/postgres` runs `make test-infra`.
 - New targets take lowercase variables (`service=`, `profiles=`, `name=`) and carry a `## description` so that `make help` lists them.
+- `make build` runs `tools/build`: it takes the build definition that `docker compose build --print` gives and builds it with `docker buildx bake`, so tags and build contexts stay those of Compose. `make up`, `make migrate` and the `run --build` of the Makefile still build through Compose and reuse the same local build cache.
 - `init` and the end-to-end, isolation and conformance test targets do not exist yet; they arrive with later stories of `GM-1`.
 - `templates/service` is a project in the shape of an app: `skeleton` and `Skeleton` are the placeholders `make new-service` replaces. It has its own lockfile, which `composer update` in `templates/service` refreshes (run Composer through the `qa` container). The packages come from the path repository `../../packages/*`, pinned to `dev-main` with no reference. A change to the template, `tools/new-service` or a package it uses runs `make test-new-service`.
 
@@ -114,6 +119,28 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
   - Deptrac does not see calls to functions defined outside the project, such as `Symfony\Component\String\u()`.
 - Changing the allowlists or the rules in `deptrac.base.php` is an architecture decision: raise it with the owner first.
 - A change to a base configuration, `tools/qa`, the `qa` image or `tests/qa` runs `make test-qa`. The failing fixtures in `tests/qa/fixtures` fail on purpose; the repository-wide runs skip `tests/qa/fixtures`.
+
+## Continuous integration
+
+- `.github/workflows/ci.yaml` runs on GitHub Actions, on GitHub-hosted `ubuntu-24.04` runners: for every pull request, every push to `main` and by hand. A newer push to a pull request cancels the older run. The repository is public, the workflow has a read-only token and needs no secrets; never use `pull_request_target`.
+- `.github/actions/setup` prepares every job that uses Docker: the containerd image store on the runner's own Docker Engine (Traefik watches `/var/run/docker.sock`, so the daemon must stay the runner's), Compose and Buildx at the versions in `docs/versions.md`, the runtime variables of the GitHub Actions cache, and the Composer cache in `var/qa/composer/cache` under a key of the job's own. Actions are pinned by commit SHA with the release in a comment.
+- The `plan` job runs `make affected` against the target branch of the pull request, or the commit `main` pointed to before the push; a manual run and a push it cannot compare run everything. Every push to `main` runs on its own, so no commit of `main` goes unchecked. `make affected` shows locally what CI would run.
+- `tools/affected` maps each changed path to projects and checks:
+  - A change under `apps/<name>/` selects that app, if it has a `composer.json`.
+  - A change under `packages/<name>/` selects the package and every project whose `composer.json` names it, directly or through other packages, and `test-new-service`.
+  - `contracts/` selects every app.
+  - `compose.yaml`, `.env.dist`, the `Makefile`, `docker/frankenphp/`, `docker/qa/`, the base configurations, `tools/qa` and the QA tool projects select every project. `tools/new-service` and `tools/affected` select the tooling project; `tools/build` selects it with every app, `test-images` and `test-new-service`.
+  - `deploy/` and `tests/ci/` select no project; only the cross-cutting job runs.
+  - Documentation alone (`*.md`, `docs/`, `LICENSE`, `.gitignore`, `.editorconfig`) selects nothing, so it builds no image.
+  - `.github/` and any path no rule names select every project and every check.
+  - The check targets follow the paths listed in `tools/affected`: `test-images` the base images, `test-edge` Traefik, mkcert and the doctor scripts, `test-new-service` the template and what it is built from, `test-qa` the QA toolchain, `test-infra` `docker/postgres`.
+- `test-ci` runs on every change, because `plan` runs the `tools/affected` of the change itself.
+- One `qa <project>` job per selected project runs `make qa path=<project>`; for an app it then builds the prod image with `make build service=<name> target=prod cache=gha`, even when `qa` failed.
+- The `Cross-cutting` job runs on every change that is not documentation alone: `make deptrac` on every project and `make shellcheck`, which runs even when Deptrac failed. A repository-wide guard belongs here.
+- A service image installs its Composer dependencies with a BuildKit cache mount. On a runner the mount starts empty; there the layer cache covers unchanged dependencies.
+- Images build with `cache=gha`: `tools/build` gives every service it builds its own cache scope (`<service>`, or `<service>-prod` for a prod image) and writes it with `mode=max`, so the scope also holds the base image layers. A job first builds the images its make targets build through Compose (`make build service=qa cache=gha`, the FrankenPHP base images), so that Compose finds them in the local cache. Caches written on `main` are readable by every pull request; a pull request's own caches only by itself.
+- `ci` is the only required status check on `main`, set by a repository ruleset. It needs every other job and fails when one of them failed or was cancelled; a skipped job counts as passed.
+- A new check target that CI should run gets, in the same change, a rule in `tools/affected`, a case in `tests/ci/check-affected.sh`, an output and a job in the workflow, and an entry in the `needs` of `ci`.
 
 ## Code conventions
 
@@ -163,6 +190,8 @@ These rules hold for every file: code, tests, Dockerfiles, the Makefile, Compose
 - Conventional Commits with the issue key: `feat(identity): add tenant status machine (GM-34)`.
 - **Never add a `Co-Authored-By` trailer to a commit message.**
 - Code review is performed by an AI agent in a loop; the owner merges. The mechanics are defined by a story in `GM-1`.
+- A pull request merges only with a passing `ci` check; a ruleset on `main` enforces it.
+- The repository is public and licensed under the AGPL-3.0. Nothing secret is committed; the development defaults in `.env.dist` and the Symfony `.env` files are not secrets.
 - Pushing, creating repositories and anything else visible outside this machine needs the owner's go-ahead.
 
 ## Definition of done
