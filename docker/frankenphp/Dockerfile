@@ -32,12 +32,14 @@ ENV XDEBUG_MODE=off \
     MKCERT_ROOT_CA=/usr/local/share/mkcert/rootCA.pem
 
 # The Xdebug commit is the 3.6.0alpha1 tag.
+# The trust store and the Caddy state directories are writable for any uid the container runs as.
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends git unzip; \
     rm -rf /var/lib/apt/lists/*; \
     install-php-extensions xdebug/xdebug@653e0443683790877b99e4e7a8adedf84b8e298b; \
-    cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"
+    cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"; \
+    chmod a+rwx /etc/ssl/certs /usr/local/share/ca-certificates /config/caddy /data/caddy
 
 ADD --checksum=sha256:564e8ef1c09f08d3e3244b652e61379ee5153a8ea014debce0490ac9f81ec8de \
     --chmod=0755 \
