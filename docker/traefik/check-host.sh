@@ -2,7 +2,7 @@
 # Requests the stand-in service of `make test-edge` from the host: check-host.sh <domain> <root-ca>
 set -u
 
-url=https://app.$1/
+url=https://api.$1/
 echo '== edge seen from the host'
 
 if ! command -v curl >/dev/null 2>&1; then
@@ -14,7 +14,7 @@ if ! body=$(curl -fsS --max-time 10 --cacert "$2" "$url" 2>&1); then
     echo "FAIL  curl cannot request $url: $body"
     exit 1
 fi
-if [ "$body" != "host=app.$1
+if [ "$body" != "host=api.$1
 proto=https" ]; then
     echo "FAIL  curl got an unexpected answer from $url: $body"
     exit 1

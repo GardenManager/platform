@@ -4,7 +4,7 @@
 # The script is read from stdin, so all code stays inside main(), called on the last line.
 
 # The hosts compose.check.yaml routes to this container.
-ROUTED='app api'
+ROUTED='api'
 
 main() {
     exec </dev/null
@@ -25,7 +25,7 @@ main() {
         fail 'the traefik service does not resolve'
     fi
 
-    wait_for_route "app.$domain"
+    wait_for_route "api.$domain"
     for name in "$@"; do check_resolution "$name.$domain"; done
     check_unaliased_name "unaliased.$domain"
     check_localhost
