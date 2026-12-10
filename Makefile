@@ -18,6 +18,7 @@ FRANKENPHP_CHECK := docker/frankenphp/check-image.sh
 EDGE_COMPOSE := $(COMPOSE) --file compose.yaml --file docker/traefik/compose.check.yaml --profile core
 INFRA_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/frankenphp/compose.check.yaml --profile core
 AUTHENTIK_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/authentik/compose.check.yaml --profile core
+LOGIN_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file tests/login/compose.yaml --profile core
 # tokens=write: the token check writes its fixtures as the user of this machine.
 TOKEN_FIXTURES = $(if $(tokens),--user "$$(id -u):$$(id -g)" --volume "$(CURDIR)/docker/authentik/tokens:/docker/authentik/tokens")
 
@@ -205,6 +206,17 @@ test-authentik: .env $(ROOT_CA) ## Start authentik, then check its discovery doc
 		$(AUTHENTIK_COMPOSE) run --rm --no-deps --build --quiet-build -T authentik-check php /docker/authentik/check-authentik.php || status=1; \
 		$(AUTHENTIK_COMPOSE) run --rm --no-deps -T $(TOKEN_FIXTURES) authentik-check php /docker/authentik/check-tokens.php $(if $(tokens),--write) || status=1; \
 		sh docker/authentik/check-host.sh $(DEV_DOMAIN) $(ROOT_CA) || status=1; \
+	else \
+		status=1; \
+	fi; \
+	exit $$status
+
+.PHONY: test-login
+test-login: .env $(ROOT_CA) ## Start web, then sign in to it as alice through Traefik and authentik twice and check the cookie, the landing page and the session and token store in Valkey
+	@$(QA_RUN) tools/qa install apps/web
+	@status=0; \
+	if $(COMPOSE) --profile core up --detach --wait web; then \
+		$(LOGIN_COMPOSE) run --rm --no-deps --build --quiet-build -T login-check php /tests/login/check-login.php || status=1; \
 	else \
 		status=1; \
 	fi; \

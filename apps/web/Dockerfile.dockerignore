@@ -1,0 +1,16 @@
+# The build context is the repository root; only the service and the shared packages enter it.
+*
+!apps/web/
+!packages/
+**/vendor/
+**/var/
+**/.env.local
+**/.env.*.local
+**/*.pem
+**/*.key
+apps/web/.env.dev
+apps/web/.env.test
+apps/web/config/reference.php
+apps/web/config/schema.json
+apps/web/tests/
+packages/*/tests/

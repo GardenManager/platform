@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="{{ app.request.locale }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ 'home.landing.title'|trans }}</title>
+</head>
+<body>
+    <main>
+        <h1>{{ 'home.landing.title'|trans }}</h1>
+        <p data-test="signed-in-as">{{ 'home.landing.signed_in_as'|trans({name: app.user.displayName}) }}</p>
+    </main>
+</body>
+</html>

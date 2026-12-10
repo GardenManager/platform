@@ -1,0 +1,48 @@
+parameters:
+    # Seconds a session and its tokens live without a request.
+    web.session_lifetime: 3600
+
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    GardenManager\Web\:
+        resource: '../src/'
+        exclude:
+            - '../src/Kernel.php'
+            - '../src/Authentication/Infrastructure/Security/WebUser.php'
+            - '../src/Authentication/Infrastructure/TokenStore/OidcTokens.php'
+
+    Redis:
+        class: Redis
+        factory: ['Symfony\Component\Cache\Adapter\RedisAdapter', 'createConnection']
+        arguments: ['%env(REDIS_URL)%', { lazy: true }]
+
+    Symfony\Component\HttpFoundation\Session\Storage\Handler\RedisSessionHandler:
+        arguments: ['@Redis', { prefix: 'web:session:', ttl: '%web.session_lifetime%' }]
+
+    GardenManager\Web\Authentication\Infrastructure\TokenStore\TokenStore:
+        arguments:
+            $key: '%env(base64:WEB_TOKEN_KEY)%'
+            $lifetime: '%web.session_lifetime%'
+
+    GardenManager\Platform\Security\PrincipalIdFactory:
+        arguments: ['%env(CELL_NAMESPACE)%']
+
+    # The health endpoints of platform-api, without PlatformApiBundle.
+    GardenManager\Platform\Api\Health\HealthRouteLoader:
+        tags: [routing.loader]
+    GardenManager\Platform\Api\Health\LivenessController:
+        public: true
+        tags: [controller.service_arguments]
+    GardenManager\Platform\Api\Health\ReadinessController:
+        arguments: [!tagged_iterator platform_api.readiness_check]
+        public: true
+        tags: [controller.service_arguments]
+    GardenManager\Platform\Api\Health\Check\RedisCheck:
+        tags: [platform_api.readiness_check]
+
+when@test:
+    services:
+        GardenManager\Web\Tests\Fixture\StubOidcProvider: ~

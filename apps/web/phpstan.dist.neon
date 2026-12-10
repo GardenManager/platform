@@ -1,0 +1,18 @@
+includes:
+    - ../../phpstan.base.neon
+
+parameters:
+    paths:
+        - bin/console
+        - config
+        - public
+        - src
+        - tests
+    bootstrapFiles:
+        - vendor/autoload.php
+
+services:
+    -
+        class: GardenManager\Web\Tests\Architecture\ConventionsTest
+        tags:
+            - phpat.test

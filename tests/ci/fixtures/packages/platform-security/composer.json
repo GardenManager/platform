@@ -1,0 +1,8 @@
+{
+    "name": "garden-manager/platform-security",
+    "type": "library",
+    "require": {
+        "php": ">=8.6",
+        "garden-manager/platform-api": "dev-main"
+    }
+}

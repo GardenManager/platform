@@ -1,0 +1,27 @@
+security:
+    providers:
+        oidc:
+            id: GardenManager\Web\Authentication\Infrastructure\Security\OidcUserProvider
+
+    firewalls:
+        health:
+            pattern: ^/health/
+            security: false
+        main:
+            lazy: true
+            provider: oidc
+            # Starts at /oidc/start, returns to /oidc/callback; the tokens move to the token store at login.
+            oidc_login:
+                provider_uri: '%env(OIDC_ISSUER)%'
+                discovery_uri: '%env(OIDC_DISCOVERY_URL)%'
+                client_id: '%env(OIDC_CLIENT_ID)%'
+                client_authentication:
+                    client_secret_basic: '%env(OIDC_CLIENT_SECRET)%'
+                scope: [profile, email, offline_access]
+                user_identifier_claim: '%env(OIDC_SUBJECT_CLAIM)%'
+                failure_path: authentication_login_failed
+
+    access_control:
+        - { path: ^/oidc/, roles: PUBLIC_ACCESS }
+        - { path: ^/login/failed$, roles: PUBLIC_ACCESS }
+        - { path: ^/, roles: ROLE_USER }

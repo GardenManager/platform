@@ -203,6 +203,28 @@ Verified on 2026-12-10 by `GM-29` with the lockfile of `templates/service`: Symf
 - Rector's `AddFormatArgumentToIsValidRector` adds the format argument to `Ulid::isValid()`.
 - `docker build --build-context base-dev=docker-image://gm-frankenphp-dev` builds on the base image that Compose built, without a registry.
 
+## Web application
+
+Verified on 2026-12-10 by `GM-63` with the lockfile of `apps/web`: Symfony 8.2.1 (SecurityBundle, TwigBundle, Translation, HttpClient), on PHP 8.6.0 in FrankenPHP 1.14.1 worker mode, behind Traefik 3.8.1, against authentik 2026.11.0. `make test-login` signs in as `alice` through Traefik and authentik and checks the cookie, the landing page and Valkey.
+
+| Component | Version | Notes |
+|---|---|---|
+| Twig | 3.31.1 | Through TwigBundle 8.2.1; the landing page only, until GM-83 brings the design system |
+| web-token/jwt-library | 4.3.1 | Verifies the signature of the ID token for `oidc_login` |
+| libsodium | 1.0.18 | `ext-sodium` of the FrankenPHP image; XChaCha20-Poly1305 encrypts the token store |
+
+### Surprises
+
+- `oidc_login` keeps the tokens in attributes of the security token, which the session serializes. `web` moves them to the token store in a `LoginSuccessEvent` listener below the `SessionStrategyListener` (priority 0), which gives the session its new id at login.
+- Symfony 8.x writes `config/reference.php` and `config/schema.json` of an app whenever it builds the container in debug mode, and no option turns it off. FrankenPHP's watcher sees the write and restarts the workers once. Both files are git-ignored and kept out of the images and the PHP tools.
+- PHP 8.6 warns when a class implements `SessionHandlerInterface` without `create_sid()`, which PHP 9.0 will require; PHPStan reports the warning as a non-ignorable error, and only when it loads the class anew, so a warm result cache hides it.
+- PHP 8.6 deprecates a class constant named `namespace`.
+- The mock session storage of the test environment names its cookie `MOCKSESSID` whatever `framework.session.name` says; the session listener still gives it the cookie flags of the session options.
+- `framework.http_client.mock_response_factory` in `when@test` turns the default HTTP client, the one `oidc_login` calls discovery, JWKS, token and userinfo with, into a `MockHttpClient`. The pool `cache.security.discovery` extends `cache.app`, an array adapter in the tests, so a stub key made per process is never read from an earlier run.
+- `security.route_loader` declares `/oidc/start` and `/oidc/callback` only when the routes import it as a `service` resource.
+- `AuthenticatorManager` puts the new security token into the token storage before it dispatches `LoginSuccessEvent`, outside the `try` that turns an `AuthenticationException` into a failed login. An exception from a listener therefore answers 500 while the `ContextListener` still saves the token in the session; `StoreTokensOnLogin` empties the token storage before it lets the exception through.
+- Without `failure_path`, a failed `oidc_login` callback, such as a reloaded callback URL whose state was used already, redirects to the default `login_path` `/login`. `web` sends it to `/login/failed`.
+
 ## Data services
 
 Verified on 2026-12-10 by `GM-36` on linux/amd64 with Docker Engine 29.10.1 and Compose 5.1.3. `make test-infra` checks the role model and the clients.
@@ -310,6 +332,7 @@ Read on 2026-12-10 by `GM-60` in the source of `symfony/security-http` and `symf
 - `oidc_login` takes one provider per firewall: `provider_uri` is the issuer, and `discovery_uri` a discovery document elsewhere, whose announced issuer is still compared with `provider_uri`, a trailing slash aside. It checks the ID token's `iss` against the issuer that discovery announces, `aud` against `client_id`, `azp` when present, and `nonce`, and requires `sub`. The `iss` parameter of the callback is required only when discovery announces it.
 - `oidc_login` keeps the tokens in the attributes `oauth2_access_token`, `oidc_id_token`, `oauth2_refresh_token` and `oauth2_access_token_expires_at` of the security token; the 8.2 blog post names the first one `oidc_access_token`. Its default paths are `/oidc/start` and `/oidc/callback`.
 - `oidc_login` in 8.2.1 offers RP-initiated logout (`enable_end_session`) and back-channel logout (`backchannel_logout`).
+- Verified by `GM-63` against authentik: `provider_uri` set to the issuer and `discovery_uri` to the document under `/application/o/web/` work together; `client_secret_basic` authenticates the client; with `user_data_source: userinfo` the claims of the `profile` and `email` scopes arrive; `offline_access` brings a refresh token. An unauthenticated request starts the login at the entry point, which keeps the URL it came from, and the callback returns there.
 
 ## Continuous integration
 

@@ -1,0 +1,9 @@
+authentication:
+    login_failed:
+        title: Sign-in failed
+        message: 'The sign-in could not be completed.'
+        retry: Sign in again
+home:
+    landing:
+        title: Garden Manager
+        signed_in_as: 'Signed in as {name}'

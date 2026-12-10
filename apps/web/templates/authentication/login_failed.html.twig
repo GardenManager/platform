@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="{{ app.request.locale }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ 'authentication.login_failed.title'|trans }}</title>
+</head>
+<body>
+    <main>
+        <h1>{{ 'authentication.login_failed.title'|trans }}</h1>
+        <p>{{ 'authentication.login_failed.message'|trans }}</p>
+        <p><a data-test="retry" href="{{ path('_oidc_login_start_main') }}">{{ 'authentication.login_failed.retry'|trans }}</a></p>
+    </main>
+</body>
+</html>
