@@ -9,10 +9,11 @@ use PHPStan\Analyser\Scope;
 use PHPStan\Node\InClassNode;
 use PHPStan\Rules\Rule;
 use PHPStan\Rules\RuleErrorBuilder;
+use ReflectionMethod;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 
 /**
- * A message handler is a final class.
+ * A message handler, marked on the class or on a method, is a final class.
  *
  * @implements Rule<InClassNode>
  */
@@ -26,7 +27,12 @@ final readonly class MessageHandlerRule implements Rule
     public function processNode(Node $node, Scope $scope): array
     {
         $class = $node->getClassReflection();
-        if ($class->isFinal() || [] === $class->getNativeReflection()->getAttributes(AsMessageHandler::class)) {
+        $native = $class->getNativeReflection();
+        $isHandler = [] !== $native->getAttributes(AsMessageHandler::class) || array_any(
+            $native->getMethods(),
+            static fn(ReflectionMethod $method): bool => [] !== $method->getAttributes(AsMessageHandler::class),
+        );
+        if ($class->isFinal() || !$isHandler) {
             return [];
         }
 

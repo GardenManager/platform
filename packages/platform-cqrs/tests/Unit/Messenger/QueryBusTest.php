@@ -24,18 +24,31 @@ final class QueryBusTest extends TestCase
         self::assertSame(42, $bus->ask(new CountProbesQuery(Principal::service('audit'))));
     }
 
-    public function testThrowsTheHandlersOwnException(): void
+    public function testRefusesAQueryWithMoreThanOneHandler(): void
     {
-        $bus = $this->bus(static fn(): never => throw new LogicException('Handler failed.'));
+        $bus = $this->bus(
+            new class {
+                public function __invoke(): int
+                {
+                    return 1;
+                }
+            },
+            new class {
+                public function __invoke(): int
+                {
+                    return 2;
+                }
+            },
+        );
 
-        $this->expectExceptionObject(new LogicException('Handler failed.'));
+        $this->expectException(LogicException::class);
         $bus->ask(new CountProbesQuery(Principal::service('audit')));
     }
 
-    private function bus(callable $handler): QueryBus
+    private function bus(callable ...$handlers): QueryBus
     {
         return new QueryBus(new MessageBus([
-            new HandleMessageMiddleware(new HandlersLocator([CountProbesQuery::class => [$handler]])),
+            new HandleMessageMiddleware(new HandlersLocator([CountProbesQuery::class => array_values($handlers)])),
         ]));
     }
 }

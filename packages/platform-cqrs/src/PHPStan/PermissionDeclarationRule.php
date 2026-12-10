@@ -22,7 +22,7 @@ use Symfony\Component\Uid\AbstractUid;
 
 /**
  * Every command and query carries exactly one permission declaration, and only they carry one:
- * #[NoPermissionRequired] with a reason, or #[RequiresPermission] on an object whose id is a public uid property.
+ * #[NoPermissionRequired] with a constant reason, or #[RequiresPermission] on an object whose id is a public uid property.
  *
  * @implements Rule<InClassNode>
  */
@@ -36,6 +36,9 @@ final readonly class PermissionDeclarationRule implements Rule
     public function processNode(Node $node, Scope $scope): array
     {
         $class = $node->getClassReflection();
+        if ($class->isInterface()) {
+            return [];
+        }
         $isMessage = $class->implementsInterface(Command::class) || $class->implementsInterface(Query::class);
         $declarations = [];
         foreach ($node->getOriginalNode()->attrGroups as $group) {
@@ -77,7 +80,7 @@ final readonly class PermissionDeclarationRule implements Rule
         $reason = $this->constantString($this->argument($attribute, 'reason', 0), $scope);
 
         return null !== $reason && '' !== trim($reason) ? [] : [$this->error(
-            sprintf('#[NoPermissionRequired] on %s needs a non-empty literal reason.', $class->getName()),
+            sprintf('#[NoPermissionRequired] on %s needs a non-empty constant reason.', $class->getName()),
             'emptyReason',
         )];
     }
@@ -90,7 +93,7 @@ final readonly class PermissionDeclarationRule implements Rule
         $permission = $this->constantString($this->argument($attribute, 'permission', 0), $scope);
         if (null === $permission || 1 !== preg_match('/^[a-z][a-z0-9_]*$/', $permission)) {
             return [$this->error(
-                sprintf('#[RequiresPermission] on %s needs a literal permission such as can_manage_members.', $class->getName()),
+                sprintf('#[RequiresPermission] on %s needs a constant permission such as can_manage_members.', $class->getName()),
                 'permission',
             )];
         }
@@ -98,7 +101,7 @@ final readonly class PermissionDeclarationRule implements Rule
         $object = null === $objectArgument ? 'tenant' : $this->constantString($objectArgument, $scope);
         if (null === $object || 1 !== preg_match('/^[a-z][a-z0-9_]*$/', $object)) {
             return [$this->error(
-                sprintf('#[RequiresPermission] on %s needs a literal object type such as tenant.', $class->getName()),
+                sprintf('#[RequiresPermission] on %s needs a constant object type such as tenant.', $class->getName()),
                 'object',
             )];
         }

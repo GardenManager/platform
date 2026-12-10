@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Cqrs\Exception;
 
 use LogicException;
+use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
 
-final class InvalidPermissionDeclaration extends LogicException
+final class InvalidPermissionDeclaration extends LogicException implements UnrecoverableExceptionInterface
 {
     public static function bothDeclared(string $messageClass): self
     {

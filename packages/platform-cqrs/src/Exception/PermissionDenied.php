@@ -7,8 +7,9 @@ namespace GardenManager\Platform\Cqrs\Exception;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use RuntimeException;
+use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
 
-final class PermissionDenied extends RuntimeException
+final class PermissionDenied extends RuntimeException implements UnrecoverableExceptionInterface
 {
     public function __construct(
         public readonly Principal $principal,

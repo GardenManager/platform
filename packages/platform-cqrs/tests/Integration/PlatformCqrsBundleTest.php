@@ -13,6 +13,7 @@ use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Cqrs\Messenger\QueryBus;
 use GardenManager\Platform\Cqrs\PlatformCqrsBundle;
 use GardenManager\Platform\Cqrs\Tests\Fixture\AllowingChecker;
+use GardenManager\Platform\Cqrs\Tests\Fixture\Handler\UnboundProbeHandler;
 use GardenManager\Platform\Cqrs\Tests\Fixture\Message\DescribeProbeQuery;
 use GardenManager\Platform\Cqrs\Tests\Fixture\Message\RecordProbeCommand;
 use GardenManager\Platform\Cqrs\Tests\Fixture\RecordingLogger;
@@ -20,6 +21,7 @@ use GardenManager\Platform\Cqrs\Tests\Fixture\TestKernel;
 use GardenManager\Platform\Cqrs\Tests\Fixture\TransactionCounter;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -82,10 +84,34 @@ final class PlatformCqrsBundleTest extends TestCase
         self::assertSame(0, $this->get($container, TransactionCounter::class)->begun);
     }
 
-    public function testTheProdContainerRefusesTheStub(): void
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function releaseEnvironments(): iterable
+    {
+        yield 'prod' => ['prod'];
+        yield 'staging' => ['staging'];
+    }
+
+    #[DataProvider('releaseEnvironments')]
+    public function testOutsideDevelopmentTheContainerNeedsAnExplicitChecker(string $environment): void
+    {
+        $this->expectExceptionMessageIsOrContains(PermissionChecker::class);
+        $this->boot($environment);
+    }
+
+    public function testAnApplicationsMiddlewareListMustKeepTheBundlesChain(): void
     {
         $this->expectException(LogicException::class);
-        $this->boot('prod');
+        $this->expectExceptionMessageIsOrContains('command.bus');
+        $this->boot('test', null, ['messenger' => ['buses' => ['command.bus' => ['middleware' => ['doctrine_close_connection']]]]]);
+    }
+
+    public function testAQueryHandlerWithoutABusIsRefused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageIsOrContains(DescribeProbeQuery::class);
+        $this->boot('test', null, [], [UnboundProbeHandler::class]);
     }
 
     public function testTheProdContainerAcceptsAnotherChecker(): void
@@ -100,10 +126,12 @@ final class PlatformCqrsBundleTest extends TestCase
 
     /**
      * @param class-string<PermissionChecker>|null $checker
+     * @param array<string, mixed>                 $framework
+     * @param list<class-string>                   $handlers
      */
-    private function boot(string $environment, ?string $checker = null): ContainerInterface
+    private function boot(string $environment, ?string $checker = null, array $framework = [], array $handlers = []): ContainerInterface
     {
-        $this->kernel = new TestKernel($environment, $checker);
+        $this->kernel = new TestKernel($environment, $checker, $framework, $handlers);
         $this->kernel->boot();
 
         return $this->kernel->getContainer();

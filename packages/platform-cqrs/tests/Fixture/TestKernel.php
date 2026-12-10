@@ -18,7 +18,8 @@ use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigura
 use Symfony\Component\HttpKernel\Kernel;
 
 /**
- * A kernel with the bundles of bundles.php, the probe handlers and, when given, $checker as the permission checker.
+ * A kernel with the bundles of bundles.php, the probe handlers, $handlers and $framework configuration,
+ * and, when given, $checker as the permission checker.
  * The database is platform_test, reached as platform_app through PLATFORM_TEST_DATABASE_URL.
  */
 final class TestKernel extends Kernel implements CompilerPassInterface
@@ -32,10 +33,14 @@ final class TestKernel extends Kernel implements CompilerPassInterface
 
     /**
      * @param class-string<PermissionChecker>|null $checker
+     * @param array<string, mixed>                 $framework
+     * @param list<class-string>                   $handlers
      */
     public function __construct(
         string $environment,
         private readonly ?string $checker = null,
+        private readonly array $framework = [],
+        private readonly array $handlers = [],
     ) {
         parent::__construct($environment, false);
     }
@@ -47,7 +52,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
 
     public function getCacheDir(): string
     {
-        return sprintf('%s/var/qa/kernel/%s-%s', $this->getProjectDir(), $this->environment, hash('xxh128', (string) $this->checker));
+        return sprintf('%s/var/qa/kernel/%s-%s', $this->getProjectDir(), $this->environment, hash('xxh128', serialize([$this->checker, $this->framework, $this->handlers])));
     }
 
     public function getLogDir(): string
@@ -58,7 +63,9 @@ final class TestKernel extends Kernel implements CompilerPassInterface
     public function process(ContainerBuilder $container): void
     {
         foreach (self::PUBLIC as $id) {
-            $container->findDefinition($id)->setPublic(true);
+            if ($container->has($id)) {
+                $container->findDefinition($id)->setPublic(true);
+            }
         }
     }
 
@@ -70,6 +77,9 @@ final class TestKernel extends Kernel implements CompilerPassInterface
     private function configureContainer(ContainerConfigurator $container): void
     {
         $container->extension('framework', ['secret' => 'platform-cqrs', 'test' => true]);
+        if ([] !== $this->framework) {
+            $container->extension('framework', $this->framework);
+        }
         $container->extension('doctrine', [
             'dbal' => ['url' => '%env(PLATFORM_TEST_DATABASE_URL)%'],
             'orm' => [],
@@ -83,6 +93,9 @@ final class TestKernel extends Kernel implements CompilerPassInterface
         $services->set(RecordProbeHandler::class);
         $services->set(CountProbesHandler::class);
         $services->set(DescribeProbeHandler::class);
+        foreach ($this->handlers as $handler) {
+            $services->set($handler);
+        }
         if (null !== $this->checker) {
             $services->set($this->checker);
             $services->alias(PermissionChecker::class, $this->checker);

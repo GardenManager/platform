@@ -19,35 +19,41 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 final class PermissionCheckerGuardPassTest extends TestCase
 {
     /**
-     * @return iterable<string, array{class-string<PermissionChecker>}>
+     * @return iterable<string, array{string, string}>
      */
-    public static function checkersNotForProd(): iterable
+    public static function refusedCheckers(): iterable
     {
-        yield 'stub' => [StubPermissionChecker::class];
-        yield 'in memory' => [InMemoryPermissionChecker::class];
+        yield 'stub in prod' => ['prod', StubPermissionChecker::class];
+        yield 'in memory in prod' => ['prod', InMemoryPermissionChecker::class];
+        yield 'stub in staging' => ['staging', StubPermissionChecker::class];
+        yield 'stub spelled in other letter case' => ['prod', strtoupper(StubPermissionChecker::class)];
     }
 
-    /**
-     * @param class-string<PermissionChecker> $checker
-     */
-    #[DataProvider('checkersNotForProd')]
-    public function testRefusesACheckerNotMeantForProd(string $checker): void
+    #[DataProvider('refusedCheckers')]
+    public function testRefusesACheckerMeantForDevelopmentOutsideIt(string $environment, string $class): void
     {
+        $container = $this->container($environment, AllowingChecker::class);
+        $container->register('wrapped_checker', $class);
+
         $this->expectException(LogicException::class);
-        new PermissionCheckerGuardPass()->process($this->container('prod', $checker));
+        new PermissionCheckerGuardPass()->process($container);
     }
 
-    /**
-     * @param class-string<PermissionChecker> $checker
-     */
-    #[DataProvider('checkersNotForProd')]
-    public function testAcceptsItOutsideProd(string $checker): void
+    public function testRequiresAnExplicitCheckerOutsideDevelopment(): void
     {
-        $container = $this->container('dev', $checker);
+        $container = $this->container('prod', null);
+
+        $this->expectExceptionMessageIsOrContains(PermissionChecker::class);
+        new PermissionCheckerGuardPass()->process($container);
+    }
+
+    public function testAcceptsTheStubInDevelopment(): void
+    {
+        $container = $this->container('dev', StubPermissionChecker::class);
 
         new PermissionCheckerGuardPass()->process($container);
 
-        self::assertSame($checker, $container->findDefinition(PermissionChecker::class)->getClass());
+        self::assertSame(StubPermissionChecker::class, $container->findDefinition(PermissionChecker::class)->getClass());
     }
 
     public function testAcceptsAnotherCheckerInProd(): void
@@ -60,14 +66,16 @@ final class PermissionCheckerGuardPassTest extends TestCase
     }
 
     /**
-     * @param class-string<PermissionChecker> $checker
+     * @param class-string<PermissionChecker>|null $checker
      */
-    private function container(string $environment, string $checker): ContainerBuilder
+    private function container(string $environment, ?string $checker): ContainerBuilder
     {
         $container = new ContainerBuilder();
         $container->setParameter('kernel.environment', $environment);
-        $container->register($checker, $checker);
-        $container->setAlias(PermissionChecker::class, $checker);
+        if (null !== $checker) {
+            $container->register($checker, $checker);
+            $container->setAlias(PermissionChecker::class, $checker);
+        }
 
         return $container;
     }

@@ -179,7 +179,11 @@ Verified on 2026-12-10 by `GM-33` with the lockfile of `packages/platform-cqrs`:
 - A kernel built without debug never notices that its configuration changed; the test bootstrap deletes the cached test kernels.
 - PHPStan's `RuleTestCase` only reflects fixture classes it can autoload, so a fixture file with several classes misreports; the fixtures are one class per file.
 - PHP 8.4 interface properties let `Command` and `Query` require `public Principal $principal { get; }`, which a readonly promoted property satisfies.
-- PHPUnit 13 deprecates `expectNotToPerformAssertions()`.
+- PHPUnit 13 deprecates `expectNotToPerformAssertions()` and `expectExceptionMessage()`; Rector renames the latter to `expectExceptionMessageIsOrContains()`.
+- Messenger registers a handler without `bus:` on every bus, and replaces a bus's whole middleware list with an application's own instead of merging it; the bundle checks both at compile time.
+- Messenger 8.2 signs messages per transport (`sign: true`) and tells a verified envelope from another with `TrustStamp::isEnvelopeTrusted()`; an envelope dispatched in the process counts as trusted.
+- A bus option, `unwrap_exceptions`, throws the exception of a single failing handler instead of a `HandlerFailedException`.
+- `HandleMessageMiddleware` runs two handlers with the same name once; closures are all named `Closure`.
 
 ## Data services
 

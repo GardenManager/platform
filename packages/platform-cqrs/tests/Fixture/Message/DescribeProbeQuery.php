@@ -9,6 +9,9 @@ use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Message\Query;
 use Symfony\Component\Uid\Ulid;
 
+/**
+ * @implements Query<string>
+ */
 #[RequiresPermission('can_view_probe')]
 final readonly class DescribeProbeQuery implements Query
 {

@@ -24,6 +24,7 @@ final class MessageClassRuleTest extends RuleTestCase
             'OpenQuery',
             'MutableCommand',
             'AmbiguousMessage',
+            'TenantScopedCommand',
         ]), [
             [$fixture . 'OpenQuery must be a final readonly class.', 10],
             [$fixture . 'MutableCommand must be a final readonly class.', 10],

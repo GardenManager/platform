@@ -19,8 +19,11 @@ final class PlatformCqrsBundleTest extends TestCase
         $kind = static fn(string $message): array => ['id' => PlatformCqrsBundle::MESSAGE_KIND_MIDDLEWARE, 'arguments' => [$message]];
 
         self::assertSame([
-            'command.bus' => ['middleware' => [$kind(Command::class), PermissionMiddleware::class, 'validation', 'doctrine_transaction']],
-            'query.bus' => ['middleware' => [$kind(Query::class), PermissionMiddleware::class]],
+            'command.bus' => [
+                'middleware' => [$kind(Command::class), PermissionMiddleware::class, 'validation', 'doctrine_transaction'],
+                'unwrap_exceptions' => true,
+            ],
+            'query.bus' => ['middleware' => [$kind(Query::class), PermissionMiddleware::class], 'unwrap_exceptions' => true],
         ], PlatformCqrsBundle::buses());
     }
 }

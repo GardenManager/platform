@@ -15,14 +15,16 @@ use PHPUnit\Framework\Attributes\CoversClass;
 #[CoversClass(MessageHandlerRule::class)]
 final class MessageHandlerRuleTest extends RuleTestCase
 {
-    public function testReportsAHandlerThatIsNotFinal(): void
+    public function testReportsAHandlerClassOrHandlerMethodInAClassThatIsNotFinal(): void
     {
         $this->analyse(array_map(static fn(string $class): string => __DIR__ . '/../../Fixture/PHPStan/' . $class . '.php', [
             'SealedHandler',
             'OpenHandler',
             'PlainService',
+            'MethodLevelHandler',
         ]), [
             ['The message handler GardenManager\Platform\Cqrs\Tests\Fixture\PHPStan\OpenHandler must be final.', 9],
+            ['The message handler GardenManager\Platform\Cqrs\Tests\Fixture\PHPStan\MethodLevelHandler must be final.', 9],
         ]);
     }
 

@@ -27,6 +27,9 @@ final readonly class MessageClassRule implements Rule
     public function processNode(Node $node, Scope $scope): array
     {
         $class = $node->getClassReflection();
+        if ($class->isInterface()) {
+            return [];
+        }
         $command = $class->implementsInterface(Command::class);
         $query = $class->implementsInterface(Query::class);
         if (!$command && !$query) {
