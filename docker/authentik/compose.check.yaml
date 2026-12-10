@@ -1,0 +1,21 @@
+# A client of authentik on the dev base image, run by `make test-authentik` only.
+services:
+  authentik-check:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [core]
+    user: "10000:10000"
+    environment:
+      AUTHENTIK_URL: https://auth.gm.localtest.me
+      AUTHENTIK_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN}
+      WEB_OIDC_CLIENT_SECRET: ${WEB_OIDC_CLIENT_SECRET}
+      DEV_USER_PASSWORD: ${DEV_USER_PASSWORD}
+    volumes:
+      - ./docker/authentik:/docker/authentik:ro
+      - type: bind
+        source: ./docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false

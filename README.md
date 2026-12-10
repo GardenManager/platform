@@ -46,7 +46,7 @@ make ps      # shows the running containers
 make down    # stops them again
 ```
 
-The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey and Mailpit; https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard and https://mail.gm.localtest.me/ the mail sent in development. The first `make up` also builds the FrankenPHP base images, which takes about two minutes and needs network access. A placeholder container stands in for the other profiles (`make up profiles=events`). The application services arrive with the epics that build them.
+The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey, Mailpit and Authentik; https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard, https://mail.gm.localtest.me/ the mail sent in development, and https://auth.gm.localtest.me/ is Authentik, the OpenID Connect provider of development. There the admin `akadmin` signs in with `AUTHENTIK_BOOTSTRAP_PASSWORD` and the test users `alice` and `bob` with `DEV_USER_PASSWORD` from `.env`. The first `make up` also builds the FrankenPHP base images and pulls the Authentik image, which takes a few minutes and needs network access; Authentik then needs about two more minutes to set up its database. A placeholder container stands in for the other profiles (`make up profiles=events`). The application services arrive with the epics that build them.
 
 ### Makefile targets
 
@@ -71,6 +71,7 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make test-images` | Build the FrankenPHP base images and check them from the inside: required PHP extensions, the dev and prod setup, requests served in worker mode |
 | `make test-edge` | Check name resolution and certificate trust through Traefik, from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve and for broken certificates. Needs `curl` and `openssl` on the host |
 | `make test-infra` | Check the databases and roles, and reach PostgreSQL, Valkey and Mailpit from a container of the PHP development image |
+| `make test-authentik` | Check Authentik: the discovery document, the blueprints and what they provision, applying them again, the worker and a login of each test user, from a container of the PHP development image and from the host. Needs `curl` on the host |
 | `make lint` | Check the PHP code with PHP-CS-Fixer and Rector and the shell scripts with ShellCheck |
 | `make fix` | Apply the Rector and PHP-CS-Fixer changes |
 | `make stan` | Run PHPStan at the maximum level, including the architecture tests |
