@@ -68,17 +68,18 @@ Try in this order:
 | | `dev` | `prod` |
 |---|---|---|
 | php.ini | `php.ini-development` | `php.ini-production`; OPcache with 256 MB, 32 MB interned strings, 32531 files and no timestamp validation |
-| User | root, so the mkcert hook can update the trust store | `app`, uid and gid 10001, set numerically for Kubernetes `runAsNonRoot` |
+| User | root by default; any other uid works, because the trust store and the Caddy state directories are writable for everyone | `app`, uid and gid 10001, set numerically for Kubernetes `runAsNonRoot` |
 | Capabilities | Upstream default: `cap_net_bind_service` on `frankenphp` | None |
 | Listens on | `:8080`, plain HTTP (`SERVER_NAME`) | `:8080`, plain HTTP |
 | Tooling | Xdebug (`XDEBUG_MODE=off` by default), Composer, Git, unzip, the upstream build toolchain | No Composer or Git. The build toolchain is purged: `PHPIZE_DEPS`, gcc, g++, cpp, binutils and the C library headers. The PHP headers, phpize and PEAR stay, but cannot build anything without a compiler |
-| Entrypoint | `dev-entrypoint`: trusts the root CA mounted at `$MKCERT_ROOT_CA` (default `/usr/local/share/mkcert/rootCA.pem`), then runs the upstream entrypoint | Upstream `docker-php-entrypoint` |
+| Entrypoint | `dev-entrypoint`: adds the root CA mounted at `$MKCERT_ROOT_CA` (default `/usr/local/share/mkcert/rootCA.pem`) to the system trust store with `update-ca-certificates`, then runs the upstream entrypoint | Upstream `docker-php-entrypoint` |
 
 Shared by both: `expose_php` off, UTC, and the upstream health check (`curl http://localhost:2019/metrics`), which works as the non-root user. `prod` also keeps resolved paths for 600 s in a 4 MB realpath cache. Worker mode, the Caddyfile and `opcache.preload` are left to the service images.
 
 Trade-offs that later stories have to take into account:
 
-- **dev runs as root**, so that the mkcert hook can update the system trust store. On a Linux host, files the container writes into a bind mount (`vendor/`, `var/`) then belong to root. A service that sets `user:` to avoid that loses the hook: it only prints a warning. A hook that works without root would build a CA bundle in a writable path and point `SSL_CERT_FILE`, `openssl.cafile` and `curl.cainfo` at it; the local HTTPS story (`GM-27`) decides.
+- **dev runs as root unless the service sets `user:`.** As root, files the container writes into a bind mount (`vendor/`, `var/`) belong to root on a Linux host. `GM-27` made the image usable as any uid: `/etc/ssl/certs`, `/usr/local/share/ca-certificates`, `/config/caddy` and `/data/caddy` are world-writable in `dev`, so the mkcert hook and Caddy work without root. `make test-edge` runs the image as uid 10000. Whether services set `user:` is left to the service template (`GM-29`); a uid without a passwd entry has no home directory, and Composer was only tried there with `HOME` set.
+- **The dev trust store is writable by every process in the container.** That is acceptable for a development image and is the reason `prod` does not get the hook. The alternative, a CA bundle in a writable path, was measured and rejected: with only `SSL_CERT_FILE` set, curl and PHP streams trust the CA but the PHP curl extension does not; it needs `curl.cainfo` as well, and every further client needs its own setting.
 - **`additional_contexts: base: service:frankenphp-dev` needs the `core` profile.** Compose only knows the base services when `core` is enabled, so a service in another profile that builds on them fails to build or start with `profiles=events` alone; `make build` enables every profile and works. The service template (`GM-29`) decides between starting such profiles together with `core` and taking the base services out of the profile rule.
 - **The first `make up` builds both base images** (about two minutes, with network access), because Compose builds a service's image even when `scale: 0` keeps it from starting.
 
@@ -123,7 +124,8 @@ Measured on 2026-12-10 on the machine above with the final Dockerfile. Two earli
 | Authentik | 2026.11 | No Redis since 2025.10. Issuer is per provider unless issuer mode is global |
 | Istio | 1.32 | Ambient mode is GA. See Confluence for the Cilium prerequisites |
 | VictoriaTraces | 0.13 | Not GA; storage format not frozen |
-| mkcert | 1.4.4 | No official container image |
+| Traefik | 3.8.1 | Image `traefik:v3.8.1`, pinned by digest. Configured by command-line flags only: Traefik reads its static configuration from one source, and the flags can take `COMPOSE_PROJECT_NAME` |
+| mkcert | 1.4.4 | No official container image. `make certs` uses the host's binary, or builds [docker/mkcert/Dockerfile](../docker/mkcert/Dockerfile) with `go install filippo.io/mkcert@v1.4.4` on `golang:1.27.5-alpine` (pinned by digest) into a 7 MB image from scratch. The Go checksum database verifies the source, so no per-architecture binary and checksum are needed; arm64 was not built |
 
 ## Host tooling
 
