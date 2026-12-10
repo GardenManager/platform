@@ -2228,6 +2228,7 @@
                 "symfony/uid": "^8.2.1"
             },
             "require-dev": {
+                "api-platform/validator": "^5.0.13",
                 "phpunit/phpunit": "^13.5",
                 "symfony/messenger": "^8.2.1",
                 "symfony/serializer": "^8.2.1",
@@ -2248,7 +2249,7 @@
                 }
             },
             "license": [
-                "proprietary"
+                "AGPL-3.0-only"
             ],
             "description": "Problem details, health endpoints and the core exception type of the service APIs",
             "transport-options": {
@@ -2291,7 +2292,7 @@
                 }
             },
             "license": [
-                "proprietary"
+                "AGPL-3.0-only"
             ],
             "description": "Command and query buses with fail-closed permission declarations",
             "transport-options": {

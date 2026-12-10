@@ -1,7 +1,7 @@
 {
     "name": "garden-manager/platform-cqrs",
     "description": "Command and query buses with fail-closed permission declarations",
-    "license": "proprietary",
+    "license": "AGPL-3.0-only",
     "type": "symfony-bundle",
     "repositories": [
         {
