@@ -6,8 +6,8 @@ url=https://app.$1/
 echo '== edge seen from the host'
 
 if ! command -v curl >/dev/null 2>&1; then
-    echo "skip  curl is not installed: $url is not requested"
-    exit 0
+    echo "FAIL  curl is not installed on the host: $url is not requested"
+    exit 1
 fi
 
 if ! body=$(curl -fsS --max-time 10 --cacert "$2" "$url" 2>&1); then

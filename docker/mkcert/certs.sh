@@ -5,6 +5,7 @@
 set -eu
 
 DIR=docker/certs
+CA_DIR=docker/mkcert/ca
 IMAGE=gm-mkcert
 
 usage() {
@@ -14,7 +15,6 @@ usage() {
 
 has_host_mkcert() { command -v mkcert >/dev/null 2>&1; }
 
-# True when the host's mkcert issued the root CA in $DIR.
 root_ca_is_from_host_mkcert() {
     has_host_mkcert && cmp -s "$DIR/rootCA.pem" "$(mkcert -CAROOT)/rootCA.pem"
 }
@@ -53,7 +53,7 @@ EOF
             ;;
     esac
     cat <<EOF
-Installing mkcert and running 'CAROOT=\$PWD/$DIR/ca mkcert -install' does all of this at once.
+Installing mkcert and running 'CAROOT=\$PWD/$CA_DIR mkcert -install' does all of this at once.
 EOF
 }
 
@@ -78,14 +78,19 @@ if [ "$mode" = host ]; then
     (cd "$DIR" && mkcert "$@")
 else
     echo 'certs: running mkcert in a container'
-    caroot=$DIR/ca
+    caroot=$CA_DIR
     mkdir -p "$caroot"
     docker build --quiet --tag "$IMAGE" docker/mkcert >/dev/null
-    docker run --rm --user "$(id -u):$(id -g)" --env CAROOT=/certs/ca \
-        --volume "$PWD/$DIR:/certs" --workdir /certs "$IMAGE" "$@"
+    if ! output=$(docker run --rm --user "$(id -u):$(id -g)" --env CAROOT=/ca \
+        --volume "$PWD/$CA_DIR:/ca" --volume "$PWD/$DIR:/certs" --workdir /certs "$IMAGE" "$@" 2>&1); then
+        printf '%s\n' "$output" >&2
+        exit 1
+    fi
+    printf '%s\n' "$output" | grep -vE 'mkcert -install|not installed in the system trust store' || true
 fi
 
 cp "$caroot/rootCA.pem" "$DIR/rootCA.pem"
+chmod 0644 "$DIR/rootCA.pem"
 
 echo
 echo "certs: wrote $DIR/$domain.pem, $DIR/$domain-key.pem and $DIR/rootCA.pem"

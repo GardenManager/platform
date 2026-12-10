@@ -30,9 +30,9 @@ help: ## List the available targets
 	@printf '\nProfiles: %s\n' '$(KNOWN_PROFILES)'
 
 .PHONY: certs
-certs: .env ## Create the certificate of *.gm.localtest.me; mkcert=host|container picks the mkcert to run
+certs: .env ## Create the certificate of *.gm.localtest.me and restart the running containers; mkcert=host|container
 	@sh docker/mkcert/certs.sh $(DEV_DOMAIN) $(mkcert)
-	@running=$$($(COMPOSE) $(ALL_PROFILES) ps --services --status running); \
+	@running=$$($(COMPOSE) $(ALL_PROFILES) ps --services --status running) || exit 1; \
 	if [ -n "$$running" ]; then $(COMPOSE) $(ALL_PROFILES) restart $$running; fi
 
 .PHONY: doctor
@@ -81,10 +81,13 @@ test-images: .env ## Build the FrankenPHP base images and check their extensions
 
 .PHONY: test-edge
 test-edge: .env $(ROOT_CA) ## Check name resolution and certificate trust through Traefik, from a container and from the host
-	$(EDGE_COMPOSE) up --detach --wait --build --quiet-build traefik edge-check
 	@status=0; \
-	$(EDGE_COMPOSE) exec -T edge-check sh -s $(DEV_DOMAIN) $(DEV_HOSTS) < docker/traefik/check-edge.sh || status=1; \
-	sh docker/traefik/check-host.sh $(DEV_DOMAIN) $(ROOT_CA) || status=1; \
+	if $(EDGE_COMPOSE) up --detach --wait --build --quiet-build traefik edge-check; then \
+		$(EDGE_COMPOSE) exec -T edge-check sh -s $(DEV_DOMAIN) $(DEV_HOSTS) < docker/traefik/check-edge.sh || status=1; \
+		sh docker/traefik/check-host.sh $(DEV_DOMAIN) $(ROOT_CA) || status=1; \
+	else \
+		status=1; \
+	fi; \
 	sh docker/check-doctor.sh $(DEV_HOSTS) || status=1; \
 	$(EDGE_COMPOSE) rm --stop --force edge-check; \
 	exit $$status

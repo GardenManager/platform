@@ -44,7 +44,7 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 
 | Target | Use |
 |---|---|
-| `make certs` | Create the wildcard certificate of `*.gm.localtest.me` in the git-ignored `docker/certs/` and restart the running containers. Uses the host's mkcert when there is one, otherwise mkcert in a container; `mkcert=host` or `mkcert=container` forces one |
+| `make certs` | Create the wildcard certificate of `*.gm.localtest.me` in the git-ignored `docker/certs/` and restart the running containers. Uses the host's mkcert when there is one, otherwise mkcert in a container with its CA in the git-ignored `docker/mkcert/ca/`; `mkcert=host` or `mkcert=container` forces one |
 | `make doctor` | Check this machine: Docker, name resolution, ports 80 and 443, the certificate and its trust. Exits non-zero when a check fails |
 | `make up` | Start the stack in the background and wait until it runs. Starts the profiles in `COMPOSE_PROFILES` from `.env` (`core` by default); `profiles="core events"` overrides the set for one call. Creates the certificate first when it is missing |
 | `make down` | Stop and remove the containers of every profile; volumes are kept |
@@ -54,7 +54,7 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 | `make sh service=<name>` | Shell in a running container. Reads commands from standard input when there is no terminal |
 | `make build` | Build the images of every service or of `service=<name>`, the FrankenPHP base images included |
 | `make test-images` | Build the FrankenPHP base images and check them from the inside: required extensions, dev and prod setup, requests in worker mode. Meant to be called by CI |
-| `make test-edge` | Start Traefik and a stand-in service, then check name resolution and certificate trust from inside a non-root container and from the host, and what `make doctor` reports for a name that does not resolve. Leaves Traefik running. Meant to be called by CI |
+| `make test-edge` | Start Traefik and a stand-in service, then check name resolution and certificate trust from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve and for broken certificates. Needs `curl` and `openssl` on the host. Leaves Traefik running. Meant to be called by CI |
 
 - Compose profiles are `core`, `events`, `authz`, `temporal` and `obs`; `compose.yaml` documents what belongs in each. Every service belongs to exactly one profile.
 - A `placeholder` service stands in for the profiles that have no service yet (`events`, `authz`, `temporal`, `obs`). The change that adds the first service to a profile removes that profile from the placeholder; the change that empties the list deletes the placeholder and its volume.

@@ -5,6 +5,7 @@
 
 # Local certificates and generated development secrets
 /docker/certs/
+/docker/mkcert/ca/
 *.pem
 *.key
 

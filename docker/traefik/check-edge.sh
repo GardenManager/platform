@@ -14,7 +14,12 @@ main() {
     shift
     failures=0
 
-    echo "== edge seen from a service container, as uid $(id -u)"
+    echo '== edge seen from a service container'
+    if [ "$(id -u)" -ne 0 ]; then
+        ok "the container runs as uid $(id -u)"
+    else
+        fail 'the container runs as root, so trust as another user is not checked'
+    fi
     traefik=$(addresses traefik)
     if [ -z "$traefik" ]; then
         fail 'the traefik service does not resolve'

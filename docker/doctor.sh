@@ -1,9 +1,10 @@
 #!/bin/sh
 # Checks that this machine can run the local stack. Run from the repository root:
 #   doctor.sh <domain> <host>...
+# CERT_DIR overrides the directory of the certificate.
 set -u
 
-CERT_DIR=docker/certs
+CERT_DIR=${CERT_DIR:-docker/certs}
 PORTS='80 443'
 PROBE_IMAGE=busybox:1.37
 MIN_CPUS=4
@@ -20,13 +21,14 @@ key=$CERT_DIR/$domain-key.pem
 root_ca=$CERT_DIR/rootCA.pem
 
 failures=0
+skips=0
 docker_ok=0
 dns_ok=1
 traefik_runs=0
 
 ok() { printf 'ok    %s\n' "$*"; }
 warn() { printf 'warn  %s\n' "$*"; }
-skip() { printf 'skip  %s\n' "$*"; }
+skip() { printf 'skip  %s\n' "$*"; skips=$((skips + 1)); }
 fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
 hint() { sed 's/^./      &/'; }
 has() { command -v "$1" >/dev/null 2>&1; }
@@ -50,17 +52,26 @@ check_docker() {
         fail 'the Docker Compose plugin (docker compose) is missing'
     fi
 
+    check_resources
+
+    if [ -n "$(docker compose ps --quiet --status running traefik 2>/dev/null)" ]; then
+        traefik_runs=1
+    fi
+}
+
+check_resources() {
     resources=$(docker info --format '{{.NCPU}} {{.MemTotal}}' 2>/dev/null)
+    case $resources in
+        *[!0-9\ ]*|'') warn 'docker info does not report the CPUs and the memory'; return ;;
+        [0-9]*' '[0-9]*) ;;
+        *) warn 'docker info does not report the CPUs and the memory'; return ;;
+    esac
     cpus=${resources% *}
     memory_gb=$(( ${resources#* } / 1073741824 ))
     if [ "$cpus" -ge "$MIN_CPUS" ] && [ "$memory_gb" -ge "$MIN_MEMORY_GB" ]; then
         ok "Docker has $cpus CPUs and $memory_gb GB of memory"
     else
         warn "Docker has $cpus CPUs and $memory_gb GB of memory; $MIN_CPUS CPUs and $MIN_MEMORY_GB GB are recommended"
-    fi
-
-    if [ -n "$(docker compose ps --quiet --status running traefik 2>/dev/null)" ]; then
-        traefik_runs=1
     fi
 }
 
@@ -113,7 +124,7 @@ EOF
 check_ports() {
     echo '== Ports'
     if [ "$docker_ok" -eq 0 ]; then
-        skip 'needs Docker'
+        skip 'the ports are not probed without Docker'
         return
     fi
     if [ "$traefik_runs" -eq 1 ]; then
@@ -128,6 +139,15 @@ check_ports() {
             fail "Docker cannot publish 127.0.0.1:$port: ${reason:-$output}"
         fi
     done
+}
+
+# openssl verify also searches the system store unless it is given a CApath.
+issued_by_root_ca() {
+    empty=$(mktemp -d) || return 1
+    openssl verify -CAfile "$root_ca" -CApath "$empty" "$cert" >/dev/null 2>&1
+    result=$?
+    rmdir "$empty"
+    return "$result"
 }
 
 system_trusts() {
@@ -154,7 +174,7 @@ check_certificates() {
         return
     fi
 
-    if openssl verify -CAfile "$root_ca" "$cert" >/dev/null 2>&1; then
+    if issued_by_root_ca; then
         ok "the certificate is valid and issued by $root_ca"
     elif ! openssl x509 -checkend 0 -noout -in "$cert" >/dev/null 2>&1; then
         fail "the certificate expired on $(openssl x509 -enddate -noout -in "$cert" | cut -d= -f2); run 'make certs'"
@@ -164,7 +184,7 @@ check_certificates() {
         return
     fi
 
-    if openssl x509 -noout -ext subjectAltName -in "$cert" 2>/dev/null | grep -qF "DNS:*.$domain"; then
+    if openssl x509 -noout -text -in "$cert" 2>/dev/null | grep -qF "DNS:*.$domain"; then
         ok "the certificate covers *.$domain"
     else
         fail "the certificate does not cover *.$domain; run 'make certs'"
@@ -184,7 +204,7 @@ check_certificates() {
 
 check_https() {
     echo '== HTTPS'
-    # Traefik answers on this host itself, whatever the state of the services.
+    # Served by Traefik itself.
     url=https://traefik.$domain/
     if [ "$traefik_runs" -eq 0 ]; then
         skip "Traefik is not running: start the stack with 'make up' to check $url"
@@ -208,5 +228,9 @@ check_https
 if [ "$failures" -gt 0 ]; then
     echo "== $failures check(s) failed"
     exit 1
+fi
+if [ "$skips" -gt 0 ]; then
+    echo "== no check failed, $skips skipped"
+    exit 0
 fi
 echo '== all checks passed'

@@ -1,31 +1,103 @@
 #!/bin/sh
-# Checks what doctor.sh reports for a domain that does not resolve: check-doctor.sh <host>...
+# Checks what doctor.sh reports for names that do not resolve and for broken certificates:
+#   check-doctor.sh <host>...
 set -u
 
 DOMAIN=gm.invalid
 failures=0
+tmp=''
 
 ok() { printf 'ok    %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
-expect_line() {
-    if printf '%s\n' "$output" | grep -qxF -- "$1"; then ok "$2"; else fail "$2: no line '$1'"; fi
+
+# run_doctor <title> <cert-dir> <host>...
+run_doctor() {
+    echo "== doctor: $1"
+    before=$failures
+    cert_dir=$2
+    shift 2
+    output=$(CERT_DIR=$cert_dir sh docker/doctor.sh "$DOMAIN" "$@" 2>&1)
+    status=$?
+    if [ "$status" -eq 1 ]; then ok 'exits with 1'; else fail "exits with $status, expected 1"; fi
 }
 
-echo "== doctor on $DOMAIN, which does not resolve"
-output=$(sh docker/doctor.sh "$DOMAIN" "$@" 2>&1)
-status=$?
+expect_line() {
+    if printf '%s\n' "$output" | grep -qxF -- "$1"; then ok "prints '$1'"; else fail "does not print '$1'"; fi
+}
 
-if [ "$status" -eq 1 ]; then ok 'doctor exits with 1'; else fail "doctor exits with $status, expected 1"; fi
+show_output_on_failure() {
+    if [ "$failures" -gt "$before" ]; then
+        echo '-- doctor printed:'
+        printf '%s\n' "$output"
+    fi
+}
+
+new_ca() {
+    mkdir "$1"
+    cat >"$1/ca.cnf" <<EOF
+[req]
+distinguished_name = dn
+x509_extensions = ext
+prompt = no
+[dn]
+CN = check-doctor root CA
+[ext]
+basicConstraints = critical,CA:TRUE
+keyUsage = critical,keyCertSign
+EOF
+    openssl req -x509 -new -newkey rsa:2048 -nodes -days 2 -config "$1/ca.cnf" \
+        -keyout "$1/ca.key" -out "$1/rootCA.pem" 2>/dev/null
+}
+
+# new_fixture <dir> <issuing-ca-dir> <root-ca-dir> <subject-alt-name>
+new_fixture() {
+    mkdir "$1"
+    printf '%s\n' 'basicConstraints = CA:FALSE' 'extendedKeyUsage = serverAuth' "subjectAltName = $4" >"$1/leaf.ext"
+    openssl req -new -newkey rsa:2048 -nodes -config "$2/ca.cnf" -subj "/CN=$DOMAIN" \
+        -keyout "$1/$DOMAIN-key.pem" -out "$1/leaf.csr" 2>/dev/null
+    openssl x509 -req -in "$1/leaf.csr" -CA "$2/rootCA.pem" -CAkey "$2/ca.key" -CAcreateserial -days 2 \
+        -extfile "$1/leaf.ext" -out "$1/$DOMAIN.pem" 2>/dev/null
+    cp "$3/rootCA.pem" "$1/rootCA.pem"
+}
+
+run_doctor "$DOMAIN does not resolve and has no certificate" docker/certs "$@"
 for name in "$@"; do
-    expect_line "FAIL  $name.$DOMAIN does not resolve" "doctor reports $name.$DOMAIN"
-    expect_line "      127.0.0.1 $name.$DOMAIN" "doctor prints the hosts-file line of $name.$DOMAIN"
+    expect_line "FAIL  $name.$DOMAIN does not resolve"
+    expect_line "      127.0.0.1 $name.$DOMAIN"
 done
-expect_line "FAIL  missing: docker/certs/$DOMAIN.pem docker/certs/$DOMAIN-key.pem; run 'make certs'" \
-    'doctor reports the missing certificate'
+expect_line "FAIL  missing: docker/certs/$DOMAIN.pem docker/certs/$DOMAIN-key.pem; run 'make certs'"
+show_output_on_failure
+
+if ! command -v openssl >/dev/null 2>&1; then
+    echo '== doctor: certificates'
+    fail 'openssl is not installed: the certificate checks of doctor are not exercised'
+else
+    tmp=$(mktemp -d) || exit 1
+    trap 'rm -rf "$tmp"' EXIT
+    # Both CAs carry the same name, so only the signature tells them apart.
+    new_ca "$tmp/issuer"
+    new_ca "$tmp/other"
+    new_fixture "$tmp/untrusted" "$tmp/issuer" "$tmp/issuer" "DNS:$DOMAIN,DNS:*.$DOMAIN"
+    new_fixture "$tmp/wrong-root" "$tmp/issuer" "$tmp/other" "DNS:$DOMAIN,DNS:*.$DOMAIN"
+    new_fixture "$tmp/no-wildcard" "$tmp/issuer" "$tmp/issuer" "DNS:$DOMAIN"
+
+    run_doctor 'a certificate of a root CA the system does not trust' "$tmp/untrusted" app
+    expect_line "ok    the certificate is valid and issued by $tmp/untrusted/rootCA.pem"
+    expect_line "ok    the certificate covers *.$DOMAIN"
+    expect_line 'FAIL  the system trust store does not trust the root CA'
+    show_output_on_failure
+
+    run_doctor 'a root CA that did not issue the certificate' "$tmp/wrong-root" app
+    expect_line "FAIL  the certificate is not issued by $tmp/wrong-root/rootCA.pem; run 'make certs'"
+    show_output_on_failure
+
+    run_doctor 'a certificate without the wildcard name' "$tmp/no-wildcard" app
+    expect_line "FAIL  the certificate does not cover *.$DOMAIN; run 'make certs'"
+    show_output_on_failure
+fi
 
 if [ "$failures" -gt 0 ]; then
-    echo "== $failures check(s) failed; doctor printed:"
-    printf '%s\n' "$output"
+    echo "== $failures check(s) failed"
     exit 1
 fi
 echo '== all checks passed'
