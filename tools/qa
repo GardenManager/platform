@@ -32,6 +32,17 @@ install_tool() { composer_install "$root/tools/$1"; }
 
 is_tools() { [ "$1" = "$root/tools" ]; }
 
+# The configurations of the tools project load the classes of every tool.
+install_for() {
+    if is_tools "$1"; then
+        for tool in phpstan rector php-cs-fixer deptrac; do
+            install_tool "$tool" || return 1
+        done
+    else
+        composer_install "$1"
+    fi
+}
+
 # One path per line, read by .php-cs-fixer.dist.php.
 lint_paths() {
     for project in "$@"; do
@@ -61,7 +72,7 @@ rector() {
     project=$1
     shift
     install_tool rector || return 1
-    is_tools "$project" || composer_install "$project" || return 1
+    install_for "$project" || return 1
     (cd "$project" && php -d zend.assertions=0 "$root/tools/rector/vendor/bin/rector" process \
         --config="$project/rector.php" --no-progress-bar "$@")
 }
@@ -98,7 +109,7 @@ step_stan() {
             status=1
             continue
         fi
-        is_tools "$project" || composer_install "$project" || { status=1; continue; }
+        install_for "$project" || { status=1; continue; }
         (cd "$project" && php "$root/tools/phpstan/vendor/bin/phpstan" analyse \
             --configuration=phpstan.dist.neon --no-progress) || status=1
     done
