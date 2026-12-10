@@ -233,7 +233,7 @@ function deleteClients(Client $api): void
 
 /**
  * Replaces what differs between runs: volatile values by name, the given values wherever they appear, and the order of
- * the scopes, which authentik does not keep.
+ * the scopes and the groups, which authentik does not keep.
  *
  * @param array<mixed>          $data
  * @param array<string, string> $values
@@ -247,6 +247,9 @@ function normalize(array $data, array $values): array
             $scopes = explode(' ', $value);
             sort($scopes);
             $data[$key] = implode(' ', $scopes);
+        } elseif ($key === 'groups' && is_array($value)) {
+            sort($value);
+            $data[$key] = $value;
         } elseif (is_string($key) && isset(VOLATILE[$key])) {
             $data[$key] = VOLATILE[$key];
         } elseif (is_string($value) && isset($values[$value])) {
@@ -309,6 +312,50 @@ function compare(string $file, array $sample, bool $write): string
 }
 
 /**
+ * Creates the temporary clients, runs the flows of the three clients and reads what the checks compare them with. The
+ * temporary clients are deleted again whatever happens.
+ *
+ * @return array{
+ *     web: Flow,
+ *     second: Flow,
+ *     default: Flow,
+ *     'foreign introspection': array{url: string, status: int, location: string|null, body: string},
+ *     'web discovery': array<mixed>,
+ *     'default discovery': array<mixed>,
+ *     jwks: array<mixed>,
+ *     'root discovery': array{url: string, status: int, location: string|null, body: string},
+ * }
+ */
+function observe(Client $api, string $base): array
+{
+    deleteClients($api);
+    try {
+        $secondSecret = createClient($api, SECOND, TEMPORARY[SECOND]);
+        $defaultSecret = createClient($api, DEFAULT_MODES, TEMPORARY[DEFAULT_MODES]);
+        $browser = new Client($base);
+        $stage = signIn($browser, USER, env('DEV_USER_PASSWORD'));
+        expect(field($stage, 'component') === 'xak-flow-redirect', sprintf('%s is not signed in', USER));
+        $webSecret = env('WEB_OIDC_CLIENT_SECRET');
+        $web = authorize($browser, $base, 'web', $webSecret);
+        $second = authorize($browser, $base, SECOND, $secondSecret);
+        $webDiscovery = new Client($base)->get('/application/o/web/.well-known/openid-configuration');
+
+        return [
+            'web' => $web,
+            'second' => $second,
+            'default' => authorize($browser, $base, DEFAULT_MODES, $defaultSecret),
+            'foreign introspection' => introspect($base, text($second->tokens, 'access_token'), 'Authorization: Basic ' . base64_encode('web:' . $webSecret)),
+            'web discovery' => $webDiscovery,
+            'default discovery' => new Client($base)->get(sprintf('/application/o/%s/.well-known/openid-configuration', DEFAULT_MODES)),
+            'jwks' => new Client($base)->get(text($webDiscovery, 'jwks_uri')),
+            'root discovery' => new Client($base)->request('GET', '/.well-known/openid-configuration'),
+        ];
+    } finally {
+        deleteClients($api);
+    }
+}
+
+/**
  * @param array<mixed> $claims
  */
 function lifetime(array $claims): int
@@ -330,26 +377,19 @@ $hashedId = text($user, 'uid');
 
 echo "== the token profile of authentik\n";
 try {
-    deleteClients($api);
-    $secondSecret = createClient($api, SECOND, TEMPORARY[SECOND]);
-    $defaultSecret = createClient($api, DEFAULT_MODES, TEMPORARY[DEFAULT_MODES]);
-    $browser = new Client($base);
-    $stage = signIn($browser, USER, env('DEV_USER_PASSWORD'));
-    expect(field($stage, 'component') === 'xak-flow-redirect', sprintf('%s is not signed in', USER));
-    $webSecret = env('WEB_OIDC_CLIENT_SECRET');
-    $web = authorize($browser, $base, 'web', $webSecret);
-    $second = authorize($browser, $base, SECOND, $secondSecret);
-    $default = authorize($browser, $base, DEFAULT_MODES, $defaultSecret);
-    $foreignIntrospection = introspect($base, text($second->tokens, 'access_token'), 'Authorization: Basic ' . base64_encode('web:' . $webSecret));
-    $webDiscovery = new Client($base)->get('/application/o/web/.well-known/openid-configuration');
-    $defaultDiscovery = new Client($base)->get(sprintf('/application/o/%s/.well-known/openid-configuration', DEFAULT_MODES));
-    $jwks = new Client($base)->get(text($webDiscovery, 'jwks_uri'));
-    $rootDiscovery = new Client($base)->request('GET', '/.well-known/openid-configuration');
+    [
+        'web' => $web,
+        'second' => $second,
+        'default' => $default,
+        'foreign introspection' => $foreignIntrospection,
+        'web discovery' => $webDiscovery,
+        'default discovery' => $defaultDiscovery,
+        'jwks' => $jwks,
+        'root discovery' => $rootDiscovery,
+    ] = observe($api, $base);
 } catch (Throwable $exception) {
     printf("FAIL  token flow: %s\n", $exception->getMessage());
     exit(1);
-} finally {
-    deleteClients($api);
 }
 
 $checks = [

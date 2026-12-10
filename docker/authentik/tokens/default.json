@@ -26,8 +26,8 @@
             "exp": "{timestamp}",
             "given_name": "Alice Example",
             "groups": [
-                "gm-users",
-                "gm-admins"
+                "gm-admins",
+                "gm-users"
             ],
             "iat": "{timestamp}",
             "iss": "https://auth.gm.localtest.me/application/o/token-check-default/",
@@ -60,8 +60,8 @@
             "exp": "{timestamp}",
             "given_name": "Alice Example",
             "groups": [
-                "gm-users",
-                "gm-admins"
+                "gm-admins",
+                "gm-users"
             ],
             "iat": "{timestamp}",
             "iss": "https://auth.gm.localtest.me/application/o/token-check-default/",
@@ -79,8 +79,8 @@
         "email_verified": false,
         "given_name": "Alice Example",
         "groups": [
-            "gm-users",
-            "gm-admins"
+            "gm-admins",
+            "gm-users"
         ],
         "name": "Alice Example",
         "nickname": "alice",
@@ -102,8 +102,8 @@
         "exp": "{timestamp}",
         "given_name": "Alice Example",
         "groups": [
-            "gm-users",
-            "gm-admins"
+            "gm-admins",
+            "gm-users"
         ],
         "iat": "{timestamp}",
         "iss": "https://auth.gm.localtest.me/application/o/token-check-default/",
