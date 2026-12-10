@@ -41,6 +41,8 @@ mkcert ?= auto
 target ?=
 cache ?=
 base ?=
+head ?= HEAD
+branch ?=
 
 ##@ Environment
 
@@ -194,8 +196,15 @@ test-qa: .env ## Check the QA toolchain against the passing and failing fixtures
 	@$(QA_RUN) sh tests/qa/check-qa.sh
 
 .PHONY: test-ci
-test-ci: ## Check tools/affected, which picks the CI jobs, against the cases in tests/ci
-	@sh tests/ci/check-affected.sh
+test-ci: ## Check tools/affected and tools/check-conventions, which CI runs, against the cases in tests/ci
+	@status=0; \
+	sh tests/ci/check-affected.sh || status=1; \
+	sh tests/ci/check-conventions.sh || status=1; \
+	exit $$status
+
+.PHONY: conventions
+conventions: ## Check the branch name and the commits since base=<revision> against the naming rules; base defaults to where HEAD left origin/main
+	@sh tools/check-conventions "$(or $(base),$$(git merge-base origin/main HEAD))" "$(head)" "$(or $(branch),$$(git branch --show-current))"
 
 .PHONY: affected
 affected: ## List the projects and checks CI runs for the changes since base=<revision>, by default where HEAD left origin/main; base=all for every one
