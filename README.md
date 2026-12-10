@@ -46,7 +46,7 @@ make ps      # shows the running containers
 make down    # stops them again
 ```
 
-The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik only; https://traefik.gm.localtest.me/dashboard/ shows its dashboard. The first `make up` also builds the FrankenPHP base images, which takes about two minutes and needs network access. A placeholder container stands in for the other profiles (`make up profiles=events`). The services and the rest of the infrastructure arrive with the following stories of `GM-1`.
+The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey and Mailpit; https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard and https://mail.gm.localtest.me/ the mail sent in development. The first `make up` also builds the FrankenPHP base images, which takes about two minutes and needs network access. A placeholder container stands in for the other profiles (`make up profiles=events`). The application services arrive with the following stories of `GM-1`.
 
 ### Makefile targets
 
@@ -63,9 +63,11 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make ps` | Show the containers of the stack |
 | `make logs` | Follow the logs of every service, or of one with `service=<name>`; `follow=0` prints and exits, `tail=<n>` sets how many lines of history are shown |
 | `make sh service=<name>` | Open a shell in a running container |
+| `make psql` | Open psql as the superuser; `db=<database>` connects to a database as its `app` role, `role=owner` or `role=system` as another |
 | `make build` | Build the images of every service, or of one with `service=<name>`; this includes the FrankenPHP base images |
 | `make test-images` | Build the FrankenPHP base images and check them from the inside: required PHP extensions, the dev and prod setup, requests served in worker mode |
 | `make test-edge` | Check name resolution and certificate trust through Traefik, from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve and for broken certificates. Needs `curl` and `openssl` on the host |
+| `make test-infra` | Check the databases and roles, and reach PostgreSQL, Valkey and Mailpit from a container of the PHP development image |
 | `make lint` | Check the PHP code with PHP-CS-Fixer and Rector and the shell scripts with ShellCheck |
 | `make fix` | Apply the Rector and PHP-CS-Fixer changes |
 | `make stan` | Run PHPStan at the maximum level, including the architecture tests |
@@ -96,7 +98,7 @@ The stack is reached through Traefik at `https://<name>.gm.localtest.me`. `local
 | `mail.gm.localtest.me` | Mailpit |
 | `traefik.gm.localtest.me` | Traefik dashboard |
 
-Only the Traefik dashboard answers today; the other hosts return 404 until their services exist.
+The Traefik dashboard and Mailpit answer today; the other hosts return 404 until their services exist.
 
 `make certs` writes a wildcard certificate, its key and the root certificate of the issuing CA to the git-ignored `docker/certs/`:
 
@@ -117,6 +119,20 @@ Every PHP service builds on one image from [docker/frankenphp/Dockerfile](docker
 | `prod` | `frankenphp-prod` | No development tooling and no compiler, `php.ini-production`, OPcache without timestamp checks. Runs as user `app` (uid 10001) without capabilities |
 
 Both serve plain HTTP on port 8080; TLS terminates in front of them. The two services exist only to be built (`scale: 0`), so `make up` never starts them. The extension versions, and why some of them are pinned or patched, are in [docs/versions.md](docs/versions.md).
+
+### Databases, Valkey and Mail
+
+PostgreSQL 19 runs in the `core` profile with one database per service and three roles each, so that row-level security applies to the application:
+
+| Role | Used by | Can |
+|---|---|---|
+| `<service>_owner` | Migrations | Own the database and create the schema |
+| `<service>_app` | The running service | Read and write rows; row-level security applies |
+| `<service>_system` | Explicit cross-tenant jobs | Read and write rows, bypassing row-level security |
+
+The services are `identity`, `audit` and `notification`. Each database has a test twin, such as `identity_test`, with the same roles, and `platform_test` serves the integration tests of the shared packages. `make up` runs `postgres-init` every time, which creates whatever is missing and takes back privileges granted by hand, so a service added to its list in `compose.yaml` gets its databases on the next `make up`.
+
+`make psql db=identity` opens psql as `identity_app`; add `role=owner` or `role=system` for the other roles. From the host, PostgreSQL listens on `127.0.0.1:5432` (`POSTGRES_PORT` in `.env`), with the password `POSTGRES_PASSWORD` for every role. Valkey (sessions and caches) and Mailpit's SMTP port are reachable inside the Docker network only; https://mail.gm.localtest.me shows the mail.
 
 ### Compose profiles
 
@@ -140,7 +156,7 @@ make up profiles="core events obs"
 
 ### Configuration
 
-`.env.dist` holds every variable Docker Compose reads, with its default. The Makefile copies it to `.env` on first use; `.env` is git-ignored and is the place for local changes. An existing `.env` is never overwritten, so a variable added to `.env.dist` later has to be copied over by hand.
+`.env.dist` holds every variable Docker Compose reads, with its default. The Makefile copies it to `.env` on first use; `.env` is git-ignored and is the place for local changes. An existing `.env` is never overwritten, so a variable added to `.env.dist` later has to be copied over by hand. Compose stops with a message that names the variable when an older `.env` lacks one.
 
 ### Repository layout
 

@@ -40,7 +40,7 @@ Verified on 2026-12-09 by `GM-16` on linux/amd64 (8 cores, 30 GB RAM, Docker Eng
 | Extension | Version | Library | Decision | Reason | Lift the pin or patch when |
 |---|---|---|---|---|---|
 | `intl` | 8.6.0, bundled | ICU 76.1 | Use as is | | |
-| `pdo_pgsql` | 8.6.0, bundled | libpq 17.12 | Use as is | Debian 13 ships libpq 17. A connection to PostgreSQL 19 was not tested here | |
+| `pdo_pgsql` | 8.6.0, bundled | libpq 17.12 | Use as is | Debian 13 ships libpq 17. It connects to PostgreSQL 19.0 with SCRAM authentication; `make test-infra` checks it | |
 | `mbstring` | 8.6.0, bundled | | Use as is, added | The PHP 8.6 images no longer enable it, and PHPUnit requires it | |
 | `opentelemetry` | 1.5.0 | | Use as is | | |
 | `redis` | 6.4.0RC3 | | Pin | 6.3.0, the latest stable release, does not compile. 6.4.0RC1 brought the PHP 8.6 fixes, including session handlers and INI APIs | 6.4.0 is released |
@@ -154,7 +154,9 @@ Lift the workaround or add the set when:
 
 | Component | Version | Notes |
 |---|---|---|
-| PostgreSQL | 19 | Native `uuidv7()`. PostGIS 3.7 compatibility with 19 is unconfirmed |
+| PostgreSQL | 19.0 | Image `postgres:19.0-trixie`, pinned by digest; see [Data services](#data-services). Native `uuidv7()`. PostGIS 3.7 compatibility with 19 is unconfirmed |
+| Valkey | 9.2.2 | Image `valkey/valkey:9.2.2-trixie`, pinned by digest. Development stand-in for the Redis cluster that runs on the Kubernetes cluster |
+| Mailpit | 1.34.1 | Image `axllent/mailpit:v1.34.1`, pinned by digest. Development only |
 | Apache Kafka | 4.3.x | KRaft only. Strimzi 1.3 does not support 4.4 |
 | Strimzi | 1.3 | Needs Kubernetes 1.32+; v1 CRDs only |
 | Temporal server / Helm chart | 1.32 / 1.9 | PostgreSQL is sufficient for visibility. Schema setup uses Helm hooks |
@@ -164,6 +166,28 @@ Lift the workaround or add the set when:
 | VictoriaTraces | 0.13 | Not GA; storage format not frozen |
 | Traefik | 3.8.1 | Image `traefik:v3.8.1`, pinned by digest. Configured by command-line flags only: Traefik reads its static configuration from one source, and the flags can take `COMPOSE_PROJECT_NAME` |
 | mkcert | 1.4.4 | No official container image. `make certs` uses the host's binary, or builds [docker/mkcert/Dockerfile](../docker/mkcert/Dockerfile) with `go install filippo.io/mkcert@v1.4.4` on `golang:1.27.5-alpine` (pinned by digest) into a 7 MB image from scratch. The Go checksum database verifies the source, so no per-architecture binary and checksum are needed; arm64 was not built |
+
+## Data services
+
+Verified on 2026-12-10 by `GM-36` on linux/amd64 with Docker Engine 29.10.1 and Compose 5.1.3. `make test-infra` checks the role model and the clients.
+
+| Component | Image digest | Notes |
+|---|---|---|
+| PostgreSQL 19.0 | `sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | Debian 13 (`19.0-2.pgdg13+1`), the same base as the PHP images. The image's default locale `en_US.utf8` is kept |
+| Valkey 9.2.2 | `sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91` | Default configuration: RDB snapshots in the `valkey-data` volume, no password |
+| Mailpit 1.34.1 | `sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d` | Messages kept in memory; the image's own health check (`/mailpit readyz`) |
+
+### Surprises
+
+- Since PostgreSQL 18 the official image keeps its data in `/var/lib/postgresql/<major>/docker` and declares the volume at `/var/lib/postgresql`. A volume mounted at the old `/var/lib/postgresql/data` is not used.
+- During the first initialisation the image runs a temporary server that listens on the Unix socket only. A health check through the socket reports ready too early; `pg_isready --host=127.0.0.1` waits for the real server.
+- `docker compose up --wait` handles a one-shot container badly. One that is still running when the wait starts counts as ready, so `make up` would return before it finished and miss its failure; one that has already exited with 0 fails the wait with `container ... exited (0)`, unless another service depends on it with `service_completed_successfully`. Which of the two happens depends on timing. `postgres-init` therefore idles after `init.sh` and turns healthy through a marker file.
+- `up` leaves a running container with an unchanged configuration alone, and the content of a bind-mounted script is not part of that configuration. `make up` therefore recreates `postgres-init` after starting the stack; on a fresh stack `init.sh` runs twice.
+- The image sets `POSTGRES_PASSWORD` for the superuser only when it creates the data directory. With a changed password `postgres-init` cannot log in, and `make up` fails until `make reset`.
+- By default every role may call `lo_create`, `lo_creat` and `lo_from_bytea`, so the privileges of a table do not stop a role from storing data in large objects. `init.sh` revokes them in each database, because `pg_proc` is per database.
+- A superuser's `REVOKE` acts as the owner of the object, so it does not remove a privilege that another role passed on with a grant option, and it fails on dependent privileges without `CASCADE`. `init.sh` revokes with `CASCADE` from every grantee except the owner.
+- By default PostgreSQL grants `EXECUTE` on every new function to `PUBLIC`. Only the global form, `ALTER DEFAULT PRIVILEGES FOR ROLE ... REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`, removes that; the `IN SCHEMA` form can only add privileges.
+- The PHP 8.6 build of phpredis 6.4.0RC3 returns `true` for a `PING` without an argument.
 
 ## Host tooling
 

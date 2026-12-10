@@ -1,0 +1,20 @@
+# A client of the data services on the dev base image, run by `make test-infra` only.
+services:
+  client-check:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [core]
+    user: "10000:10000"
+    environment:
+      DATABASE_URL: postgresql://identity_app:${POSTGRES_PASSWORD}@postgres:5432/identity?serverVersion=19.0&charset=utf8
+      REDIS_URL: redis://valkey:6379
+      MAILER_DSN: smtp://mailpit:1025
+      MAILPIT_URL: https://mail.gm.localtest.me
+    volumes:
+      - type: bind
+        source: ./docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false
