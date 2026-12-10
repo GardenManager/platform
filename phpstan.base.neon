@@ -12,6 +12,10 @@ includes:
 
 parameters:
     level: max
+    # Written by Symfony in debug mode.
+    excludePaths:
+        analyseAndScan:
+            - */config/reference.php
     tmpDir: %currentWorkingDirectory%/var/qa/phpstan
     checkUninitializedProperties: true
     checkBenevolentUnionTypes: true

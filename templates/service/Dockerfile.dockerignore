@@ -10,5 +10,7 @@
 **/*.key
 apps/skeleton/.env.dev
 apps/skeleton/.env.test
+apps/skeleton/config/reference.php
+apps/skeleton/config/schema.json
 apps/skeleton/tests/
 packages/*/tests/

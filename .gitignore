@@ -15,6 +15,10 @@ node_modules/
 var/
 /public/assets/
 
+# Written by Symfony in debug mode
+/apps/*/config/reference.php
+/apps/*/config/schema.json
+
 # Tooling caches
 .phpunit.cache/
 .php-cs-fixer.cache

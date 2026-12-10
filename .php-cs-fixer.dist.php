@@ -12,9 +12,11 @@ $targets = array_values(array_filter(
     static fn(string $path): bool => '' !== $path,
 ));
 
+// Symfony writes config/reference.php of an app in debug mode.
 $finder = Finder::create()
     ->ignoreDotFiles(false)
-    ->notPath('#(^|/)(vendor|var|node_modules)/#');
+    ->notPath('#(^|/)(vendor|var|node_modules)/#')
+    ->notPath('#(^|/)config/reference\.php$#');
 
 if ($targets === []) {
     $finder

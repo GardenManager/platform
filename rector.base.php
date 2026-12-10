@@ -21,6 +21,8 @@ return static function (string $projectDir, string ...$paths): RectorConfigBuild
 
     $config = RectorConfig::configure()
         ->withPaths($existing)
+        // Written by Symfony in debug mode.
+        ->withSkip([$projectDir . '/config/reference.php'])
         ->withCache($projectDir . '/var/qa/rector')
         ->withPhpSets(php86: true);
 
