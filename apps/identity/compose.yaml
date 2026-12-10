@@ -17,6 +17,8 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+      authentik-init:
+        condition: service_healthy
     environment:
       DATABASE_URL: postgresql://identity_app:${POSTGRES_PASSWORD}@postgres:5432/identity?serverVersion=19.0&charset=utf8
       # The settings of ADR-020 for the access tokens that authentik issues to web through Traefik.
