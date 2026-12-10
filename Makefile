@@ -141,6 +141,10 @@ stan: .env ## Run PHPStan with the architecture tests; service=, package= or pat
 deptrac: .env ## Check the layer rules with Deptrac; service=, package= or path= limit it to one project
 	@$(QA_RUN) tools/qa deptrac $(QA_PROJECTS)
 
+.PHONY: shellcheck
+shellcheck: .env ## Check every shell script of the repository with ShellCheck
+	@$(QA_RUN) tools/qa shellcheck
+
 .PHONY: test
 test: .env ## Run PHPUnit, starting PostgreSQL first; suite=unit|integration picks one suite, service=, package= or path= one project
 	@$(QA_DATABASE)

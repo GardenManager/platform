@@ -12,7 +12,7 @@ export COMPOSER_HOME="$root/var/qa/composer"
 mkdir -p "$HOME" "$COMPOSER_HOME"
 
 usage() {
-    echo 'usage: tools/qa install|lint|fix|stan|deptrac|test|qa [project ...]' >&2
+    echo 'usage: tools/qa install|lint|fix|stan|deptrac|test|qa|shellcheck [project ...]' >&2
     exit 2
 }
 
@@ -123,6 +123,11 @@ step_lint() {
         rector "$project" --dry-run || status=1
     done
     return $status
+}
+
+step_shellcheck() {
+    say 'ShellCheck'
+    shellcheck_scripts "$@"
 }
 
 step_fix() {
@@ -245,7 +250,7 @@ main() {
     step=$1
     shift
     case $step in
-        install|lint|fix|stan|deptrac|test|qa) ;;
+        install|lint|fix|stan|deptrac|test|qa|shellcheck) ;;
         *) usage ;;
     esac
 
