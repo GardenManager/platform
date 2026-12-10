@@ -1,0 +1,184 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      projects: ${{ steps.affected.outputs.projects }}
+      cross-cutting: ${{ steps.affected.outputs.cross-cutting }}
+      test-images: ${{ steps.affected.outputs.test-images }}
+      test-edge: ${{ steps.affected.outputs.test-edge }}
+      test-new-service: ${{ steps.affected.outputs.test-new-service }}
+      test-qa: ${{ steps.affected.outputs.test-qa }}
+      test-infra: ${{ steps.affected.outputs.test-infra }}
+      test-ci: ${{ steps.affected.outputs.test-ci }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # A pull request is checked out as its merge commit, whose first parent is the target branch.
+      - id: affected
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case $EVENT in
+            pull_request) base=HEAD^1 ;;
+            push) if git fetch --quiet --depth=1 origin "$BEFORE"; then base=$BEFORE; else base=all; fi ;;
+            *) base=all ;;
+          esac
+          make affected base="$base" | tee -a "$GITHUB_OUTPUT"
+
+  cross-cutting:
+    name: Cross-cutting
+    needs: plan
+    if: needs.plan.outputs.cross-cutting == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: make build service=qa cache=gha
+      - run: make deptrac
+      - run: make shellcheck
+
+  project:
+    name: qa ${{ matrix.project.path }}
+    needs: plan
+    if: needs.plan.outputs.projects != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(needs.plan.outputs.projects) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PROJECT: ${{ matrix.project.path }}
+      NAME: ${{ matrix.project.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: make build service=qa cache=gha
+      - run: make qa path="$PROJECT"
+      - if: ${{ !cancelled() && matrix.project.kind == 'app' }}
+        run: make build service="$NAME" target=prod cache=gha
+
+  test-images:
+    name: test-images
+    needs: plan
+    if: needs.plan.outputs.test-images == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: make test-images cache=gha
+
+  test-edge:
+    name: test-edge
+    needs: plan
+    if: needs.plan.outputs.test-edge == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: make build service=frankenphp-dev cache=gha
+      - run: make test-edge
+
+  test-new-service:
+    name: test-new-service
+    needs: plan
+    if: needs.plan.outputs.test-new-service == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: make build service="frankenphp-dev frankenphp-prod qa" cache=gha
+      - run: make test-new-service cache=gha
+
+  test-qa:
+    name: test-qa
+    needs: plan
+    if: needs.plan.outputs.test-qa == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: make build service=qa cache=gha
+      - run: make test-qa
+
+  test-infra:
+    name: test-infra
+    needs: plan
+    if: needs.plan.outputs.test-infra == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: make build service=frankenphp-dev cache=gha
+      - run: make test-infra
+
+  test-ci:
+    name: test-ci
+    needs: plan
+    if: needs.plan.outputs.test-ci == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make test-ci
+
+  # The required check. A skipped job counts as passed; a failed or cancelled one fails it.
+  ci:
+    name: ci
+    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-ci]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS"
+          exit 1
