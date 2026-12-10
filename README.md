@@ -79,7 +79,8 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make test` | Run PHPUnit; `suite=unit` or `suite=integration` runs one suite. Starts PostgreSQL first, unless only the unit suite runs |
 | `make qa` | Run `lint`, `stan`, `deptrac` and `test`; fails when any of them fails |
 | `make test-qa` | Check the QA toolchain itself against passing and failing fixtures |
-| `make test-ci` | Check the script that picks the CI jobs against its cases |
+| `make test-ci` | Check the scripts that pick the CI jobs and check the naming rules against their cases |
+| `make conventions` | Check the branch name and the commits of the current branch against the naming rules |
 | `make affected` | Show which projects and checks CI runs for the changes since `base=<revision>`, by default since the branch left `origin/main` |
 | `make test-new-service` | Generate a throwaway service, check it from the generator to the running container and the prod image, and remove it. Needs `curl` on the host |
 
@@ -94,6 +95,10 @@ Every app and package extends the shared configuration at the repository root: `
 ### Continuous integration
 
 GitHub Actions runs [.github/workflows/ci.yaml](.github/workflows/ci.yaml) on every pull request and every push to `main`. It runs only what a change affects: `make qa` for each app and package that changed or depends on a changed package, the prod image of each such app, and the image, edge, template, QA toolchain and infrastructure checks when their files change. Deptrac and ShellCheck run on every change; documentation alone runs nothing. `make affected` prints locally what CI would run. The single `ci` check sums up the jobs and is required before merging. The rules are in [CLAUDE.md](CLAUDE.md#continuous-integration).
+
+### Contributing
+
+Every change belongs to a Jira story and has a branch `GM-<n>-<slug>`. Its commits are Conventional Commits that end in the story's key, such as `feat(identity): add tenant status machine (GM-34)`. Its pull request follows the template and goes through the AI review loop before the owner merges it. CI checks the branch and commit names on every pull request. The rules, the review loop and the definition of done are in [CLAUDE.md](CLAUDE.md#git-workflow).
 
 ### Local HTTPS
 
