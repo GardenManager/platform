@@ -12,6 +12,7 @@ services:
       WEB_OIDC_CLIENT_SECRET: ${WEB_OIDC_CLIENT_SECRET}
       DEV_USER_PASSWORD: ${DEV_USER_PASSWORD}
     volumes:
+      - ./docker/authentik:/docker/authentik:ro
       - type: bind
         source: ./docker/certs/rootCA.pem
         target: /usr/local/share/mkcert/rootCA.pem

@@ -69,8 +69,9 @@ up: .env $(ROOT_CA) ## Start the stack; profiles="core events" overrides COMPOSE
 	$(if $(filter-out $(KNOWN_PROFILES),$(profiles)),$(error Unknown profile "$(filter-out $(KNOWN_PROFILES),$(profiles))". Known profiles: $(KNOWN_PROFILES)))
 	@$(QA_RUN) tools/qa install
 	$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --remove-orphans
-	@if $(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | grep -qx postgres-init; then \
-		$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --no-deps --force-recreate postgres-init; \
+	@init=$$($(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | grep -xE 'postgres-init|authentik-init'); \
+	if [ -n "$$init" ]; then \
+		$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --no-deps --force-recreate $$init; \
 	fi
 
 .PHONY: down
@@ -195,8 +196,8 @@ test-infra: .env $(ROOT_CA) ## Check the databases and roles, and PostgreSQL, Va
 .PHONY: test-authentik
 test-authentik: .env $(ROOT_CA) ## Start authentik, then check its discovery document, blueprints, worker and test users from a service container and from the host
 	@status=0; \
-	if $(COMPOSE) --profile core up --detach --wait traefik authentik-server authentik-worker; then \
-		$(AUTHENTIK_COMPOSE) run --rm --no-deps --build --quiet-build -T authentik-check php < docker/authentik/check-authentik.php || status=1; \
+	if $(COMPOSE) --profile core up --detach --wait authentik-init; then \
+		$(AUTHENTIK_COMPOSE) run --rm --no-deps --build --quiet-build -T authentik-check php /docker/authentik/check-authentik.php || status=1; \
 		sh docker/authentik/check-host.sh $(DEV_DOMAIN) $(ROOT_CA) || status=1; \
 	else \
 		status=1; \

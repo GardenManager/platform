@@ -229,6 +229,44 @@ services:
     shm_size: 512mb
     healthcheck: *authentik-healthcheck
 
+  # Runs docker/authentik/init.php at every start, then idles; healthy once the blueprints are applied and the
+  # discovery document of web is served. A service that needs authentik depends on it.
+  authentik-init:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [core]
+    depends_on:
+      traefik:
+        condition: service_healthy
+      authentik-server:
+        condition: service_healthy
+      authentik-worker:
+        condition: service_healthy
+    init: true
+    user: "10000:10000"
+    environment:
+      AUTHENTIK_URL: https://auth.gm.localtest.me
+      AUTHENTIK_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN}
+    volumes:
+      - ./docker/authentik:/docker/authentik:ro
+      - type: bind
+        source: ./docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    command:
+      - sh
+      - -c
+      - rm -f /tmp/initialised && php /docker/authentik/init.php && touch /tmp/initialised && exec sleep infinity
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/initialised"]
+      interval: 30s
+      timeout: 3s
+      start_period: 600s
+      start_interval: 1s
+
   # Declares the profiles that have no service yet.
   placeholder:
     image: busybox:1.37

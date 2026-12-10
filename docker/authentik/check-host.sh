@@ -23,7 +23,7 @@ else
     esac
 fi
 
-for service in authentik-server authentik-worker; do
+for service in authentik-server authentik-worker authentik-init; do
     health=$(docker compose --profile core ps --format '{{.Health}}' "$service" 2>&1)
     if [ "$health" = healthy ]; then
         echo "ok    the $service container is healthy"
