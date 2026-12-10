@@ -1,0 +1,6 @@
+tls:
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /certs/gm.localtest.me.pem
+        keyFile: /certs/gm.localtest.me-key.pem

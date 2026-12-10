@@ -6,12 +6,19 @@ COMPOSE := docker compose
 ALL_PROFILES := --profile '*'
 KNOWN_PROFILES := core events authz temporal obs
 
+# Every host is also a network alias of traefik in compose.yaml.
+DEV_DOMAIN := gm.localtest.me
+DEV_HOSTS := app api auth grafana temporal mail traefik
+ROOT_CA := docker/certs/rootCA.pem
+
 FRANKENPHP_CHECK := docker/frankenphp/check-image.sh
+EDGE_COMPOSE := $(COMPOSE) --file compose.yaml --file docker/traefik/compose.check.yaml --profile core
 
 profiles ?=
 service ?=
 follow ?= 1
 tail ?= 100
+mkcert ?= auto
 
 ##@ Environment
 
@@ -22,8 +29,18 @@ help: ## List the available targets
 		/^[a-zA-Z0-9_-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 	@printf '\nProfiles: %s\n' '$(KNOWN_PROFILES)'
 
+.PHONY: certs
+certs: .env ## Create the certificate of *.gm.localtest.me; mkcert=host|container picks the mkcert to run
+	@sh docker/mkcert/certs.sh $(DEV_DOMAIN) $(mkcert)
+	@running=$$($(COMPOSE) $(ALL_PROFILES) ps --services --status running); \
+	if [ -n "$$running" ]; then $(COMPOSE) $(ALL_PROFILES) restart $$running; fi
+
+.PHONY: doctor
+doctor: .env ## Check Docker, name resolution, ports 80 and 443 and certificate trust on this machine
+	@sh docker/doctor.sh $(DEV_DOMAIN) $(DEV_HOSTS)
+
 .PHONY: up
-up: .env ## Start the stack; profiles="core events" overrides COMPOSE_PROFILES from .env
+up: .env $(ROOT_CA) ## Start the stack; profiles="core events" overrides COMPOSE_PROFILES from .env
 	$(if $(filter-out $(KNOWN_PROFILES),$(profiles)),$(error Unknown profile "$(filter-out $(KNOWN_PROFILES),$(profiles))". Known profiles: $(KNOWN_PROFILES)))
 	$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --remove-orphans
 
@@ -61,6 +78,19 @@ test-images: .env ## Build the FrankenPHP base images and check their extensions
 		echo "$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-$$target -s $$target < $(FRANKENPHP_CHECK)"; \
 		$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-$$target -s $$target < $(FRANKENPHP_CHECK) || status=1; \
 	done; exit $$status
+
+.PHONY: test-edge
+test-edge: .env $(ROOT_CA) ## Check name resolution and certificate trust through Traefik, from a container and from the host
+	$(EDGE_COMPOSE) up --detach --wait --build --quiet-build traefik edge-check
+	@status=0; \
+	$(EDGE_COMPOSE) exec -T edge-check sh -s $(DEV_DOMAIN) $(DEV_HOSTS) < docker/traefik/check-edge.sh || status=1; \
+	sh docker/traefik/check-host.sh $(DEV_DOMAIN) $(ROOT_CA) || status=1; \
+	sh docker/check-doctor.sh $(DEV_HOSTS) || status=1; \
+	$(EDGE_COMPOSE) rm --stop --force edge-check; \
+	exit $$status
+
+$(ROOT_CA):
+	@sh docker/mkcert/certs.sh $(DEV_DOMAIN) $(mkcert)
 
 .env:
 	@cp .env.dist .env
