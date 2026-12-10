@@ -159,6 +159,76 @@ services:
       traefik.http.routers.mailpit.rule: Host(`mail.gm.localtest.me`)
       traefik.http.services.mailpit.loadbalancer.server.port: "8025"
 
+  # The OIDC provider of development. authentik 2026.11 supports PostgreSQL 14 to 18 only.
+  authentik-postgres:
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    profiles: [core]
+    environment:
+      POSTGRES_DB: authentik
+      POSTGRES_USER: authentik
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - authentik-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=authentik", "--dbname=authentik"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  authentik-server:
+    image: &authentik-image ghcr.io/goauthentik/server:2026.11.0@sha256:2621c13c611ef730d1c8bbc807bd4d7e2e786738347352f1c9cc05dcbd005398
+    profiles: [core]
+    command: server
+    depends_on: &authentik-depends-on
+      authentik-postgres:
+        condition: service_healthy
+    environment: &authentik-environment
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?copy AUTHENTIK_SECRET_KEY from .env.dist to .env}
+      AUTHENTIK_WEB__BASE_URL: https://auth.gm.localtest.me
+      AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${POSTGRES_PASSWORD}
+      AUTHENTIK_EMAIL__HOST: mailpit
+      AUTHENTIK_EMAIL__PORT: "1025"
+      AUTHENTIK_EMAIL__FROM: authentik@gm.localtest.me
+      AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      # Read only when the authentik database is created.
+      AUTHENTIK_BOOTSTRAP_EMAIL: akadmin@example.com
+      AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD:?copy AUTHENTIK_BOOTSTRAP_PASSWORD from .env.dist to .env}
+      AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN:?copy AUTHENTIK_BOOTSTRAP_TOKEN from .env.dist to .env}
+      # Read by the blueprints in docker/authentik/blueprints.
+      WEB_OIDC_CLIENT_SECRET: ${WEB_OIDC_CLIENT_SECRET:?copy WEB_OIDC_CLIENT_SECRET from .env.dist to .env}
+      DEV_USER_PASSWORD: ${DEV_USER_PASSWORD:?copy DEV_USER_PASSWORD from .env.dist to .env}
+    volumes: &authentik-volumes
+      - ./docker/authentik/blueprints:/blueprints/custom:ro
+    shm_size: 512mb
+    healthcheck: &authentik-healthcheck
+      test: ["CMD", "ak", "healthcheck"]
+      interval: 30s
+      timeout: 30s
+      retries: 3
+      start_period: 300s
+      start_interval: 2s
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.authentik.rule: Host(`auth.gm.localtest.me`)
+      traefik.http.services.authentik.loadbalancer.server.port: "9000"
+
+  # Runs the background tasks and applies the blueprints.
+  authentik-worker:
+    image: *authentik-image
+    profiles: [core]
+    command: worker
+    depends_on: *authentik-depends-on
+    environment: *authentik-environment
+    volumes: *authentik-volumes
+    shm_size: 512mb
+    healthcheck: *authentik-healthcheck
+
   # Declares the profiles that have no service yet.
   placeholder:
     image: busybox:1.37
@@ -171,4 +241,5 @@ services:
 volumes:
   postgres-data:
   valkey-data:
+  authentik-postgres-data:
   placeholder-data:
