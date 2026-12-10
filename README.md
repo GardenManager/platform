@@ -6,7 +6,7 @@ The platform is a set of Symfony microservices in this repository. Every module 
 
 ## Status
 
-Early platform work. The repository contains the conventions, the verified version matrix, the directory layout, the Makefile-driven Compose stack, the shared packages `packages/platform-cqrs` (command and query buses with fail-closed permission declarations) and `packages/platform-api` (problem details, health endpoints and the core exception type), and the service template behind `make new-service`; there are no services yet. The epic *Platform Base & Developer Experience* (`GM-1`) is in progress.
+Early platform work. The repository contains the conventions, the verified version matrix, the directory layout, the Makefile-driven Compose stack, the shared packages `packages/platform-cqrs` (command and query buses with fail-closed permission declarations) and `packages/platform-api` (problem details, health endpoints and the core exception type), the service template behind `make new-service`, and the CI workflow on GitHub Actions; there are no services yet. The epic *Platform Base & Developer Experience* (`GM-1`) is in progress.
 
 ## Where things are
 
@@ -64,7 +64,7 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make logs` | Follow the logs of every service, or of one with `service=<name>`; `follow=0` prints and exits, `tail=<n>` sets how many lines of history are shown |
 | `make sh service=<name>` | Open a shell in a running container |
 | `make psql` | Open psql as the superuser; `db=<database>` connects to a database as its `app` role, `role=owner` or `role=system` as another |
-| `make build` | Build the images of every service, or of one with `service=<name>`; this includes the FrankenPHP base images |
+| `make build` | Build the images of every service, or of one with `service=<name>`; this includes the FrankenPHP base images. `target=prod` builds the prod images of the apps instead |
 | `make new-service name=<name>` | Generate a service in `apps/<name>` from the template; see [Services](#services) |
 | `make migrate service=<name>` | Apply the migrations of a service as its `owner` role |
 | `make migrate-diff service=<name>` | Generate a migration of a service from its Doctrine mapping |
@@ -75,9 +75,12 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make fix` | Apply the Rector and PHP-CS-Fixer changes |
 | `make stan` | Run PHPStan at the maximum level, including the architecture tests |
 | `make deptrac` | Check the layer rules with Deptrac |
+| `make shellcheck` | Check every shell script of the repository with ShellCheck |
 | `make test` | Run PHPUnit; `suite=unit` or `suite=integration` runs one suite. Starts PostgreSQL first, unless only the unit suite runs |
 | `make qa` | Run `lint`, `stan`, `deptrac` and `test`; fails when any of them fails |
 | `make test-qa` | Check the QA toolchain itself against passing and failing fixtures |
+| `make test-ci` | Check the script that picks the CI jobs against its cases |
+| `make affected` | Show which projects and checks CI runs for the changes since `base=<revision>`, by default since the branch left `origin/main` |
 | `make test-new-service` | Generate a throwaway service, check it from the generator to the running container and the prod image, and remove it. Needs `curl` on the host |
 
 The quality targets run on every app and package, or on one with `service=<name>`, `package=<name>` or `path=<directory>`.
@@ -87,6 +90,10 @@ The quality targets run on every app and package, or on one with `service=<name>
 `make qa` is the check every change has to pass. It runs PHP-CS-Fixer with the PER coding style, Rector in check mode and ShellCheck, PHPStan at the maximum level with strict rules and the PHPat architecture tests, Deptrac with the layer rules, and PHPUnit. All of them run in the `qa` container, built on the PHP development image, so the host needs neither PHP nor Composer; the first run installs the tools, which needs network access. `make fix` applies what PHP-CS-Fixer and Rector can fix.
 
 Every app and package extends the shared configuration at the repository root: `phpstan.base.neon`, `rector.base.php`, `deptrac.base.php` and `.php-cs-fixer.dist.php`. The rules are described in [CLAUDE.md](CLAUDE.md); the tool versions and their known limits on PHP 8.6 are in [docs/versions.md](docs/versions.md).
+
+### Continuous integration
+
+GitHub Actions runs [.github/workflows/ci.yaml](.github/workflows/ci.yaml) on every pull request and every push to `main`. It runs only what a change affects: `make qa` for each app and package that changed or depends on a changed package, the prod image of each such app, and the image, edge, template, QA toolchain and infrastructure checks when their files change. Deptrac and ShellCheck run on every change; documentation alone runs nothing. `make affected` prints locally what CI would run. The single `ci` check sums up the jobs and is required before merging. The rules are in [CLAUDE.md](CLAUDE.md#continuous-integration).
 
 ### Local HTTPS
 
@@ -183,7 +190,12 @@ packages/    platform-*   technical shared code only, no domain types
 contracts/   events/ openapi/ authz/ temporal/
 docker/      images and local infrastructure configuration
 deploy/      charts/ argocd/ environments/
-tests/       e2e/ isolation/ conformance/ qa/
-tools/       qa, and one Composer project per QA tool
+tests/       e2e/ isolation/ conformance/ qa/ template/ ci/
+tools/       qa, new-service, build, affected, and one Composer project per QA tool
 docs/        versions.md conventions/ runbooks/
+.github/     the CI workflow
 ```
+
+## License
+
+Garden Manager is free software under the [GNU Affero General Public License v3.0](LICENSE).
