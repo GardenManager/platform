@@ -42,7 +42,7 @@ make ps      # shows the running containers
 make down    # stops them again
 ```
 
-At this stage the `core` profile holds only the build-only FrankenPHP base images, so `make up` starts no container; a placeholder container stands in for the other profiles (`make up profiles=events`). The services and the infrastructure arrive with the following stories of `GM-1`.
+At this stage the `core` profile holds only the build-only FrankenPHP base images, so `make up` starts no container, but its first run builds them, which takes about two minutes and needs network access. A placeholder container stands in for the other profiles (`make up profiles=events`). The services and the infrastructure arrive with the following stories of `GM-1`.
 
 ### Makefile targets
 
