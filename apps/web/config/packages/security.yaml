@@ -19,7 +19,9 @@ security:
                     client_secret_basic: '%env(OIDC_CLIENT_SECRET)%'
                 scope: [profile, email, offline_access]
                 user_identifier_claim: '%env(OIDC_SUBJECT_CLAIM)%'
+                failure_path: authentication_login_failed
 
     access_control:
         - { path: ^/oidc/, roles: PUBLIC_ACCESS }
+        - { path: ^/login/failed$, roles: PUBLIC_ACCESS }
         - { path: ^/, roles: ROLE_USER }
