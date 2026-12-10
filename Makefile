@@ -196,7 +196,8 @@ test-infra: .env $(ROOT_CA) ## Check the databases and roles, and PostgreSQL, Va
 .PHONY: test-authentik
 test-authentik: .env $(ROOT_CA) ## Start authentik, then check its discovery document, blueprints, worker and test users from a service container and from the host
 	@status=0; \
-	if $(COMPOSE) --profile core up --detach --wait authentik-init; then \
+	if $(COMPOSE) --profile core up --detach --wait authentik-init \
+		&& $(COMPOSE) --profile core up --detach --wait --no-deps --force-recreate authentik-init; then \
 		$(AUTHENTIK_COMPOSE) run --rm --no-deps --build --quiet-build -T authentik-check php /docker/authentik/check-authentik.php || status=1; \
 		sh docker/authentik/check-host.sh $(DEV_DOMAIN) $(ROOT_CA) || status=1; \
 	else \
