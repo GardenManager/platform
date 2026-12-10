@@ -189,6 +189,7 @@ These rules hold for every file: code, tests, Dockerfiles, the Makefile, Compose
 ## Git workflow
 
 - One branch and one pull request per Jira story. The branch is `GM-<n>-<slug>`, its slug lowercase words joined by hyphens: `GM-12-outbox-emitter`.
+- A small fix that belongs to no story, such as correcting the documentation of a finished epic, takes the key of its epic: `GM-1-make-up-is-init`. It follows the same rules and the same review loop as a story.
 - Every commit subject is a Conventional Commit that ends in the branch's key in parentheses: `feat(identity): add tenant status machine (GM-34)`. The types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` and `revert`; the scope is optional, lowercase, and may contain hyphens; a `!` after the type or scope marks a breaking change.
 - **Never add a `Co-Authored-By` trailer to a commit message.**
 - A story branch has no merge commits: rebase it onto `main` to take in newer changes.
