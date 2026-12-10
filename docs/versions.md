@@ -112,6 +112,36 @@ Measured on 2026-12-10 on the machine above with the final Dockerfile. Two earli
 - Setting `ENTRYPOINT` in a Dockerfile clears the `CMD` inherited from the base image; the `dev` target repeats the upstream `CMD`.
 - `update-ca-certificates` always warns that `ca-certificates.crt` holds more than one certificate; the dev entrypoint only prints its output on failure.
 
+## QA toolchain
+
+Verified on 2026-12-10 by `GM-43` against Packagist and the upstream release pages, and run on PHP 8.6.0 by `make test-qa`. Each tool is its own Composer project under `tools/` with a committed lockfile; `tools/qa` installs it on first use.
+
+| Component | Version | Notes |
+|---|---|---|
+| PHPStan | 2.4.0 | Level `max` (10), `bleedingEdge`. Supports PHP 8.6 since 2.3.6, partial function application included |
+| phpstan-strict-rules / -deprecation-rules / -phpunit / -symfony / -doctrine | 2.1.3 / 2.0.7 / 2.1.10 / 2.1.3 / 2.1.8 | phpstan-phpunit 2.1.10 requires PHPStan 2.4. Whether phpstan-symfony knows Symfony 8.2 specifically was not checked |
+| PHPat | 0.12.5 | PHPStan extension for the architecture tests. Its PHP 8.6 issue (#399) is open; the rules used so far work |
+| PHP-CS-Fixer | 3.95.33 | **Does not support PHP 8.6 yet**: its syntax support ends at 8.5. Runs with `setUnsupportedPhpVersionAllowed(true)` and prints a warning on every run. Rule sets `@PER-CS3x0`, `@PER-CS3x0:risky`, `@PHP8x5Migration` and `@PHP8x5Migration:risky` |
+| Rector | 2.9.4 | `withPhpSets(php86: true)`; the Symfony, Doctrine, PHPUnit and Twig rules come from `withComposerBased()`, matched to the project's installed versions. Runs with `zend.assertions=0` (see below) |
+| Deptrac | 4.7.3 | `deptrac/deptrac`; `qossmic/deptrac` ended at 2.0.4. Configured in PHP (`deptrac.php`). Not a scoped build: it depends on Symfony components. PHP 8.6 is not stated upstream; it works here |
+| PHPUnit | 13.5.2 | Installed per project. Requires PHP 8.4.1+, tested upstream on 8.6. PHPUnit 14 is planned for 2027-02-05 |
+
+Lift the workaround or add the set when:
+
+| Item | Today | Lift when |
+|---|---|---|
+| PHP-CS-Fixer on PHP 8.6 | `setUnsupportedPhpVersionAllowed(true)`; no `@PHP8x6Migration`, which exists only on the master branch | A release supports PHP 8.6: remove the flag, use `@PHP8x6Migration` |
+| Rector and partial function application | Rector 2.9.4 crashes on such code when `zend.assertions=1` (the development `php.ini`); `tools/qa` runs Rector with `zend.assertions=0`. The fix, rector-src #9193, was merged on 2026-12-08 | A Rector release after 2.9.4 contains it |
+
+### Surprises
+
+- The `create()` methods of Deptrac's PHP collector configurations double every backslash in a pattern, and nothing reverses it. A namespace regex then matches nothing, and Deptrac reports zero violations because no class is in any layer. `deptrac.base.php` passes patterns through its own collector configuration instead, and `make test-qa` fails if the valid fixture app has no allowed dependency between layers.
+- A `use Doctrine\ORM\Mapping as ORM;` import is a Deptrac dependency on the namespace `Doctrine\ORM\Mapping` itself, so namespace allowlists match the exact name as well as everything below it.
+- PHP-CS-Fixer reads the PHP version of the code from the `composer.json` of its working directory and warns when there is none; `tools/qa` runs it in `tools/php-cs-fixer`, whose `composer.json` requires PHP 8.6.
+- `SymfonySetList::SYMFONY_82` and `withSymfonySets()` do not exist in Rector 2.9; `LevelSetList::UP_TO_PHP_86` exists but is deprecated.
+- PHPat's `shouldBeFinal()` and similar shortcuts are deprecated in favour of `should()->beFinal()`; the deprecation rules report them.
+- `docker compose run` rebuilds the image of a `service:` build context on every run (about one second when cached).
+
 ## Platform
 
 | Component | Version | Notes |

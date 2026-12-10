@@ -66,6 +66,21 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make build` | Build the images of every service, or of one with `service=<name>`; this includes the FrankenPHP base images |
 | `make test-images` | Build the FrankenPHP base images and check them from the inside: required PHP extensions, the dev and prod setup, requests served in worker mode |
 | `make test-edge` | Check name resolution and certificate trust through Traefik, from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve and for broken certificates. Needs `curl` and `openssl` on the host |
+| `make lint` | Check the code style with PHP-CS-Fixer and Rector |
+| `make fix` | Apply the Rector and PHP-CS-Fixer changes |
+| `make stan` | Run PHPStan at the maximum level, including the architecture tests |
+| `make deptrac` | Check the layer rules with Deptrac |
+| `make test` | Run PHPUnit; `suite=unit` or `suite=integration` runs one suite |
+| `make qa` | Run `lint`, `stan`, `deptrac` and `test`; fails when any of them fails |
+| `make test-qa` | Check the QA toolchain itself against passing and failing fixtures |
+
+The quality targets run on every app and package, or on one with `service=<name>`, `package=<name>` or `path=<directory>`.
+
+### Quality checks
+
+`make qa` is the check every change has to pass. It runs PHP-CS-Fixer with the PER coding style and Rector in check mode, PHPStan at the maximum level with strict rules and the PHPat architecture tests, Deptrac with the layer rules, and PHPUnit. All of them run in the `qa` container, built on the PHP development image, so the host needs neither PHP nor Composer; the first run installs the tools, which needs network access. `make fix` applies what PHP-CS-Fixer and Rector can fix.
+
+Every app and package extends the shared configuration at the repository root: `phpstan.base.neon`, `rector.base.php`, `deptrac.base.php` and `.php-cs-fixer.dist.php`. The rules are described in [CLAUDE.md](CLAUDE.md); the tool versions and their known limits on PHP 8.6 are in [docs/versions.md](docs/versions.md).
 
 ### Local HTTPS
 
@@ -135,6 +150,7 @@ packages/    platform-*   technical shared code only, no domain types
 contracts/   events/ openapi/ authz/ temporal/
 docker/      images and local infrastructure configuration
 deploy/      charts/ argocd/ environments/
-tests/       e2e/ isolation/ conformance/
+tests/       e2e/ isolation/ conformance/ qa/
+tools/       qa, and one Composer project per QA tool
 docs/        versions.md conventions/ runbooks/
 ```

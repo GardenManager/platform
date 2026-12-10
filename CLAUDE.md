@@ -32,7 +32,8 @@ packages/    platform-*   technical shared code only, no domain types
 contracts/   events/ openapi/ authz/ temporal/
 docker/      images and local infrastructure configuration
 deploy/      charts/ argocd/ environments/
-tests/       e2e/ isolation/ conformance/
+tests/       e2e/ isolation/ conformance/ qa/
+tools/       qa, and one Composer project per QA tool
 docs/        versions.md conventions/ runbooks/
 ```
 
@@ -55,6 +56,13 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 | `make build` | Build the images of every service or of `service=<name>`, the FrankenPHP base images included |
 | `make test-images` | Build the FrankenPHP base images and check them from the inside: required extensions, dev and prod setup, requests in worker mode. Meant to be called by CI |
 | `make test-edge` | Start Traefik and a stand-in service, then check name resolution and certificate trust from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve and for broken certificates. Needs `curl` and `openssl` on the host. Leaves Traefik running. Meant to be called by CI |
+| `make lint` | PHP-CS-Fixer and Rector in check mode. `service=<name>`, `package=<name>` or `path=<dir>` limit this and the next five targets to one project; without them they run on every app and package and on the tooling |
+| `make fix` | Apply the Rector and then the PHP-CS-Fixer changes |
+| `make stan` | PHPStan at the maximum level, with the PHPat architecture tests |
+| `make deptrac` | The layer rules |
+| `make test` | PHPUnit; `suite=unit` or `suite=integration` runs one suite |
+| `make qa` | `lint`, `stan`, `deptrac` and `test` in sequence. Every step runs; `qa` fails when one of them fails. The gate of the definition of done |
+| `make test-qa` | Check the QA toolchain against the passing and failing fixtures in `tests/qa/fixtures`. Meant to be called by CI |
 
 - Compose profiles are `core`, `events`, `authz`, `temporal` and `obs`; `compose.yaml` documents what belongs in each. Every service belongs to exactly one profile.
 - A `placeholder` service stands in for the profiles that have no service yet (`events`, `authz`, `temporal`, `obs`). The change that adds the first service to a profile removes that profile from the placeholder; the change that empties the list deletes the placeholder and its volume.
@@ -65,7 +73,23 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 - A PHP service bind-mounts `./docker/certs/rootCA.pem` read-only at `/usr/local/share/mkcert/rootCA.pem`, with `bind.create_host_path: false`; the dev image adds it to its trust store at start, as root or as any other user.
 - `.env.dist` holds every variable Compose reads. The Makefile copies it to the git-ignored `.env` on first use and never overwrites an existing `.env`. A change that makes Compose read a new variable adds it to `.env.dist`.
 - New targets take lowercase variables (`service=`, `profiles=`, `name=`) and carry a `## description` so that `make help` lists them.
-- `init`, the per-service and quality targets and every test target but `test-images` and `test-edge` do not exist yet; they arrive with later stories of `GM-1`.
+- `init`, `new-service` and the end-to-end, isolation and conformance test targets do not exist yet; they arrive with later stories of `GM-1`.
+
+## Quality toolchain
+
+- Every QA tool runs in the `qa` container through `tools/qa`, called by the Makefile. The container is built on `frankenphp-dev`, runs as the host user and mounts the repository at its host path.
+- PHPStan with its extensions and PHPat, Rector, PHP-CS-Fixer and Deptrac are installed in their own Composer projects under `tools/<tool>`, with committed lockfiles: one version for the whole repository. Each is its own project so that the tools' dependencies never mix with an app's autoloader. A version bump updates the lockfile and `docs/versions.md` in the same change.
+- PHPUnit is a `require-dev` dependency of each app and package, because it runs their code.
+- A project is a directory under `apps/` or `packages/` with a `composer.json`. It has `phpstan.dist.neon`, `rector.php`, `deptrac.php` and `phpunit.dist.xml`; the first three extend `phpstan.base.neon`, `rector.base.php` and `deptrac.base.php` at the root. PHP-CS-Fixer has one configuration for everything, `.php-cs-fixer.dist.php`. PHPUnit configurations cannot extend each other: start from `tests/qa/fixtures/valid/apps/demo/phpunit.dist.xml`.
+- No PHPStan baseline and no Deptrac `skip_violations`. `tools/qa` refuses a `phpstan.dist.neon` that mentions a baseline.
+- Tests: `tests/Unit` and `tests/Integration` mirror `src/` and are the PHPUnit suites `unit` and `integration`. `tests/Architecture` holds PHPat test classes, registered in the project's `phpstan.dist.neon` with the tag `phpat.test`; `make stan` runs them.
+- Layer rules, enforced by `deptrac.base.php`. In an app every directory in `src/` is a module:
+  - `Domain` depends only on its own module's `Domain`, PHP itself and an allowlist: `Symfony\Component\Uid`, `Doctrine\Common\Collections`, the `Doctrine\ORM\Mapping` attributes and `Doctrine\DBAL\Types\Types`.
+  - `Application/{Command,Query,View,Dto}` without the handlers is a module's API. Another module uses only that API, and only from its `Application` and `Infrastructure` layers.
+  - `Application` does not depend on `Infrastructure`.
+  - A package under `packages/` depends on no app, maps no Doctrine ORM entity and has no `Domain` namespace.
+- Changing the allowlists or the rules in `deptrac.base.php` is an architecture decision: raise it with the owner first.
+- A change to a base configuration, `tools/qa`, the `qa` image or `tests/qa` runs `make test-qa`. The failing fixtures in `tests/qa/fixtures` fail on purpose; the repository-wide runs skip `tests/qa/fixtures`.
 
 ## Code conventions
 
@@ -76,7 +100,7 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 - Every route is declared tenant-scoped or tenant-less, and carries an audit classification.
 - Classes are `final`; messages are `final readonly` and carry the tenant and the acting principal.
 - Identifiers are ULIDs generated in the domain. Principal ids are the one exception.
-- Tests mirror `src/`. Cross-cutting rules live in architecture tests.
+- Tests mirror `src/` under `tests/Unit` and `tests/Integration`. Cross-cutting rules live in the PHPat architecture tests in `tests/Architecture`.
 - Shared packages never contain domain types; Deptrac enforces it.
 - Tenant-defined fields use the shared custom-attribute (EAV) mechanism, not a per-module solution.
 - Row-level security, OpenFGA and Kafka are not mocked in integration tests.
