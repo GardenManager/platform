@@ -1,0 +1,20 @@
+# Stand-in for the application services behind Traefik, started by `make test-edge` only.
+services:
+  edge-check:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [core]
+    user: "10000:10000"
+    volumes:
+      - ./docker/traefik/check:/app/public:ro
+      - type: bind
+        source: ./docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.edge-check.rule: Host(`app.gm.localtest.me`) || Host(`api.gm.localtest.me`) || Host(`auth.gm.localtest.me`)
+      traefik.http.services.edge-check.loadbalancer.server.port: "8080"

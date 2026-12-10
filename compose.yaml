@@ -23,6 +23,56 @@ services:
     profiles: [core]
     scale: 0
 
+  traefik:
+    image: traefik:v3.8.1@sha256:e7db1d52872c35deece0a5094549bd49ff8f63f940b88b92b9fc6a48a80c729a
+    profiles: [core]
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.constraints=Label(`com.docker.compose.project`,`${COMPOSE_PROJECT_NAME}`)
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.asdefault=true
+      - --entrypoints.websecure.http.tls=true
+      - --api.dashboard=true
+      - --ping=true
+    ports:
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./docker/traefik/dynamic:/etc/traefik/dynamic:ro
+      - type: bind
+        source: ./docker/certs
+        target: /certs
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      default:
+        # Docker has no wildcard aliases: every host of the stack is listed here and in DEV_HOSTS of the Makefile.
+        aliases:
+          - app.gm.localtest.me
+          - api.gm.localtest.me
+          - auth.gm.localtest.me
+          - grafana.gm.localtest.me
+          - temporal.gm.localtest.me
+          - mail.gm.localtest.me
+          - traefik.gm.localtest.me
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.traefik.rule: Host(`traefik.gm.localtest.me`)
+      traefik.http.routers.traefik.service: api@internal
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
   # Declares the profiles that have no service yet.
   placeholder:
     image: busybox:1.37

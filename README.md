@@ -30,6 +30,8 @@ Everything runs in Docker, driven by the Makefile at the repository root. Nothin
 ### Prerequisites
 
 - Docker Engine with the Compose plugin (`docker compose`), Make and Git. The versions the setup was verified with are in [docs/versions.md](docs/versions.md).
+- Ports 80 and 443 free on `127.0.0.1`.
+- Optional: [mkcert](https://github.com/FiloSottile/mkcert) with `mkcert -install` run once. Without it the certificates are created in a container and the root certificate has to be trusted by hand.
 - A working copy on a local disk. Do not keep it on a network share: bind mounts and file watching are unreliable over SMB.
 
 ### Quick start
@@ -37,12 +39,14 @@ Everything runs in Docker, driven by the Makefile at the repository root. Nothin
 ```bash
 git clone https://github.com/GardenManager/platform.git garden-manager
 cd garden-manager
-make up      # creates .env from .env.dist on first use, then starts the core profile
+make certs   # creates the certificate of *.gm.localtest.me and says how to trust it
+make doctor  # checks Docker, name resolution, ports 80 and 443 and certificate trust
+make up      # starts the core profile
 make ps      # shows the running containers
 make down    # stops them again
 ```
 
-At this stage the `core` profile holds only the build-only FrankenPHP base images, so `make up` starts no container, but its first run builds them, which takes about two minutes and needs network access. A placeholder container stands in for the other profiles (`make up profiles=events`). The services and the infrastructure arrive with the following stories of `GM-1`.
+The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik only; https://traefik.gm.localtest.me/dashboard/ shows its dashboard. The first `make up` also builds the FrankenPHP base images, which takes about two minutes and needs network access. A placeholder container stands in for the other profiles (`make up profiles=events`). The services and the rest of the infrastructure arrive with the following stories of `GM-1`.
 
 ### Makefile targets
 
@@ -51,7 +55,9 @@ At this stage the `core` profile holds only the build-only FrankenPHP base image
 | Target | What it does |
 |---|---|
 | `make help` | List the available targets |
-| `make up` | Start the stack in the background and wait until it runs |
+| `make certs` | Create the wildcard certificate of `*.gm.localtest.me` and restart the running containers; `mkcert=host` or `mkcert=container` picks the mkcert to run |
+| `make doctor` | Check Docker, name resolution, ports 80 and 443 and certificate trust on this machine |
+| `make up` | Start the stack in the background and wait until it runs; creates the certificate when it is missing |
 | `make down` | Stop and remove the containers of every profile; volumes are kept |
 | `make reset` | Remove the containers and volumes of every profile; all local data is lost |
 | `make ps` | Show the containers of the stack |
@@ -59,6 +65,32 @@ At this stage the `core` profile holds only the build-only FrankenPHP base image
 | `make sh service=<name>` | Open a shell in a running container |
 | `make build` | Build the images of every service, or of one with `service=<name>`; this includes the FrankenPHP base images |
 | `make test-images` | Build the FrankenPHP base images and check them from the inside: required PHP extensions, the dev and prod setup, requests served in worker mode |
+| `make test-edge` | Check name resolution and certificate trust through Traefik, from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve and for broken certificates. Needs `curl` and `openssl` on the host |
+
+### Local HTTPS
+
+The stack is reached through Traefik at `https://<name>.gm.localtest.me`. `localtest.me` is a public DNS name whose subdomains all resolve to loopback, so nothing has to be added to the hosts file. Traefik publishes ports 80 and 443 on `127.0.0.1` only; HTTP redirects to HTTPS.
+
+| Host | What |
+|---|---|
+| `app.gm.localtest.me` | Web application |
+| `api.gm.localtest.me` | Service APIs |
+| `auth.gm.localtest.me` | Authentik |
+| `grafana.gm.localtest.me` | Grafana |
+| `temporal.gm.localtest.me` | Temporal UI |
+| `mail.gm.localtest.me` | Mailpit |
+| `traefik.gm.localtest.me` | Traefik dashboard |
+
+Only the Traefik dashboard answers today; the other hosts return 404 until their services exist.
+
+`make certs` writes a wildcard certificate, its key and the root certificate of the issuing CA to the git-ignored `docker/certs/`:
+
+- With mkcert on the host it uses the host's CA, which `mkcert -install` makes trusted in the system store and in the browsers.
+- Without it, or with `make certs mkcert=container`, it builds mkcert in a container, keeps a CA of its own in the git-ignored `docker/mkcert/ca/` and prints the commands that make this machine trust it.
+
+`make doctor` tells whether the result works. It needs `openssl` and `curl` on the host for the certificate, trust and HTTPS checks, and says how many checks it skipped without them. When a router or DNS filter with rebind protection refuses names that point to loopback, it prints the lines to add to the hosts file instead.
+
+Inside the Docker network the same names are network aliases of Traefik, so a service reaches `https://auth.gm.localtest.me` under the URL the browser uses. The development image trusts the root certificate when it is mounted at `/usr/local/share/mkcert/rootCA.pem`.
 
 ### PHP base images
 
@@ -66,7 +98,7 @@ Every PHP service builds on one image from [docker/frankenphp/Dockerfile](docker
 
 | Target | Compose service | Contents |
 |---|---|---|
-| `dev` | `frankenphp-dev` | Xdebug (off until `XDEBUG_MODE` is set), Composer, Git, `php.ini-development`. Trusts the mkcert root CA mounted at `/usr/local/share/mkcert/rootCA.pem` |
+| `dev` | `frankenphp-dev` | Xdebug (off until `XDEBUG_MODE` is set), Composer, Git, `php.ini-development`. Trusts the mkcert root CA mounted at `/usr/local/share/mkcert/rootCA.pem`, also when the container runs as a user other than root |
 | `prod` | `frankenphp-prod` | No development tooling and no compiler, `php.ini-production`, OPcache without timestamp checks. Runs as user `app` (uid 10001) without capabilities |
 
 Both serve plain HTTP on port 8080; TLS terminates in front of them. The two services exist only to be built (`scale: 0`), so `make up` never starts them. The extension versions, and why some of them are pinned or patched, are in [docs/versions.md](docs/versions.md).

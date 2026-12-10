@@ -44,7 +44,9 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 
 | Target | Use |
 |---|---|
-| `make up` | Start the stack in the background and wait until it runs. Starts the profiles in `COMPOSE_PROFILES` from `.env` (`core` by default); `profiles="core events"` overrides the set for one call |
+| `make certs` | Create the wildcard certificate of `*.gm.localtest.me` in the git-ignored `docker/certs/` and restart the running containers. Uses the host's mkcert when there is one, otherwise mkcert in a container with its CA in the git-ignored `docker/mkcert/ca/`; `mkcert=host` or `mkcert=container` forces one |
+| `make doctor` | Check this machine: Docker, name resolution, ports 80 and 443, the certificate and its trust. Exits non-zero when a check fails |
+| `make up` | Start the stack in the background and wait until it runs. Starts the profiles in `COMPOSE_PROFILES` from `.env` (`core` by default); `profiles="core events"` overrides the set for one call. Creates the certificate first when it is missing |
 | `make down` | Stop and remove the containers of every profile; volumes are kept |
 | `make reset` | Remove the containers and volumes of every profile. Destroys all local data and does not ask |
 | `make ps` | Show the containers of the stack |
@@ -52,13 +54,18 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
 | `make sh service=<name>` | Shell in a running container. Reads commands from standard input when there is no terminal |
 | `make build` | Build the images of every service or of `service=<name>`, the FrankenPHP base images included |
 | `make test-images` | Build the FrankenPHP base images and check them from the inside: required extensions, dev and prod setup, requests in worker mode. Meant to be called by CI |
+| `make test-edge` | Start Traefik and a stand-in service, then check name resolution and certificate trust from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve and for broken certificates. Needs `curl` and `openssl` on the host. Leaves Traefik running. Meant to be called by CI |
 
 - Compose profiles are `core`, `events`, `authz`, `temporal` and `obs`; `compose.yaml` documents what belongs in each. Every service belongs to exactly one profile.
 - A `placeholder` service stands in for the profiles that have no service yet (`events`, `authz`, `temporal`, `obs`). The change that adds the first service to a profile removes that profile from the placeholder; the change that empties the list deletes the placeholder and its volume.
 - The FrankenPHP base images are built from `docker/frankenphp/Dockerfile` (targets `dev` and `prod`) through the build-only services `frankenphp-dev` and `frankenphp-prod` in the `core` profile; `scale: 0` keeps `make up` from starting them. A service image builds on one through `build.additional_contexts` (`base: service:frankenphp-dev`) and `FROM base`. A change to the base images runs `make test-images` and updates the versions in `docs/versions.md`.
+- Traefik is the only entry point: it publishes ports 80 and 443 on `127.0.0.1` and terminates TLS with the certificate from `docker/certs/`. The hosts are `<name>.gm.localtest.me`, a public DNS name that resolves to loopback.
+- A host name of the stack is added in two places in the same change: the network aliases of `traefik` in `compose.yaml` and `DEV_HOSTS` in the Makefile. Without the alias the name resolves to loopback inside a container and never reaches Traefik.
+- A service is routed with labels: `traefik.enable: "true"`, a `traefik.http.routers.<name>.rule` with its `Host(...)`, and `traefik.http.services.<name>.loadbalancer.server.port`. Routers use the HTTPS entry point and the certificate by default. `docker/traefik/compose.check.yaml` is a working example.
+- A PHP service bind-mounts `./docker/certs/rootCA.pem` read-only at `/usr/local/share/mkcert/rootCA.pem`, with `bind.create_host_path: false`; the dev image adds it to its trust store at start, as root or as any other user.
 - `.env.dist` holds every variable Compose reads. The Makefile copies it to the git-ignored `.env` on first use and never overwrites an existing `.env`. A change that makes Compose read a new variable adds it to `.env.dist`.
 - New targets take lowercase variables (`service=`, `profiles=`, `name=`) and carry a `## description` so that `make help` lists them.
-- `init`, `doctor`, `certs`, the per-service and quality targets and every test target but `test-images` do not exist yet; they arrive with later stories of `GM-1`.
+- `init`, the per-service and quality targets and every test target but `test-images` and `test-edge` do not exist yet; they arrive with later stories of `GM-1`.
 
 ## Code conventions
 
