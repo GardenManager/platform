@@ -58,7 +58,8 @@ final class ConfiguredAccessTokenHandlerTest extends TestCase
     {
         yield 'expired' => [StubOidcProvider::accessToken(self::SUBJECT, ['iat' => time() - 600, 'exp' => time() - 300])];
         yield 'of another issuer' => [StubOidcProvider::accessToken(self::SUBJECT, ['iss' => 'https://other.test/'])];
-        yield 'for an audience outside the list' => [StubOidcProvider::accessToken(self::SUBJECT, ['aud' => 'other', 'azp' => 'other'])];
+        yield 'for an audience outside the list' => [StubOidcProvider::accessToken(self::SUBJECT, ['aud' => 'other', 'azp' => null])];
+        yield 'for an audience outside the list from an accepted party' => [StubOidcProvider::accessToken(self::SUBJECT, ['aud' => 'other', 'azp' => 'web'])];
         yield 'without an audience' => [StubOidcProvider::accessToken(self::SUBJECT, ['aud' => null])];
         yield 'signed with another key' => [StubOidcProvider::accessTokenOfAnotherKey(self::SUBJECT)];
         yield 'without a subject' => [StubOidcProvider::accessToken('', ['sub' => null])];
@@ -121,12 +122,28 @@ final class ConfiguredAccessTokenHandlerTest extends TestCase
         self::assertSame(self::SUBJECT, $handler->getUserBadgeFrom(StubOidcProvider::accessToken(self::SUBJECT))->getUserIdentifier());
     }
 
-    private function handler(string $issuer = StubOidcProvider::ISSUER, string $subjectClaim = 'sub', string $handler = 'oidc'): ConfiguredAccessTokenHandler
+    public function testAnotherDiscoveryUrlDoesNotReadTheCachedDocumentOfTheFirst(): void
     {
+        $cache = new ArrayAdapter();
+        $this->handler(handler: 'oidc_user_info', cache: $cache)->getUserBadgeFrom(StubOidcProvider::accessToken(self::SUBJECT));
+
+        $this->expectException(BadCredentialsException::class);
+
+        $this->handler(handler: 'oidc_user_info', cache: $cache, discoveryUrl: 'https://oidc.test/application/o/gone/.well-known/openid-configuration')
+            ->getUserBadgeFrom(StubOidcProvider::accessToken(self::SUBJECT));
+    }
+
+    private function handler(
+        string $issuer = StubOidcProvider::ISSUER,
+        string $subjectClaim = 'sub',
+        string $handler = 'oidc',
+        ArrayAdapter $cache = new ArrayAdapter(),
+        string $discoveryUrl = StubOidcProvider::DISCOVERY_URL,
+    ): ConfiguredAccessTokenHandler {
         return new ConfiguredAccessTokenHandler(
-            OidcSettings::fromEnvironment(StubOidcProvider::DISCOVERY_URL, $issuer, 'web, api', $subjectClaim, $handler),
+            OidcSettings::fromEnvironment($discoveryUrl, $issuer, 'web, api', $subjectClaim, $handler),
             new MockHttpClient(new StubOidcProvider()),
-            new ArrayAdapter(),
+            $cache,
         );
     }
 }

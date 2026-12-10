@@ -43,7 +43,7 @@ final readonly class ConfiguredAccessTokenHandler implements AccessTokenHandlerI
         ?LoggerInterface $logger = null,
     ) {
         $client = $httpClient->withOptions(['base_uri' => $settings->discoveryBaseUri()]);
-        $cacheKey = self::CACHE_KEY . $settings->accessTokenHandler->value;
+        $cacheKey = self::CACHE_KEY . $settings->accessTokenHandler->value . '.' . substr(hash('xxh128', $settings->discoveryUrl . "\n" . $settings->issuer), 0, 8);
         if (AccessTokenHandlerType::OidcUserInfo === $settings->accessTokenHandler) {
             $handler = new OidcUserInfoTokenHandler($client, $logger, $settings->subjectClaim);
             $handler->enableDiscovery($cache, $cacheKey);

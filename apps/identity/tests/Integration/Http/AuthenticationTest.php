@@ -52,7 +52,7 @@ final class AuthenticationTest extends WebTestCase
 
     public function testATokenForAnAudienceOutsideTheAllowListIsAnUnauthenticatedProblem(): void
     {
-        $token = StubOidcProvider::accessToken(self::subject(), ['aud' => 'other-client', 'azp' => 'other-client']);
+        $token = StubOidcProvider::accessToken(self::subject(), ['aud' => 'other-client', 'azp' => null]);
 
         $this->assertRefused(self::createClient(), $token);
     }
