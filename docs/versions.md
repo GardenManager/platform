@@ -10,9 +10,10 @@ Several of these versions are newer than most tooling and examples assume. When 
 |---|---|---|
 | PHP | 8.6.0 | Released 2026-11-19. Thread-safe (ZTS) build from the FrankenPHP image; see [FrankenPHP base images](#frankenphp-base-images) |
 | Symfony | 8.2.1 | Requires PHP 8.4+. Native `oidc_login` authenticator is new in 8.2 and has no logout support. Bundle and kernel base classes moved to `Symfony\Component\DependencyInjection\Kernel` in 8.1; see [platform-cqrs](#platform-cqrs) |
-| API Platform | 5.0 | Breaking changes from 4.x; OpenAPI output defaults to 3.2 |
+| API Platform | 5.0.13 | Breaking changes from 4.x; OpenAPI output defaults to 3.2. `api-platform/symfony`; see [Service template](#service-template) |
 | Doctrine ORM / DBAL | 3.8.0 / 4.6.0 | |
 | DoctrineBundle | 3.4.2 | |
+| DoctrineMigrationsBundle / Doctrine Migrations | 4.0.1 / 3.10.0 | |
 | FrankenPHP | 1.14.1 | Caddy 2.11.9. Worker mode supported natively since Symfony 7.4; image `dunglas/frankenphp:1.14.1-php8.6.0-trixie`, pinned by digest |
 | RoadRunner | 3.x | Only for Temporal workers |
 | Symfony UX | 3.8 | UX Toolkit with the shadcn kit; needs Tailwind CSS v4 |
@@ -79,9 +80,9 @@ Shared by both: `expose_php` off, UTC, and the upstream health check (`curl http
 
 Trade-offs that later stories have to take into account:
 
-- **dev runs as root unless the service sets `user:`.** As root, files the container writes into a bind mount (`vendor/`, `var/`) belong to root on a Linux host. `GM-27` made the image usable as any uid: `/etc/ssl/certs`, `/usr/local/share/ca-certificates`, `/config/caddy` and `/data/caddy` are world-writable in `dev`, so the mkcert hook and Caddy work without root. `make test-edge` runs the image as uid 10000. Whether services set `user:` is left to the service template (`GM-29`); a uid without a passwd entry has no home directory, and Composer was only tried there with `HOME` set.
+- **dev runs as root unless the service sets `user:`.** As root, files the container writes into a bind mount (`vendor/`, `var/`) belong to root on a Linux host. `GM-27` made the image usable as any uid: `/etc/ssl/certs`, `/usr/local/share/ca-certificates`, `/config/caddy` and `/data/caddy` are world-writable in `dev`, so the mkcert hook and Caddy work without root. `make test-edge` runs the image as uid 10000. The services of the service template (`GM-29`) run as the uid and gid of the developer, which the Makefile passes in `HOST_UID` and `HOST_GID`; a uid without a passwd entry has no home directory, so Composer runs in the `qa` container, with `HOME` set.
 - **The dev trust store is writable by every process in the container.** That is acceptable for a development image and is the reason `prod` does not get the hook. The alternative, a CA bundle in a writable path, was measured and rejected: with only `SSL_CERT_FILE` set, curl and PHP streams trust the CA but the PHP curl extension does not; it needs `curl.cainfo` as well, and every further client needs its own setting.
-- **`additional_contexts: base: service:frankenphp-dev` needs the `core` profile.** Compose only knows the base services when `core` is enabled, so a service in another profile that builds on them fails to build or start with `profiles=events` alone; `make build` enables every profile and works. The service template (`GM-29`) decides between starting such profiles together with `core` and taking the base services out of the profile rule.
+- **`additional_contexts: base: service:frankenphp-dev` needs the `core` profile.** Compose only knows the base services when `core` is enabled, so a service in another profile that builds on them fails to build or start with `profiles=events` alone; `make build` enables every profile and works. The services of the service template (`GM-29`) are in `core`; the first service of another profile has to decide between starting that profile together with `core` and taking the base services out of the profile rule.
 - **The first `make up` builds both base images** (about two minutes, with network access), because Compose builds a service's image even when `scale: 0` keeps it from starting.
 
 ### Size and build time
@@ -184,6 +185,22 @@ Verified on 2026-12-10 by `GM-33` with the lockfile of `packages/platform-cqrs`:
 - Messenger 8.2 signs messages per transport (`sign: true`) and tells a verified envelope from another with `TrustStamp::isEnvelopeTrusted()`; an envelope dispatched in the process counts as trusted.
 - A bus option, `unwrap_exceptions`, throws the exception of a single failing handler instead of a `HandlerFailedException`.
 - `HandleMessageMiddleware` runs two handlers with the same name once; closures are all named `Closure`.
+
+## Service template
+
+Verified on 2026-12-10 by `GM-29` with the lockfile of `templates/service`: Symfony 8.2.1, API Platform 5.0.13, DoctrineBundle 3.4.2, DoctrineMigrationsBundle 4.0.1, Doctrine Migrations 3.10.0, ORM 3.8.0 and DBAL 4.6.0, on PHP 8.6.0 in FrankenPHP 1.14.1 worker mode, behind Traefik 3.8.1. `make test-new-service` generates a service from the template and checks it from the generator to the running container and the prod image.
+
+### Surprises
+
+- API Platform turns its Doctrine ORM integration on as soon as DoctrineBundle is installed, and then refuses to boot without `api-platform/doctrine-orm`. The template's resources are DTOs with their own providers and processors, so it sets `api_platform.doctrine.enabled: false`.
+- A file in Compose's `include:` is interpolated with the `.env` of its own directory, which in a service is the Symfony `.env`. Each entry of the root `compose.yaml` therefore sets `env_file: .env`, the root one.
+- In the dev image a fatal error during boot answers 200 with the error page, because `display_errors` is on. The service health check looks for `"status":"pass"` in the body, not only for the status.
+- Composer guesses the version of a path package from the Git branch of the monorepo, so a lockfile written on a feature branch names that branch. The path repositories pin `dev-main` with the `versions` option and record no reference (`reference: none`), so that a change to a package's `composer.json` does not rewrite every lockfile that uses it.
+- PHP-CS-Fixer sorts the imports alphabetically, so where `GardenManager\<Name>` lands next to `GardenManager\Platform` depends on the name of the service. `make new-service` runs `make fix` on the generated service.
+- The listeners of `kernel.exception` run in this order: the security firewall at 1, the framework's logging at 0, API Platform's error handling at -96 and the framework's rendering at -128. The problem-details listener runs at -64, after the firewall has turned authentication failures into HTTP exceptions.
+- The framework logs every exception that is not an HTTP exception below 500 as critical. `platform-api` sets `framework.exceptions` to log a `ProblemException`, a failed validation and the client errors it maps at warning.
+- Rector's `AddFormatArgumentToIsValidRector` adds the format argument to `Ulid::isValid()`.
+- `docker build --build-context base-dev=docker-image://gm-frankenphp-dev` builds on the base image that Compose built, without a registry.
 
 ## Data services
 
