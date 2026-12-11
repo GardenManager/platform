@@ -11,7 +11,7 @@ KNOWN_PROFILES := core events authz temporal obs
 
 # Every host is also a network alias of traefik in compose.yaml.
 DEV_DOMAIN := gm.localtest.me
-DEV_HOSTS := app api auth grafana temporal mail traefik
+DEV_HOSTS := app api auth grafana temporal mail oidc traefik
 ROOT_CA := docker/certs/rootCA.pem
 
 FRANKENPHP_CHECK := docker/frankenphp/check-image.sh
@@ -19,6 +19,8 @@ EDGE_COMPOSE := $(COMPOSE) --file compose.yaml --file docker/traefik/compose.che
 INFRA_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/frankenphp/compose.check.yaml --profile core
 AUTHENTIK_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/authentik/compose.check.yaml --profile core
 LOGIN_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file tests/login/compose.yaml --profile core
+# The provider profiles of make test-conformance, in tests/conformance/profiles; the first is the one of .env.dist.
+CONFORMANCE_PROFILES := authentik hydra
 # make test-authentik marks this built-in blueprint as failed before it recreates authentik-init.
 FAILED_BLUEPRINT := system/providers-oauth2.yaml
 # tokens=write: the token check writes its fixtures as the user of this machine.
@@ -50,6 +52,7 @@ base ?=
 head ?= HEAD
 branch ?=
 tokens ?=
+provider ?=
 
 ##@ Environment
 
@@ -243,20 +246,31 @@ test-obs: .env $(ROOT_CA) ## Start web, identity and the obs profile, then check
 	@$(QA_RUN) tools/qa install apps/web apps/identity
 	@sh tests/obs/check-obs.sh
 
+.PHONY: test-conformance
+test-conformance: .env $(ROOT_CA) ## Start web, identity and the mock OIDC provider, then for each provider profile switch both by their environment and check the login of alice through web, GET /v1/me with her access token and its refusal once expired, of another issuer or client and of another provider; provider=<name> checks one profile
+	$(if $(filter-out $(CONFORMANCE_PROFILES),$(provider)),$(error Unknown provider "$(provider)". Profiles: $(CONFORMANCE_PROFILES)))
+	@$(QA_RUN) tools/qa install apps/web apps/identity
+	@sh tests/conformance/check-conformance.sh $(or $(provider),$(CONFORMANCE_PROFILES))
+
 .PHONY: test-qa
 test-qa: .env ## Check the QA toolchain against the passing and failing fixtures in tests/qa
 	@$(QA_RUN) sh tests/qa/check-qa.sh
 
 .PHONY: test-ci
-test-ci: ## Check tools/affected and tools/check-conventions, which CI runs, against the cases in tests/ci
+test-ci: ## Check tools/affected, tools/check-conventions and tools/check-neutrality, which CI runs, against the cases in tests/ci
 	@status=0; \
 	sh tests/ci/check-affected.sh || status=1; \
 	sh tests/ci/check-conventions.sh || status=1; \
+	sh tests/ci/check-neutrality.sh || status=1; \
 	exit $$status
 
 .PHONY: conventions
 conventions: ## Check the branch name and the commits since base=<revision> against the naming rules; base defaults to where HEAD left origin/main
 	@sh tools/check-conventions "$(or $(base),$$(git merge-base origin/main HEAD))" "$(head)" $(if $(branch),"$(branch)")
+
+.PHONY: neutrality
+neutrality: ## Check that no code of the apps, the packages and the service template names an OIDC provider or its host
+	@sh tools/check-neutrality
 
 .PHONY: affected
 affected: ## List the projects and checks CI runs for the changes since base=<revision>, by default where HEAD left origin/main; base=all for every one

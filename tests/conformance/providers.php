@@ -1,0 +1,428 @@
+<?php
+
+declare(strict_types=1);
+
+// How the conformance check signs alice in at each provider and gets the access tokens of its negative cases. Only
+// this file knows the providers; web and identity know nothing but the settings of their profile.
+
+const USER = 'alice';
+const SCOPE = 'openid profile email offline_access';
+
+/**
+ * A provider of a profile in tests/conformance/profiles, seen from the check.
+ */
+interface Provider
+{
+    /**
+     * Gets the provider ready for the checks, such as the clients they need.
+     */
+    public function prepare(): void;
+
+    /**
+     * Signs alice in for the authorization request web redirects to, and returns the callback to web the provider
+     * answers with.
+     */
+    public function signIn(string $authorizationRequest): string;
+
+    /**
+     * The value of OIDC_SUBJECT_CLAIM the provider issues for alice, read from the provider itself.
+     */
+    public function subject(): string;
+
+    /**
+     * The display name identity derives from the claims of alice.
+     */
+    public function displayName(): string;
+
+    public function email(): string;
+
+    /**
+     * An access token of alice that identity accepts, until it expires in a few seconds.
+     */
+    public function expiringToken(): IssuedToken;
+
+    /**
+     * An access token of alice for the client of web, signed by the provider with an issuer other than OIDC_ISSUER;
+     * null when the provider issues no JWT access tokens.
+     */
+    public function tokenOfAnotherIssuer(): ?string;
+
+    /**
+     * An access token of alice for a client outside OIDC_AUDIENCES, signed by the provider; null when the provider
+     * issues no JWT access tokens.
+     */
+    public function tokenOfAnotherClient(): ?string;
+
+    /**
+     * Removes what prepare() and the tokens left at the provider.
+     */
+    public function cleanUp(): void;
+}
+
+final readonly class IssuedToken
+{
+    public function __construct(
+        public string $accessToken,
+        public int $expiresAt,
+    ) {}
+}
+
+function base64url(string $bytes): string
+{
+    return rtrim(strtr(base64_encode($bytes), '+/', '-_'), '=');
+}
+
+/**
+ * A JSON request without cookies.
+ *
+ * @param array<mixed>|null $body
+ * @param list<string>      $headers
+ *
+ * @return array{status: int, body: array<mixed>}
+ */
+function jsonRequest(string $method, string $url, ?array $body = null, array $headers = []): array
+{
+    $curl = curl_init($url);
+    expect($curl !== false, 'curl_init() failed');
+    curl_setopt_array($curl, [
+        CURLOPT_CUSTOMREQUEST => $method,
+        CURLOPT_HTTPHEADER => ['Accept: application/json', 'Content-Type: application/json', ...$headers],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 30,
+    ]);
+    if ($body !== null) {
+        curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode($body, JSON_THROW_ON_ERROR));
+    }
+    $answer = curl_exec($curl);
+    expect(is_string($answer), sprintf('%s %s failed: %s', $method, $url, curl_error($curl)));
+    $decoded = $answer === '' ? [] : json_decode($answer, true);
+
+    return ['status' => curl_getinfo($curl, CURLINFO_RESPONSE_CODE), 'body' => is_array($decoded) ? $decoded : ['raw' => substr($answer, 0, 200)]];
+}
+
+/**
+ * The authorization code flow with PKCE for a client: $authorize signs alice in for the authorization request and
+ * returns the redirect to the callback; the code is exchanged at $tokenEndpoint with client_secret_basic.
+ *
+ * @param Closure(string): string $authorize
+ *
+ * @return array<mixed> the token response
+ */
+function codeFlow(string $authorizationEndpoint, string $tokenEndpoint, string $clientId, string $secret, Closure $authorize): array
+{
+    $redirectUri = env('APP_URL') . '/oidc/callback';
+    $verifier = base64url(random_bytes(32));
+    $state = base64url(random_bytes(16));
+    $location = $authorize($authorizationEndpoint . '?' . http_build_query([
+        'client_id' => $clientId,
+        'response_type' => 'code',
+        'redirect_uri' => $redirectUri,
+        'scope' => SCOPE,
+        'state' => $state,
+        'nonce' => base64url(random_bytes(16)),
+        'code_challenge' => base64url(hash('sha256', $verifier, true)),
+        'code_challenge_method' => 'S256',
+    ]));
+    expect(str_starts_with($location, $redirectUri . '?'), sprintf('the authorization request of %s ended at %s', $clientId, $location));
+    $callback = query($location);
+    expect(($callback['state'] ?? null) === $state && isset($callback['code']), sprintf('the callback of %s carries no code for its state: %s', $clientId, $location));
+
+    try {
+        return new Client('')->form($tokenEndpoint, [
+            'grant_type' => 'authorization_code',
+            'code' => $callback['code'],
+            'redirect_uri' => $redirectUri,
+            'code_verifier' => $verifier,
+        ], ['Authorization: Basic ' . base64_encode(rawurlencode($clientId) . ':' . rawurlencode($secret))]);
+    } catch (RuntimeException $exception) {
+        throw new RuntimeException(sprintf('the token request of %s failed: %s', $clientId, $exception->getMessage()), previous: $exception);
+    }
+}
+
+/**
+ * Authentik in issuer mode global, provisioned by the blueprints in docker/authentik.
+ */
+final class AuthentikProvider implements Provider
+{
+    private const string NAME = 'Alice Example';
+    private const string EMAIL = 'alice@example.com';
+    // A temporary client like web, created and deleted through the API.
+    private const string OTHER_CLIENT = 'conformance-other-client';
+
+    private readonly string $base;
+    private readonly Client $api;
+    private ?string $validity = null;
+
+    public function __construct()
+    {
+        $this->base = env('AUTHENTIK_URL');
+        $this->api = new Client($this->base, env('AUTHENTIK_TOKEN'));
+    }
+
+    public function prepare(): void
+    {
+        $this->cleanUp();
+    }
+
+    public function signIn(string $authorizationRequest): string
+    {
+        $browser = new Client($this->base);
+        signIn($browser, USER, env('DEV_USER_PASSWORD'));
+
+        return $browser->request('GET', $authorizationRequest, follow: false)['location'] ?? 'no redirect';
+    }
+
+    public function subject(): string
+    {
+        expect(env('OIDC_SUBJECT_CLAIM') === 'sub', sprintf('the check knows the subject of alice only in sub, not in %s', env('OIDC_SUBJECT_CLAIM')));
+
+        // Subject mode user UUID.
+        return text(one($this->api, '/api/v3/core/users/?username=' . USER), 'uuid');
+    }
+
+    public function displayName(): string
+    {
+        return self::NAME;
+    }
+
+    public function email(): string
+    {
+        return self::EMAIL;
+    }
+
+    public function expiringToken(): IssuedToken
+    {
+        $provider = one($this->api, '/api/v3/providers/oauth2/?client_id=' . rawurlencode(env('OIDC_CLIENT_ID')));
+        $this->validity = text($provider, 'access_token_validity');
+        $this->patchProvider(['access_token_validity' => 'seconds=8']);
+        try {
+            $tokens = $this->codeFlow(env('OIDC_CLIENT_ID'), env('WEB_OIDC_CLIENT_SECRET'), $this->base);
+        } finally {
+            $this->restoreValidity();
+        }
+        $accessToken = text($tokens, 'access_token');
+        $expiresAt = claims($accessToken)['exp'] ?? null;
+        expect(is_int($expiresAt), 'the access token has no exp');
+
+        return new IssuedToken($accessToken, $expiresAt);
+    }
+
+    public function tokenOfAnotherIssuer(): string
+    {
+        // Authentik builds iss from the host its token endpoint is called at.
+        return text($this->codeFlow(env('OIDC_CLIENT_ID'), env('WEB_OIDC_CLIENT_SECRET'), env('AUTHENTIK_INTERNAL_URL')), 'access_token');
+    }
+
+    public function tokenOfAnotherClient(): string
+    {
+        $web = one($this->api, '/api/v3/providers/oauth2/?client_id=' . rawurlencode(env('OIDC_CLIENT_ID')));
+        $secret = base64url(random_bytes(32));
+        $provider = $this->api->post('/api/v3/providers/oauth2/', [
+            'name' => self::OTHER_CLIENT,
+            'authorization_flow' => field($web, 'authorization_flow'),
+            'invalidation_flow' => field($web, 'invalidation_flow'),
+            'client_type' => 'confidential',
+            'client_id' => self::OTHER_CLIENT,
+            'client_secret' => $secret,
+            'grant_types' => field($web, 'grant_types'),
+            'redirect_uris' => [['matching_mode' => 'strict', 'url' => env('APP_URL') . '/oidc/callback', 'redirect_uri_type' => 'authorization']],
+            'signing_key' => field($web, 'signing_key'),
+            'access_token_validity' => field($web, 'access_token_validity'),
+            'property_mappings' => field($web, 'property_mappings'),
+            'issuer_mode' => field($web, 'issuer_mode'),
+            'sub_mode' => field($web, 'sub_mode'),
+        ]);
+        $this->api->post('/api/v3/core/applications/', ['name' => self::OTHER_CLIENT, 'slug' => self::OTHER_CLIENT, 'provider' => field($provider, 'pk')]);
+
+        return text($this->codeFlow(self::OTHER_CLIENT, $secret, $this->base), 'access_token');
+    }
+
+    public function cleanUp(): void
+    {
+        $this->restoreValidity();
+        foreach (lookup($this->api, '/api/v3/core/applications/?slug=' . self::OTHER_CLIENT) as $application) {
+            $this->api->delete(sprintf('/api/v3/core/applications/%s/', is_array($application) ? text($application, 'slug') : '?'));
+        }
+        foreach (lookup($this->api, '/api/v3/providers/oauth2/?name=' . self::OTHER_CLIENT) as $provider) {
+            $this->api->delete(sprintf('/api/v3/providers/oauth2/%s/', is_array($provider) ? (string) field($provider, 'pk') : '?'));
+        }
+    }
+
+    /**
+     * @return array<mixed> the token response
+     */
+    private function codeFlow(string $clientId, string $secret, string $tokenBase): array
+    {
+        return codeFlow($this->base . '/application/o/authorize/', $tokenBase . '/application/o/token/', $clientId, $secret, $this->signIn(...));
+    }
+
+    private function restoreValidity(): void
+    {
+        if ($this->validity !== null) {
+            $this->patchProvider(['access_token_validity' => $this->validity]);
+            $this->validity = null;
+        }
+    }
+
+    /**
+     * @param array<string, string> $changes
+     */
+    private function patchProvider(array $changes): void
+    {
+        $provider = one($this->api, '/api/v3/providers/oauth2/?client_id=' . rawurlencode(env('OIDC_CLIENT_ID')));
+        $answer = jsonRequest('PATCH', sprintf('%s/api/v3/providers/oauth2/%s/', $this->base, (string) field($provider, 'pk')), $changes, ['Authorization: Bearer ' . env('AUTHENTIK_TOKEN')]);
+        expect($answer['status'] === 200, sprintf('changing the provider of %s at authentik answered %d: %s', env('OIDC_CLIENT_ID'), $answer['status'], json_encode($answer['body'])));
+    }
+}
+
+/**
+ * Ory Hydra in memory, from tests/conformance/compose.yaml. It has no login or consent pages: the check accepts both
+ * through the admin API, with the subject and the claims of alice.
+ */
+final class HydraProvider implements Provider
+{
+    private const array CLAIMS = [
+        'sub' => 'alice',
+        'oid' => 'conformance|alice',
+        'preferred_username' => 'alice',
+        'email' => 'alice@example.com',
+    ];
+    private const string EXPIRING_CLIENT = 'conformance-expiring';
+
+    private readonly string $admin;
+
+    public function __construct()
+    {
+        $this->admin = env('HYDRA_ADMIN_URL');
+    }
+
+    public function prepare(): void
+    {
+        $client = [
+            'client_secret' => env('WEB_OIDC_CLIENT_SECRET'),
+            'grant_types' => ['authorization_code', 'refresh_token'],
+            'response_types' => ['code'],
+            'scope' => SCOPE,
+            'redirect_uris' => [env('APP_URL') . '/oidc/callback'],
+            'token_endpoint_auth_method' => 'client_secret_basic',
+        ];
+        $this->putClient(env('OIDC_CLIENT_ID'), $client);
+        $this->putClient(self::EXPIRING_CLIENT, $client);
+        $lifespans = jsonRequest('PUT', sprintf('%s/admin/clients/%s/lifespans', $this->admin, self::EXPIRING_CLIENT), ['authorization_code_grant_access_token_lifespan' => '8s']);
+        expect($lifespans['status'] === 200, sprintf('setting the token lifespans of %s answered %d', self::EXPIRING_CLIENT, $lifespans['status']));
+    }
+
+    public function signIn(string $authorizationRequest): string
+    {
+        $browser = new Client('');
+        $login = $this->challenge($browser, $authorizationRequest, 'login_challenge');
+        $next = $this->accept('login', $login, ['subject' => self::CLAIMS['sub']]);
+        $consent = $this->challenge($browser, $next, 'consent_challenge');
+        $request = jsonRequest('GET', sprintf('%s/admin/oauth2/auth/requests/consent?consent_challenge=%s', $this->admin, rawurlencode($consent)));
+        expect($request['status'] === 200, sprintf('the consent request answered %d', $request['status']));
+        $next = $this->accept('consent', $consent, [
+            'grant_scope' => $request['body']['requested_scope'] ?? [],
+            'session' => ['id_token' => array_diff_key(self::CLAIMS, ['sub' => true])],
+        ]);
+
+        return $browser->request('GET', $next, follow: false)['location'] ?? 'no redirect';
+    }
+
+    public function subject(): string
+    {
+        return self::CLAIMS[env('OIDC_SUBJECT_CLAIM')] ?? throw new RuntimeException(sprintf('the check gives alice no claim %s', env('OIDC_SUBJECT_CLAIM')));
+    }
+
+    public function displayName(): string
+    {
+        return self::CLAIMS['preferred_username'];
+    }
+
+    public function email(): string
+    {
+        return self::CLAIMS['email'];
+    }
+
+    public function expiringToken(): IssuedToken
+    {
+        $discovery = discovery();
+        $tokens = codeFlow(text($discovery, 'authorization_endpoint'), text($discovery, 'token_endpoint'), self::EXPIRING_CLIENT, env('WEB_OIDC_CLIENT_SECRET'), $this->signIn(...));
+        $lifetime = field($tokens, 'expires_in');
+        expect(is_int($lifetime) && $lifetime <= 8, sprintf('the token of %s lives %s s', self::EXPIRING_CLIENT, var_export($lifetime, true)));
+
+        return new IssuedToken(text($tokens, 'access_token'), time() + $lifetime);
+    }
+
+    public function tokenOfAnotherIssuer(): null
+    {
+        return null;
+    }
+
+    public function tokenOfAnotherClient(): null
+    {
+        return null;
+    }
+
+    public function cleanUp(): void {}
+
+    /**
+     * Creates the client, or replaces it when it exists.
+     *
+     * @param array<string, mixed> $client
+     */
+    private function putClient(string $id, array $client): void
+    {
+        $existing = jsonRequest('GET', sprintf('%s/admin/clients/%s', $this->admin, rawurlencode($id)));
+        $answer = $existing['status'] === 404
+            ? jsonRequest('POST', $this->admin . '/admin/clients', ['client_id' => $id, ...$client])
+            : jsonRequest('PUT', sprintf('%s/admin/clients/%s', $this->admin, rawurlencode($id)), ['client_id' => $id, ...$client]);
+        expect(in_array($answer['status'], [200, 201], true), sprintf('storing the client %s at hydra answered %d: %s', $id, $answer['status'], json_encode($answer['body'])));
+    }
+
+    /**
+     * Follows $url to the login or consent page and returns the challenge it names.
+     */
+    private function challenge(Client $browser, string $url, string $parameter): string
+    {
+        $location = $browser->request('GET', $url, follow: false)['location'] ?? '';
+        $challenge = query($location)[$parameter] ?? null;
+        expect(is_string($challenge) && $challenge !== '', sprintf('hydra answered %s with %s, not with a %s', $url, $location, $parameter));
+
+        return $challenge;
+    }
+
+    /**
+     * Accepts a login or consent request and returns where hydra continues.
+     *
+     * @param array<string, mixed> $decision
+     */
+    private function accept(string $flow, string $challenge, array $decision): string
+    {
+        $answer = jsonRequest('PUT', sprintf('%s/admin/oauth2/auth/requests/%s/accept?%s_challenge=%s', $this->admin, $flow, $flow, rawurlencode($challenge)), $decision);
+        $next = $answer['body']['redirect_to'] ?? null;
+        expect($answer['status'] === 200 && is_string($next), sprintf('accepting the %s request answered %d: %s', $flow, $answer['status'], json_encode($answer['body'])));
+
+        return $next;
+    }
+}
+
+function provider(string $profile): Provider
+{
+    return match ($profile) {
+        'authentik' => new AuthentikProvider(),
+        'hydra' => new HydraProvider(),
+        default => throw new RuntimeException(sprintf('no provider for the profile %s', $profile)),
+    };
+}
+
+/**
+ * The discovery document at OIDC_DISCOVERY_URL.
+ *
+ * @return array<mixed>
+ */
+function discovery(): array
+{
+    static $documents = [];
+
+    return $documents[env('OIDC_DISCOVERY_URL')] ??= new Client('')->get(env('OIDC_DISCOVERY_URL'));
+}

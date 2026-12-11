@@ -1,0 +1,34 @@
+#!/bin/sh
+# Checks that no code of the apps, the packages and the service template names an OIDC provider or the host of one,
+# so that switching the provider of a cell stays configuration only: tools/check-neutrality
+# Searches the files git tracks in what the applications run, from the working directory, which is the repository
+# root; prints every line it finds and fails when there is one.
+
+set -u
+
+# The providers of tests/conformance/profiles and other common ones, as words, and the development hosts of the first.
+PROVIDERS='authentik|hydra|ory|keycloak|okta|auth0|cognito|zitadel|dex|entra|navikt'
+HOSTS='(auth|oidc)\.gm\.localtest\.me'
+
+if [ $# -ne 0 ]; then
+    echo 'usage: tools/check-neutrality' >&2
+    exit 2
+fi
+
+set --
+for project in 'apps/*' 'packages/*' 'templates/service'; do
+    for directory in src config templates translations public bin migrations; do
+        set -- "$@" "$project/$directory/*"
+    done
+done
+
+found=$(git grep --line-number -I --ignore-case --word-regexp --extended-regexp -e "$PROVIDERS" -e "$HOSTS" -- "$@")
+case $? in
+    0)
+        printf '%s\n' "$found"
+        echo 'FAIL  the code above names an OIDC provider or its host; the provider of a cell is configuration only'
+        exit 1
+        ;;
+    1) echo 'ok    no code of the apps, the packages and the service template names an OIDC provider or its host' ;;
+    *) exit 2 ;;
+esac
