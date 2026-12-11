@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Tests\Integration\DesignSystem\Infrastructure\Http;
 
+use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Web\DesignSystem\Infrastructure\Http\ShellController;
 use GardenManager\Web\Kernel;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -27,6 +28,7 @@ final class ShellControllerTest extends WebTestCase
     protected function setUp(): void
     {
         $this->browser = self::createClient();
+        CapturedLog::clear();
     }
 
     public function testTheShellAnswersWithoutLoginAndWithBreadcrumbsFromItsTemplate(): void
@@ -41,7 +43,7 @@ final class ShellControllerTest extends WebTestCase
         self::assertSame('/_components', $crumbs->eq(0)->filter('a')->attr('href'));
         self::assertCount(0, $crumbs->eq(1)->filter('a'));
         self::assertCount(0, $page->filter('[data-slot="toast-viewport"] [data-slot="toast"]'));
-        self::assertStringNotContainsString('design_system.', (string) $this->browser->getResponse()->getContent());
+        self::assertNotContains('Translation not found.', CapturedLog::messages(), 'a translation of the page is missing');
     }
 
     public function testTheShellIsShownInTheDarkThemeOnRequest(): void

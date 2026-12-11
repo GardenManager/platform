@@ -1,0 +1,8 @@
+app:
+    name: 'Garden Manager'
+skip_link:
+    label: 'Skip to content'
+navigation:
+    label: 'Main navigation'
+user_menu:
+    sign_out: 'Sign out'

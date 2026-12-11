@@ -20,4 +20,24 @@ final class ConventionsTest
             ))
             ->should()->beFinal();
     }
+
+    /**
+     * nikic/php-parser is a development dependency, and the attribute route loader loads every class of src/ in
+     * production too.
+     */
+    public function testNoClassExtendsOrImplementsAClassOfPhpParser(): Rule
+    {
+        return PHPat::rule()
+            ->classes(Selector::inNamespace('GardenManager\Web'))
+            ->shouldNot()->extend()
+            ->classes(Selector::inNamespace('PhpParser'));
+    }
+
+    public function testNoClassImplementsAnInterfaceOfPhpParser(): Rule
+    {
+        return PHPat::rule()
+            ->classes(Selector::inNamespace('GardenManager\Web'))
+            ->shouldNot()->implement()
+            ->classes(Selector::inNamespace('PhpParser'));
+    }
 }

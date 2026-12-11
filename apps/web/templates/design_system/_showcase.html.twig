@@ -1,29 +1,30 @@
+{%- trans_default_domain 'design_system' for _self -%}
 {% set variants = {
-    default: 'design_system.components.variant.default'|trans,
-    secondary: 'design_system.components.variant.secondary'|trans,
-    destructive: 'design_system.components.variant.destructive'|trans,
-    outline: 'design_system.components.variant.outline'|trans,
-    ghost: 'design_system.components.variant.ghost'|trans,
-    link: 'design_system.components.variant.link'|trans,
+    default: 'components.variant.default'|trans,
+    secondary: 'components.variant.secondary'|trans,
+    destructive: 'components.variant.destructive'|trans,
+    outline: 'components.variant.outline'|trans,
+    ghost: 'components.variant.ghost'|trans,
+    link: 'components.variant.link'|trans,
 } %}
 
 <div class="flex flex-col gap-3" data-test="button">
-    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.button.title'|trans }}</h3>
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.button.title'|trans }}</h3>
     <div class="flex flex-wrap items-center gap-2">
         {% for variant, label in variants %}
             <twig:ui:Button :variant="variant">{{ label }}</twig:ui:Button>
         {% endfor %}
     </div>
     <div class="flex flex-wrap items-center gap-2">
-        <twig:ui:Button size="sm">{{ 'design_system.components.button.small'|trans }}</twig:ui:Button>
-        <twig:ui:Button>{{ 'design_system.components.button.medium'|trans }}</twig:ui:Button>
-        <twig:ui:Button size="lg">{{ 'design_system.components.button.large'|trans }}</twig:ui:Button>
-        <twig:ui:Button disabled>{{ 'design_system.components.button.disabled'|trans }}</twig:ui:Button>
+        <twig:ui:Button size="sm">{{ 'components.button.small'|trans }}</twig:ui:Button>
+        <twig:ui:Button>{{ 'components.button.medium'|trans }}</twig:ui:Button>
+        <twig:ui:Button size="lg">{{ 'components.button.large'|trans }}</twig:ui:Button>
+        <twig:ui:Button disabled>{{ 'components.button.disabled'|trans }}</twig:ui:Button>
     </div>
 </div>
 
 <div class="flex flex-col gap-3" data-test="badge">
-    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.badge.title'|trans }}</h3>
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.badge.title'|trans }}</h3>
     <div class="flex flex-wrap items-center gap-2">
         {% for variant, label in variants %}
             <twig:ui:Badge :variant="variant">{{ label }}</twig:ui:Badge>
@@ -32,62 +33,62 @@
 </div>
 
 <div class="flex flex-col gap-3" data-test="field">
-    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.field.title'|trans }}</h3>
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.field.title'|trans }}</h3>
     <div class="flex flex-col gap-2">
-        <twig:ui:Label for="email-{{ theme }}">{{ 'design_system.components.field.email'|trans }}</twig:ui:Label>
-        <twig:ui:Input id="email-{{ theme }}" type="email" placeholder="{{ 'design_system.components.field.email_placeholder'|trans }}" />
+        <twig:ui:Label for="email-{{ theme }}">{{ 'components.field.email'|trans }}</twig:ui:Label>
+        <twig:ui:Input id="email-{{ theme }}" type="email" placeholder="{{ 'components.field.email_placeholder'|trans }}" />
     </div>
     <div class="flex flex-col gap-2">
-        <twig:ui:Label for="invalid-{{ theme }}">{{ 'design_system.components.field.invalid'|trans }}</twig:ui:Label>
-        <twig:ui:Input id="invalid-{{ theme }}" aria-invalid="true" value="{{ 'design_system.components.field.invalid_value'|trans }}" />
+        <twig:ui:Label for="invalid-{{ theme }}">{{ 'components.field.invalid'|trans }}</twig:ui:Label>
+        <twig:ui:Input id="invalid-{{ theme }}" aria-invalid="true" value="{{ 'components.field.invalid_value'|trans }}" />
     </div>
     <div class="flex flex-col gap-2">
-        <twig:ui:Label for="disabled-{{ theme }}">{{ 'design_system.components.field.disabled'|trans }}</twig:ui:Label>
-        <twig:ui:Input id="disabled-{{ theme }}" disabled placeholder="{{ 'design_system.components.field.disabled_placeholder'|trans }}" />
+        <twig:ui:Label for="disabled-{{ theme }}">{{ 'components.field.disabled'|trans }}</twig:ui:Label>
+        <twig:ui:Input id="disabled-{{ theme }}" disabled placeholder="{{ 'components.field.disabled_placeholder'|trans }}" />
     </div>
 </div>
 
 <div class="flex flex-col gap-3" data-test="card">
-    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.card.title'|trans }}</h3>
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.card.title'|trans }}</h3>
     <twig:ui:Card>
         <twig:ui:Card:Header>
-            <twig:ui:Card:Title>{{ 'design_system.components.card.heading'|trans }}</twig:ui:Card:Title>
-            <twig:ui:Card:Description>{{ 'design_system.components.card.description'|trans }}</twig:ui:Card:Description>
+            <twig:ui:Card:Title>{{ 'components.card.heading'|trans }}</twig:ui:Card:Title>
+            <twig:ui:Card:Description>{{ 'components.card.description'|trans }}</twig:ui:Card:Description>
             <twig:ui:Card:Action>
-                <twig:ui:Badge variant="secondary">{{ 'design_system.components.card.badge'|trans }}</twig:ui:Badge>
+                <twig:ui:Badge variant="secondary">{{ 'components.card.badge'|trans }}</twig:ui:Badge>
             </twig:ui:Card:Action>
         </twig:ui:Card:Header>
         <twig:ui:Card:Content>
-            <p>{{ 'design_system.components.card.content'|trans }}</p>
+            <p>{{ 'components.card.content'|trans }}</p>
         </twig:ui:Card:Content>
         <twig:ui:Card:Footer class="gap-2">
-            <twig:ui:Button>{{ 'design_system.components.card.confirm'|trans }}</twig:ui:Button>
-            <twig:ui:Button variant="outline">{{ 'design_system.components.card.cancel'|trans }}</twig:ui:Button>
+            <twig:ui:Button>{{ 'components.card.confirm'|trans }}</twig:ui:Button>
+            <twig:ui:Button variant="outline">{{ 'components.card.cancel'|trans }}</twig:ui:Button>
         </twig:ui:Card:Footer>
     </twig:ui:Card>
 </div>
 
 <div class="flex flex-col gap-3" data-test="alert">
-    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.alert.title'|trans }}</h3>
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.alert.title'|trans }}</h3>
     <twig:ui:Alert>
-        <twig:ui:Alert:Title>{{ 'design_system.components.alert.default_title'|trans }}</twig:ui:Alert:Title>
-        <twig:ui:Alert:Description>{{ 'design_system.components.alert.default_description'|trans }}</twig:ui:Alert:Description>
+        <twig:ui:Alert:Title>{{ 'components.alert.default_title'|trans }}</twig:ui:Alert:Title>
+        <twig:ui:Alert:Description>{{ 'components.alert.default_description'|trans }}</twig:ui:Alert:Description>
     </twig:ui:Alert>
     <twig:ui:Alert variant="destructive">
-        <twig:ui:Alert:Title>{{ 'design_system.components.alert.destructive_title'|trans }}</twig:ui:Alert:Title>
-        <twig:ui:Alert:Description>{{ 'design_system.components.alert.destructive_description'|trans }}</twig:ui:Alert:Description>
+        <twig:ui:Alert:Title>{{ 'components.alert.destructive_title'|trans }}</twig:ui:Alert:Title>
+        <twig:ui:Alert:Description>{{ 'components.alert.destructive_description'|trans }}</twig:ui:Alert:Description>
         <twig:ui:Alert:Action>
-            <twig:ui:Button size="xs" variant="outline">{{ 'design_system.components.alert.action'|trans }}</twig:ui:Button>
+            <twig:ui:Button size="xs" variant="outline">{{ 'components.alert.action'|trans }}</twig:ui:Button>
         </twig:ui:Alert:Action>
     </twig:ui:Alert>
 </div>
 
 <div class="flex flex-col gap-3" data-test="breadcrumb">
-    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.breadcrumb.title'|trans }}</h3>
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.breadcrumb.title'|trans }}</h3>
     <twig:ui:Breadcrumb>
         <twig:ui:Breadcrumb:List>
             <twig:ui:Breadcrumb:Item>
-                <twig:ui:Breadcrumb:Link href="#">{{ 'design_system.components.breadcrumb.garden'|trans }}</twig:ui:Breadcrumb:Link>
+                <twig:ui:Breadcrumb:Link href="#">{{ 'components.breadcrumb.garden'|trans }}</twig:ui:Breadcrumb:Link>
             </twig:ui:Breadcrumb:Item>
             <twig:ui:Breadcrumb:Separator />
             <twig:ui:Breadcrumb:Item>
@@ -95,99 +96,99 @@
             </twig:ui:Breadcrumb:Item>
             <twig:ui:Breadcrumb:Separator />
             <twig:ui:Breadcrumb:Item>
-                <twig:ui:Breadcrumb:Link href="#">{{ 'design_system.components.breadcrumb.beds'|trans }}</twig:ui:Breadcrumb:Link>
+                <twig:ui:Breadcrumb:Link href="#">{{ 'components.breadcrumb.beds'|trans }}</twig:ui:Breadcrumb:Link>
             </twig:ui:Breadcrumb:Item>
             <twig:ui:Breadcrumb:Separator />
             <twig:ui:Breadcrumb:Item>
-                <twig:ui:Breadcrumb:Page>{{ 'design_system.components.breadcrumb.bed'|trans }}</twig:ui:Breadcrumb:Page>
+                <twig:ui:Breadcrumb:Page>{{ 'components.breadcrumb.bed'|trans }}</twig:ui:Breadcrumb:Page>
             </twig:ui:Breadcrumb:Item>
         </twig:ui:Breadcrumb:List>
     </twig:ui:Breadcrumb>
 </div>
 
 <div class="flex flex-col gap-3" data-test="separator">
-    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.separator.title'|trans }}</h3>
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.separator.title'|trans }}</h3>
     <div class="flex h-5 items-center gap-4 text-sm">
-        <span>{{ 'design_system.components.separator.before'|trans }}</span>
+        <span>{{ 'components.separator.before'|trans }}</span>
         <twig:ui:Separator orientation="vertical" />
-        <span>{{ 'design_system.components.separator.after'|trans }}</span>
+        <span>{{ 'components.separator.after'|trans }}</span>
     </div>
     <twig:ui:Separator />
 </div>
 
 <div class="flex flex-col gap-3" data-test="dropdown-menu">
-    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.dropdown_menu.title'|trans }}</h3>
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.dropdown_menu.title'|trans }}</h3>
     <div>
         <twig:ui:DropdownMenu id="demo-{{ theme }}">
             <twig:ui:DropdownMenu:Trigger>
-                <twig:ui:Button variant="outline" {{ ...dropdown_menu_trigger_attrs }}>{{ 'design_system.components.dropdown_menu.trigger'|trans }}</twig:ui:Button>
+                <twig:ui:Button variant="outline" {{ ...dropdown_menu_trigger_attrs }}>{{ 'components.dropdown_menu.trigger'|trans }}</twig:ui:Button>
             </twig:ui:DropdownMenu:Trigger>
             <twig:ui:DropdownMenu:Content class="w-56">
-                <twig:ui:DropdownMenu:Label>{{ 'design_system.components.dropdown_menu.label'|trans }}</twig:ui:DropdownMenu:Label>
+                <twig:ui:DropdownMenu:Label>{{ 'components.dropdown_menu.label'|trans }}</twig:ui:DropdownMenu:Label>
                 <twig:ui:DropdownMenu:Group>
                     <twig:ui:DropdownMenu:Item>
-                        {{ 'design_system.components.dropdown_menu.start'|trans }}
-                        <twig:ui:DropdownMenu:Shortcut>{{ 'design_system.components.dropdown_menu.start_shortcut'|trans }}</twig:ui:DropdownMenu:Shortcut>
+                        {{ 'components.dropdown_menu.start'|trans }}
+                        <twig:ui:DropdownMenu:Shortcut>{{ 'components.dropdown_menu.start_shortcut'|trans }}</twig:ui:DropdownMenu:Shortcut>
                     </twig:ui:DropdownMenu:Item>
-                    <twig:ui:DropdownMenu:Item disabled>{{ 'design_system.components.dropdown_menu.pause'|trans }}</twig:ui:DropdownMenu:Item>
+                    <twig:ui:DropdownMenu:Item disabled>{{ 'components.dropdown_menu.pause'|trans }}</twig:ui:DropdownMenu:Item>
                 </twig:ui:DropdownMenu:Group>
                 <twig:ui:DropdownMenu:Separator />
-                <twig:ui:DropdownMenu:CheckboxItem checked>{{ 'design_system.components.dropdown_menu.notify'|trans }}</twig:ui:DropdownMenu:CheckboxItem>
+                <twig:ui:DropdownMenu:CheckboxItem checked>{{ 'components.dropdown_menu.notify'|trans }}</twig:ui:DropdownMenu:CheckboxItem>
                 <twig:ui:DropdownMenu:Separator />
                 <twig:ui:DropdownMenu:RadioGroup value="morning">
-                    <twig:ui:DropdownMenu:RadioItem value="morning" checked>{{ 'design_system.components.dropdown_menu.morning'|trans }}</twig:ui:DropdownMenu:RadioItem>
-                    <twig:ui:DropdownMenu:RadioItem value="evening">{{ 'design_system.components.dropdown_menu.evening'|trans }}</twig:ui:DropdownMenu:RadioItem>
+                    <twig:ui:DropdownMenu:RadioItem value="morning" checked>{{ 'components.dropdown_menu.morning'|trans }}</twig:ui:DropdownMenu:RadioItem>
+                    <twig:ui:DropdownMenu:RadioItem value="evening">{{ 'components.dropdown_menu.evening'|trans }}</twig:ui:DropdownMenu:RadioItem>
                 </twig:ui:DropdownMenu:RadioGroup>
                 <twig:ui:DropdownMenu:Separator />
                 <twig:ui:DropdownMenu:Sub>
-                    <twig:ui:DropdownMenu:SubTrigger>{{ 'design_system.components.dropdown_menu.zone'|trans }}</twig:ui:DropdownMenu:SubTrigger>
+                    <twig:ui:DropdownMenu:SubTrigger>{{ 'components.dropdown_menu.zone'|trans }}</twig:ui:DropdownMenu:SubTrigger>
                     <twig:ui:DropdownMenu:SubContent>
-                        <twig:ui:DropdownMenu:Item>{{ 'design_system.components.dropdown_menu.zone_one'|trans }}</twig:ui:DropdownMenu:Item>
-                        <twig:ui:DropdownMenu:Item>{{ 'design_system.components.dropdown_menu.zone_two'|trans }}</twig:ui:DropdownMenu:Item>
+                        <twig:ui:DropdownMenu:Item>{{ 'components.dropdown_menu.zone_one'|trans }}</twig:ui:DropdownMenu:Item>
+                        <twig:ui:DropdownMenu:Item>{{ 'components.dropdown_menu.zone_two'|trans }}</twig:ui:DropdownMenu:Item>
                     </twig:ui:DropdownMenu:SubContent>
                 </twig:ui:DropdownMenu:Sub>
                 <twig:ui:DropdownMenu:Separator />
-                <twig:ui:DropdownMenu:Item variant="destructive">{{ 'design_system.components.dropdown_menu.delete'|trans }}</twig:ui:DropdownMenu:Item>
+                <twig:ui:DropdownMenu:Item variant="destructive">{{ 'components.dropdown_menu.delete'|trans }}</twig:ui:DropdownMenu:Item>
             </twig:ui:DropdownMenu:Content>
         </twig:ui:DropdownMenu>
     </div>
 </div>
 
 <div class="flex flex-col gap-3" data-test="dialog">
-    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.dialog.title'|trans }}</h3>
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.dialog.title'|trans }}</h3>
     <twig:ui:Dialog id="demo-{{ theme }}">
         <twig:ui:Dialog:Trigger>
-            <twig:ui:Button variant="outline" class="self-start" {{ ...dialog_trigger_attrs }}>{{ 'design_system.components.dialog.trigger'|trans }}</twig:ui:Button>
+            <twig:ui:Button variant="outline" class="self-start" {{ ...dialog_trigger_attrs }}>{{ 'components.dialog.trigger'|trans }}</twig:ui:Button>
         </twig:ui:Dialog:Trigger>
         <twig:ui:Dialog:Content>
             <twig:ui:Dialog:Header>
-                <twig:ui:Dialog:Title>{{ 'design_system.components.dialog.heading'|trans }}</twig:ui:Dialog:Title>
-                <twig:ui:Dialog:Description>{{ 'design_system.components.dialog.description'|trans }}</twig:ui:Dialog:Description>
+                <twig:ui:Dialog:Title>{{ 'components.dialog.heading'|trans }}</twig:ui:Dialog:Title>
+                <twig:ui:Dialog:Description>{{ 'components.dialog.description'|trans({minutes: 10}) }}</twig:ui:Dialog:Description>
             </twig:ui:Dialog:Header>
             <twig:ui:Dialog:Footer>
                 <twig:ui:Dialog:Close>
-                    <twig:ui:Button variant="outline" {{ ...dialog_close_attrs }}>{{ 'design_system.components.dialog.cancel'|trans }}</twig:ui:Button>
+                    <twig:ui:Button variant="outline" {{ ...dialog_close_attrs }}>{{ 'components.dialog.cancel'|trans }}</twig:ui:Button>
                 </twig:ui:Dialog:Close>
-                <twig:ui:Button>{{ 'design_system.components.dialog.confirm'|trans }}</twig:ui:Button>
+                <twig:ui:Button>{{ 'components.dialog.confirm'|trans }}</twig:ui:Button>
             </twig:ui:Dialog:Footer>
         </twig:ui:Dialog:Content>
     </twig:ui:Dialog>
 </div>
 
 <div class="flex flex-col gap-3" data-test="sheet">
-    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.sheet.title'|trans }}</h3>
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.sheet.title'|trans }}</h3>
     <twig:ui:Sheet id="demo-{{ theme }}">
         <twig:ui:Sheet:Trigger>
-            <twig:ui:Button variant="outline" class="self-start" {{ ...sheet_trigger_attrs }}>{{ 'design_system.components.sheet.trigger'|trans }}</twig:ui:Button>
+            <twig:ui:Button variant="outline" class="self-start" {{ ...sheet_trigger_attrs }}>{{ 'components.sheet.trigger'|trans }}</twig:ui:Button>
         </twig:ui:Sheet:Trigger>
         <twig:ui:Sheet:Content>
             <twig:ui:Sheet:Header>
-                <twig:ui:Sheet:Title>{{ 'design_system.components.sheet.heading'|trans }}</twig:ui:Sheet:Title>
-                <twig:ui:Sheet:Description>{{ 'design_system.components.sheet.description'|trans }}</twig:ui:Sheet:Description>
+                <twig:ui:Sheet:Title>{{ 'components.sheet.heading'|trans }}</twig:ui:Sheet:Title>
+                <twig:ui:Sheet:Description>{{ 'components.sheet.description'|trans }}</twig:ui:Sheet:Description>
             </twig:ui:Sheet:Header>
             <twig:ui:Sheet:Footer>
                 <twig:ui:Sheet:Close>
-                    <twig:ui:Button variant="outline" {{ ...sheet_close_attrs }}>{{ 'design_system.components.sheet.close'|trans }}</twig:ui:Button>
+                    <twig:ui:Button variant="outline" {{ ...sheet_close_attrs }}>{{ 'components.sheet.close'|trans }}</twig:ui:Button>
                 </twig:ui:Sheet:Close>
             </twig:ui:Sheet:Footer>
         </twig:ui:Sheet:Content>
@@ -195,32 +196,32 @@
 </div>
 
 <div class="flex flex-col gap-3" data-test="toast">
-    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.toast.title'|trans }}</h3>
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.toast.title'|trans }}</h3>
     <twig:ui:Toaster :position="'dark' == theme ? 'bottom-right' : 'bottom-left'">
         <twig:ui:Button
             variant="outline"
             class="self-start"
             data-action="click->toast#add"
             data-toast-type-param="success"
-            data-toast-title-param="{{ 'design_system.components.toast.message'|trans }}"
-            data-toast-description-param="{{ 'design_system.components.toast.description'|trans }}"
-            data-toast-action-label-param="{{ 'design_system.components.toast.action'|trans }}"
-        >{{ 'design_system.components.toast.trigger'|trans }}</twig:ui:Button>
+            data-toast-title-param="{{ 'components.toast.message'|trans }}"
+            data-toast-description-param="{{ 'components.toast.description'|trans }}"
+            data-toast-action-label-param="{{ 'components.toast.action'|trans }}"
+        >{{ 'components.toast.trigger'|trans }}</twig:ui:Button>
     </twig:ui:Toaster>
 </div>
 
 <div class="flex flex-col gap-3" data-test="sidebar">
-    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.sidebar.title'|trans }}</h3>
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.sidebar.title'|trans }}</h3>
     <div class="flex h-96 overflow-hidden rounded-lg border" style="--sidebar-width: 16rem;">
-        <twig:ui:Sidebar collapsible="none" label="{{ 'design_system.components.sidebar.label'|trans({theme: theme}) }}">
+        <twig:ui:Sidebar collapsible="none" label="{{ 'components.sidebar.label'|trans({theme: theme}) }}">
             <twig:ui:Sidebar:Header>
-                <twig:ui:Sidebar:Input type="search" aria-label="{{ 'design_system.components.sidebar.search'|trans }}" placeholder="{{ 'design_system.components.sidebar.search'|trans }}" />
+                <twig:ui:Sidebar:Input type="search" aria-label="{{ 'components.sidebar.search'|trans }}" placeholder="{{ 'components.sidebar.search'|trans }}" />
             </twig:ui:Sidebar:Header>
             <twig:ui:Sidebar:Separator />
             <twig:ui:Sidebar:Content>
                 <twig:ui:Sidebar:Group>
-                    <twig:ui:Sidebar:GroupLabel>{{ 'design_system.components.sidebar.group'|trans }}</twig:ui:Sidebar:GroupLabel>
-                    <twig:ui:Sidebar:GroupAction aria-label="{{ 'design_system.components.sidebar.more'|trans }}">
+                    <twig:ui:Sidebar:GroupLabel>{{ 'components.sidebar.group'|trans }}</twig:ui:Sidebar:GroupLabel>
+                    <twig:ui:Sidebar:GroupAction aria-label="{{ 'components.sidebar.more'|trans }}">
                         <twig:ux:icon name="lucide:ellipsis" aria-hidden="true" />
                     </twig:ui:Sidebar:GroupAction>
                     <twig:ui:Sidebar:GroupContent>
@@ -228,24 +229,24 @@
                             <twig:ui:Sidebar:MenuItem>
                                 <twig:ui:Sidebar:MenuButton as="a" href="#" active>
                                     <twig:ux:icon name="lucide:house" aria-hidden="true" />
-                                    <span>{{ 'design_system.components.sidebar.beds'|trans }}</span>
+                                    <span>{{ 'components.sidebar.beds'|trans }}</span>
                                 </twig:ui:Sidebar:MenuButton>
-                                <twig:ui:Sidebar:MenuBadge>{{ 'design_system.components.sidebar.count'|trans }}</twig:ui:Sidebar:MenuBadge>
+                                <twig:ui:Sidebar:MenuBadge>{{ 'components.sidebar.count'|trans }}</twig:ui:Sidebar:MenuBadge>
                             </twig:ui:Sidebar:MenuItem>
                             <twig:ui:Sidebar:MenuItem>
                                 <twig:ui:Sidebar:MenuButton as="a" href="#">
                                     <twig:ux:icon name="lucide:sprout" aria-hidden="true" />
-                                    <span>{{ 'design_system.components.sidebar.plants'|trans }}</span>
+                                    <span>{{ 'components.sidebar.plants'|trans }}</span>
                                 </twig:ui:Sidebar:MenuButton>
-                                <twig:ui:Sidebar:MenuAction aria-label="{{ 'design_system.components.sidebar.more'|trans }}">
+                                <twig:ui:Sidebar:MenuAction aria-label="{{ 'components.sidebar.more'|trans }}">
                                     <twig:ux:icon name="lucide:ellipsis" aria-hidden="true" />
                                 </twig:ui:Sidebar:MenuAction>
                                 <twig:ui:Sidebar:MenuSub>
                                     <twig:ui:Sidebar:MenuSubItem>
-                                        <twig:ui:Sidebar:MenuSubButton href="#" active>{{ 'design_system.components.sidebar.tomatoes'|trans }}</twig:ui:Sidebar:MenuSubButton>
+                                        <twig:ui:Sidebar:MenuSubButton href="#" active>{{ 'components.sidebar.tomatoes'|trans }}</twig:ui:Sidebar:MenuSubButton>
                                     </twig:ui:Sidebar:MenuSubItem>
                                     <twig:ui:Sidebar:MenuSubItem>
-                                        <twig:ui:Sidebar:MenuSubButton href="#">{{ 'design_system.components.sidebar.basil'|trans }}</twig:ui:Sidebar:MenuSubButton>
+                                        <twig:ui:Sidebar:MenuSubButton href="#">{{ 'components.sidebar.basil'|trans }}</twig:ui:Sidebar:MenuSubButton>
                                     </twig:ui:Sidebar:MenuSubItem>
                                 </twig:ui:Sidebar:MenuSub>
                             </twig:ui:Sidebar:MenuItem>
@@ -261,13 +262,13 @@
                     <twig:ui:Sidebar:MenuItem>
                         <twig:ui:Sidebar:MenuButton>
                             <twig:ux:icon name="lucide:circle-user" aria-hidden="true" />
-                            <span>{{ 'design_system.shell.sample_user'|trans }}</span>
+                            <span>{{ 'shell.sample_user'|trans }}</span>
                         </twig:ui:Sidebar:MenuButton>
                     </twig:ui:Sidebar:MenuItem>
                 </twig:ui:Sidebar:Menu>
             </twig:ui:Sidebar:Footer>
         </twig:ui:Sidebar>
     </div>
-    <p class="text-sm text-muted-foreground">{{ 'design_system.components.sidebar.description'|trans }}</p>
-    <twig:ui:Button as="a" href="{{ path('design_system_shell', {theme: theme}) }}" variant="outline" class="self-start">{{ 'design_system.components.sidebar.link'|trans }}</twig:ui:Button>
+    <p class="text-sm text-muted-foreground">{{ 'components.sidebar.description'|trans }}</p>
+    <twig:ui:Button as="a" href="{{ path('design_system_shell', {theme: theme}) }}" variant="outline" class="self-start">{{ 'components.sidebar.link'|trans }}</twig:ui:Button>
 </div>

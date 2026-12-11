@@ -45,10 +45,10 @@ final readonly class ShellController
         $session = $request->getSession();
         if ($session instanceof FlashBagAwareSessionInterface) {
             $flashes = $session->getFlashBag();
-            $flashes->add('success', new TranslatableMessage('design_system.shell.flash.success'));
-            $flashes->add('info', new TranslatableMessage('design_system.shell.flash.info'));
-            $flashes->add('warning', new TranslatableMessage('design_system.shell.flash.warning'));
-            $flashes->add('error', new TranslatableMessage('design_system.shell.flash.error'));
+            $flashes->add('success', new TranslatableMessage('shell.flash.success', domain: 'design_system'));
+            $flashes->add('info', new TranslatableMessage('shell.flash.info', domain: 'design_system'));
+            $flashes->add('warning', new TranslatableMessage('shell.flash.warning', domain: 'design_system'));
+            $flashes->add('error', new TranslatableMessage('shell.flash.error', domain: 'design_system'));
         }
 
         return new RedirectResponse($this->shell($request), Response::HTTP_SEE_OTHER);
@@ -62,7 +62,7 @@ final readonly class ShellController
         }
 
         return new Response(
-            $this->twig->render('shell/_toast.stream.html.twig', ['type' => 'info', 'message' => new TranslatableMessage('design_system.shell.stream.message')]),
+            $this->twig->render('shell/_toast.stream.html.twig', ['type' => 'info', 'message' => new TranslatableMessage('shell.stream.message', domain: 'design_system')]),
             headers: ['Content-Type' => 'text/vnd.turbo-stream.html'],
         );
     }

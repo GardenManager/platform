@@ -1,7 +1,7 @@
 {%- props
     ## 'success'|'info'|'warning'|'error' The type, which selects the icon and the announcement.
     type,
-    ## TranslatableInterface|string The message, translated here.
+    ## TranslatableInterface The message, translated here.
     message
 -%}
 <twig:ui:Toast :type="type" data-turbo-temporary data-test="toast">

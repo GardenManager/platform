@@ -28,7 +28,7 @@ final readonly class LandingController
     {
         return new Response($this->twig->render('home/landing.html.twig', [
             'name' => $this->identity->me()->name(),
-            'breadcrumbs' => [new Breadcrumb(new TranslatableMessage('home.navigation.landing'))],
+            'breadcrumbs' => [new Breadcrumb(new TranslatableMessage('navigation.landing', domain: 'home'))],
         ]));
     }
 }

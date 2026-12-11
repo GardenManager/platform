@@ -1,0 +1,5 @@
+landing:
+    title: 'Garden Manager'
+    signed_in_as: 'Signed in as {name}'
+navigation:
+    landing: Home

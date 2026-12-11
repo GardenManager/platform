@@ -1,0 +1,115 @@
+components:
+    title: Components
+    intro: 'Every installed component of the design system, in the light and the dark theme.'
+    theme:
+        light: Light
+        dark: Dark
+    variant:
+        default: Default
+        secondary: Secondary
+        destructive: Destructive
+        outline: Outline
+        ghost: Ghost
+        link: Link
+    button:
+        title: Button
+        small: Small
+        medium: Medium
+        large: Large
+        disabled: Disabled
+    badge:
+        title: Badge
+    field:
+        title: 'Input and label'
+        email: Email
+        email_placeholder: name@example.com
+        invalid: Invalid
+        invalid_value: not-an-email
+        disabled: Disabled
+        disabled_placeholder: 'Not editable'
+    card:
+        title: Card
+        heading: 'Raised bed 3'
+        description: 'Tomatoes and basil, watered every morning.'
+        badge: Active
+        content: 'The next watering starts at 06:00.'
+        confirm: Save
+        cancel: Cancel
+    alert:
+        title: Alert
+        default_title: 'Watering scheduled'
+        default_description: 'The irrigation of the raised beds starts tomorrow morning.'
+        destructive_title: 'Valve not responding'
+        destructive_description: 'The valve of zone 2 did not answer the last command.'
+        action: Retry
+    breadcrumb:
+        title: Breadcrumb
+        garden: Garden
+        beds: 'Raised beds'
+        bed: 'Raised bed 3'
+    separator:
+        title: Separator
+        before: Watering
+        after: Planting
+    dropdown_menu:
+        title: 'Dropdown menu'
+        trigger: Actions
+        label: Watering
+        start: 'Start now'
+        start_shortcut: ⌘S
+        pause: Pause
+        notify: 'Notify me'
+        morning: 'In the morning'
+        evening: 'In the evening'
+        zone: 'Water a zone'
+        zone_one: 'Zone 1'
+        zone_two: 'Zone 2'
+        delete: 'Delete schedule'
+    dialog:
+        title: Dialog
+        trigger: 'Open dialog'
+        heading: 'Water zone 2'
+        description: '{minutes, plural, =0 {The valve stays closed.} one {The valve opens for # minute.} other {The valve opens for # minutes.}}'
+        confirm: Start
+        cancel: Cancel
+    sheet:
+        title: Sheet
+        trigger: 'Open sheet'
+        heading: 'Raised bed 3'
+        description: 'Tomatoes and basil, watered every morning.'
+        close: Close
+    toast:
+        title: Toast
+        trigger: 'Show toast'
+        message: 'Watering started'
+        description: 'Zone 2 waters for ten minutes.'
+        action: Undo
+    sidebar:
+        title: Sidebar
+        label: '{theme, select, dark {Sample sidebar, dark} other {Sample sidebar, light}}'
+        search: 'Search the garden'
+        group: Garden
+        more: 'More actions'
+        beds: 'Raised beds'
+        count: '3'
+        plants: Plants
+        tomatoes: Tomatoes
+        basil: Basil
+        description: 'The sidebar, the header with the breadcrumbs and the user menu, and the toasts make up the app shell.'
+        link: 'Open the app shell in this theme'
+shell:
+    title: 'App shell'
+    intro: 'The frame of every page: a sample of the sidebar, the header, the breadcrumbs, the user menu and the toasts.'
+    sample_user: 'Alex Gardener'
+    breadcrumb:
+        components: Components
+        shell: 'App shell'
+    flash:
+        submit: 'Show the flash messages'
+        success: 'Watering schedule saved'
+        info: 'Rain is expected tomorrow'
+        warning: 'Soil moisture sensor 2 is offline'
+        error: 'Valve 3 did not respond'
+    stream:
+        submit: 'Show a toast through a Turbo Stream'
+        message: 'This toast came through a Turbo Stream'

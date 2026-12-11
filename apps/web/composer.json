@@ -52,6 +52,7 @@
         "web-token/jwt-library": "^4.3.1"
     },
     "require-dev": {
+        "nikic/php-parser": "^5.10",
         "phpunit/phpunit": "^13.5",
         "symfony/browser-kit": "^8.2.1",
         "symfony/css-selector": "^8.2.1",

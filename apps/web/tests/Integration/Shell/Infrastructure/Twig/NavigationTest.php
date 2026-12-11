@@ -44,8 +44,8 @@ final class NavigationTest extends WebTestCase
 
     public function testARegisteredEntryAppearsInTheSidebarByItsOrder(): void
     {
-        ExtraNavigation::add(new NavigationEntry(new TranslatableMessage('design_system.components.title'), 'design_system_components', 'lucide:sprout', order: 10));
-        ExtraNavigation::add(new NavigationEntry(new TranslatableMessage('design_system.shell.title'), 'design_system_shell', 'lucide:panel-left', order: -10));
+        ExtraNavigation::add(new NavigationEntry(new TranslatableMessage('components.title', domain: 'design_system'), 'design_system_components', 'lucide:sprout', order: 10));
+        ExtraNavigation::add(new NavigationEntry(new TranslatableMessage('shell.title', domain: 'design_system'), 'design_system_shell', 'lucide:panel-left', order: -10));
 
         $entries = $this->navigation();
 
@@ -59,7 +59,7 @@ final class NavigationTest extends WebTestCase
 
     public function testAnEntryIsActiveOnTheRoutesOfItsPrefixes(): void
     {
-        ExtraNavigation::add(new NavigationEntry(new TranslatableMessage('design_system.components.title'), 'design_system_components', 'lucide:sprout', order: 10, activeRoutePrefixes: ['home_']));
+        ExtraNavigation::add(new NavigationEntry(new TranslatableMessage('components.title', domain: 'design_system'), 'design_system_components', 'lucide:sprout', order: 10, activeRoutePrefixes: ['home_']));
 
         $entries = $this->navigation();
 
@@ -70,7 +70,7 @@ final class NavigationTest extends WebTestCase
 
     public function testAnEntryWithRouteParametersLinksToTheirUrl(): void
     {
-        ExtraNavigation::add(new NavigationEntry(new TranslatableMessage('design_system.components.title'), 'design_system_components', 'lucide:sprout', order: 10, routeParameters: ['view' => 'all']));
+        ExtraNavigation::add(new NavigationEntry(new TranslatableMessage('components.title', domain: 'design_system'), 'design_system_components', 'lucide:sprout', order: 10, routeParameters: ['view' => 'all']));
 
         self::assertSame('/_components?view=all', $this->navigation()->eq(1)->attr('href'));
     }

@@ -1,3 +1,4 @@
+{% trans_default_domain 'shell' for _self %}
 {% extends 'base.html.twig' %}
 
 {#- The frame of every page of the app. A page fills the blocks title and main, optionally tenant_switcher, and may pass
@@ -6,7 +7,7 @@
 {% block body %}
     {%- set shell_main %}{% block main %}{% endblock %}{% endset -%}
     {%- set shell_tenant_switcher %}{% block tenant_switcher %}{% endblock %}{% endset -%}
-    <a href="#main-content" class="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm text-foreground ring-3 ring-ring/50 focus:not-sr-only focus:fixed focus:start-2 focus:top-2" data-test="skip-link">{{ 'shell.skip_link.label'|trans }}</a>
+    <a href="#main-content" class="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm text-foreground ring-3 ring-ring/50 focus:not-sr-only focus:fixed focus:start-2 focus:top-2" data-test="skip-link">{{ 'skip_link.label'|trans }}</a>
     <twig:ui:Sidebar:Provider id="shell" cookieName="gm_sidebar" keyboardShortcut="" :defaultOpen="'collapsed' != app.request.cookies.get('gm_sidebar')">
         <twig:Shell:Sidebar />
         <div class="flex min-w-0 flex-1 flex-col">

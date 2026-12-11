@@ -5,6 +5,7 @@ framework:
     php_errors:
         log: true
     default_locale: en
+    enabled_locales: [en]
     translator:
         default_path: '%kernel.project_dir%/translations'
         fallbacks: [en]
@@ -32,6 +33,8 @@ framework:
 when@test:
     framework:
         test: true
+        translator:
+            logging: true
         cache:
             app: cache.adapter.array
         http_client:

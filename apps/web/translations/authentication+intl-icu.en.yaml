@@ -1,0 +1,4 @@
+login_failed:
+    title: 'Sign-in failed'
+    message: 'The sign-in could not be completed.'
+    retry: 'Sign in again'
