@@ -10,11 +10,19 @@ use GardenManager\Identity\User\Domain\Exception\UserNotFound;
 use GardenManager\Identity\User\Infrastructure\Persistence\DoctrineUserRepository;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(DoctrineUserRepository::class)]
 final class DoctrineUserRepositoryTest extends KernelTestCase
 {
+    private MockClock $clock;
+
+    protected function setUp(): void
+    {
+        $this->clock = new MockClock('2026-12-11 09:00:00+00:00');
+    }
+
     public function testTheFirstProvisioningCreatesTheRecord(): void
     {
         $id = Uuid::v4();
@@ -26,21 +34,29 @@ final class DoctrineUserRepositoryTest extends KernelTestCase
         self::assertTrue($id->equals($user->principalId()));
         self::assertSame('Alice Example', $user->displayName());
         self::assertSame('alice@example.com', $user->email());
-        self::assertEquals($user->createdAt(), $user->updatedAt());
+        self::assertEquals($this->clock->now(), $user->createdAt());
+        self::assertEquals($this->clock->now(), $user->updatedAt());
     }
 
     public function testTheSameProfileWritesNothing(): void
     {
         $id = Uuid::v4();
         $this->repository()->provision($id, 'Alice Example', null);
+        $created = $this->clock->now();
+        $this->clock->sleep(60);
 
         self::assertSame(Provisioning::Unchanged, $this->repository()->provision($id, 'Alice Example', null));
+
+        $this->entityManager()->clear();
+        self::assertEquals($created, $this->repository()->get($id)->updatedAt());
     }
 
     public function testAChangedProfileRefreshesTheRecord(): void
     {
         $id = Uuid::v4();
         $this->repository()->provision($id, 'Alice Example', 'alice@example.com');
+        $created = $this->clock->now();
+        $this->clock->sleep(60);
 
         self::assertSame(Provisioning::Refreshed, $this->repository()->provision($id, 'Alice Renamed', null));
 
@@ -48,7 +64,10 @@ final class DoctrineUserRepositoryTest extends KernelTestCase
         $user = $this->repository()->get($id);
         self::assertSame('Alice Renamed', $user->displayName());
         self::assertNull($user->email());
+        self::assertEquals($created, $user->createdAt());
+        self::assertEquals($this->clock->now(), $user->updatedAt());
     }
+
 
     public function testAPrincipalWithoutARecordIsNotFound(): void
     {
@@ -59,7 +78,7 @@ final class DoctrineUserRepositoryTest extends KernelTestCase
 
     private function repository(): DoctrineUserRepository
     {
-        return new DoctrineUserRepository($this->entityManager());
+        return new DoctrineUserRepository($this->entityManager(), $this->clock);
     }
 
     private function entityManager(): EntityManagerInterface
