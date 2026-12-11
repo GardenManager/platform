@@ -195,9 +195,10 @@ function identity(string $method, string $path, ?string $accessToken = null): ar
 
 
 /**
- * Runs one login from the first request to the landing page, which shows $name, and checks what each step leaves in
- * the browser. $signIn takes the authorization request web redirects to, signs the test user in at the provider and
- * returns the callback to web the provider answers with; the session has to carry UUIDv5 of $subject in CELL_NAMESPACE.
+ * Runs one login from the first request to the landing page, which shows $name inside the app shell, and checks what
+ * each step leaves in the browser. $signIn takes the authorization request web redirects to, signs the test user in at
+ * the provider and returns the callback to web the provider answers with; the session has to carry UUIDv5 of $subject
+ * in CELL_NAMESPACE.
  *
  * @param Closure(string): string $signIn
  */
@@ -228,6 +229,10 @@ function loginToWeb(Redis $valkey, string $authorizationEndpoint, Closure $signI
 
     $landing = $browser->get($app . '/');
     expect($landing['status'] === 200 && str_contains($landing['body'], 'Signed in as ' . htmlspecialchars($name)), sprintf('the landing page answered %d without the name %s', $landing['status'], $name));
+    foreach (['skip-link', 'shell-sidebar', 'navigation', 'shell-header', 'breadcrumbs', 'user-menu', 'shell-main', 'toaster'] as $part) {
+        expect(str_contains($landing['body'], sprintf('data-test="%s"', $part)), sprintf('the landing page has no %s of the app shell', $part));
+    }
+    expect(str_contains($landing['body'], sprintf('data-test="user-name">%s<', htmlspecialchars($name))), sprintf('the user menu of the app shell does not show the name %s', $name));
 
     $cookies = $browser->cookies();
     expect(array_keys($cookies) === [SESSION_COOKIE], sprintf('the browser holds the cookies %s, expected only %s', implode(', ', array_keys($cookies)), SESSION_COOKIE));

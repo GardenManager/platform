@@ -1,0 +1,20 @@
+{%- props
+    ## string The display name of the signed-in user.
+    name
+-%}
+<twig:ui:DropdownMenu id="shell-user" align="end" data-test="user-menu">
+    <twig:ui:DropdownMenu:Trigger>
+        <twig:ui:Button variant="ghost" {{ ...dropdown_menu_trigger_attrs }} data-test="user-menu-trigger">
+            <twig:ux:icon name="lucide:circle-user" aria-hidden="true" />
+            <span class="sr-only max-w-48 truncate sm:not-sr-only" data-test="user-name">{{ name }}</span>
+        </twig:ui:Button>
+    </twig:ui:DropdownMenu:Trigger>
+    <twig:ui:DropdownMenu:Content class="w-56">
+        <twig:ui:DropdownMenu:Label class="truncate">{{ name }}</twig:ui:DropdownMenu:Label>
+        <twig:ui:DropdownMenu:Separator />
+        <twig:ui:DropdownMenu:Item disabled data-test="sign-out">
+            <twig:ux:icon name="lucide:log-out" aria-hidden="true" />
+            {{ 'shell.user_menu.sign_out'|trans }}
+        </twig:ui:DropdownMenu:Item>
+    </twig:ui:DropdownMenu:Content>
+</twig:ui:DropdownMenu>

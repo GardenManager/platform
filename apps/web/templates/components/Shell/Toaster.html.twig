@@ -1,0 +1,11 @@
+{#- The toasts of the shell: the flash messages of the four types, the most severe in front, and every Shell:Toast a
+    Turbo Stream prepends to the viewport, as shell/_toast.stream.html.twig does. -#}
+<twig:ui:Toaster id="shell-toaster" position="bottom-right" data-test="toaster">
+    <twig:block name="toasts">
+        {%- for type, messages in app.flashes(['error', 'warning', 'info', 'success']) %}
+            {%- for message in messages %}
+                <twig:Shell:Toast :type="type" :message="message" />
+            {%- endfor %}
+        {%- endfor %}
+    </twig:block>
+</twig:ui:Toaster>

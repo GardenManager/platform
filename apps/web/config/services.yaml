@@ -15,6 +15,7 @@ services:
             - '../src/Authentication/Infrastructure/Security/WebUser.php'
             - '../src/Authentication/Infrastructure/TokenStore/OidcTokens.php'
             - '../src/Identity/Application/View/'
+            - '../src/Shell/Application/View/'
 
     Redis:
         class: Redis
@@ -59,3 +60,5 @@ when@test:
     services:
         GardenManager\Web\Tests\Fixture\StubOidcProvider: ~
         GardenManager\Web\Tests\Fixture\StubIdentityApi: ~
+        GardenManager\Web\Tests\Fixture\ExtraNavigation:
+            autoconfigure: true

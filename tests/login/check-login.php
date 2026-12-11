@@ -3,11 +3,11 @@
 declare(strict_types=1);
 
 // Signs in to web as alice through Traefik and authentik and checks the session and the token store in Valkey, the
-// login hook that web calls and the name of identity on the landing page, also after renaming her at authentik, the
-// endpoints of identity with her access token, and a new login once identity refuses the token of a session, from a
-// container of the dev base image: php check-login.php, with AUTHENTIK_URL, AUTHENTIK_TOKEN, APP_URL, API_URL,
-// DEV_USER_PASSWORD, CELL_NAMESPACE, WEB_TOKEN_KEY and VALKEY_HOST set. `make test-login` runs it against the running
-// stack.
+// app shell of the landing page, the login hook that web calls and the name of identity on the landing page, also
+// after renaming her at authentik, the endpoints of identity with her access token, and a new login once identity
+// refuses the token of a session, from a container of the dev base image: php check-login.php, with AUTHENTIK_URL,
+// AUTHENTIK_TOKEN, APP_URL, API_URL, DEV_USER_PASSWORD, CELL_NAMESPACE, WEB_TOKEN_KEY and VALKEY_HOST set.
+// `make test-login` runs it against the running stack.
 
 require '/docker/authentik/api.php';
 require '/tests/login/web.php';
@@ -68,7 +68,7 @@ $checks = [
     'login' => static function () use ($valkey, &$logins): string {
         $logins[] = login($valkey);
 
-        return sprintf('%s goes from the landing page to authentik with an S256 code challenge and back to the landing page with the name; the browser holds only %s (Secure, HttpOnly, SameSite=Lax); no token is in a cookie, in the HTML or in the session payload, all are encrypted under %s<session id>', USER, SESSION_COOKIE, TOKEN_PREFIX);
+        return sprintf('%s goes from the landing page to authentik with an S256 code challenge and back to the landing page, inside the app shell with the name in its user menu; the browser holds only %s (Secure, HttpOnly, SameSite=Lax); no token is in a cookie, in the HTML or in the session payload, all are encrypted under %s<session id>', USER, SESSION_COOKIE, TOKEN_PREFIX);
     },
     'lifetime' => static function () use ($valkey, &$logins): string {
         $login = $logins[0] ?? null;

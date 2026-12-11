@@ -10,6 +10,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Finder\Finder;
 use Symfony\Component\Routing\RouterInterface;
 
 #[CoversClass(ComponentsController::class)]
@@ -44,6 +46,13 @@ final class ComponentsControllerTest extends WebTestCase
         yield 'input' => ['field', 'input[data-slot="input"]', 3];
         yield 'card' => ['card', 'div[data-slot="card"] div[data-slot="card-header"] div[data-slot="card-title"]', 1];
         yield 'alert' => ['alert', 'div[data-slot="alert"][role="alert"] div[data-slot="alert-title"]', 2];
+        yield 'breadcrumb' => ['breadcrumb', 'nav[data-slot="breadcrumb"] [data-slot="breadcrumb-item"]', 4];
+        yield 'separator' => ['separator', '[data-slot="separator"]', 2];
+        yield 'dropdown menu' => ['dropdown-menu', '[data-slot="dropdown-menu"] [role="menu"] [data-slot="dropdown-menu-radio-group"] [role="menuitemradio"]', 2];
+        yield 'dialog' => ['dialog', '[data-slot="dialog"] dialog[data-slot="dialog-content"] [data-slot="dialog-title"]', 1];
+        yield 'sheet' => ['sheet', '[data-slot="sheet"] dialog[data-slot="sheet-content"] [data-slot="sheet-title"]', 1];
+        yield 'toast' => ['toast', '[data-slot="toaster"] button[data-action="click->toast#add"]', 1];
+        yield 'sidebar' => ['sidebar', 'aside[data-slot="sidebar"] [data-slot="sidebar-menu-sub"] a[data-slot="sidebar-menu-sub-button"]', 2];
     }
 
     #[DataProvider('components')]
@@ -56,6 +65,52 @@ final class ComponentsControllerTest extends WebTestCase
         }
         self::assertCount(1, $page->filter('section.dark[data-test="theme-dark"]'));
         self::assertCount(0, $page->filter('[data-test="theme-light"].dark, [data-test="theme-light"] .dark'));
+    }
+
+    private const string TEMPLATES = __DIR__ . '/../../../../../templates';
+
+    /**
+     * @return iterable<string, array{string, list<string>}> the tag and the data slots of each installed kit component
+     */
+    public static function installedComponents(): iterable
+    {
+        $templates = new Finder()->files()->in(self::TEMPLATES . '/components/ui')->name('*.html.twig')->sortByName();
+        foreach ($templates as $template) {
+            preg_match_all(
+                '/data-slot="([a-z-]+)"|\'data-slot\':\s*\'([a-z-]+)\'|render\(\'data-slot\'\)\|default\(\'([a-z-]+)\'\)/',
+                new Filesystem()->readFile($template->getPathname()),
+                $matches,
+            );
+            yield $template->getRelativePathname() => [
+                'ui:' . str_replace('/', ':', substr($template->getRelativePathname(), 0, -strlen('.html.twig'))),
+                array_values(array_unique(array_filter([...$matches[1], ...$matches[2], ...$matches[3]], static fn(string $slot): bool => '' !== $slot))),
+            ];
+        }
+    }
+
+    /**
+     * A component is used by the templates of the demo, the shell or another kit component, and what it renders shows
+     * in both themes. Its slots alone do not tell it apart: Sheet:Content renders the slot of Sheet:Close too.
+     *
+     * @param list<string> $slots
+     */
+    #[DataProvider('installedComponents')]
+    public function testEveryInstalledComponentIsRenderedInTheLightAndTheDarkTheme(string $tag, array $slots): void
+    {
+        $users = new Finder()->files()->in([self::TEMPLATES . '/design_system', self::TEMPLATES . '/shell', self::TEMPLATES . '/components'])->name('*.html.twig')
+            ->filter(static fn(\SplFileInfo $file): bool => 1 === preg_match(sprintf('/<twig:%s[\s\/>]/', preg_quote($tag, '/')), new Filesystem()->readFile($file->getPathname())));
+        self::assertTrue($users->hasResults(), sprintf('no template uses <twig:%s>', $tag));
+
+        self::assertNotSame([], $slots);
+        $components = $this->browser->request('GET', self::PAGE);
+        $lightShell = $this->browser->request('GET', self::PAGE . '/shell');
+        $darkShell = $this->browser->request('GET', self::PAGE . '/shell?theme=dark');
+        self::assertCount(1, $darkShell->filter('html.dark'));
+        self::assertCount(0, $lightShell->filter('.dark'));
+
+        $selector = implode(', ', array_map(static fn(string $slot): string => sprintf('[data-slot="%s"]', $slot), $slots));
+        self::assertGreaterThan(0, $components->filter('[data-test="theme-light"]')->filter($selector)->count() + $lightShell->filter($selector)->count(), 'light');
+        self::assertGreaterThan(0, $components->filter('[data-test="theme-dark"]')->filter($selector)->count() + $darkShell->filter($selector)->count(), 'dark');
     }
 
     public function testTheVariantsOfTheKitRenderTheirOwnClasses(): void

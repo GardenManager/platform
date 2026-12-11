@@ -2,6 +2,9 @@ framework:
     asset_mapper:
         paths:
             - assets/
+        # UX Icons renders the icons inline; they are no assets.
+        excluded_patterns:
+            - '*/assets/icons/*'
         missing_import_mode: strict
 
 when@prod:

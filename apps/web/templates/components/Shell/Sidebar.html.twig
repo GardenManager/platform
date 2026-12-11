@@ -1,0 +1,28 @@
+{#- The sidebar of the shell: the name of the app and the entries of every NavigationContributor. -#}
+<twig:ui:Sidebar collapsible="icon" data-test="shell-sidebar">
+    <twig:ui:Sidebar:Header>
+        <div class="flex h-12 items-center gap-2 overflow-hidden p-2 group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:p-0">
+            <span class="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+                <twig:ux:icon name="lucide:sprout" class="size-4" aria-hidden="true" />
+            </span>
+            <span class="truncate font-semibold group-data-[collapsible=icon]:hidden">{{ 'shell.app.name'|trans }}</span>
+        </div>
+    </twig:ui:Sidebar:Header>
+    <twig:ui:Sidebar:Content>
+        <nav aria-label="{{ 'shell.navigation.label'|trans }}">
+            <twig:ui:Sidebar:Group>
+                <twig:ui:Sidebar:Menu data-test="navigation">
+                    {%- for entry in shell_navigation() %}
+                        <twig:ui:Sidebar:MenuItem>
+                            <twig:ui:Sidebar:MenuButton as="a" href="{{ path(entry.route, entry.routeParameters) }}" :active="entry.isActiveFor(app.current_route)" aria-current="{{ entry.route == app.current_route ? 'page' : 'true' }}" tooltip="{{ entry.label|trans }}">
+                                <twig:ux:icon name="{{ entry.icon }}" aria-hidden="true" />
+                                <span>{{ entry.label|trans }}</span>
+                            </twig:ui:Sidebar:MenuButton>
+                        </twig:ui:Sidebar:MenuItem>
+                    {%- endfor %}
+                </twig:ui:Sidebar:Menu>
+            </twig:ui:Sidebar:Group>
+        </nav>
+    </twig:ui:Sidebar:Content>
+    <twig:ui:Sidebar:Rail />
+</twig:ui:Sidebar>
