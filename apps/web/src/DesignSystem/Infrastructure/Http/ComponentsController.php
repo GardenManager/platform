@@ -11,7 +11,9 @@ use Symfony\Component\Routing\Attribute\Route;
 use Twig\Environment;
 
 /**
- * Renders every installed kit component in the light and the dark theme. Development and tests only, without login.
+ * Renders every installed kit component in the light and the dark theme, together with the app shell of
+ * ShellController, which shows the provider, the trigger and the inset of the sidebar. Development and tests only,
+ * without login.
  */
 #[AsController]
 #[When(env: 'dev')]

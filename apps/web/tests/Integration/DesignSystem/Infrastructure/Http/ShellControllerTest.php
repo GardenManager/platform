@@ -44,6 +44,19 @@ final class ShellControllerTest extends WebTestCase
         self::assertStringNotContainsString('design_system.', (string) $this->browser->getResponse()->getContent());
     }
 
+    public function testTheShellIsShownInTheDarkThemeOnRequest(): void
+    {
+        $light = $this->browser->request('GET', self::APP . '/_components/shell');
+        self::assertNull($light->filter('html')->attr('class'));
+
+        $dark = $this->browser->request('GET', self::APP . '/_components/shell?theme=dark');
+        self::assertResponseIsSuccessful();
+        self::assertSame('dark', $dark->filter('html')->attr('class'));
+        self::assertCount(1, $dark->filter('html.dark aside[data-test="shell-sidebar"]'));
+        self::assertCount(1, $dark->filter('html.dark #shell-toaster'));
+        self::assertSame('Toggle sidebar', $dark->filter('aside[data-test="shell-sidebar"] button[data-slot="sidebar-rail"]')->attr('aria-label'));
+    }
+
     public function testAFlashMessageSetBeforeARedirectIsAToastOfItsType(): void
     {
         $this->browser->request('POST', self::APP . '/_components/shell/flash');

@@ -30,10 +30,13 @@ final readonly class ShellController
         private UrlGeneratorInterface $urls,
     ) {}
 
+    /**
+     * The shell in the light theme, or in the dark one with ?theme=dark.
+     */
     #[Route('/_components/shell', name: 'design_system_shell', methods: ['GET'], env: ['dev', 'test'])]
-    public function show(): Response
+    public function show(Request $request): Response
     {
-        return new Response($this->twig->render('design_system/shell.html.twig'));
+        return new Response($this->twig->render('design_system/shell.html.twig', ['dark' => 'dark' === $request->query->get('theme')]));
     }
 
     #[Route('/_components/shell/flash', name: 'design_system_shell_flash', methods: ['POST'], env: ['dev', 'test'])]

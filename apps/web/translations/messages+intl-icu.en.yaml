@@ -62,7 +62,14 @@ design_system:
             trigger: Actions
             label: Watering
             start: 'Start now'
+            start_shortcut: '⌘S'
             pause: Pause
+            notify: 'Notify me'
+            morning: 'In the morning'
+            evening: 'In the evening'
+            zone: 'Water a zone'
+            zone_one: 'Zone 1'
+            zone_two: 'Zone 2'
             delete: 'Delete schedule'
         dialog:
             title: Dialog
@@ -76,14 +83,24 @@ design_system:
             trigger: 'Open sheet'
             heading: 'Raised bed 3'
             description: 'Tomatoes and basil, watered every morning.'
+            close: Close
         toast:
             title: Toast
             trigger: 'Show toast'
             message: 'Watering started'
         sidebar:
             title: Sidebar
+            label: '{theme, select, dark {Sample sidebar, dark} other {Sample sidebar, light}}'
+            search: 'Search the garden'
+            group: Garden
+            more: 'More actions'
+            beds: 'Raised beds'
+            count: '3'
+            plants: Plants
+            tomatoes: Tomatoes
+            basil: Basil
             description: 'The sidebar, the header with the breadcrumbs and the user menu, and the toasts make up the app shell.'
-            link: 'Open the app shell'
+            link: 'Open the app shell in this theme'
     shell:
         title: 'App shell'
         intro: 'The frame of every page: a sample of the sidebar, the header, the breadcrumbs, the user menu and the toasts.'

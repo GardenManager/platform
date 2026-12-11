@@ -1,5 +1,6 @@
 {% extends 'shell/layout.html.twig' %}
 
+{% set html_class = dark ? 'dark' : null %}
 {% set shell_user_name = 'design_system.shell.sample_user'|trans %}
 {% set breadcrumbs = [
     {label: t('design_system.shell.breadcrumb.components'), url: path('design_system_components')},
