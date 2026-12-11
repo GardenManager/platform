@@ -1,0 +1,126 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Platform\Observability\OpenTelemetry;
+
+use Http\Client\Curl\Client;
+use Nyholm\Psr7\Factory\Psr17Factory;
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ContextStorageScopeInterface;
+use OpenTelemetry\Contrib\Otlp\SpanExporterFactory;
+use OpenTelemetry\SDK\Common\Configuration\Configuration;
+use OpenTelemetry\SDK\Common\Configuration\Variables;
+use OpenTelemetry\SDK\Common\Export\Http\PsrTransportFactory;
+use OpenTelemetry\SDK\Propagation\PropagatorFactory;
+use OpenTelemetry\SDK\Resource\ResourceInfoFactory;
+use OpenTelemetry\SDK\Sdk;
+use OpenTelemetry\SDK\Trace\SamplerFactory;
+use OpenTelemetry\SDK\Trace\SpanExporterInterface;
+use OpenTelemetry\SDK\Trace\SpanProcessorFactory;
+use OpenTelemetry\SDK\Trace\TracerProviderBuilder;
+use OpenTelemetry\SDK\Trace\TracerProviderInterface;
+use Symfony\Component\HttpKernel\Kernel;
+
+use function OpenTelemetry\Instrumentation\hook;
+
+/**
+ * Sets up tracing from the OTEL_* environment when the package is autoloaded, before the first request, unless
+ * OTEL_SDK_DISABLED is set: the instrumentation of opentelemetry-auto-symfony then records each request and the HTTP
+ * calls it makes. When the kernel has terminated a request, which in FrankenPHP worker mode is after the response was
+ * sent, the scopes the request left attached are detached and its spans are exported over OTLP, so that nothing
+ * reaches the next request of the worker.
+ */
+final class Telemetry
+{
+    private static bool $registered = false;
+    private static bool $inRequest = false;
+    private static ?ContextStorageScopeInterface $outerScope = null;
+
+    public static function register(): void
+    {
+        if (self::$registered) {
+            return;
+        }
+        self::$registered = true;
+        if (!Sdk::isDisabled()) {
+            Sdk::builder()
+                ->setTracerProvider(self::tracerProvider(self::exporter()))
+                ->setPropagator(new PropagatorFactory()->create())
+                ->setAutoShutdown(true)
+                ->buildAndRegisterGlobal();
+        }
+        if (!extension_loaded('opentelemetry')) {
+            return;
+        }
+        hook(Kernel::class, 'handle', pre: static function (): void {
+            self::startRequest();
+        });
+        hook(Kernel::class, 'terminate', post: static function (): void {
+            self::endRequest();
+        });
+    }
+
+    /**
+     * The tracer provider of the environment: it records no request to a health endpoint, leaves the query out of
+     * URLs and passes the spans to the exporter in batches.
+     */
+    public static function tracerProvider(SpanExporterInterface $exporter): TracerProviderInterface
+    {
+        return new TracerProviderBuilder()
+            ->addSpanProcessor(new DropUrlQuery())
+            ->addSpanProcessor(new SpanProcessorFactory()->create($exporter))
+            ->setResource(ResourceInfoFactory::defaultResource())
+            ->setSampler(new SkipHealthChecks(new SamplerFactory()->create()))
+            ->build();
+    }
+
+    /**
+     * Marks the start of a request: the scope attached at this point, such as the one of the SDK, belongs to the
+     * caller and outlives the request.
+     */
+    public static function startRequest(): void
+    {
+        if (self::$inRequest) {
+            return;
+        }
+        self::$inRequest = true;
+        self::$outerScope = Context::storage()->scope();
+    }
+
+    /**
+     * Detaches the scopes the request left attached and exports its spans.
+     */
+    public static function endRequest(): void
+    {
+        if (self::$inRequest) {
+            $storage = Context::storage();
+            while (null !== ($scope = $storage->scope()) && $scope !== self::$outerScope) {
+                $scope->detach();
+            }
+            self::$inRequest = false;
+            self::$outerScope = null;
+        }
+
+        $tracerProvider = Globals::tracerProvider();
+        if ($tracerProvider instanceof TracerProviderInterface) {
+            $tracerProvider->forceFlush();
+        }
+    }
+
+    /**
+     * OTLP to the endpoint of the environment, through a cURL client that no instrumentation records.
+     */
+    private static function exporter(): SpanExporterInterface
+    {
+        $timeout = Configuration::getInt(Variables::OTEL_EXPORTER_OTLP_TIMEOUT);
+        $factory = new Psr17Factory();
+        $client = new Client($factory, $factory, [
+            \CURLOPT_CONNECTTIMEOUT_MS => $timeout,
+            \CURLOPT_TIMEOUT_MS => $timeout,
+        ]);
+
+        return new SpanExporterFactory(new PsrTransportFactory($client, $factory, $factory))->create();
+    }
+}

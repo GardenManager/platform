@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Observability\Tests\Unit;
 
 use GardenManager\Platform\Observability\PlatformObservabilityBundle;
-use GardenManager\Platform\Observability\Trace\RequestTraceContext;
+use GardenManager\Platform\Observability\Trace\CurrentSpanTraceContext;
 use GardenManager\Platform\Observability\Trace\TraceContext;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -14,7 +14,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 #[CoversClass(PlatformObservabilityBundle::class)]
 final class PlatformObservabilityBundleTest extends TestCase
 {
-    public function testTheTraceContextListensToEveryRequestAndIsResetAfterIt(): void
+    public function testTheTraceContextIsThatOfTheCurrentSpan(): void
     {
         $container = new ContainerBuilder();
         $container->setParameter('kernel.environment', 'test');
@@ -24,9 +24,7 @@ final class PlatformObservabilityBundleTest extends TestCase
 
         $extension->load([], $container);
 
-        $definition = $container->getDefinition(RequestTraceContext::class);
-        self::assertSame([['event' => 'kernel.request', 'method' => 'onKernelRequest', 'priority' => RequestTraceContext::PRIORITY]], $definition->getTag('kernel.event_listener'));
-        self::assertSame([['method' => 'reset']], $definition->getTag('kernel.reset'));
-        self::assertSame(RequestTraceContext::class, (string) $container->getAlias(TraceContext::class));
+        self::assertTrue($container->hasDefinition(CurrentSpanTraceContext::class));
+        self::assertSame(CurrentSpanTraceContext::class, (string) $container->getAlias(TraceContext::class));
     }
 }

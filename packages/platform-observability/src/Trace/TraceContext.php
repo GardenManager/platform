@@ -5,16 +5,20 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Observability\Trace;
 
 /**
- * The W3C trace context of the work in progress, such as the current request: the calls it makes are its children.
+ * The W3C trace context of the work in progress, such as the current request: what a log line or an error page names
+ * as its trace.
  */
 interface TraceContext
 {
     public const string STATE_HEADER = 'tracestate';
 
-    public function traceParent(): TraceParent;
+    /**
+     * The trace and the id of the current span, or null when nothing is traced.
+     */
+    public function traceParent(): ?TraceParent;
 
     /**
-     * The tracestate header to pass on unchanged, or null when there is none.
+     * The tracestate of the current span, or null when there is none.
      */
     public function traceState(): ?string;
 }
