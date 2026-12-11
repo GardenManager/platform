@@ -279,7 +279,7 @@ Decided by the owner on 2026-12-11: VictoriaTraces stays (ADR-009), read in Graf
 - Flushing one request's spans with a batch processor (CLI, local Collector, 205 requests): 0.8 ms median and 1.3 ms p95 for 5 spans, 1.1 ms and 1.6 ms for 25. A simple processor costs 0.75 ms per span inside the request instead: 3.8 ms for 5 spans, 19 ms for 25.
 - In FrankenPHP worker mode with one worker thread, 200 sequential requests to `/login/failed` took 0.94 to 1.64 ms at the median without the SDK (`OTEL_SDK_DISABLED`, the instrumentation's hooks still run) and 2.00 to 2.04 ms with it, flush included, in three runs: recording and exporting the spans cost 0.4 to 1.1 ms of the worker's time per request. The flush runs after the response was sent, so the browser does not wait for it.
 - Without a Collector a flush took about 0.5 s per request (three retries), hence the Collector in `core`.
-- A span can be searched in VictoriaTraces about 1.3 s after its export and found by its trace id after about 3.6 s, with `-search.latencyOffset=1s` and `-insert.indexFlushInterval=1s`; with the defaults it takes 50 s and 14 s.
+- A span can be searched in VictoriaTraces about 1.3 s after its export and found by its trace id after about 3.6 s, with `-search.latencyOffset=1s` and `-insert.indexFlushInterval=1s`; with the defaults it takes 50 s and 14 s. A search can return a trace before all of its spans arrived, even with part of the export of one service: on a runner it found 9 of the 14 spans of a landing page. `make test-obs` reads each trace it checks again by its id until it gains no span for 2 s.
 
 ### Surprises
 
