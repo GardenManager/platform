@@ -69,6 +69,18 @@ final class MonologWiringTest extends TestCase
         }
     }
 
+    public function testAPlaceholderTakesTheRedactedValueOfItsKey(): void
+    {
+        $logger = $this->container()->get('test.logger');
+        self::assertInstanceOf(LoggerInterface::class, $logger);
+
+        $logger->info('Signed in with {password} and {client_secret}.', ['password' => 'hunter2', 'client_secret' => 'web-secret']);
+
+        self::assertSame(['Signed in with [redacted] and [redacted].'], CapturedLog::messages());
+        self::assertStringNotContainsString('hunter2', CapturedLog::output());
+        self::assertStringNotContainsString('web-secret', CapturedLog::output());
+    }
+
     public function testLogLevelSetsTheLowestLevelWritten(): void
     {
         $_SERVER['LOG_LEVEL'] = 'warning';
