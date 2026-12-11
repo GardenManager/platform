@@ -8,11 +8,15 @@ use DateTimeImmutable;
 use GardenManager\Platform\Observability\Log\RedactingProcessor;
 use GardenManager\Platform\Observability\Log\Redaction;
 use GardenManager\Platform\Observability\Tests\Fixture\Log\LoginResult;
+use GardenManager\Platform\Observability\Tests\Fixture\Log\SerializedGrant;
 use Monolog\Level;
 use Monolog\LogRecord;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\Cookie;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\User\InMemoryUser;
 
@@ -45,6 +49,35 @@ final class RedactingProcessorTest extends TestCase
         self::assertStringNotContainsString(self::JWT, $encoded);
         self::assertStringNotContainsString('opaque-refresh-token', $encoded);
         self::assertSame(['stored' => [LoginResult::class => ['accessToken' => Redaction::REDACTED, 'refreshToken' => Redaction::REDACTED, 'expiresIn' => 300]]], $record->context);
+    }
+
+    public function testAnObjectInTheJsonFormOfAnotherIsNormalizedAndRedactedToo(): void
+    {
+        $record = $this->process('stored', ['session' => new SerializedGrant(self::JWT)]);
+
+        $encoded = (string) json_encode($record->context);
+        self::assertStringNotContainsString(self::JWT, $encoded);
+        $session = $record->context['session'] ?? null;
+        self::assertIsArray($session);
+        $form = $session[SerializedGrant::class] ?? null;
+        self::assertIsArray($form);
+        self::assertSame(['stdClass' => ['access_token' => Redaction::REDACTED, 'raw' => Redaction::REDACTED]], $form['grant'] ?? null);
+        self::assertStringContainsString('levels deep', $encoded, 'an object that holds itself ends in a marker');
+    }
+
+    public function testTheCookiesAndTheAuthorizationOfARequestAndAResponseAreRedacted(): void
+    {
+        $request = Request::create('https://app.gm.localtest.me/', cookies: ['__Host-gm_session' => 'the-session-id-123'], server: ['HTTP_AUTHORIZATION' => 'Bearer ' . self::JWT, 'HTTP_COOKIE' => '__Host-gm_session=the-session-id-123']);
+        $response = new Response();
+        $response->headers->setCookie(Cookie::create('__Host-gm_session', 'the-session-id-123'));
+
+        $record = $this->process('Unexpected request.', ['request' => $request, 'headers' => (string) $request->headers, 'response' => $response]);
+
+        $encoded = (string) json_encode($record->context);
+        self::assertStringNotContainsString('the-session-id-123', $encoded);
+        self::assertStringNotContainsString(self::JWT, $encoded);
+        self::assertMatchesRegularExpression('/[^-]Cookie:\s+\[redacted\]/', $encoded);
+        self::assertMatchesRegularExpression('/Set-Cookie:\s+\[redacted\]/', $encoded);
     }
 
     public function testTheMessageOfAnExceptionAndOfItsPreviousOneIsRedacted(): void

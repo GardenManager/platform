@@ -68,9 +68,13 @@ final class RedactionTest extends TestCase
     {
         yield 'a JWT' => ['the token ' . self::JWT . ' expired', 'the token [redacted] expired'];
         yield 'a JWT without a signature' => ['eyJhbGciOiJub25lIn0.eyJzdWIiOiJhbGljZSJ9.', '[redacted]'];
-        yield 'a bearer credential' => ['Authorization: Bearer abc.DEF-ghi_jkl~mno+pq/rs==', 'Authorization: Bearer [redacted]'];
+        yield 'an authorization header' => ['Authorization: Bearer abc.DEF-ghi_jkl~mno+pq/rs==', 'Authorization: [redacted]'];
+        yield 'header lines' => ["GET / HTTP/1.1\r\nAccept:          text/html\r\nCookie:          __Host-gm_session=abc123; other=1\r\nProxy-Authorization: Basic YWxpY2U6c2VjcmV0\r\nX-Api-Key: k3y\r\n", "GET / HTTP/1.1\r\nAccept:          text/html\r\nCookie:          [redacted]\r\nProxy-Authorization: [redacted]\r\nX-Api-Key: [redacted]\r\n"];
+        yield 'a set-cookie header' => ['set-cookie: __Host-gm_session=abc123; path=/; secure; httponly', 'set-cookie: [redacted]'];
+        yield 'a bearer credential in a sentence' => ['refused Bearer abc.DEF-ghi_jkl~mno+pq/rs4==', 'refused Bearer [redacted]'];
         yield 'a basic credential' => ['basic YWxpY2U6c2VjcmV0', 'basic [redacted]'];
         yield 'a short word after bearer' => ['Bearer error="invalid_token"', 'Bearer error="invalid_token"'];
+        yield 'words after basic and bearer' => ['Basic authentication is required, Bearer authentication failed', 'Basic authentication is required, Bearer authentication failed'];
         yield 'the code and state of a callback' => ['https://app.gm.localtest.me/oidc/callback?code=abc123&state=xyz&iss=https%3A%2F%2Fauth', 'https://app.gm.localtest.me/oidc/callback?code=[redacted]&state=[redacted]&iss=https%3A%2F%2Fauth'];
         yield 'a token parameter in a fragment' => ['https://app/#access_token=abc&token_type=Bearer', 'https://app/#access_token=[redacted]&token_type=Bearer'];
         yield 'a secret parameter' => ['/token?client_secret=s3cr3t&grant_type=x', '/token?client_secret=[redacted]&grant_type=x'];
