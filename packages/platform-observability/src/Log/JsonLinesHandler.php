@@ -22,12 +22,14 @@ final class JsonLinesHandler extends StreamHandler
     private $lock;
 
     /**
-     * @param resource|string|null $stream null for the standard output of the server
+     * @param resource|string|null $stream   null for the standard output of the server
+     * @param string|null          $lockFile null for a file in the temporary directory
      */
     public function __construct(
         int|string|Level $level,
         private readonly HealthCheckRequests $healthChecks = new HealthCheckRequests(),
         mixed $stream = null,
+        private readonly ?string $lockFile = null,
     ) {
         parent::__construct($stream ?? ('cli' === \PHP_SAPI ? 'php://stderr' : 'php://stdout'), $level);
         $this->setFormatter(new JsonLineFormatter());
@@ -75,13 +77,16 @@ final class JsonLinesHandler extends StreamHandler
     private function lock()
     {
         if (null === $this->lock) {
-            $path = sys_get_temp_dir() . '/' . self::LOCK_FILE;
+            $path = $this->lockFile ?? sys_get_temp_dir() . '/' . self::LOCK_FILE;
             set_error_handler(static fn(): bool => true);
             try {
                 $lock = fopen($path, 'c');
                 $this->lock = false === $lock ? fopen($path, 'r') : $lock;
             } finally {
                 restore_error_handler();
+            }
+            if (false === $this->lock) {
+                error_log(sprintf('The JSON lines are written without a lock: %s cannot be opened, so lines longer than 4 KiB of concurrent worker threads may interleave.', $path));
             }
         }
 

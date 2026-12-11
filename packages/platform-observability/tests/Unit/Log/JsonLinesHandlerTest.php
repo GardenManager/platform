@@ -61,6 +61,26 @@ final class JsonLinesHandlerTest extends TestCase
         self::assertSame(1, substr_count((string) stream_get_contents($stream, -1, 0), "\n"));
     }
 
+    public function testWithoutItsLockFileItWritesUnlockedAndSaysSoOnce(): void
+    {
+        $errors = (string) tempnam(sys_get_temp_dir(), 'errors');
+        $previous = ini_set('error_log', $errors);
+        $stream = $this->stream();
+        $handler = new JsonLinesHandler('info', stream: $stream, lockFile: '/nonexistent/directory/json-lines.lock');
+
+        try {
+            $handler->handle($this->record(Level::Info));
+            $handler->handle($this->record(Level::Info));
+        } finally {
+            ini_set('error_log', false === $previous ? '' : $previous);
+        }
+
+        self::assertSame(2, substr_count((string) stream_get_contents($stream, -1, 0), "\n"));
+        $logged = (string) file_get_contents($errors);
+        unlink($errors);
+        self::assertSame(1, substr_count($logged, 'The JSON lines are written without a lock: /nonexistent/directory/json-lines.lock cannot be opened'));
+    }
+
     public function testWithoutAStreamItWritesToTheStandardErrorOfTheConsole(): void
     {
         self::assertSame('php://stderr', new JsonLinesHandler('info')->getUrl());
