@@ -10,8 +10,6 @@ namespace GardenManager\Platform\Observability\Trace;
  */
 interface TraceContext
 {
-    public const string STATE_HEADER = 'tracestate';
-
     /**
      * The trace and the id of the current span, or null when nothing is traced.
      */

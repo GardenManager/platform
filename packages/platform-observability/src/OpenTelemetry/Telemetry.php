@@ -22,6 +22,7 @@ use OpenTelemetry\SDK\Trace\SpanProcessorFactory;
 use OpenTelemetry\SDK\Trace\TracerProviderBuilder;
 use OpenTelemetry\SDK\Trace\TracerProviderInterface;
 use Symfony\Component\HttpKernel\Kernel;
+use Throwable;
 
 use function OpenTelemetry\Instrumentation\hook;
 
@@ -29,8 +30,8 @@ use function OpenTelemetry\Instrumentation\hook;
  * Sets up tracing from the OTEL_* environment when the package is autoloaded, before the first request, unless
  * OTEL_SDK_DISABLED is set: the instrumentation of opentelemetry-auto-symfony then records each request and the HTTP
  * calls it makes. When the kernel has terminated a request, which in FrankenPHP worker mode is after the response was
- * sent, the scopes the request left attached are detached and its spans are exported over OTLP, so that nothing
- * reaches the next request of the worker.
+ * sent, or when handling it threw, the scopes the request left attached are detached and its spans are exported over
+ * OTLP, so that nothing reaches the next request of the worker.
  */
 final class Telemetry
 {
@@ -54,9 +55,20 @@ final class Telemetry
         if (!extension_loaded('opentelemetry')) {
             return;
         }
-        hook(Kernel::class, 'handle', pre: static function (): void {
-            self::startRequest();
-        });
+        hook(
+            Kernel::class,
+            'handle',
+            pre: static function (): void {
+                self::startRequest();
+            },
+            /** @param array<mixed> $params */
+            post: static function (Kernel $kernel, array $params, mixed $response, ?Throwable $exception): void {
+                // The worker runner terminates the kernel only after a response.
+                if (null !== $exception) {
+                    self::endRequest();
+                }
+            },
+        );
         hook(Kernel::class, 'terminate', post: static function (): void {
             self::endRequest();
         });

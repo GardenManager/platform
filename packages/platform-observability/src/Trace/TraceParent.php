@@ -69,5 +69,4 @@ final readonly class TraceParent
     {
         return sprintf('%s-%s-%s-%02x', self::VERSION, $this->traceId, $this->parentId, $this->flags);
     }
-
 }

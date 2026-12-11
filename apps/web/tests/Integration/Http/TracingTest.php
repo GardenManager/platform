@@ -13,11 +13,13 @@ use GardenManager\Web\Tests\Fixture\SignsIn;
 use GardenManager\Web\Tests\Fixture\StubIdentityApi;
 use GardenManager\Web\Tests\Fixture\StubOidcProvider;
 use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\SDK\Trace\SpanDataInterface;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * The spans web records through the instrumentation of opentelemetry-auto-symfony and the setup of
@@ -98,6 +100,20 @@ final class TracingTest extends WebTestCase
         $server = self::single($this->spans->spans(), SpanKind::KIND_SERVER);
         self::assertFalse($server->getParentContext()->isValid());
         self::assertNotSame('4bf92f3577b34da6a3ce929d0e0e4736', $server->getTraceId());
+    }
+
+    public function testARequestWhoseHandlingThrowsIsExportedWithoutATerminate(): void
+    {
+        $this->browser->catchExceptions(false);
+
+        try {
+            $this->browser->request('GET', self::APP . '/no-such-page');
+            self::fail('the request did not throw');
+        } catch (NotFoundHttpException) {
+        }
+
+        $server = self::single($this->spans->spans(), SpanKind::KIND_SERVER);
+        self::assertSame(StatusCode::STATUS_ERROR, $server->getStatus()->getCode());
     }
 
     public function testTheHealthEndpointsAreNotRecorded(): void

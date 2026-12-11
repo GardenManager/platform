@@ -12,9 +12,9 @@ use OpenTelemetry\SDK\Trace\ReadWriteSpanInterface;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 
 /**
- * Leaves the query and the fragment out of the URL of a span as it ends, so that what a URL carries, such as the code
- * of an OIDC callback, never leaves the process. The HTTP client instrumentation sets the URL of a call only once the
- * call resolved it, which is why this happens at the end and not at the start.
+ * Leaves the query and the fragment out of the URL attributes of a span as it ends, so that they do not carry what a
+ * URL does, such as the code of an OIDC callback; the message of a recorded exception can still name a URL. The HTTP
+ * client instrumentation sets the URL of a call only once the call resolved it, hence the end and not the start.
  */
 final class DropUrlQuery implements ExtendedSpanProcessorInterface
 {
