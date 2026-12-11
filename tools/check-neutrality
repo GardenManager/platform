@@ -1,8 +1,8 @@
 #!/bin/sh
 # Checks that no code of the apps, the packages and the service template names an OIDC provider or the host of one,
 # so that switching the provider of a cell stays configuration only: tools/check-neutrality
-# Searches the files git tracks in what the applications run, from the working directory, which is the repository
-# root; prints every line it finds and fails when there is one.
+# Searches the files git tracks in what the applications run and their Symfony .env files, from the working directory,
+# which is the repository root; prints every line it finds and fails when there is one.
 
 set -u
 
@@ -20,6 +20,8 @@ for project in 'apps/*' 'packages/*' 'templates/service'; do
     for directory in src config templates translations public bin migrations; do
         set -- "$@" "$project/$directory/*"
     done
+    # The Symfony .env files, whose values are defaults of the code.
+    set -- "$@" "$project/.env*"
 done
 
 found=$(git grep --line-number -I --ignore-case --word-regexp --extended-regexp -e "$PROVIDERS" -e "$HOSTS" -- "$@")

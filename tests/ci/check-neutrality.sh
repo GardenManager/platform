@@ -47,6 +47,8 @@ main() {
         'apps/identity/config/packages/security.yaml' '    issuer: https://auth.gm.localtest.me/'
     expect 'the service template is code too' 1 \
         'templates/service/config/services.yaml' '    keycloak: true'
+    expect 'a Symfony env file of an app that names the host of a provider fails' 1 \
+        'apps/web/.env.dev' 'OIDC_ISSUER=https://oidc.gm.localtest.me/realm'
     expect 'a test of an app may name a provider' 0 \
         'apps/web/tests/Integration/LoginTest.php' "// Like Authentik's discovery document"
     expect 'the compose file of an app may name a provider' 0 \
