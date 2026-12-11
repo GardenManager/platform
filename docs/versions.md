@@ -226,6 +226,32 @@ Verified on 2026-12-10 by `GM-63` with the lockfile of `apps/web`: Symfony 8.2.1
 - `AuthenticatorManager` puts the new security token into the token storage before it dispatches `LoginSuccessEvent`, outside the `try` that turns an `AuthenticationException` into a failed login. An exception from a listener therefore answers 500 while the `ContextListener` still saves the token in the session; `StoreTokensOnLogin` empties the token storage before it lets the exception through.
 - Without `failure_path`, a failed `oidc_login` callback, such as a reloaded callback URL whose state was used already, redirects to the default `login_path` `/login`. `web` sends it to `/login/failed`.
 
+## Web-to-API client
+
+Verified on 2026-12-11 by `GM-70` with the lockfile of `apps/web`: Symfony HttpClient 8.2.1, on PHP 8.6.0 in FrankenPHP 1.14.1 worker mode, behind Traefik 3.8.1, against `identity` and authentik 2026.11.0. `make test-login` signs in through `web`, whose login hook and landing page call `identity` through Traefik.
+
+| Component | Version | Notes |
+|---|---|---|
+| Symfony HttpClient | 8.2.1 | One scoped client per API (`identity.client`), decorated by `BearerTokenHttpClient` of `platform-api-client` and `TraceContextHttpClient` of `platform-observability` |
+| W3C Trace Context | Level 1, version 00 | Implemented in `platform-observability` until the OpenTelemetry spike: a valid incoming `traceparent` is continued and its `tracestate` passed on unchanged, otherwise a new sampled trace starts per request |
+
+Decided by the owner on 2026-12-11: the generic client code lives in two packages, `platform-api-client` and `platform-observability`, and the typed `IdentityApi` in `web`; a refused access token ends the session and starts a new login; a failed login hook undoes the login; `make up` applies the migrations of the services it starts.
+
+### Surprises
+
+- Symfony 8.2 moved the configuration of the HTTP client to `HttpClientBundle`, which FrameworkBundle registers by itself; `framework.http_client` is an alias of it and still works.
+- In 8.2 a scoped client takes its own `mock_response_factory`, so in the tests the default client answers as the OIDC stub and `identity.client` as the identity stub. The mock is the innermost transport, so the decorators of the client still run.
+- With `framework.test` on, 8.2 puts a `RecorderHttpClient` around the transport; without `symfony/phpunit-bridge` it only passes requests through.
+- `MockResponse` turns an empty string in its body into an idle timeout: the response throws a `TransportException` "Idle timeout reached for …" without waiting.
+- Symfony 8.1 deprecates autowiring a named alias by the parameter name alone, such as `$identityClient` for `identity.client`; `#[Target('identity.client')]` names it.
+- A path with a leading slash replaces the path of the base URI (RFC 3986), so `/v1/me` under `https://api.gm.localtest.me/identity/` leaves `/identity`; the typed clients use `v1/me`.
+- `auth_bearer` refuses a token with a character outside `\x21-\x7E` without quoting the token. `CurlHttpClient` logs each request and response at info with the method and URL only; `MockHttpClient` logs nothing, so `platform-api-client` checks the logs of a real cURL transport against PHP's built-in web server.
+- PHP's built-in web server answers one request at a time unless `PHP_CLI_SERVER_WORKERS` is set; a request that still sleeps on the server delays the next one.
+- `ExceptionEvent::setResponse()` stops the propagation, so the framework's listener that logs an uncaught exception (priority 0) does not run after a listener above it answered; `RestartLoginOnRefusedToken` logs a notice itself.
+- The mock session storage of the test environment does not call the session handler, so `invalidate()` there does not delete the tokens of the session; `RestartLoginOnRefusedToken` deletes them itself.
+- A `kernel.exception` listener is created at the first exception of a request, such as the `AccessDeniedException` before a login, and its dependencies with it; a test that replaces such a dependency in the container does so before the first request.
+- The OpenTelemetry API without the SDK has a no-op tracer whose spans carry no valid context, so its W3C propagator writes no `traceparent`.
+
 ## Data services
 
 Verified on 2026-12-10 by `GM-36` on linux/amd64 with Docker Engine 29.10.1 and Compose 5.1.3. `make test-infra` checks the role model and the clients.

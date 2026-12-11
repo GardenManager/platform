@@ -41,13 +41,12 @@ git clone https://github.com/GardenManager/platform.git garden-manager
 cd garden-manager
 make certs   # creates the certificate of *.gm.localtest.me and says how to trust it
 make doctor  # checks Docker, name resolution, ports 80 and 443 and certificate trust
-make up      # starts the core profile
-make migrate service=identity  # creates the tables of identity
+make up      # starts the core profile and applies the migrations of its services
 make ps      # shows the running containers
 make down    # stops them again
 ```
 
-The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey, Mailpit, Authentik, the web application and `identity`; https://app.gm.localtest.me/ sends you to Authentik to sign in and then shows who is signed in, `https://api.gm.localtest.me/identity/v1/me` answers the user record of an access token after its login hook `POST /v1/me/session`, https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard, https://mail.gm.localtest.me/ the mail sent in development, and https://auth.gm.localtest.me/ is Authentik, the OpenID Connect provider of development. There the admin `akadmin` signs in with `AUTHENTIK_BOOTSTRAP_PASSWORD` and the test users `alice` and `bob` with `DEV_USER_PASSWORD` from `.env`. The first `make up` also builds the FrankenPHP base images and pulls the Authentik image, which takes a few minutes and needs network access; Authentik then needs about two more minutes to set up its database. A placeholder container stands in for the other profiles (`make up profiles=events`). The application services arrive with the epics that build them.
+The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey, Mailpit, Authentik, the web application and `identity`; https://app.gm.localtest.me/ sends you to Authentik to sign in, calls the login hook `POST /v1/me/session` of `identity` with your access token and then shows the name `identity` keeps for you, `https://api.gm.localtest.me/identity/v1/me` answers the user record of an access token, https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard, https://mail.gm.localtest.me/ the mail sent in development, and https://auth.gm.localtest.me/ is Authentik, the OpenID Connect provider of development. There the admin `akadmin` signs in with `AUTHENTIK_BOOTSTRAP_PASSWORD` and the test users `alice` and `bob` with `DEV_USER_PASSWORD` from `.env`. The first `make up` also builds the FrankenPHP base images and pulls the Authentik image, which takes a few minutes and needs network access; Authentik then needs about two more minutes to set up its database. A placeholder container stands in for the other profiles (`make up profiles=events`). The application services arrive with the epics that build them.
 
 ### Makefile targets
 
@@ -58,7 +57,7 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make help` | List the available targets |
 | `make certs` | Create the wildcard certificate of `*.gm.localtest.me` and restart the running containers; `mkcert=host` or `mkcert=container` picks the mkcert to run |
 | `make doctor` | Check Docker, name resolution, ports 80 and 443 and certificate trust on this machine |
-| `make up` | Install the dependencies of every app and package where needed, then start the stack in the background and wait until it runs; creates the certificate when it is missing |
+| `make up` | Install the dependencies of every app and package where needed, then start the stack in the background, wait until it runs and apply the migrations of its services; creates the certificate when it is missing |
 | `make down` | Stop and remove the containers of every profile; volumes are kept |
 | `make reset` | Remove the containers and volumes of every profile; all local data is lost |
 | `make ps` | Show the containers of the stack |
@@ -73,7 +72,7 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make test-edge` | Check name resolution and certificate trust through Traefik, from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve and for broken certificates. Needs `curl` and `openssl` on the host |
 | `make test-infra` | Check the databases and roles, and reach PostgreSQL, Valkey and Mailpit from a container of the PHP development image |
 | `make test-authentik` | Check Authentik: the discovery document, the blueprints and what they provision, applying them again, the worker, a login of each test user and the token profile, from a container of the PHP development image and from the host; `tokens=write` writes the token fixtures again. Needs `curl` on the host |
-| `make test-login` | Sign in to the web application as `alice` through Traefik and Authentik and check the redirect, the landing page, the session cookie, the session and token store in Valkey, and the login hook and `/v1/me` of `identity` with her access token |
+| `make test-login` | Sign in to the web application as `alice` through Traefik and Authentik and check the redirect, the session cookie, the session and token store in Valkey, the login hook the web application calls, the name of `identity` on the landing page, the endpoints of `identity` with her access token, and a new login when `identity` refuses it |
 | `make lint` | Check the PHP code with PHP-CS-Fixer and Rector and the shell scripts with ShellCheck |
 | `make fix` | Apply the Rector and PHP-CS-Fixer changes |
 | `make stan` | Run PHPStan at the maximum level, including the architecture tests |
@@ -159,8 +158,8 @@ A service is generated from `templates/service`:
 
 ```bash
 make new-service name=garden   # creates apps/garden and wires it into compose.yaml and postgres-init
-make up                        # installs its dependencies, creates its databases and starts it
-make migrate service=garden    # applies its migrations as garden_owner
+make up                        # installs its dependencies, creates its databases, starts it and applies its migrations
+make migrate service=garden    # applies new migrations as garden_owner without the rest of make up
 make qa service=garden         # checks it
 ```
 
