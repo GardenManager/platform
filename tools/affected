@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -76,7 +76,7 @@ classify() {
             app=${1#apps/}
             app=apps/${app%%/*}
             if [ -f "$app/composer.json" ]; then select_project "$app"; fi
-            if [ "$app" = apps/web ] || [ "$app" = apps/identity ]; then turn_on test-login test-obs; fi
+            if [ "$app" = apps/web ] || [ "$app" = apps/identity ]; then turn_on test-login test-obs test-conformance; fi
             ;;
         packages/*/*)
             package=${1#packages/}
@@ -91,23 +91,25 @@ classify() {
         contracts/*) select_every_app ;;
         templates/* | tests/template/*) turn_on test-new-service ;;
         tests/qa/*) turn_on test-qa ;;
-        tests/login/*) turn_on test-login ;;
+        # The conformance check uses the browser of the login check.
+        tests/login/*) turn_on test-login test-conformance ;;
+        tests/conformance/*) turn_on test-conformance ;;
         tests/obs/* | docker/otel-collector/* | docker/grafana/*) turn_on test-obs ;;
         tests/ci/* | deploy/*) ;;
         docker/traefik/* | docker/mkcert/* | docker/doctor.sh | docker/check-doctor.sh) turn_on test-edge ;;
         docker/postgres/*) turn_on test-infra test-new-service ;;
-        docker/authentik/*) turn_on test-new-service test-login test-obs ;;
+        docker/authentik/*) turn_on test-new-service test-login test-obs test-conformance ;;
         docker/qa/*)
             select_every_project
             turn_on test-qa
             ;;
         docker/frankenphp/*)
             select_every_project
-            turn_on test-images test-edge test-new-service test-qa test-infra test-login test-obs
+            turn_on test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance
             ;;
         compose.yaml | .env.dist)
             select_every_project
-            turn_on test-images test-edge test-new-service test-qa test-infra test-login test-obs
+            turn_on test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance
             ;;
         phpstan.base.neon | rector.base.php | deptrac.base.php | .php-cs-fixer.dist.php | .shellcheckrc)
             select_every_project
@@ -121,11 +123,11 @@ classify() {
             select_project tools
             turn_on test-new-service
             ;;
-        tools/affected | tools/check-conventions) select_project tools ;;
+        tools/affected | tools/check-conventions | tools/check-neutrality) select_project tools ;;
         tools/build)
             select_project tools
             select_every_app
-            turn_on test-images test-new-service test-login test-obs
+            turn_on test-images test-new-service test-login test-obs test-conformance
             ;;
         tools/*)
             select_every_project
@@ -231,7 +233,7 @@ $paths
 EOF
             select_dependents
             if [ -n "$changed_packages" ] && { requires_changed_package apps/web || requires_changed_package apps/identity; }; then
-                turn_on test-login test-obs
+                turn_on test-login test-obs test-conformance
             fi
             ;;
     esac
