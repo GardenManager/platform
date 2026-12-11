@@ -1,0 +1,17 @@
+{
+    "name": "fixture/platform-sample",
+    "description": "Fixture of the QA toolchain",
+    "license": "proprietary",
+    "type": "library",
+    "require": {
+        "php": ">=8.6"
+    },
+    "autoload": {
+        "psr-4": {
+            "Fixture\\Platform\\Sample\\": "src/"
+        },
+        "files": [
+            "src/register.php"
+        ]
+    }
+}

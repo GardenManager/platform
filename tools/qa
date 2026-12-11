@@ -18,14 +18,55 @@ usage() {
 
 say() { printf '\n== %s\n' "$*"; }
 
+# composer install keeps the installed metadata of a path package while its version and reference stay the same.
+# Drops from installed.json the path packages whose locked entry differs; composer.lock stays newer until
+# composer install writes the file again.
+forget_changed_path_packages() {
+    php -r '
+        [, $lockFile, $installedFile] = $argv;
+        $lock = json_decode((string) file_get_contents($lockFile), true);
+        $installed = json_decode((string) file_get_contents($installedFile));
+        if (!is_array($lock) || !is_object($installed) || !is_array($installed->packages ?? null)) {
+            exit(0);
+        }
+        $locked = [];
+        foreach ([...$lock["packages"] ?? [], ...$lock["packages-dev"] ?? []] as $package) {
+            if ("path" === ($package["dist"]["type"] ?? null)) {
+                ksort($package);
+                $locked[$package["name"]] = $package;
+            }
+        }
+        $kept = array_filter($installed->packages, static function (object $package) use ($locked): bool {
+            $entry = json_decode((string) json_encode($package), true);
+            if ("path" !== ($entry["dist"]["type"] ?? null) || !isset($locked[$entry["name"]])) {
+                return true;
+            }
+            unset($entry["version_normalized"], $entry["installation-source"], $entry["install-path"]);
+            ksort($entry);
+            return $entry === $locked[$entry["name"]];
+        });
+        if (count($kept) < count($installed->packages)) {
+            $modified = filemtime($installedFile);
+            $installed->packages = array_values($kept);
+            file_put_contents($installedFile, json_encode($installed, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n");
+            touch($installedFile, $modified);
+        }
+    ' "$1" "$2"
+}
+
 # Installs the dependencies of a Composer project when vendor/ is missing or older than composer.lock.
 composer_install() {
+    lock="$1/composer.lock"
     installed="$1/vendor/composer/installed.json"
-    if [ ! -f "$installed" ] || { [ -f "$1/composer.lock" ] && [ -n "$(find "$1/composer.lock" -newer "$installed")" ]; }; then
-        if ! output=$(composer install --working-dir="$1" --no-interaction --no-progress 2>&1); then
-            printf '%s\ncomposer install failed in %s\n' "$output" "$1" >&2
-            return 1
+    if [ -f "$installed" ]; then
+        if [ ! -f "$lock" ] || [ -z "$(find "$lock" -newer "$installed")" ]; then
+            return 0
         fi
+        forget_changed_path_packages "$lock" "$installed" || return 1
+    fi
+    if ! output=$(composer install --working-dir="$1" --no-interaction --no-progress 2>&1); then
+        printf '%s\ncomposer install failed in %s\n' "$output" "$1" >&2
+        return 1
     fi
 }
 

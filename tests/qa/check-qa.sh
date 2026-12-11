@@ -162,6 +162,56 @@ check_fix() {
     fi
 }
 
+# expect <description> <command> [argument ...]: the command succeeds.
+expect() {
+    description=$1
+    shift
+    if "$@"; then ok "$description"; else fail "$description"; fi
+}
+
+# edit_json <file> <statements>: runs the PHP statements on $json, the decoded file, and writes it back.
+edit_json() {
+    php -r '$json = json_decode(file_get_contents($argv[1]));'"$2"'
+        file_put_contents($argv[1], json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n");' "$1"
+}
+
+newer() { [ -n "$(find "$1" -newer "$2")" ]; }
+
+check_install() {
+    echo '== Install of path packages'
+    fixture="$fixtures/install-path-package"
+    project="$work/install/apps/demo"
+    lock="$project/composer.lock"
+    installed="$project/vendor/composer/installed.json"
+    autoload="$project/vendor/composer/autoload_files.php"
+    rm -rf "$work/install"
+    mkdir -p "$work/install"
+    cp -R "$fixture/." "$work/install/"
+
+    expect_pass install "$project"
+    expect 'install loads the files of the path package' grep -qsF 'platform-sample/src/register.php' "$autoload"
+
+    # A vendor/ installed before the package declared its files.
+    edit_json "$installed" 'unset($json->packages[0]->autoload->files);'
+    rm "$autoload"
+    touch -t 200001010000 "$installed"
+    expect_pass install "$project"
+    expect 'install refreshes a path package whose locked metadata changed' \
+        grep -qsF 'platform-sample/src/register.php' "$autoload"
+
+    # Composer writes installed.json only when an entry changed.
+    touch -t 200001010000 "$installed"
+    expect_pass install "$project"
+    expect 'install keeps a path package whose locked metadata is unchanged' newer "$lock" "$installed"
+
+    edit_json "$lock" '$json->packages[0]->require->{"ext-gm-missing"} = "*";'
+    expect_fail install "$project" 'ext-gm-missing'
+    expect 'a failed install leaves composer.lock newer than installed.json' newer "$lock" "$installed"
+    cp "$fixture/apps/demo/composer.lock" "$lock"
+    expect_pass install "$project"
+    expect 'the next install installs the path package again' grep -qsF '"fixture/platform-sample"' "$installed"
+}
+
 main() {
     check_valid
     check_qa
@@ -169,6 +219,7 @@ main() {
     check_stan
     check_shellcheck
     check_fix
+    check_install
 
     if [ "$failures" -gt 0 ]; then
         echo "== $failures check(s) failed"
