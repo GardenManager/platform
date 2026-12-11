@@ -1,0 +1,119 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Web\Tests\Integration\DesignSystem\Infrastructure\Http;
+
+use GardenManager\Web\DesignSystem\Infrastructure\Http\ShellController;
+use GardenManager\Web\Kernel;
+use PHPUnit\Framework\Attributes\CoversClass;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\DomCrawler\Crawler;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\RouterInterface;
+
+/**
+ * The shell with a sample user, and the toasts of flash messages and of a Turbo Stream.
+ */
+#[CoversClass(ShellController::class)]
+final class ShellControllerTest extends WebTestCase
+{
+    private const string APP = 'https://app.gm.localtest.me';
+    private const string TURBO_STREAM = 'text/vnd.turbo-stream.html';
+
+    private KernelBrowser $browser;
+
+    protected function setUp(): void
+    {
+        $this->browser = self::createClient();
+    }
+
+    public function testTheShellAnswersWithoutLoginAndWithBreadcrumbsFromItsTemplate(): void
+    {
+        $page = $this->browser->request('GET', self::APP . '/_components/shell');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame([], $this->browser->getCookieJar()->all());
+        self::assertSame('Alex Gardener', $page->filter('[data-test="user-name"]')->text());
+        $crumbs = $page->filter('[data-test="breadcrumbs"] li[data-slot="breadcrumb-item"]');
+        self::assertSame(['Components', 'App shell'], $crumbs->each(static fn(Crawler $crumb): string => $crumb->text()));
+        self::assertSame('/_components', $crumbs->eq(0)->filter('a')->attr('href'));
+        self::assertCount(0, $crumbs->eq(1)->filter('a'));
+        self::assertCount(0, $page->filter('[data-slot="toast-viewport"] [data-slot="toast"]'));
+        self::assertStringNotContainsString('design_system.', (string) $this->browser->getResponse()->getContent());
+    }
+
+    public function testAFlashMessageSetBeforeARedirectIsAToastOfItsType(): void
+    {
+        $this->browser->request('POST', self::APP . '/_components/shell/flash');
+
+        self::assertResponseRedirects('/_components/shell', Response::HTTP_SEE_OTHER);
+        $page = $this->browser->followRedirect();
+        $toasts = $page->filter('#shell-toaster [data-slot="toast-viewport"] [data-slot="toast"]');
+        self::assertSame([
+            ['error', 'Valve 3 did not respond'],
+            ['warning', 'Soil moisture sensor 2 is offline'],
+            ['info', 'Rain is expected tomorrow'],
+            ['success', 'Watering schedule saved'],
+        ], $toasts->each(static fn(Crawler $toast): array => [(string) $toast->attr('data-type'), $toast->filter('[data-slot="toast-title"]')->text()]));
+        foreach ($toasts as $toast) {
+            $toast = new Crawler($toast);
+            self::assertSame('5000', $toast->attr('data-toast-duration'));
+            self::assertNotNull($toast->attr('data-turbo-temporary'));
+            self::assertCount(1, $toast->filter(sprintf('[data-slot="toast-icon"][data-type="%s"] svg', $toast->attr('data-type'))));
+            $close = $toast->filter('button[data-slot="toast-close"]');
+            self::assertSame('Close notification', $close->attr('aria-label'));
+            self::assertStringContainsString('click->toast#close', (string) $close->attr('data-action'));
+        }
+        self::assertSame('alert', $toasts->eq(0)->attr('role'));
+        self::assertSame('5000', $page->filter('#shell-toaster')->attr('data-toast-duration-value'));
+        self::assertSame('toast', $page->filter('#shell-toaster')->attr('data-controller'));
+
+        $again = $this->browser->request('GET', self::APP . '/_components/shell');
+        self::assertCount(0, $again->filter('[data-slot="toast-viewport"] [data-slot="toast"]'));
+    }
+
+    public function testATurboStreamPrependsAToastToTheToasterOfTheShell(): void
+    {
+        $this->browser->request('POST', self::APP . '/_components/shell/stream', server: ['HTTP_ACCEPT' => self::TURBO_STREAM . ', text/html, application/xhtml+xml']);
+
+        self::assertResponseIsSuccessful();
+        self::assertResponseHeaderSame('Content-Type', self::TURBO_STREAM . '; charset=UTF-8');
+        $stream = new Crawler((string) $this->browser->getResponse()->getContent());
+        $prepend = $stream->filter('turbo-stream[action="prepend"]');
+        self::assertCount(1, $prepend);
+        $target = (string) $prepend->attr('targets');
+        $toast = new Crawler($prepend->filter('template')->html());
+        self::assertSame('info', $toast->filter('[data-slot="toast"]')->attr('data-type'));
+        self::assertSame('This toast came through a Turbo Stream', $toast->filter('[data-slot="toast-title"]')->text());
+        self::assertSame('Close notification', $toast->filter('[data-slot="toast-close"]')->attr('aria-label'));
+
+        $page = $this->browser->request('GET', self::APP . '/_components/shell');
+        self::assertCount(1, $page->filter($target));
+        self::assertSame('toast-viewport', $page->filter($target)->attr('data-slot'));
+    }
+
+    public function testWithoutTurboTheStreamRedirectsToTheShell(): void
+    {
+        $this->browser->request('POST', self::APP . '/_components/shell/stream');
+
+        self::assertResponseRedirects('/_components/shell', Response::HTTP_SEE_OTHER);
+    }
+
+    public function testTheShellDemoDoesNotExistInProduction(): void
+    {
+        $kernel = new Kernel('prod', false);
+        $kernel->boot();
+
+        try {
+            $router = $kernel->getContainer()->get('router');
+            self::assertInstanceOf(RouterInterface::class, $router);
+            foreach (['design_system_shell', 'design_system_shell_flash', 'design_system_shell_stream'] as $route) {
+                self::assertNull($router->getRouteCollection()->get($route), $route);
+            }
+        } finally {
+            $kernel->shutdown();
+        }
+    }
+}

@@ -1,0 +1,30 @@
+{% extends 'base.html.twig' %}
+
+{#- The frame of every page of the app. A page fills the blocks title and main, optionally tenant_switcher, and may pass
+    `breadcrumbs`: Breadcrumb objects or hashes with a translatable `label` and an optional `url`, the page itself last.
+    A block inside a component tag belongs to the component, so the blocks of the page are rendered here first. -#}
+{% block body %}
+    {%- set shell_main %}{% block main %}{% endblock %}{% endset -%}
+    {%- set shell_tenant_switcher %}{% block tenant_switcher %}{% endblock %}{% endset -%}
+    <a href="#main-content" class="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm text-foreground ring-3 ring-ring/50 focus:not-sr-only focus:fixed focus:start-2 focus:top-2" data-test="skip-link">{{ 'shell.skip_link.label'|trans }}</a>
+    <twig:ui:Sidebar:Provider id="shell" cookieName="gm_sidebar" keyboardShortcut="" :defaultOpen="'collapsed' != app.request.cookies.get('gm_sidebar')">
+        <twig:Shell:Sidebar />
+        <div class="flex min-w-0 flex-1 flex-col">
+            <header class="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4" data-test="shell-header">
+                <twig:ui:Sidebar:Trigger class="-ms-1" data-test="sidebar-trigger">
+                    <twig:ux:icon name="lucide:panel-left" aria-hidden="true" />
+                </twig:ui:Sidebar:Trigger>
+                <twig:ui:Separator orientation="vertical" class="me-2 data-vertical:h-4 data-vertical:self-auto" />
+                <twig:Shell:Breadcrumbs :items="breadcrumbs ?? []" />
+                <div class="ms-auto flex items-center gap-2">
+                    {{- shell_tenant_switcher -}}
+                    <twig:Shell:UserMenu :name="shell_user_name ?? app.user.displayName" />
+                </div>
+            </header>
+            <twig:ui:Sidebar:Inset id="main-content" tabindex="-1" class="outline-none" data-test="shell-main">
+                {{- shell_main -}}
+            </twig:ui:Sidebar:Inset>
+        </div>
+    </twig:ui:Sidebar:Provider>
+    <twig:Shell:Toaster />
+{% endblock %}

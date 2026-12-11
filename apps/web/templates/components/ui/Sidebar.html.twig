@@ -6,7 +6,7 @@
     ## 'icon'|'offcanvas'|'none' How the desktop sidebar collapses.
     collapsible = 'icon',
     ## string Accessible name for the sidebar landmark.
-    label = 'Sidebar'
+    label = 'ui.sidebar.label'|trans
 -%}
 {%- set _sidebar_initial_open = inject('sidebar.defaultOpen', true) -%}
 {%- set _sidebar_nested = inject('sidebar.nested', false) -%}
@@ -35,7 +35,7 @@
         <twig:ui:Sheet:Content :showCloseButton="false" class="w-(--sidebar-width-mobile) overflow-x-hidden overflow-y-auto bg-sidebar p-0 text-sidebar-foreground">
             <twig:ui:Sheet:Header class="sr-only">
                 <twig:ui:Sheet:Title>{{ label }}</twig:ui:Sheet:Title>
-                <twig:ui:Sheet:Description>Displays the mobile sidebar.</twig:ui:Sheet:Description>
+                <twig:ui:Sheet:Description>{{ 'ui.sidebar.description'|trans }}</twig:ui:Sheet:Description>
             </twig:ui:Sheet:Header>
             <div data-slot="sidebar-mobile-inner" class="flex h-full w-full flex-col"></div>
         </twig:ui:Sheet:Content>

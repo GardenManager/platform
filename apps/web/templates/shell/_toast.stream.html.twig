@@ -1,0 +1,4 @@
+{#- A toast through a Turbo Stream: include it in a stream response with `type` and a translatable `message`. -#}
+<twig:Turbo:Stream:Prepend target="#shell-toaster [data-slot=toast-viewport]">
+    <twig:Shell:Toast :type="type" :message="message" />
+</twig:Turbo:Stream:Prepend>

@@ -44,6 +44,13 @@ final class ComponentsControllerTest extends WebTestCase
         yield 'input' => ['field', 'input[data-slot="input"]', 3];
         yield 'card' => ['card', 'div[data-slot="card"] div[data-slot="card-header"] div[data-slot="card-title"]', 1];
         yield 'alert' => ['alert', 'div[data-slot="alert"][role="alert"] div[data-slot="alert-title"]', 2];
+        yield 'breadcrumb' => ['breadcrumb', 'nav[data-slot="breadcrumb"] [data-slot="breadcrumb-item"]', 4];
+        yield 'separator' => ['separator', '[data-slot="separator"]', 2];
+        yield 'dropdown menu' => ['dropdown-menu', '[data-slot="dropdown-menu"] [role="menu"] [role="menuitem"]', 3];
+        yield 'dialog' => ['dialog', '[data-slot="dialog"] dialog[data-slot="dialog-content"] [data-slot="dialog-title"]', 1];
+        yield 'sheet' => ['sheet', '[data-slot="sheet"] dialog[data-slot="sheet-content"] [data-slot="sheet-title"]', 1];
+        yield 'toast' => ['toast', '[data-slot="toaster"] button[data-action="click->toast#add"]', 1];
+        yield 'sidebar' => ['sidebar', 'a[href="/_components/shell"]', 1];
     }
 
     #[DataProvider('components')]

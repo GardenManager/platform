@@ -155,6 +155,9 @@ export default class extends Controller {
         } else if (event.key === 'ArrowUp') {
             event.preventDefault();
             this.open({ focus: 'last' });
+        } else if (event.key === 'Escape' && this.element.dataset.state === 'open') {
+            event.preventDefault();
+            this.close();
         }
     }
 

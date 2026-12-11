@@ -1,0 +1,66 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Web\DesignSystem\Infrastructure\Http;
+
+use Symfony\Component\DependencyInjection\Attribute\When;
+use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
+use Symfony\Component\HttpKernel\Attribute\AsController;
+use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Symfony\Component\Translation\TranslatableMessage;
+use Symfony\UX\Turbo\TurboBundle;
+use Twig\Environment;
+
+/**
+ * The app shell with a sample user, and the two ways a toast reaches it: a flash message after a redirect and a Turbo
+ * Stream. Development and tests only, without login.
+ */
+#[AsController]
+#[When(env: 'dev')]
+#[When(env: 'test')]
+final readonly class ShellController
+{
+    public function __construct(
+        private Environment $twig,
+        private UrlGeneratorInterface $urls,
+    ) {}
+
+    #[Route('/_components/shell', name: 'design_system_shell', methods: ['GET'], env: ['dev', 'test'])]
+    public function show(): Response
+    {
+        return new Response($this->twig->render('design_system/shell.html.twig'));
+    }
+
+    #[Route('/_components/shell/flash', name: 'design_system_shell_flash', methods: ['POST'], env: ['dev', 'test'])]
+    public function flash(Request $request): Response
+    {
+        $session = $request->getSession();
+        if ($session instanceof FlashBagAwareSessionInterface) {
+            $flashes = $session->getFlashBag();
+            $flashes->add('success', new TranslatableMessage('design_system.shell.flash.success'));
+            $flashes->add('info', new TranslatableMessage('design_system.shell.flash.info'));
+            $flashes->add('warning', new TranslatableMessage('design_system.shell.flash.warning'));
+            $flashes->add('error', new TranslatableMessage('design_system.shell.flash.error'));
+        }
+
+        return new RedirectResponse($this->urls->generate('design_system_shell'), Response::HTTP_SEE_OTHER);
+    }
+
+    #[Route('/_components/shell/stream', name: 'design_system_shell_stream', methods: ['POST'], env: ['dev', 'test'])]
+    public function stream(Request $request): Response
+    {
+        if (TurboBundle::STREAM_FORMAT !== $request->getPreferredFormat()) {
+            return new RedirectResponse($this->urls->generate('design_system_shell'), Response::HTTP_SEE_OTHER);
+        }
+
+        return new Response(
+            $this->twig->render('shell/_toast.stream.html.twig', ['type' => 'info', 'message' => new TranslatableMessage('design_system.shell.stream.message')]),
+            headers: ['Content-Type' => 'text/vnd.turbo-stream.html'],
+        );
+    }
+}

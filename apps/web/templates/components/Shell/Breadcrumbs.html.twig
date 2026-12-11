@@ -1,0 +1,24 @@
+{%- props
+    ## list<Breadcrumb|{label: TranslatableInterface, url?: string}> The trail to the page, the page itself last.
+    items = []
+-%}
+{%- if items is not empty -%}
+    <twig:ui:Breadcrumb class="min-w-0" data-test="breadcrumbs">
+        <twig:ui:Breadcrumb:List>
+            {%- for item in items %}
+                <twig:ui:Breadcrumb:Item>
+                    {%- if loop.last -%}
+                        <twig:ui:Breadcrumb:Page>{{ item.label|trans }}</twig:ui:Breadcrumb:Page>
+                    {%- elseif item.url ?? null -%}
+                        <twig:ui:Breadcrumb:Link href="{{ item.url }}">{{ item.label|trans }}</twig:ui:Breadcrumb:Link>
+                    {%- else -%}
+                        <span>{{ item.label|trans }}</span>
+                    {%- endif -%}
+                </twig:ui:Breadcrumb:Item>
+                {%- if not loop.last %}
+                    <twig:ui:Breadcrumb:Separator />
+                {%- endif %}
+            {%- endfor %}
+        </twig:ui:Breadcrumb:List>
+    </twig:ui:Breadcrumb>
+{%- endif -%}

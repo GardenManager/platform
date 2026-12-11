@@ -48,7 +48,86 @@ design_system:
             destructive_title: 'Valve not responding'
             destructive_description: 'The valve of zone 2 did not answer the last command.'
             action: Retry
+        breadcrumb:
+            title: Breadcrumb
+            garden: Garden
+            beds: 'Raised beds'
+            bed: 'Raised bed 3'
+        separator:
+            title: Separator
+            before: Watering
+            after: Planting
+        dropdown_menu:
+            title: 'Dropdown menu'
+            trigger: Actions
+            label: Watering
+            start: 'Start now'
+            pause: Pause
+            delete: 'Delete schedule'
+        dialog:
+            title: Dialog
+            trigger: 'Open dialog'
+            heading: 'Water zone 2'
+            description: 'The valve opens for ten minutes.'
+            confirm: Start
+            cancel: Cancel
+        sheet:
+            title: Sheet
+            trigger: 'Open sheet'
+            heading: 'Raised bed 3'
+            description: 'Tomatoes and basil, watered every morning.'
+        toast:
+            title: Toast
+            trigger: 'Show toast'
+            message: 'Watering started'
+        sidebar:
+            title: Sidebar
+            description: 'The sidebar, the header with the breadcrumbs and the user menu, and the toasts make up the app shell.'
+            link: 'Open the app shell'
+    shell:
+        title: 'App shell'
+        intro: 'The frame of every page: a sample of the sidebar, the header, the breadcrumbs, the user menu and the toasts.'
+        sample_user: 'Alex Gardener'
+        breadcrumb:
+            components: Components
+            shell: 'App shell'
+        flash:
+            submit: 'Show the flash messages'
+            success: 'Watering schedule saved'
+            info: 'Rain is expected tomorrow'
+            warning: 'Soil moisture sensor 2 is offline'
+            error: 'Valve 3 did not respond'
+        stream:
+            submit: 'Show a toast through a Turbo Stream'
+            message: 'This toast came through a Turbo Stream'
 home:
     landing:
         title: Garden Manager
         signed_in_as: 'Signed in as {name}'
+    navigation:
+        landing: Home
+shell:
+    app:
+        name: Garden Manager
+    skip_link:
+        label: 'Skip to content'
+    navigation:
+        label: 'Main navigation'
+    user_menu:
+        sign_out: 'Sign out'
+ui:
+    sidebar:
+        label: Sidebar
+        description: 'The navigation of the application.'
+        toggle: 'Toggle sidebar'
+    sheet:
+        close: Close
+    dialog:
+        close: Close
+    breadcrumb:
+        label: Breadcrumb
+        more: More
+    toaster:
+        label: Notifications
+    toast:
+        close: 'Close notification'

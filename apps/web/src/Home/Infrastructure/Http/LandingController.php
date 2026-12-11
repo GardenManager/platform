@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace GardenManager\Web\Home\Infrastructure\Http;
 
 use GardenManager\Web\Identity\Application\Query\IdentityApi;
+use GardenManager\Web\Shell\Application\View\Breadcrumb;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Translation\TranslatableMessage;
 use Twig\Environment;
 
 /**
@@ -24,6 +26,9 @@ final readonly class LandingController
 
     public function __invoke(): Response
     {
-        return new Response($this->twig->render('home/landing.html.twig', ['name' => $this->identity->me()->name()]));
+        return new Response($this->twig->render('home/landing.html.twig', [
+            'name' => $this->identity->me()->name(),
+            'breadcrumbs' => [new Breadcrumb(new TranslatableMessage('home.navigation.landing'))],
+        ]));
     }
 }
