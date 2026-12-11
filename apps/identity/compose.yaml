@@ -23,12 +23,11 @@ services:
         condition: service_started
     environment:
       DATABASE_URL: postgresql://identity_app:${POSTGRES_PASSWORD}@postgres:5432/identity?serverVersion=19.0&charset=utf8
-      # The settings of ADR-020 for the access tokens that authentik issues to web through Traefik.
-      OIDC_DISCOVERY_URL: https://auth.gm.localtest.me/application/o/web/.well-known/openid-configuration
-      OIDC_ISSUER: https://auth.gm.localtest.me/
-      OIDC_AUDIENCES: web
-      OIDC_SUBJECT_CLAIM: sub
-      OIDC_ACCESS_TOKEN_HANDLER: oidc
+      OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL:?copy OIDC_DISCOVERY_URL from .env.dist to .env}
+      OIDC_ISSUER: ${OIDC_ISSUER:?copy OIDC_ISSUER from .env.dist to .env}
+      OIDC_AUDIENCES: ${OIDC_AUDIENCES:?copy OIDC_AUDIENCES from .env.dist to .env}
+      OIDC_SUBJECT_CLAIM: ${OIDC_SUBJECT_CLAIM:?copy OIDC_SUBJECT_CLAIM from .env.dist to .env}
+      OIDC_ACCESS_TOKEN_HANDLER: ${OIDC_ACCESS_TOKEN_HANDLER:?copy OIDC_ACCESS_TOKEN_HANDLER from .env.dist to .env}
       CELL_NAMESPACE: ${CELL_NAMESPACE:?copy CELL_NAMESPACE from .env.dist to .env}
       # Read when the autoloader loads platform-observability, before the Symfony .env.
       OTEL_SERVICE_NAME: identity
