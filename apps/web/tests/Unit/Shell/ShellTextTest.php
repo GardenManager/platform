@@ -13,16 +13,19 @@ use Symfony\Component\Finder\Finder;
 /**
  * The templates of the shell and the kit components it is built from show no text of their own: every text node and
  * every attribute a user reads or hears comes from a translation or a variable. A literal fails in the markup, printed
- * by an expression, as the value of a visible attribute in a hash, and as the default of a label prop or the value of a
- * label variable without a translation.
+ * by an expression, as the value of a visible attribute in a hash or of a dynamic prop, and as the default of a label
+ * prop or the value of a label variable without a translation.
  */
 #[CoversNothing]
 final class ShellTextTest extends TestCase
 {
     private const string TEMPLATES = __DIR__ . '/../../../templates';
 
-    /** Attributes a user reads or a screen reader announces. */
-    private const string VISIBLE_ATTRIBUTES = '/^(?:title|alt|placeholder|label|tooltip|aria-(?:label|description|roledescription|placeholder|valuetext)|data-toast-[\w-]*(?:title|description|label)[\w-]*-param)$/i';
+    /** Attributes a user reads or a screen reader announces, also as the dynamic prop of a component (`:label`). */
+    private const string VISIBLE_ATTRIBUTES = '/^:?(?:title|alt|placeholder|label|tooltip|aria-(?:label|description|roledescription|placeholder|valuetext)|data-toast-[\w-]*(?:title|description|label)[\w-]*-param)$/i';
+
+    /** The expression of a dynamic prop that is a literal with a letter and no translation. */
+    private const string LITERAL_EXPRESSION = '/^\s*([\'"])([^\'"]*\p{L}[^\'"]*)\1\s*$/u';
 
     /** A prop or variable that names something to the user, set to a literal without a translation. */
     private const string LITERAL_LABEL_PROP = '/\b(\w*(?:label|Label)|title|description|placeholder|tooltip)\s*=\s*([\'"])([^\'"]*)\2(?!\s*\|\s*trans\b)/';
@@ -61,17 +64,21 @@ final class ShellTextTest extends TestCase
             -%}
             {%- set title = 'Settings' -%}
             {%- set _id = 'menu-' ~ id -%}
+            {%- set trigger_attrs = {'aria-haspopup': 'menu', 'aria-label': 'Open menu', title: 'ui.menu.open'|trans} -%}
             {# A comment. #}
             <nav {{ attributes.defaults({'aria-label': 'breadcrumb', title: 'ui.breadcrumb.label'|trans, class: 'flex gap-2'}) }}>{{ 'More' }}</nav>
             <twig:ui:Button data-action="click->menu#close" aria-label="{{ label }}" title="Menu" class="text-sm">{{ 'shell.user_menu.sign_out'|trans }} Sign out</twig:ui:Button>
+            <twig:ui:Sidebar:Trigger :label="'Toggle'" :tooltip="entry.label" :title="'ui.sidebar.toggle'|trans" />
             TWIG;
 
         self::assertSame([
             'label = \'Close\'',
             'title = \'Settings\'',
+            '\'aria-label\': \'Open menu\'',
             '\'aria-label\': \'breadcrumb\'',
             '{{ \'More\' }}',
             'title="Menu"',
+            ':label="\'Toggle\'"',
             'Sign out',
         ], self::ownText($source));
     }
@@ -84,7 +91,12 @@ final class ShellTextTest extends TestCase
         $found = [];
         preg_match_all('/\{%-?\s*(?:props|set)\b(.*?)-?%\}/s', $source, $tags);
         foreach ($tags[1] as $declarations) {
-            preg_match_all(self::LITERAL_LABEL_PROP, (string) preg_replace('/^\s*##.*$/m', '', $declarations), $literals, PREG_SET_ORDER);
+            $declarations = (string) preg_replace('/^\s*##.*$/m', '', $declarations);
+            preg_match_all(self::LITERAL_LABEL_PROP, $declarations, $literals, PREG_SET_ORDER);
+            foreach ($literals as $literal) {
+                $found[] = $literal[0];
+            }
+            preg_match_all(self::LITERAL_VISIBLE_KEY, $declarations, $literals, PREG_SET_ORDER);
             foreach ($literals as $literal) {
                 $found[] = $literal[0];
             }
@@ -105,7 +117,13 @@ final class ShellTextTest extends TestCase
         foreach ($tags[0] as $tag) {
             preg_match_all('/\s([:\w.-]+)\s*=\s*("[^"]*"|\'[^\']*\')/', $tag, $attributes, PREG_SET_ORDER);
             foreach ($attributes as $attribute) {
-                if (1 === preg_match(self::VISIBLE_ATTRIBUTES, $attribute[1]) && 1 === preg_match('/\p{L}/u', $attribute[2])) {
+                if (1 !== preg_match(self::VISIBLE_ATTRIBUTES, $attribute[1])) {
+                    continue;
+                }
+                $literal = str_starts_with($attribute[1], ':')
+                    ? 1 === preg_match(self::LITERAL_EXPRESSION, substr($attribute[2], 1, -1))
+                    : 1 === preg_match('/\p{L}/u', $attribute[2]);
+                if ($literal) {
                     $found[] = $attribute[1] . '=' . $attribute[2];
                 }
             }
