@@ -67,28 +67,40 @@ final class ComponentsControllerTest extends WebTestCase
         self::assertCount(0, $page->filter('[data-test="theme-light"].dark, [data-test="theme-light"] .dark'));
     }
 
+    private const string TEMPLATES = __DIR__ . '/../../../../../templates';
+
     /**
-     * @return iterable<string, array{list<string>}> the data slots each installed kit component renders
+     * @return iterable<string, array{string, list<string>}> the tag and the data slots of each installed kit component
      */
     public static function installedComponents(): iterable
     {
-        $templates = new Finder()->files()->in(__DIR__ . '/../../../../../templates/components/ui')->name('*.html.twig')->sortByName();
+        $templates = new Finder()->files()->in(self::TEMPLATES . '/components/ui')->name('*.html.twig')->sortByName();
         foreach ($templates as $template) {
             preg_match_all(
                 '/data-slot="([a-z-]+)"|\'data-slot\':\s*\'([a-z-]+)\'|render\(\'data-slot\'\)\|default\(\'([a-z-]+)\'\)/',
                 new Filesystem()->readFile($template->getPathname()),
                 $matches,
             );
-            yield $template->getRelativePathname() => [array_values(array_unique(array_filter([...$matches[1], ...$matches[2], ...$matches[3]], static fn(string $slot): bool => '' !== $slot)))];
+            yield $template->getRelativePathname() => [
+                'ui:' . str_replace('/', ':', substr($template->getRelativePathname(), 0, -strlen('.html.twig'))),
+                array_values(array_unique(array_filter([...$matches[1], ...$matches[2], ...$matches[3]], static fn(string $slot): bool => '' !== $slot))),
+            ];
         }
     }
 
     /**
+     * A component is used by the templates of the demo, the shell or another kit component, and what it renders shows
+     * in both themes. Its slots alone do not tell it apart: Sheet:Content renders the slot of Sheet:Close too.
+     *
      * @param list<string> $slots
      */
     #[DataProvider('installedComponents')]
-    public function testEveryInstalledComponentIsRenderedInTheLightAndTheDarkTheme(array $slots): void
+    public function testEveryInstalledComponentIsRenderedInTheLightAndTheDarkTheme(string $tag, array $slots): void
     {
+        $users = new Finder()->files()->in([self::TEMPLATES . '/design_system', self::TEMPLATES . '/shell', self::TEMPLATES . '/components'])->name('*.html.twig')
+            ->filter(static fn(\SplFileInfo $file): bool => 1 === preg_match(sprintf('/<twig:%s[\s\/>]/', preg_quote($tag, '/')), new Filesystem()->readFile($file->getPathname())));
+        self::assertTrue($users->hasResults(), sprintf('no template uses <twig:%s>', $tag));
+
         self::assertNotSame([], $slots);
         $components = $this->browser->request('GET', self::PAGE);
         $lightShell = $this->browser->request('GET', self::PAGE . '/shell');
