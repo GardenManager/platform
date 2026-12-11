@@ -1,7 +1,7 @@
 #!/bin/sh
 # make test-assets: checks that the repository has no Node.js project, starts web-assets and web without their other
-# dependencies and checks the stylesheet of development, then builds the prod image of web and checks its compiled
-# assets. Removes the template it adds and the prod container, also when a step failed. Run from the repository root:
+# dependencies and checks the stylesheet of development and a restart of web-assets, then builds the prod image of web
+# and checks its compiled assets. Removes the template it adds and the prod container, also when a step failed. Run from the repository root:
 # tests/assets/check-assets.sh [--cache=gha]
 
 set -u
@@ -96,6 +96,17 @@ if printf '%s\n' "$css" | head -n 1 | grep -q '^/\*! tailwindcss v4\.' \
     ok 'web serves the demo page with the stylesheet web-assets built, light and dark utilities of the kit included'
 else
     fail 'the stylesheet of the demo page is not the output of Tailwind with the utilities of the kit'
+fi
+
+# The first restart drops what earlier incremental builds added; the second finds its output unchanged.
+compose restart web-assets >/dev/null 2>&1
+compose up --detach --wait --wait-timeout 60 --no-deps web-assets >/dev/null 2>&1
+compose restart web-assets >/dev/null 2>&1
+css=$(dev_stylesheet) || css=''
+if printf '%s\n' "$css" | grep -qF '.bg-primary {' && compose up --detach --wait --wait-timeout 60 --no-deps web-assets; then
+    ok 'restarted over its unchanged output, web-assets is healthy again and web serves the stylesheet meanwhile'
+else
+    fail 'after a restart over its unchanged output web-assets is not healthy, or web served no stylesheet meanwhile'
 fi
 
 utility="mt-[$(date +%s)px]"

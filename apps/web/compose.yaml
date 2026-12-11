@@ -79,7 +79,12 @@ services:
   web-assets:
     extends: web
     init: true
-    entrypoint: ["dev-entrypoint", "sh", "-c", "touch /tmp/web-assets.started && exec php bin/console tailwind:build --watch"]
+    # Tailwind leaves an unchanged output untouched, so the marker of the first build is the health.
+    entrypoint:
+      - dev-entrypoint
+      - sh
+      - -c
+      - rm -f /tmp/web-assets.built && php bin/console tailwind:build && touch /tmp/web-assets.built && exec php bin/console tailwind:build --watch
     command: []
     depends_on: !reset []
     environment: !override
@@ -88,8 +93,7 @@ services:
     labels: !override
       traefik.enable: "false"
     healthcheck:
-      # The output is newer than this start; web keeps serving the earlier one meanwhile.
-      test: ["CMD-SHELL", "find var/tailwind/app.built.css -newer /tmp/web-assets.started | grep -q ."]
+      test: ["CMD", "test", "-f", "/tmp/web-assets.built"]
       interval: 5s
       timeout: 3s
       retries: 5
