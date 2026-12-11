@@ -37,6 +37,8 @@ services:
       OTEL_EXPORTER_OTLP_TIMEOUT: "1000"
       OTEL_PROPAGATORS: tracecontext
       OTEL_TRACES_SAMPLER: parentbased_always_on
+      # none where a log shipper already collects the standard output.
+      OTEL_LOGS_EXPORTER: otlp
       FRANKENPHP_CONFIG: |
         worker {
             file ./public/index.php

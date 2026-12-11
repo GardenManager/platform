@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Tests\Integration\Http;
 
+use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Web\Authentication\Infrastructure\Security\RestartLoginOnRefusedToken;
 use GardenManager\Web\Authentication\Infrastructure\Security\StartSessionOnLogin;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\SessionAccessTokenSource;
 use GardenManager\Web\Identity\Infrastructure\Http\HttpIdentityApi;
-use GardenManager\Web\Tests\Fixture\RecordingLogger;
 use GardenManager\Web\Tests\Fixture\SignsIn;
 use GardenManager\Web\Tests\Fixture\StubIdentityApi;
 use GardenManager\Web\Tests\Fixture\StubOidcProvider;
@@ -36,7 +36,7 @@ final class NoTokenInLogsTest extends WebTestCase
         $browser = self::createClient();
         StubOidcProvider::start(self::SUBJECT, 'Alice Example');
         StubIdentityApi::start(self::PRINCIPAL_ID, 'Alice Example');
-        RecordingLogger::clear();
+        CapturedLog::clear();
 
         self::signIn($browser);
         $browser->request('GET', self::APP . '/');
@@ -51,13 +51,13 @@ final class NoTokenInLogsTest extends WebTestCase
         $browser->request('GET', self::APP . '/');
         self::returnFromProvider($browser, self::authorizationRequest($browser->getResponse()));
 
-        $levels = array_unique(array_column(RecordingLogger::records(), 'level'));
+        $levels = array_unique(array_filter(array_column(CapturedLog::records(), 'level'), is_string(...)));
         foreach ([LogLevel::DEBUG, LogLevel::INFO, LogLevel::NOTICE, LogLevel::CRITICAL] as $level) {
             self::assertContains($level, $levels, sprintf('nothing was logged at %s', $level));
         }
         $tokens = StubOidcProvider::issuedTokens();
         self::assertCount(6, $tokens, 'two logins issue three tokens each');
-        $log = RecordingLogger::dump();
+        $log = CapturedLog::output();
         foreach ($tokens as $token) {
             self::assertStringNotContainsString($token, $log);
         }

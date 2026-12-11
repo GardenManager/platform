@@ -1,0 +1,95 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Skeleton\Tests\Integration\Http;
+
+use GardenManager\Platform\Observability\Testing\CapturedLog;
+use GardenManager\Platform\Observability\Testing\RecordedLogs;
+use GardenManager\Platform\Observability\Testing\RecordedSpans;
+use GardenManager\Skeleton\Kernel;
+use PHPUnit\Framework\Attributes\CoversClass;
+use Psr\Log\LoggerInterface;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Uid\Ulid;
+
+/**
+ * The logs of the service: a JSON line on the standard output, captured in the test environment, and an OTLP log
+ * record of the same trace for every record.
+ */
+#[CoversClass(Kernel::class)]
+final class StructuredLogsTest extends WebTestCase
+{
+    private const string TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
+    private const string ACCESS_TOKEN = 'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSJ9.c2lnbmF0dXJlLW9mLXRoZS10b2tlbg';
+
+    private KernelBrowser $client;
+    private RecordedSpans $spans;
+    private RecordedLogs $logs;
+
+    protected function setUp(): void
+    {
+        $this->client = self::createClient();
+        $this->spans = RecordedSpans::start();
+        $this->logs = RecordedLogs::start();
+        CapturedLog::clear();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->logs->stop();
+        $this->spans->stop();
+        parent::tearDown();
+    }
+
+    public function testEveryLineOfARequestIsJsonWithTheFourFieldsAndEveryRecordReachesOtlpInItsTrace(): void
+    {
+        $this->client->request('POST', '/v1/tenants/' . new Ulid() . '/examples', server: [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_TRACEPARENT' => '00-' . self::TRACE_ID . '-00f067aa0ba902b7-01',
+        ], content: '{"name": "Rose bed"}');
+
+        self::assertResponseStatusCodeSame(201);
+        $records = CapturedLog::records();
+        self::assertNotSame([], $records);
+        foreach ($records as $record) {
+            foreach (['trace_id', 'span_id', 'tenant_id', 'principal_id'] as $field) {
+                self::assertArrayHasKey($field, $record);
+            }
+            self::assertSame(self::TRACE_ID, $record['trace_id']);
+            self::assertIsString($record['span_id']);
+            self::assertNull($record['tenant_id']);
+            self::assertNull($record['principal_id'], 'the service authenticates no request');
+        }
+        $exported = $this->logs->records();
+        self::assertSame(array_column($records, 'message'), array_map(static fn($record): mixed => $record->getBody(), $exported));
+        foreach ($exported as $record) {
+            self::assertSame(self::TRACE_ID, $record->getSpanContext()?->getTraceId());
+        }
+    }
+
+    public function testAHealthCheckWritesNothing(): void
+    {
+        $this->client->request('GET', '/health/live');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame([], CapturedLog::lines());
+        self::assertSame([], $this->logs->records());
+    }
+
+    public function testALogCallWithAnAccessTokenInItsContextWritesARedactedValue(): void
+    {
+        $logger = self::getContainer()->get(LoggerInterface::class);
+        self::assertInstanceOf(LoggerInterface::class, $logger);
+
+        $logger->warning('Refused {access_token}.', ['access_token' => self::ACCESS_TOKEN, 'authorization' => 'Bearer ' . self::ACCESS_TOKEN]);
+
+        self::assertStringNotContainsString(self::ACCESS_TOKEN, CapturedLog::output());
+        $records = CapturedLog::records();
+        self::assertCount(1, $records);
+        self::assertSame('Refused [redacted].', $records[0]['message'] ?? null);
+        self::assertSame(['access_token' => '[redacted]', 'authorization' => '[redacted]'], $records[0]['context'] ?? null);
+    }
+}
