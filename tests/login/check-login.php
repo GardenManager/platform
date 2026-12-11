@@ -2,8 +2,9 @@
 
 declare(strict_types=1);
 
-// Signs in to web as alice through Traefik and authentik and checks the session and the token store in Valkey, then
-// calls the login hook and /v1/me of identity with her access token, also after renaming her at authentik, from a
+// Signs in to web as alice through Traefik and authentik and checks the session and the token store in Valkey, the
+// login hook that web calls and the name of identity on the landing page, also after renaming her at authentik, the
+// endpoints of identity with her access token, and a new login once identity refuses the token of a session, from a
 // container of the dev base image: php check-login.php, with AUTHENTIK_URL, AUTHENTIK_TOKEN, APP_URL, API_URL,
 // DEV_USER_PASSWORD, CELL_NAMESPACE, WEB_TOKEN_KEY and VALKEY_HOST set. `make test-login` runs it against the running
 // stack.
@@ -163,6 +164,21 @@ function storedTokens(Redis $valkey, string $sessionId): array
 }
 
 /**
+ * Replaces the access token of a session in the token store, encrypted as web encrypts it.
+ */
+function replaceAccessToken(Redis $valkey, string $sessionId, string $accessToken): void
+{
+    $tokens = storedTokens($valkey, $sessionId);
+    $tokens['access_token'] = $accessToken;
+    $name = TOKEN_PREFIX . $sessionId;
+    $key = base64_decode(env('WEB_TOKEN_KEY'), true);
+    expect(is_string($key), 'WEB_TOKEN_KEY is not base64');
+    $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
+    $ciphertext = sodium_crypto_aead_xchacha20poly1305_ietf_encrypt(json_encode($tokens, JSON_THROW_ON_ERROR), $name, $nonce, $key);
+    expect($valkey->set($name, $nonce . $ciphertext, ['KEEPTTL']) === true, sprintf('Valkey did not store the tokens under %s', $name));
+}
+
+/**
  * A request to identity through Traefik, with a bearer access token when one is given, and no request body.
  *
  * @return array{status: int, type: string, body: array<mixed>}
@@ -311,6 +327,8 @@ $checks = [
         $accessToken = (string) $login->tokens['access_token'];
         $expected = ['principalId' => $login->principalId, 'displayName' => NAME, 'email' => EMAIL];
 
+        $record = identity('GET', '/v1/me', $accessToken);
+        expect($record['status'] === 200 && $record['body'] === $expected, sprintf('after the login of web GET /v1/me answered %d: %s', $record['status'], json_encode($record['body'])));
         $hook = identity('POST', '/v1/me/session', $accessToken);
         expect($hook['status'] === 200 && $hook['body'] === $expected, sprintf('POST /v1/me/session answered %d: %s', $hook['status'], json_encode($hook['body'])));
         $me = identity('GET', '/v1/me', $accessToken);
@@ -320,27 +338,37 @@ $checks = [
             expect($refused['status'] === 401 && $refused['type'] === 'application/problem+json' && ($refused['body']['type'] ?? null) === 'unauthenticated', sprintf('GET /v1/me %s answered %d %s: %s', $case, $refused['status'], $refused['type'], json_encode($refused['body'])));
         }
 
-        return sprintf('the login hook of identity, POST /v1/me/session, with the access token of %s answers her record under the principal id %s, and GET /v1/me the same; without a token or with another string identity answers a 401 problem', USER, $login->principalId);
+        return sprintf('after the login of web identity holds the record of %s under the principal id %s, which GET /v1/me with her access token answers, and the login hook, POST /v1/me/session, the same; without a token or with another string identity answers a 401 problem', USER, $login->principalId);
     },
     'renamed at authentik' => static function () use ($valkey, &$logins): string {
+        $earlier = $logins[1] ?? null;
+        expect($earlier instanceof Login, 'the second login failed');
         try {
             renameUser(RENAMED);
             $logins[] = $renamed = login($valkey, RENAMED);
-            $accessToken = (string) $renamed->tokens['access_token'];
 
-            $before = identity('GET', '/v1/me', $accessToken);
-            expect(($before['body']['displayName'] ?? null) === NAME, sprintf('before the login hook GET /v1/me answered %s', json_encode($before['body'])));
-            $hook = identity('POST', '/v1/me/session', $accessToken);
-            expect($hook['status'] === 200 && ($hook['body']['displayName'] ?? null) === RENAMED, sprintf('POST /v1/me/session answered %d: %s', $hook['status'], json_encode($hook['body'])));
-            $after = identity('GET', '/v1/me', $accessToken);
-            expect(($after['body']['displayName'] ?? null) === RENAMED, sprintf('after the login hook GET /v1/me answered %s', json_encode($after['body'])));
+            $record = identity('GET', '/v1/me', (string) $renamed->tokens['access_token']);
+            expect(($record['body']['displayName'] ?? null) === RENAMED, sprintf('after the login of web GET /v1/me answered %s', json_encode($record['body'])));
+            $landing = $earlier->browser->get(env('APP_URL') . '/');
+            expect($landing['status'] === 200 && str_contains($landing['body'], 'Signed in as ' . RENAMED), sprintf('the landing page of the session that signed in as %s answered %d without the name %s of identity', NAME, $landing['status'], RENAMED));
         } finally {
             renameUser(NAME);
-            $logins[] = $restored = login($valkey);
-            identity('POST', '/v1/me/session', (string) $restored->tokens['access_token']);
+            $logins[] = login($valkey);
         }
 
-        return sprintf('renamed to %s at authentik, %s keeps the cached name in GET /v1/me until the login hook of her next login, and then has the new one', RENAMED, USER);
+        return sprintf('renamed to %s at authentik, %s gets the new name in identity through the login hook of her next login to web, and the landing page of her earlier session, which signed in as %s, shows the name of identity', RENAMED, USER, NAME);
+    },
+    'refused token' => static function () use ($valkey, &$logins): string {
+        $logins[] = $login = login($valkey);
+        replaceAccessToken($valkey, $login->sessionId, 'not-a-token');
+
+        $refused = $login->browser->get(env('APP_URL') . '/');
+        expect($refused['status'] === 302 && in_array($refused['location'], [env('APP_URL') . '/', '/'], true), sprintf('with a token identity refuses the landing page answered %d to %s', $refused['status'], $refused['location'] ?? 'nowhere'));
+        expect($valkey->exists(SESSION_PREFIX . $login->sessionId, TOKEN_PREFIX . $login->sessionId) === 0, 'the session or its tokens outlived the refused token');
+        $next = $login->browser->get(env('APP_URL') . '/');
+        expect($next['status'] === 302 && str_starts_with($next['location'] ?? '', env('AUTHENTIK_URL') . '/application/o/authorize/?'), sprintf('after the refused token the landing page answered %d to %s', $next['status'], $next['location'] ?? 'nowhere'));
+
+        return 'when identity refuses the access token of a session, web ends the session with its tokens and the next request starts a new login at authentik';
     },
     'session deleted' => static function () use ($valkey, &$logins): string {
         $login = $logins[1] ?? null;
