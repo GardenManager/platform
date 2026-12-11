@@ -7,7 +7,9 @@ namespace GardenManager\Platform\ApiClient\Tests\Unit\Http;
 use Closure;
 use GardenManager\Platform\ApiClient\AccessTokenSource;
 use GardenManager\Platform\ApiClient\Http\BearerTokenHttpClient;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -23,9 +25,9 @@ final class BearerTokenHttpClientTest extends TestCase
     {
         $client = new BearerTokenHttpClient($this->transport(), $this->source());
 
-        $client->request('GET', 'https://api.test/v1/me')->getStatusCode();
+        $client->request('GET', 'v1/me')->getStatusCode();
         $this->token = 'eyJhbGciOiJSUzI1NiJ9.second.signature';
-        $client->request('POST', 'https://api.test/v1/me/session')->getStatusCode();
+        $client->request('POST', 'v1/me/session')->getStatusCode();
 
         self::assertSame([
             ['Authorization: Bearer eyJhbGciOiJSUzI1NiJ9.first.signature'],
@@ -37,9 +39,34 @@ final class BearerTokenHttpClientTest extends TestCase
     {
         $this->token = null;
 
-        new BearerTokenHttpClient($this->transport(), $this->source())->request('GET', 'https://api.test/v1/me')->getStatusCode();
+        new BearerTokenHttpClient($this->transport(), $this->source())->request('GET', 'v1/me')->getStatusCode();
 
         self::assertSame([null], $this->sent);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function urlsOutsideTheBaseUri(): iterable
+    {
+        yield 'an absolute URL' => ['https://elsewhere.test/v1/me'];
+        yield 'an absolute URL in capitals' => ['HTTPS://elsewhere.test/'];
+        yield 'a network-path reference' => ['//elsewhere.test/v1/me'];
+        yield 'a backslash reference' => ['\\\\elsewhere.test/v1/me'];
+    }
+
+    #[DataProvider('urlsOutsideTheBaseUri')]
+    public function testRefusesAUrlThatCouldLeaveTheBaseUri(string $url): void
+    {
+        $client = new BearerTokenHttpClient($this->transport(), $this->source());
+
+        try {
+            $client->request('GET', $url);
+            self::fail(sprintf('%s was sent.', $url));
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringNotContainsString('eyJ', $exception->getMessage());
+        }
+        self::assertSame([], $this->sent);
     }
 
     public function testAClientWithOtherOptionsStillCarriesTheToken(): void
@@ -59,7 +86,7 @@ final class BearerTokenHttpClientTest extends TestCase
             $this->sent[] = is_array($authorization) ? array_values(array_filter($authorization, is_string(...))) : null;
 
             return new MockResponse('{}');
-        });
+        }, 'https://api.test/identity/');
     }
 
     private function source(): AccessTokenSource
