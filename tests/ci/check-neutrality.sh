@@ -49,12 +49,26 @@ main() {
         'templates/service/config/services.yaml' '    keycloak: true'
     expect 'a Symfony env file of an app that names the host of a provider fails' 1 \
         'apps/web/.env.dev' 'OIDC_ISSUER=https://oidc.gm.localtest.me/realm'
+    expect 'a class named after a provider fails' 1 \
+        'apps/web/src/Security/AuthentikClaims.php' 'final class AuthentikClaims {}'
+    expect 'an environment variable named after a provider fails' 1 \
+        'apps/identity/config/packages/security.yaml' "    issuer: '%env(AUTHENTIK_ISSUER)%'"
+    expect 'a method that asks for a provider fails' 1 \
+        'apps/web/src/Login.php' 'if ($settings->isKeycloak()) {'
+    expect 'a constant named after a provider that is a word part fails' 1 \
+        'packages/platform-security/src/Oidc/Endpoints.php' "private const string HYDRA_USERINFO = '/userinfo';"
+    expect 'a class that starts with such a provider fails' 1 \
+        'apps/web/src/Security/HydraUserInfo.php' 'final class HydraUserInfo {}'
+    expect 'a lowercase identifier part of such a provider fails' 1 \
+        'apps/identity/config/services.yaml' '    hydra_admin: true'
     expect 'a test of an app may name a provider' 0 \
         'apps/web/tests/Integration/LoginTest.php' "// Like Authentik's discovery document"
     expect 'the compose file of an app may name a provider' 0 \
         'apps/web/compose.yaml' '      authentik-init:'
     expect 'a word that contains a provider name passes' 0 \
         'apps/web/src/Index.php' 'final class Index { private bool $category; }'
+    expect 'words that contain the names of providers pass' 0 \
+        'packages/platform-api/src/Hydrator.php' 'final class Hydrator { private string $directory = DIRECTORY_SEPARATOR . $index . $central . $Central . $memory . $DEXTER; }'
     expect 'another host of the domain passes' 0 \
         'apps/identity/config/packages/mailer.yaml' '    sender: identity@gm.localtest.me'
     if (cd "$work" && sh "$root/tools/check-neutrality" extra >/dev/null 2>&1); then
