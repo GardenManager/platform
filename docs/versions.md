@@ -275,7 +275,7 @@ Decided by the owner on 2026-12-11: VictoriaTraces stays (ADR-009), read in Graf
 ### Measured
 
 - Flushing one request's spans with a batch processor (CLI, local Collector, 205 requests): 0.8 ms median and 1.3 ms p95 for 5 spans, 1.1 ms and 1.6 ms for 25. A simple processor costs 0.75 ms per span inside the request instead: 3.8 ms for 5 spans, 19 ms for 25.
-- In FrankenPHP worker mode with one worker thread, 200 sequential requests to `/login/failed` took 0.94 to 1.64 ms at the median without the SDK and 2.00 to 2.04 ms with it, flush included, in three runs: tracing costs 0.4 to 1.1 ms of the worker's time per request. The flush runs after the response was sent, so the browser does not wait for it.
+- In FrankenPHP worker mode with one worker thread, 200 sequential requests to `/login/failed` took 0.94 to 1.64 ms at the median without the SDK (`OTEL_SDK_DISABLED`, the instrumentation's hooks still run) and 2.00 to 2.04 ms with it, flush included, in three runs: recording and exporting the spans cost 0.4 to 1.1 ms of the worker's time per request. The flush runs after the response was sent, so the browser does not wait for it.
 - Without a Collector a flush took about 0.5 s per request (three retries), hence the Collector in `core`.
 - A span can be searched in VictoriaTraces about 1.3 s after its export and found by its trace id after about 3.6 s, with `-search.latencyOffset=1s` and `-insert.indexFlushInterval=1s`; with the defaults it takes 50 s and 14 s.
 
@@ -283,6 +283,7 @@ Decided by the owner on 2026-12-11: VictoriaTraces stays (ADR-009), read in Graf
 
 - The SDK's own autoloader only registers shutdown functions, which a FrankenPHP worker runs once, when it stops. Nothing in the SDK or the instrumentation exports per request; the batch processor has no timer and exports only when a later span ends after its 5 s delay.
 - `opentelemetry-auto-symfony` ends the span of a request in a post hook of `HttpKernel::terminate()`, after every `kernel.terminate` listener, so a listener cannot flush that span; `Telemetry` hooks `Kernel::terminate()`, which returns after it.
+- Symfony's `FrankenPhpWorkerRunner` calls `handle()` outside its `try`, so when `handle()` throws, for example from a `kernel.exception` listener, the kernel is not terminated; FrankenPHP reports the exception and the worker goes on. `Telemetry` also ends the request in a post hook of `Kernel::handle()` that sees an exception.
 - For a request it does not sample, the instrumentation leaves the context scope attached (open-telemetry/opentelemetry-php#2158), and the next request of the worker becomes its unsampled child. `Telemetry` detaches what a request left, down to the scope that was current when `Kernel::handle()` began.
 - The HTTP client instrumentation hooks `HttpClientInterface::request()`, so it records every client, the OTLP exporter's own included when it sends through Symfony HttpClient, which the SDK's discovery prefers; the exporter gets a cURL client of its own.
 - `url.full` keeps the query string (an OIDC callback's `code`), and the HTTP client sets it only once the call resolved the URL; `DropUrlQuery` removes the query in `onEnding()`, an experimental hook of `ExtendedSpanProcessorInterface`.
@@ -293,7 +294,7 @@ Decided by the owner on 2026-12-11: VictoriaTraces stays (ADR-009), read in Graf
 - VictoriaMetrics leaves out the last 30 s of a query (`-search.latencyOffset`); its series API shows a new series at once.
 - Grafana's Jaeger data source needs `queryType: ""` to read a trace by its id through `/api/ds/query`.
 - Grafana 13.2 builds a LogsQL query (`trace_id:="…"`) for "Logs for this trace" from both the Jaeger and the Tempo data source into the VictoriaLogs plugin. The other way, a derived field of the plugin with the `label` matcher finds only the labels of a log frame, and the `trace_id` of an OTLP log record is none of them: the link opened an empty trace query, so no derived field is provisioned.
-- The images of VictoriaMetrics, VictoriaLogs and VictoriaTraces have no shell; their `-healthcheck` flag serves the Docker health check. The Collector image has none either and runs without a health check.
+- The images of VictoriaMetrics, VictoriaLogs and VictoriaTraces have no shell; their `-healthcheck` flag serves the Docker health check. The Collector image has none either and runs without a health check; the services depend on it being started.
 
 ## Data services
 
