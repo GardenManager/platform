@@ -26,6 +26,8 @@ const TOKEN_PREFIX = 'web:tokens:';
 const DATA_SOURCES = ['victoria-traces' => 'jaeger', 'victoria-traces-traceql' => 'tempo', 'victoria-logs' => 'victoriametrics-logs-datasource', 'victoria-metrics' => 'prometheus'];
 /** Seconds a span may take from the end of its request until VictoriaTraces finds it. */
 const ARRIVAL = 15.0;
+/** Seconds a trace read by its id gains no span before it counts as whole. */
+const WHOLE_AFTER = 2.0;
 const MEASURED_REQUESTS = 200;
 
 /**
@@ -150,6 +152,37 @@ function traceOf(string $service, string $agent, float $timeout = ARRIVAL): arra
     } while ($seconds < $timeout);
 
     throw new RuntimeException(sprintf('VictoriaTraces found no trace of %s with the User-Agent %s within %.0f s', $service, $agent, $timeout));
+}
+
+/**
+ * A trace that a search found, read again by its id until it holds at least the spans of the search and gains none
+ * for WHOLE_AFTER seconds: a search can find a trace before all of its spans arrived.
+ *
+ * @param array<mixed> $searched
+ *
+ * @return array<mixed>
+ */
+function wholeTrace(array $searched): array
+{
+    $traceId = (string) ($searched['traceID'] ?? '');
+    $minimum = count(spans($searched));
+    $count = -1;
+    $since = microtime(true);
+    $deadline = $since + ARRIVAL;
+    do {
+        $answer = new Http()->get(env('TRACES_URL') . '/select/jaeger/api/traces/' . $traceId, 'check-obs');
+        $trace = $answer['status'] === 200 ? (json($answer['body'], 'the Jaeger API')['data'][0] ?? null) : null;
+        $spans = is_array($trace) ? count(spans($trace)) : 0;
+        if ($spans !== $count) {
+            $count = $spans;
+            $since = microtime(true);
+        } elseif (is_array($trace) && $spans >= $minimum && microtime(true) - $since >= WHOLE_AFTER) {
+            return $trace;
+        }
+        usleep(250_000);
+    } while (microtime(true) < $deadline);
+
+    throw new RuntimeException(sprintf('VictoriaTraces holds %d spans of the trace %s by its id, a search found %d', $count, $traceId, $minimum));
 }
 
 /**
@@ -443,9 +476,9 @@ if ($mode === 'traces') {
         },
         'one trace' => static function () use ($run, &$loginTraces): string {
             foreach (['callback' => 'the login hook', 'landing' => 'the landing page'] as $step => $what) {
-                $found = traceOf('web', $run . '/' . $step);
-                expectWebCallsIdentity($found['trace'], $what);
-                $loginTraces[$step] = $found['trace'];
+                $trace = wholeTrace(traceOf('web', $run . '/' . $step)['trace']);
+                expectWebCallsIdentity($trace, $what);
+                $loginTraces[$step] = $trace;
             }
             $hook = spans($loginTraces['callback']);
             $queries = array_filter($hook, static fn(array $span): bool => $span['service'] === 'identity' && isset($span['tags']['db.query.text']));
@@ -495,27 +528,24 @@ if ($mode === 'traces') {
         'grafana reads the trace' => static function () use (&$loginTraces): string {
             $traceId = (string) ($loginTraces['landing']['traceID'] ?? '');
             expect($traceId !== '', 'there is no trace of the landing page');
-            $searched = count(spans($loginTraces['landing']));
-            // VictoriaTraces finds a trace by its id a few seconds after a search finds it, and a search can find a
-            // trace before all of its spans arrived: Grafana has to read as many spans as the trace has by its id.
-            $rows = eventually(static function () use ($traceId, $searched): ?int {
-                $byId = new Http()->get(env('TRACES_URL') . '/select/jaeger/api/traces/' . $traceId, 'check-obs');
-                $trace = $byId['status'] === 200 ? (json($byId['body'], 'the Jaeger API')['data'][0] ?? null) : null;
-                $expected = is_array($trace) ? count(spans($trace)) : 0;
-                if ($expected < $searched) {
-                    return null;
-                }
-                $now = (int) (microtime(true) * 1000);
-                $answer = new Http()->request('POST', env('GRAFANA_URL') . '/api/ds/query', 'check-obs', ['Content-Type: application/json'], json_encode([
-                    'from' => (string) ($now - 3_600_000),
-                    'to' => (string) $now,
-                    'queries' => [['refId' => 'A', 'datasource' => ['uid' => 'victoria-traces'], 'queryType' => '', 'query' => $traceId]],
-                ], JSON_THROW_ON_ERROR));
-                $frames = $answer['status'] === 200 ? (json($answer['body'], 'Grafana')['results']['A']['frames'] ?? []) : [];
-                $rows = is_array($frames) && is_array($frames[0]['data']['values'][0] ?? null) ? count($frames[0]['data']['values'][0]) : 0;
+            $expected = count(spans($loginTraces['landing']));
+            $rows = 0;
+            try {
+                eventually(static function () use ($traceId, $expected, &$rows): ?int {
+                    $now = (int) (microtime(true) * 1000);
+                    $answer = new Http()->request('POST', env('GRAFANA_URL') . '/api/ds/query', 'check-obs', ['Content-Type: application/json'], json_encode([
+                        'from' => (string) ($now - 3_600_000),
+                        'to' => (string) $now,
+                        'queries' => [['refId' => 'A', 'datasource' => ['uid' => 'victoria-traces'], 'queryType' => '', 'query' => $traceId]],
+                    ], JSON_THROW_ON_ERROR));
+                    $frames = $answer['status'] === 200 ? (json($answer['body'], 'Grafana')['results']['A']['frames'] ?? []) : [];
+                    $rows = is_array($frames) && is_array($frames[0]['data']['values'][0] ?? null) ? count($frames[0]['data']['values'][0]) : 0;
 
-                return $rows === $expected ? $rows : null;
-            }, sprintf('Grafana does not read the spans of the trace %s, of which a search found %d', $traceId, $searched));
+                    return $rows === $expected ? $rows : null;
+                }, '');
+            } catch (RuntimeException) {
+                throw new RuntimeException(sprintf('Grafana reads %d of the %d spans that VictoriaTraces holds of the trace %s by its id', $rows, $expected, $traceId));
+            }
 
             return sprintf('the default data source of Grafana reads the %d spans of the trace %s', $rows, $traceId);
         },
