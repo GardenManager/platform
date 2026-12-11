@@ -16,8 +16,8 @@ Several of these versions are newer than most tooling and examples assume. When 
 | DoctrineMigrationsBundle / Doctrine Migrations | 4.0.1 / 3.10.0 | |
 | FrankenPHP | 1.14.1 | Caddy 2.11.9. Worker mode supported natively since Symfony 7.4; image `dunglas/frankenphp:1.14.1-php8.6.0-trixie`, pinned by digest |
 | RoadRunner | 3.x | Only for Temporal workers |
-| Symfony UX | 3.8 | UX Toolkit with the shadcn kit; needs Tailwind CSS v4 |
-| symfonycasts/tailwind-bundle | 1.0 | Tailwind v4 without Node |
+| Symfony UX | 3.9.0 | StimulusBundle, Turbo, TwigComponent and the UX Toolkit with the shadcn kit; pinned to 3.x by ADR-007. See [Web assets and design system](#web-assets-and-design-system) |
+| symfonycasts/tailwind-bundle | 1.0.0 | Tailwind CSS 4.3.5 without Node, from the standalone binary in the image of web |
 | Temporal PHP SDK | 2.21 | Workers require RoadRunner 3; `vanta/temporal-bundle` 0.5 for Symfony |
 | ext-opentelemetry | 1.5.0 | With the SDK 1.19.0 and `opentelemetry-auto-symfony` 1.7.2; see [Observability](#observability) |
 | Monolog | 3.13.0 | With MonologBundle 4.1.0; JSON lines on the standard output and OTLP log records, see [Logs](#logs) |
@@ -212,7 +212,7 @@ Verified on 2026-12-10 by `GM-63` with the lockfile of `apps/web`: Symfony 8.2.1
 
 | Component | Version | Notes |
 |---|---|---|
-| Twig | 3.31.1 | Through TwigBundle 8.2.1; the landing page only, until GM-83 brings the design system |
+| Twig | 3.31.1 | Through TwigBundle 8.2.1 |
 | web-token/jwt-library | 4.3.1 | Verifies the signature of the ID token for `oidc_login` |
 | libsodium | 1.0.18 | `ext-sodium` of the FrankenPHP image; XChaCha20-Poly1305 encrypts the token store |
 
@@ -253,6 +253,56 @@ Decided by the owner on 2026-12-11: the generic client code lives in two package
 - The mock session storage of the test environment does not call the session handler, so `invalidate()` there does not delete the tokens of the session; `RestartLoginOnRefusedToken` deletes them itself.
 - A `kernel.exception` listener is created at the first exception of a request, such as the `AccessDeniedException` before a login, and its dependencies with it; a test that replaces such a dependency in the container does so before the first request.
 - The OpenTelemetry API without the SDK has a no-op tracer whose spans carry no valid context, so its W3C propagator writes no `traceparent`.
+
+## Web assets and design system
+
+Verified on 2026-12-11 by `GM-83` with the lockfile and the import map of `apps/web`, on linux/amd64 in the FrankenPHP 1.14.1 images (Debian 13, glibc 2.41). `make test-assets` checks the stylesheet of development, the theme tokens and the compiled assets of the prod image; arm64 was not built.
+
+| Component | Version | Notes |
+|---|---|---|
+| Symfony AssetMapper | 8.2.1 | Import maps without a build step; `symfony/asset` 8.2.0 is the latest release of the Asset component |
+| Symfony UX StimulusBundle, Turbo, TwigComponent | 3.9.0 | Released 2026-11-27 to 2026-12-11 |
+| Symfony UX Toolkit | 3.9.0 | Development only; `ux:install <recipe> --kit=shadcn` copies a recipe into `templates/components/ui` |
+| shadcn kit | UX Toolkit 3.9.0 | `button`, `input`, `label`, `card`, `badge`, `alert`, copied unchanged |
+| symfonycasts/tailwind-bundle | 1.0.0 | `binary: /usr/local/bin/tailwindcss`, so it never downloads one |
+| Tailwind CSS | 4.3.5 | Standalone binary `tailwindcss-linux-x64`, SHA-256 `e47695cee3f0d90623a91f3939b08bdee610eb5ad99340adff9d4145b284d6cc`, and `tailwindcss-linux-arm64`, SHA-256 `ffcd0d21dbd7c605dc12743ff0c0b47debc963c86b399674084c1c8f2c96ecad`, both from the release's `sha256sums.txt` and the GitHub API. The glibc builds; the image is Debian |
+| twig/html-extra, twig/extra-bundle | 3.31.1, 3.31.0 | `html_cva` and `html_classes` of the kit |
+| tales-from-a-dev/twig-tailwind-extra | 1.5.0 | `tailwind_classes`, with tailwind-merge-php 0.5.1 |
+| @hotwired/turbo | 8.0.23 | Import map, committed in `assets/vendor` |
+| @hotwired/stimulus | 3.2.2 | Import map, committed in `assets/vendor` |
+| shadcn (`dist/tailwind.css`) | 4.24.1 | Import map; the custom variants and utilities the kit uses |
+| tw-animate-css | 1.4.0 | Import map; the animation utilities the kit uses |
+
+Decided by the owner on 2026-12-11: the Tailwind watcher of development is the Compose service `web-assets`, not a second process in `web`; the component demo `/_components` exists in the dev and test environments only and needs no login; the kit components live in `templates/components/ui` as `<twig:ui:…>`; the files of the import map are committed in `apps/web/assets/vendor` instead of downloaded by `importmap:install`.
+
+### Setup
+
+- The Dockerfile of `web` adds the binary with `ADD --checksum` in a stage per `TARGETARCH`, then copies it into the `dev` stage and the build stage of `prod`. The build stage runs `tailwind:build --minify` and `asset-map:compile` and deletes `var/tailwind`; the `prod` image serves `public/assets` through Caddy and has no binary.
+- `web-assets` runs `tailwind:build --watch` from the image of `web` on the same bind mount. It deletes the earlier output at start and is healthy once the first build wrote `var/tailwind/app.built.css`; `web` depends on it. In development AssetMapper compiles `app.css` on request and serves the built file.
+- `assets/styles/app.css` holds the theme: the colours of the kit in `:root` and `.dark`, `--radius`, `--font-sans`, `--font-mono`, `--font-heading` and `--spacing`. `@theme inline` maps them to utilities that read the variable at runtime (`.bg-primary { background-color: var(--primary) }`), so a token changes every component that uses it. `.dark` on an element switches its descendants to the dark values.
+
+### Measured
+
+| | |
+|---|---|
+| `tailwind:build` of the theme | 85 to 90 ms in the dev image, 1.1 s with the console booting |
+| Tailwind binary | 109 MB, one layer of the `dev` image and of the build stage only |
+| `gm-web` (`dev`) | 1,179 MB as `docker image inspect` reports it, the base image 1,020 MB |
+| `gm-web-prod` | 1,095 MB, 8 MB more than before; the compiled stylesheet is 30 KB |
+| `asset-map:compile` | 12 assets |
+
+### Surprises
+
+- Tailwind v4 adds classes in the incremental builds of watch mode and never removes them: a class removed from every template stays in the stylesheet until `web-assets` restarts.
+- Tailwind v4 detects its sources from the working directory and skips git-ignored paths. The build stage has no `.gitignore`, so it would read `vendor/`; `app.css` imports Tailwind with `source(none)` and lists `templates` and `assets/controllers` with `@source`.
+- The bundle downloads the binary into `var/tailwind/<version>` on its first build unless `binary` is set, and checks it against the release's `sha256sums.txt`. It detects musl through `phpinfo()`.
+- `importmap:require` downloads from jsDelivr and pins versions only, not hashes, and it rewrites `importmap.php` without `declare(strict_types=1)`; `make fix` adds it again.
+- The repository-wide `vendor/` patterns of `.gitignore` and of a Dockerfile's ignore file also match `assets/vendor`; both have an exception for `apps/web/assets/vendor/`.
+- The shadcn CSS and tw-animate-css are CSS entries of the import map, so `asset-map:compile` publishes them and the import map lists them, though only `app.css` imports them and no page loads them.
+- `ux:install` prints the Composer and import map packages a recipe needs and installs neither. With `components.subdirectory` it rewrites `<twig:Button>` to `<twig:ui:Button>` in the files it copies.
+- The kit's `Card:Title` has the class `cn-font-heading`, which neither the kit nor the shadcn CSS defines; `app.css` defines it with `--font-heading`.
+- TwigComponent requires `twig_component.defaults`, which may be empty, and `anonymous_template_directory`. StimulusBundle fails when `assets/controllers` does not exist.
+- Caddy serves the versioned assets of `prod` with an `ETag` and without a `Cache-Control` header.
 
 ## Observability
 
