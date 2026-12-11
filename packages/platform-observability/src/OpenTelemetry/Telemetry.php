@@ -9,10 +9,16 @@ use Nyholm\Psr7\Factory\Psr17Factory;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextStorageScopeInterface;
+use OpenTelemetry\Contrib\Otlp\LogsExporterFactory;
 use OpenTelemetry\Contrib\Otlp\SpanExporterFactory;
 use OpenTelemetry\SDK\Common\Configuration\Configuration;
 use OpenTelemetry\SDK\Common\Configuration\Variables;
 use OpenTelemetry\SDK\Common\Export\Http\PsrTransportFactory;
+use OpenTelemetry\SDK\Logs\Exporter\NoopExporter;
+use OpenTelemetry\SDK\Logs\LoggerProvider;
+use OpenTelemetry\SDK\Logs\LoggerProviderInterface;
+use OpenTelemetry\SDK\Logs\LogRecordExporterInterface;
+use OpenTelemetry\SDK\Logs\LogRecordProcessorFactory;
 use OpenTelemetry\SDK\Propagation\PropagatorFactory;
 use OpenTelemetry\SDK\Resource\ResourceInfoFactory;
 use OpenTelemetry\SDK\Sdk;
@@ -27,11 +33,12 @@ use Throwable;
 use function OpenTelemetry\Instrumentation\hook;
 
 /**
- * Sets up tracing from the OTEL_* environment when the package is autoloaded, before the first request, unless
- * OTEL_SDK_DISABLED is set: the instrumentation of opentelemetry-auto-symfony then records each request and the HTTP
- * calls it makes. When the kernel has terminated a request, which in FrankenPHP worker mode is after the response was
- * sent, or when handling it threw, the scopes the request left attached are detached and its spans are exported over
- * OTLP, so that nothing reaches the next request of the worker.
+ * Sets up tracing and logs from the OTEL_* environment when the package is autoloaded, before the first request,
+ * unless OTEL_SDK_DISABLED is set: the instrumentation of opentelemetry-auto-symfony then records each request and the
+ * HTTP calls it makes, and the OtlpHandler of the logs emits through the logger provider. When the kernel has
+ * terminated a request, which in FrankenPHP worker mode is after the response was sent, or when handling it threw, the
+ * scopes the request left attached are detached and its spans and log records are exported over OTLP, so that nothing
+ * reaches the next request of the worker.
  */
 final class Telemetry
 {
@@ -48,7 +55,8 @@ final class Telemetry
         self::$registered = true;
         if (!Sdk::isDisabled()) {
             Sdk::builder()
-                ->setTracerProvider(self::tracerProvider(self::exporter()))
+                ->setTracerProvider(self::tracerProvider(self::spanExporter()))
+                ->setLoggerProvider(self::loggerProvider(self::logExporter()))
                 ->setPropagator(new PropagatorFactory()->create())
                 ->setAutoShutdown(true)
                 ->buildAndRegisterGlobal();
@@ -87,6 +95,17 @@ final class Telemetry
     }
 
     /**
+     * The logger provider of the environment: it passes the log records to the exporter in batches.
+     */
+    public static function loggerProvider(LogRecordExporterInterface $exporter): LoggerProviderInterface
+    {
+        return LoggerProvider::builder()
+            ->addLogRecordProcessor(new LogRecordProcessorFactory()->create($exporter))
+            ->setResource(ResourceInfoFactory::defaultResource())
+            ->build();
+    }
+
+    /**
      * Called when Kernel::handle() starts; a nested call belongs to the request of the outermost one.
      */
     public static function handleStarted(): void
@@ -121,7 +140,7 @@ final class Telemetry
     }
 
     /**
-     * Detaches the scopes the request left attached and exports its spans.
+     * Detaches the scopes the request left attached and exports its spans and log records.
      */
     public static function endRequest(): void
     {
@@ -138,12 +157,33 @@ final class Telemetry
         if ($tracerProvider instanceof TracerProviderInterface) {
             $tracerProvider->forceFlush();
         }
+        $loggerProvider = Globals::loggerProvider();
+        if ($loggerProvider instanceof LoggerProviderInterface) {
+            $loggerProvider->forceFlush();
+        }
+    }
+
+    private static function spanExporter(): SpanExporterInterface
+    {
+        return new SpanExporterFactory(self::transportFactory())->create();
+    }
+
+    /**
+     * OTLP, unless OTEL_LOGS_EXPORTER is none.
+     */
+    private static function logExporter(): LogRecordExporterInterface
+    {
+        if (in_array('none', Configuration::getList(Variables::OTEL_LOGS_EXPORTER), true)) {
+            return new NoopExporter();
+        }
+
+        return new LogsExporterFactory(self::transportFactory())->create();
     }
 
     /**
      * OTLP to the endpoint of the environment, through a cURL client that no instrumentation records.
      */
-    private static function exporter(): SpanExporterInterface
+    private static function transportFactory(): PsrTransportFactory
     {
         $timeout = Configuration::getInt(Variables::OTEL_EXPORTER_OTLP_TIMEOUT);
         $factory = new Psr17Factory();
@@ -152,6 +192,6 @@ final class Telemetry
             \CURLOPT_TIMEOUT_MS => $timeout,
         ]);
 
-        return new SpanExporterFactory(new PsrTransportFactory($client, $factory, $factory))->create();
+        return new PsrTransportFactory($client, $factory, $factory);
     }
 }
