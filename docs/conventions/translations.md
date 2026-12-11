@@ -24,6 +24,9 @@ A key lives in a translation domain, and every domain has one catalogue in ICU M
   flash message), never the keys of another module's domain.
 - The Symfony default domain `messages` is not used: a key without a domain is an error.
 
+The check knows the domains, but not which module or template uses which: keeping `ui` to the kit and a module to its
+own domain is up to the review.
+
 ## Keys
 
 The full name of a text is `<domain>.<object>.<element>[.<variant>]`, such as `common.plant.name` or
@@ -45,8 +48,11 @@ The full name of a text is `<domain>.<object>.<element>[.<variant>]`, such as `c
 | Button or link of an action | `<action>.submit`, `<action>.cancel`, or the action alone | `member.invite.submit`, `action.save` |
 | Accessible name of a control without text | `<control>.label` | `sidebar.toggle`, `toaster.label` |
 | Toast after an action | `<action>.success`, `<action>.error` | `member.invite.success` |
-| Validation message | `validation.<rule>` in `common`, or `<field>.<rule>` in the module | `common.validation.required`, `member.email.taken` |
+| Validation message that `web` shows | `validation.<rule>` in `common`, or `<field>.<rule>` in the module | `common.validation.required`, `member.email.taken` |
 | Empty state | `<list>.empty` | `member.list.empty` |
+
+Symfony Validator translates the messages of its constraints in one domain of its own, `validators` by default, which
+the check does not accept yet: the forms that first bring constraints decide how their messages reach these keys.
 
 ## Messages
 
@@ -66,9 +72,20 @@ A message is never empty and never the placeholder `__<key>` that `translation:e
 ## Using a key
 
 A key is always a literal, written where the text is translated or wrapped in a translatable object. A key built at
-runtime (`'flash.' ~ type`, `'flash.' . $type`, a variable passed to `t()` or `TranslatableMessage`) fails the check,
-because no tool can tell which keys it uses. To choose between texts, choose between literal keys, or between
-translatable objects:
+runtime fails the check, because no tool can tell which keys it uses:
+
+- in Twig, `|trans` takes a literal key, or a variable, an attribute or a call that holds a translatable object. A
+  filter or an expression under it (`('flash.' ~ type)|trans`, `parts|join('.')|trans`) fails, and so does a name the
+  template itself binds to a string: with `set`, a captured `set`, or a `for` over a list. `t()` takes a literal key;
+- in PHP, `TranslatableMessage` and `t()` take a literal key, and `trans()` takes one unless its argument is the
+  translator (`$translator`, `$this->translator`, `getTranslator()`), as in `TranslatableInterface::trans()`.
+
+A string key that reaches a template from outside, as a prop, a variable of the controller or the argument of a macro,
+is out of the check's sight; such a value is a translatable object instead. If it is a string after all, its key shows
+as unused in the catalogue, and a missing one shows in the log of missing translations that the tests of the pages
+read.
+
+To choose between texts, choose between literal keys, or between translatable objects:
 
 ```twig
 {{ (urgent ? 'flash.error' : 'flash.info')|trans }}  {# fails #}
@@ -102,13 +119,20 @@ The check reads every template as the Twig environment of `web` parses it and fa
 
 - a text node with a letter in it, character references decoded (`&times;` and `42` pass, `&Eacute;` fails);
 - a literal with a letter in a visible attribute: `title`, `alt`, `placeholder`, `label`, `tooltip`, the
-  `aria-` attributes a screen reader announces, and the Stimulus params named like a text
-  (`data-toast-title-param`);
+  `aria-` attributes a screen reader announces, `data-turbo-confirm`, and the Stimulus params and values named like a
+  text (`data-toast-title-param`, `data-clipboard-success-message-value`); also the `value` of an `<input>`, unless
+  its type is `hidden`, `checkbox`, `radio`, `color`, `range`, `file` or `image`;
 - such a literal as an attribute or prop of a Twig component (`<twig:ui:Button title="Menu">`, `:label="'Close'"`), as
   a key of a hash (`attributes.defaults({'aria-label': 'More'})`), or printed into the text or a visible attribute
   (`{{ 'More' }}`, `{{ name|default('Anonymous') }}`);
-- a literal with a letter as the default of a prop or the value of a variable whose name says it holds a text
-  (`label`, `closeLabel`, `title`, `description`, `placeholder`, `tooltip`, `message`, `text`, `heading`, `caption`).
+- a literal with a letter as the default of a prop or of a macro argument, or the value of a variable, whose name says
+  it holds a text (`label`, `closeLabel`, `title`, `description`, `placeholder`, `tooltip`, `message`, `text`,
+  `heading`, `caption`);
+- anywhere in Twig code, a literal that reads like a text: a word that starts with a capital letter followed by a small
+  one (`'Tomatoes'`, `'Alex Gardener'`, `{% set greeting = 'Welcome' %}`), or words whose last one ends with a full
+  stop, a question mark or an ellipsis (`'watering starts at dawn.'`). Translation keys, domains, component names,
+  attribute names and the lowercase identifiers, paths, CSS classes and date formats of templates do not read like
+  text. A lowercase phrase without such an ending is found only in the places above.
 
 The content of `<script>` and `<style>`, HTML comments, and the values of other attributes (`class`, `data-test`,
 `href`) are not checked.
@@ -123,7 +147,8 @@ before it:
 
 The marker exempts the hard-coded text on the next line and nothing else. A marker without a reason, or one whose next
 line has no hard-coded text, fails the check. A finding in a component tag that spans several lines names the line
-where the tag starts, so the marker goes on the line before the tag.
+where the tag starts, so the marker goes on the line before the tag. Text right after the `>` of such a tag is on a
+line inside the tag; to exempt it, put it on a line of its own.
 
 ## The checks
 
