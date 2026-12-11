@@ -14,6 +14,7 @@ use GardenManager\Platform\ApiClient\Exception\ApiServerError;
 use GardenManager\Platform\ApiClient\Exception\ApiTransportFailed;
 use GardenManager\Platform\ApiClient\Exception\ApiUnauthenticated;
 use GardenManager\Platform\ApiClient\Exception\ApiValidationFailed;
+use GardenManager\Platform\ApiClient\Pagination\CursorPage;
 use GardenManager\Platform\ApiClient\Problem\Problem;
 use GardenManager\Platform\ApiClient\Problem\Violation;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -30,6 +31,7 @@ use Throwable;
 #[CoversClass(ApiTransportFailed::class)]
 #[CoversClass(Problem::class)]
 #[CoversClass(Violation::class)]
+#[CoversClass(CursorPage::class)]
 final class ApiClientTest extends TestCase
 {
     private const string BASE_URI = 'https://api.test/identity/';
@@ -179,6 +181,36 @@ final class ApiClientTest extends TestCase
         self::assertInstanceOf(ApiTransportFailed::class, $exception);
         self::assertNull($exception->status);
         self::assertStringContainsString('Could not resolve host: api.test', $exception->getMessage());
+    }
+
+    public function testGetsAPageOfAListWithTheQueryOfTheCaller(): void
+    {
+        $page = $this->client(self::json(['items' => [['name' => 'Basil']], 'next' => 'c2', 'previous' => null]))
+            ->page('v1/plants', ['query' => ['sort' => '-name', 'cursor' => 'c1']]);
+
+        self::assertEquals(new CursorPage([['name' => 'Basil']], 'c2'), $page);
+        self::assertSame('GET', $this->sent['method'] ?? null);
+        self::assertSame('https://api.test/identity/v1/plants?sort=-name&cursor=c1', $this->sent['url'] ?? null);
+        self::assertSame(['Accept: application/json, application/problem+json'], $this->sent['accept'] ?? null);
+    }
+
+    public function testASuccessThatIsNoPageIsATransportFailure(): void
+    {
+        try {
+            $this->client(self::json(['items' => 'none']))->page('v1/plants');
+            self::fail('No exception');
+        } catch (ApiTransportFailed $exception) {
+            self::assertSame(200, $exception->status);
+            self::assertSame('https://api.test/identity/v1/plants', $exception->url);
+            self::assertStringContainsString('not a page of a list', $exception->getMessage());
+        }
+    }
+
+    public function testAProblemOfAPageIsTheExceptionOfItsStatus(): void
+    {
+        $this->expectException(ApiValidationFailed::class);
+
+        $this->client(self::problem(422, ['type' => 'validation-failed', 'title' => 'Validation failed']))->page('v1/plants');
     }
 
     public function testKeepsTheHeadersOfTheCallerAndAsksForJsonOrAProblem(): void
