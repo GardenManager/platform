@@ -32,6 +32,7 @@ jobs:
       test-qa: ${{ steps.affected.outputs.test-qa }}
       test-infra: ${{ steps.affected.outputs.test-infra }}
       test-login: ${{ steps.affected.outputs.test-login }}
+      test-obs: ${{ steps.affected.outputs.test-obs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -188,6 +189,22 @@ jobs:
       - run: make build service="frankenphp-dev qa web identity" cache=gha
       - run: make test-login
 
+  test-obs:
+    name: test-obs
+    needs: plan
+    if: needs.plan.outputs.test-obs == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          job: test-obs
+      - run: make build service="frankenphp-dev qa web identity grafana" cache=gha
+      - run: make test-obs
+
   # Runs on every change; plan runs the tools/affected of the change itself.
   test-ci:
     name: test-ci
@@ -216,7 +233,7 @@ jobs:
   # The required check. A skipped job counts as passed; a failed or cancelled one fails it.
   ci:
     name: ci
-    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-login, test-ci, conventions]
+    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-login, test-obs, test-ci, conventions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

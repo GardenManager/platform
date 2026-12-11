@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -76,7 +76,7 @@ classify() {
             app=${1#apps/}
             app=apps/${app%%/*}
             if [ -f "$app/composer.json" ]; then select_project "$app"; fi
-            if [ "$app" = apps/web ] || [ "$app" = apps/identity ]; then turn_on test-login; fi
+            if [ "$app" = apps/web ] || [ "$app" = apps/identity ]; then turn_on test-login test-obs; fi
             ;;
         packages/*/*)
             package=${1#packages/}
@@ -92,21 +92,22 @@ classify() {
         templates/* | tests/template/*) turn_on test-new-service ;;
         tests/qa/*) turn_on test-qa ;;
         tests/login/*) turn_on test-login ;;
+        tests/obs/* | docker/otel-collector/* | docker/grafana/*) turn_on test-obs ;;
         tests/ci/* | deploy/*) ;;
         docker/traefik/* | docker/mkcert/* | docker/doctor.sh | docker/check-doctor.sh) turn_on test-edge ;;
         docker/postgres/*) turn_on test-infra test-new-service ;;
-        docker/authentik/*) turn_on test-new-service test-login ;;
+        docker/authentik/*) turn_on test-new-service test-login test-obs ;;
         docker/qa/*)
             select_every_project
             turn_on test-qa
             ;;
         docker/frankenphp/*)
             select_every_project
-            turn_on test-images test-edge test-new-service test-qa test-infra test-login
+            turn_on test-images test-edge test-new-service test-qa test-infra test-login test-obs
             ;;
         compose.yaml | .env.dist)
             select_every_project
-            turn_on test-images test-edge test-new-service test-qa test-infra test-login
+            turn_on test-images test-edge test-new-service test-qa test-infra test-login test-obs
             ;;
         phpstan.base.neon | rector.base.php | deptrac.base.php | .php-cs-fixer.dist.php | .shellcheckrc)
             select_every_project
@@ -124,7 +125,7 @@ classify() {
         tools/build)
             select_project tools
             select_every_app
-            turn_on test-images test-new-service test-login
+            turn_on test-images test-new-service test-login test-obs
             ;;
         tools/*)
             select_every_project
@@ -230,7 +231,7 @@ $paths
 EOF
             select_dependents
             if [ -n "$changed_packages" ] && { requires_changed_package apps/web || requires_changed_package apps/identity; }; then
-                turn_on test-login
+                turn_on test-login test-obs
             fi
             ;;
     esac
