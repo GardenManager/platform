@@ -466,7 +466,7 @@ export default class extends Controller {
 
     #resumeTimer(element) {
         const timer = this.#timers.get(element);
-        if (timer && null === timer.id && timer.remaining > 0) {
+        if (timer && null === timer.id) {
             timer.start = Date.now();
             timer.id = setTimeout(() => this.#dismiss(element, 'timeout'), timer.remaining);
         }
