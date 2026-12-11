@@ -12,7 +12,7 @@ export COMPOSER_HOME="$root/var/qa/composer"
 mkdir -p "$HOME" "$COMPOSER_HOME"
 
 usage() {
-    echo 'usage: tools/qa install|lint|fix|stan|deptrac|test|qa|shellcheck [project ...]' >&2
+    echo 'usage: tools/qa install|lint|fix|stan|deptrac|lint-translations|test|qa|shellcheck [project ...]' >&2
     exit 2
 }
 
@@ -245,6 +245,32 @@ step_deptrac() {
     return $status
 }
 
+# A project with translations/ checks them with its console in the test environment: the ICU syntax of the messages
+# with lint:translations, and the keys, catalogues and hard-coded text with lint:translation-conventions.
+step_lint_translations() {
+    status=0
+    checked=0
+    for project in "$@"; do
+        is_tools "$project" && continue
+        [ -d "$project/translations" ] || continue
+        checked=1
+        say "Translations: ${project#"$root"/}"
+        if [ ! -f "$project/bin/console" ]; then
+            echo "${project#"$root"/} has translations but no bin/console" >&2
+            status=1
+            continue
+        fi
+        if ! composer_install "$project"; then
+            status=1
+            continue
+        fi
+        (cd "$project" && APP_ENV='test' php bin/console lint:translations --no-interaction) || status=1
+        (cd "$project" && APP_ENV='test' php bin/console lint:translation-conventions --no-interaction) || status=1
+    done
+    [ "$checked" = 1 ] || say 'Translations: no project has translations'
+    return $status
+}
+
 step_test() {
     status=0
     has_code "$@" || say 'PHPUnit: no apps or packages yet'
@@ -274,8 +300,8 @@ step_install() {
 
 step_qa() {
     failed=''
-    for step in lint stan deptrac test; do
-        "step_$step" "$@" || failed="$failed $step"
+    for step in lint stan deptrac lint-translations test; do
+        "step_$(printf '%s' "$step" | tr - _)" "$@" || failed="$failed $step"
     done
     if [ -n "$failed" ]; then
         say "qa failed:$failed"
@@ -289,7 +315,7 @@ main() {
     step=$1
     shift
     case $step in
-        install|lint|fix|stan|deptrac|test|qa|shellcheck) ;;
+        install|lint|fix|stan|deptrac|lint-translations|test|qa|shellcheck) ;;
         *) usage ;;
     esac
 
@@ -316,7 +342,7 @@ main() {
         set -- "$@" "$root/tools"
     fi
 
-    "step_$step" "$@"
+    "step_$(printf '%s' "$step" | tr - _)" "$@"
 }
 
 main "$@"

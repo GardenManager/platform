@@ -1,11 +1,12 @@
+{% trans_default_domain 'authentication' for _self %}
 {% extends 'base.html.twig' %}
 
-{% block title %}{{ 'authentication.login_failed.title'|trans }}{% endblock %}
+{% block title %}{{ 'login_failed.title'|trans }}{% endblock %}
 
 {% block body %}
     <main class="mx-auto flex max-w-md flex-col gap-4 p-6">
-        <h1 class="cn-font-heading text-2xl font-semibold">{{ 'authentication.login_failed.title'|trans }}</h1>
-        <p class="text-muted-foreground">{{ 'authentication.login_failed.message'|trans }}</p>
-        <p><twig:ui:Button as="a" href="{{ path('_oidc_login_start_main') }}" data-turbo="false" data-test="retry">{{ 'authentication.login_failed.retry'|trans }}</twig:ui:Button></p>
+        <h1 class="cn-font-heading text-2xl font-semibold">{{ 'login_failed.title'|trans }}</h1>
+        <p class="text-muted-foreground">{{ 'login_failed.message'|trans }}</p>
+        <p><twig:ui:Button as="a" href="{{ path('_oidc_login_start_main') }}" data-turbo="false" data-test="retry">{{ 'login_failed.retry'|trans }}</twig:ui:Button></p>
     </main>
 {% endblock %}

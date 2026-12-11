@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Tests\Integration\Home\Infrastructure\Http;
 
+use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Web\Home\Infrastructure\Http\LandingController;
 use GardenManager\Web\Home\Infrastructure\Navigation\HomeNavigation;
 use GardenManager\Web\Tests\Fixture\SignsIn;
@@ -39,6 +40,7 @@ final class LandingControllerTest extends WebTestCase
         $this->browser = self::createClient();
         StubOidcProvider::start(self::SUBJECT, self::SESSION_NAME);
         StubIdentityApi::start(self::PRINCIPAL_ID, self::IDENTITY_NAME);
+        CapturedLog::clear();
     }
 
     public function testTheLandingPageRendersInsideTheShell(): void
@@ -70,6 +72,7 @@ final class LandingControllerTest extends WebTestCase
         $main = $page->filter('main#main-content');
         self::assertSame('Signed in as ' . self::IDENTITY_NAME, $main->filter('[data-test="signed-in-as"]')->text());
         self::assertCount(1, $page->filter('#shell-toaster [data-slot="toast-viewport"][role="region"][aria-live="polite"]'));
+        self::assertNotContains('Translation not found.', CapturedLog::messages(), 'a translation of the page is missing');
     }
 
     public function testTheSkipLinkComesFirstThenTheNavigationTheHeaderAndTheContent(): void

@@ -1,3 +1,4 @@
+{%- trans_default_domain 'ui' for _self -%}
 {%- props
     ## boolean Whether to display the close button in the top-right corner.
     showCloseButton = true
@@ -32,7 +33,7 @@
             data-action="click->dialog#close"
         >
             <twig:ux:icon name="lucide:x" />
-            <span class="sr-only">{{ 'ui.dialog.close'|trans }}</span>
+            <span class="sr-only">{{ 'dialog.close'|trans }}</span>
         </twig:ui:Button>
     {% endif %}
 </dialog>

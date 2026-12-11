@@ -1,3 +1,4 @@
+{%- trans_default_domain 'shell' for _self -%}
 {%- props
     ## string The display name of the signed-in user.
     name
@@ -14,7 +15,7 @@
         <twig:ui:DropdownMenu:Separator />
         <twig:ui:DropdownMenu:Item disabled data-test="sign-out">
             <twig:ux:icon name="lucide:log-out" aria-hidden="true" />
-            {{ 'shell.user_menu.sign_out'|trans }}
+            {{ 'user_menu.sign_out'|trans }}
         </twig:ui:DropdownMenu:Item>
     </twig:ui:DropdownMenu:Content>
 </twig:ui:DropdownMenu>

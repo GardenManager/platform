@@ -1,3 +1,4 @@
+{%- trans_default_domain 'ui' for _self -%}
 <span
     data-slot="breadcrumb-ellipsis"
     role="presentation"
@@ -7,5 +8,5 @@
     }) }}
 >
     <twig:ux:icon name="lucide:ellipsis" />
-    <span class="sr-only">{{ 'ui.breadcrumb.more'|trans }}</span>
+    <span class="sr-only">{{ 'breadcrumb.more'|trans }}</span>
 </span>

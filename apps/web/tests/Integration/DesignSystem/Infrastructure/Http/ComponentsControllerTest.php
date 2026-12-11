@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Tests\Integration\DesignSystem\Infrastructure\Http;
 
+use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Web\DesignSystem\Infrastructure\Http\ComponentsController;
 use GardenManager\Web\Kernel;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -24,6 +25,7 @@ final class ComponentsControllerTest extends WebTestCase
     protected function setUp(): void
     {
         $this->browser = self::createClient();
+        CapturedLog::clear();
     }
 
     public function testTheDemoAnswersWithoutLoginAndWithoutAnUntranslatedKey(): void
@@ -32,7 +34,7 @@ final class ComponentsControllerTest extends WebTestCase
 
         self::assertResponseIsSuccessful();
         self::assertSame([], $this->browser->getCookieJar()->all());
-        self::assertStringNotContainsString('design_system.', (string) $this->browser->getResponse()->getContent());
+        self::assertNotContains('Translation not found.', CapturedLog::messages(), 'a translation of the page is missing');
     }
 
     /**

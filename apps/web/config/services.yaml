@@ -16,6 +16,7 @@ services:
             - '../src/Authentication/Infrastructure/TokenStore/OidcTokens.php'
             - '../src/Identity/Application/View/'
             - '../src/Shell/Application/View/'
+            - '../src/Translation/Infrastructure/Lint/'
 
     Redis:
         class: Redis

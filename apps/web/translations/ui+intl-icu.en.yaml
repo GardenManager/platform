@@ -1,0 +1,15 @@
+sidebar:
+    label: Sidebar
+    description: 'The navigation of the application.'
+    toggle: 'Toggle sidebar'
+sheet:
+    close: Close
+dialog:
+    close: Close
+breadcrumb:
+    label: Breadcrumb
+    more: More
+toaster:
+    label: Notifications
+toast:
+    close: 'Close notification'

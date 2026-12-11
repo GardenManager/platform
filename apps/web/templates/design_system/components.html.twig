@@ -1,15 +1,16 @@
+{% trans_default_domain 'design_system' for _self %}
 {% extends 'base.html.twig' %}
 
-{% block title %}{{ 'design_system.components.title'|trans }}{% endblock %}
+{% block title %}{{ 'components.title'|trans }}{% endblock %}
 
 {% block body %}
     <main class="mx-auto flex max-w-6xl flex-col gap-8 p-6">
         <header class="flex flex-col gap-2">
-            <h1 class="cn-font-heading text-2xl font-semibold">{{ 'design_system.components.title'|trans }}</h1>
-            <p class="text-muted-foreground">{{ 'design_system.components.intro'|trans }}</p>
+            <h1 class="cn-font-heading text-2xl font-semibold">{{ 'components.title'|trans }}</h1>
+            <p class="text-muted-foreground">{{ 'components.intro'|trans }}</p>
         </header>
         <div class="grid gap-6 lg:grid-cols-2">
-            {% for theme, name in {light: 'design_system.components.theme.light'|trans, dark: 'design_system.components.theme.dark'|trans} %}
+            {% for theme, name in {light: 'components.theme.light'|trans, dark: 'components.theme.dark'|trans} %}
                 <section class="{{ html_classes('flex flex-col gap-8 rounded-xl border bg-background p-6 text-foreground', {dark: theme == 'dark'}) }}" data-test="theme-{{ theme }}">
                     <h2 class="cn-font-heading text-lg font-semibold">{{ name }}</h2>
                     {{ include('design_system/_showcase.html.twig', {theme: theme}) }}

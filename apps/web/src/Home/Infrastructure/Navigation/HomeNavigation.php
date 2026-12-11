@@ -12,6 +12,6 @@ final readonly class HomeNavigation implements NavigationContributor
 {
     public function entries(): iterable
     {
-        yield new NavigationEntry(new TranslatableMessage('home.navigation.landing'), 'home_landing', 'lucide:house', order: 0, activeRoutePrefixes: ['home_']);
+        yield new NavigationEntry(new TranslatableMessage('navigation.landing', domain: 'home'), 'home_landing', 'lucide:house', order: 0, activeRoutePrefixes: ['home_']);
     }
 }

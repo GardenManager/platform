@@ -1,24 +1,25 @@
+{% trans_default_domain 'design_system' for _self %}
 {% extends 'shell/layout.html.twig' %}
 
 {% set html_class = dark ? 'dark' : null %}
-{% set shell_user_name = 'design_system.shell.sample_user'|trans %}
+{% set shell_user_name = 'shell.sample_user'|trans %}
 {% set breadcrumbs = [
-    {label: t('design_system.shell.breadcrumb.components'), url: path('design_system_components')},
-    {label: t('design_system.shell.breadcrumb.shell')},
+    {label: t('shell.breadcrumb.components', domain: 'design_system'), url: path('design_system_components')},
+    {label: t('shell.breadcrumb.shell', domain: 'design_system')},
 ] %}
 
-{% block title %}{{ 'design_system.shell.title'|trans }}{% endblock %}
+{% block title %}{{ 'shell.title'|trans }}{% endblock %}
 
 {% block main %}
     <div class="flex max-w-2xl flex-col gap-4 p-6">
-        <h1 class="cn-font-heading text-2xl font-semibold">{{ 'design_system.shell.title'|trans }}</h1>
-        <p class="text-muted-foreground">{{ 'design_system.shell.intro'|trans }}</p>
+        <h1 class="cn-font-heading text-2xl font-semibold">{{ 'shell.title'|trans }}</h1>
+        <p class="text-muted-foreground">{{ 'shell.intro'|trans }}</p>
         <div class="flex flex-wrap gap-2">
             <form method="post" action="{{ path('design_system_shell_flash', dark ? {theme: 'dark'} : {}) }}" data-test="flash">
-                <twig:ui:Button type="submit">{{ 'design_system.shell.flash.submit'|trans }}</twig:ui:Button>
+                <twig:ui:Button type="submit">{{ 'shell.flash.submit'|trans }}</twig:ui:Button>
             </form>
             <form method="post" action="{{ path('design_system_shell_stream', dark ? {theme: 'dark'} : {}) }}" data-test="stream">
-                <twig:ui:Button type="submit" variant="outline">{{ 'design_system.shell.stream.submit'|trans }}</twig:ui:Button>
+                <twig:ui:Button type="submit" variant="outline">{{ 'shell.stream.submit'|trans }}</twig:ui:Button>
             </form>
         </div>
     </div>

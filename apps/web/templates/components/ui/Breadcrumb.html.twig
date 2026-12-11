@@ -1,6 +1,7 @@
+{%- trans_default_domain 'ui' for _self -%}
 <nav
     data-slot="breadcrumb"
-    {{ attributes.defaults({'aria-label': 'ui.breadcrumb.label'|trans}) }}
+    {{ attributes.defaults({'aria-label': 'breadcrumb.label'|trans}) }}
 >
     {##- The breadcrumb structure, typically a `Breadcrumb:List`. -#}
     {%- block content %}{% endblock -%}

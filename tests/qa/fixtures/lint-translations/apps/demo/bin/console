@@ -1,0 +1,13 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+// Stands in for the console of an app: lint:translations passes, lint:translation-conventions finds a breach.
+$environment = getenv('APP_ENV');
+if ('lint:translation-conventions' === ($argv[1] ?? null)) {
+    echo "templates/page.html.twig:3: hard-coded text \"Watering starts at dawn.\"\n";
+
+    exit(1);
+}
+printf("lint:translations in the %s environment\n", false === $environment ? 'default' : $environment);

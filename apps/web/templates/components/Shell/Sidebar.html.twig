@@ -1,3 +1,4 @@
+{%- trans_default_domain 'shell' for _self -%}
 {#- The sidebar of the shell: the name of the app and the entries of every NavigationContributor. -#}
 <twig:ui:Sidebar collapsible="icon" data-test="shell-sidebar">
     <twig:ui:Sidebar:Header>
@@ -5,11 +6,11 @@
             <span class="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
                 <twig:ux:icon name="lucide:sprout" class="size-4" aria-hidden="true" />
             </span>
-            <span class="truncate font-semibold group-data-[collapsible=icon]:hidden">{{ 'shell.app.name'|trans }}</span>
+            <span class="truncate font-semibold group-data-[collapsible=icon]:hidden">{{ 'app.name'|trans }}</span>
         </div>
     </twig:ui:Sidebar:Header>
     <twig:ui:Sidebar:Content>
-        <nav aria-label="{{ 'shell.navigation.label'|trans }}">
+        <nav aria-label="{{ 'navigation.label'|trans }}">
             <twig:ui:Sidebar:Group>
                 <twig:ui:Sidebar:Menu data-test="navigation">
                     {%- for entry in shell_navigation() %}
