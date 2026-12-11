@@ -14,7 +14,7 @@
                 <twig:ui:Sidebar:Menu data-test="navigation">
                     {%- for entry in shell_navigation() %}
                         <twig:ui:Sidebar:MenuItem>
-                            <twig:ui:Sidebar:MenuButton as="a" href="{{ path(entry.route, entry.routeParameters) }}" :active="entry.isActiveFor(app.current_route)" tooltip="{{ entry.label|trans }}">
+                            <twig:ui:Sidebar:MenuButton as="a" href="{{ path(entry.route, entry.routeParameters) }}" :active="entry.isActiveFor(app.current_route)" aria-current="{{ entry.route == app.current_route ? 'page' : 'true' }}" tooltip="{{ entry.label|trans }}">
                                 <twig:ux:icon name="{{ entry.icon }}" aria-hidden="true" />
                                 <span>{{ entry.label|trans }}</span>
                             </twig:ui:Sidebar:MenuButton>

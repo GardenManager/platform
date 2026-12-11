@@ -24,13 +24,14 @@
         },
     },
 ) -%}
+{%- set _sidebar_menu_button_current = attributes.render('aria-current')|default('page') -%}
 <{{ as }}
     data-slot="{{ attributes.render('data-slot')|default('sidebar-menu-button') }}"
     data-size="{{ size }}"
     data-active="{{ active ? 'true' : 'false' }}"
     {% if 'button' == as %}type="button"{% endif %}
     {% if tooltip %}title="{{ tooltip }}"{% endif %}
-    {% if active %}aria-current="page"{% endif %}
+    {% if active %}aria-current="{{ _sidebar_menu_button_current }}"{% endif %}
     {{ attributes.defaults({
         class: style.apply({variant: variant, size: size})|tailwind_classes,
     }) }}

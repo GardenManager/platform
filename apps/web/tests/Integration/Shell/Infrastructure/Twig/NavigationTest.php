@@ -53,6 +53,7 @@ final class NavigationTest extends WebTestCase
             static fn(Crawler $entry): array => [trim($entry->text()), (string) $entry->attr('href'), (string) $entry->attr('data-active')],
         ));
         self::assertSame('Components', $entries->eq(2)->attr('title'));
+        self::assertNull($entries->eq(2)->attr('aria-current'));
         self::assertCount(1, $entries->eq(2)->filter('svg'));
     }
 
@@ -63,7 +64,8 @@ final class NavigationTest extends WebTestCase
         $entries = $this->navigation();
 
         self::assertSame(['true', 'true'], $entries->each(static fn(Crawler $entry): string => (string) $entry->attr('data-active')));
-        self::assertSame('page', $entries->eq(1)->attr('aria-current'));
+        self::assertSame('page', $entries->eq(0)->attr('aria-current'), 'the entry of the page');
+        self::assertSame('true', $entries->eq(1)->attr('aria-current'), 'an entry active by a prefix');
     }
 
     public function testAnEntryWithRouteParametersLinksToTheirUrl(): void
