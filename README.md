@@ -116,9 +116,10 @@ The stack is reached through Traefik at `https://<name>.gm.localtest.me`. `local
 | `grafana.gm.localtest.me` | Grafana |
 | `temporal.gm.localtest.me` | Temporal UI |
 | `mail.gm.localtest.me` | Mailpit |
+| `oidc.gm.localtest.me` | The mock OIDC provider, under `/realm/`, while `make test-conformance` runs |
 | `traefik.gm.localtest.me` | Traefik dashboard |
 
-The web application, Authentik, the Traefik dashboard and Mailpit answer today; the other hosts return 404 until their services exist.
+The web application, Authentik, the Traefik dashboard and Mailpit answer today; the other hosts return 404 until their services exist, and `oidc.gm.localtest.me` answers only during `make test-conformance`.
 
 `make certs` writes a wildcard certificate, its key and the root certificate of the issuing CA to the git-ignored `docker/certs/`:
 
