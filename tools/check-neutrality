@@ -8,10 +8,10 @@ set -u
 
 # Names no word contains, found anywhere and in any case, such as in AuthentikClaims or AUTHENTIK_ISSUER, and the
 # development hosts of the providers in tests/conformance/profiles.
-DISTINCT='authentik|keycloak|okta|auth0|cognito|zitadel|navikt|(auth|oidc)\.gm\.localtest\.me'
-# Names that are parts of words, such as in Hydrator, directory, index or central: found only as a part of an
-# identifier, lowercase (hydra_admin), capitalized (isHydra) or uppercase (HYDRA_URL).
-AMBIGUOUS='hydra ory dex entra'
+DISTINCT='authentik|keycloak|auth0|zitadel|navikt|(auth|oidc)\.gm\.localtest\.me'
+# Names that are parts of words, such as in Hydrator, directory, index, central, hookTarget or incognito: found only
+# as a part of an identifier, lowercase (hydra_admin), capitalized (isHydra) or uppercase (HYDRA_URL).
+AMBIGUOUS='hydra ory dex entra okta cognito'
 
 if [ $# -ne 0 ]; then
     echo 'usage: tools/check-neutrality' >&2

@@ -61,6 +61,10 @@ main() {
         'apps/web/src/Security/HydraUserInfo.php' 'final class HydraUserInfo {}'
     expect 'a lowercase identifier part of such a provider fails' 1 \
         'apps/identity/config/services.yaml' '    hydra_admin: true'
+    expect 'a client of a provider that words contain fails' 1 \
+        'apps/web/src/Security/OktaClient.php' 'final class OktaClient { private string $oktaDomain; }'
+    expect 'a provider named in a string fails' 1 \
+        'packages/platform-security/src/Oidc/Names.php' "private const string POOL = 'Amazon Cognito';"
     expect 'a test of an app may name a provider' 0 \
         'apps/web/tests/Integration/LoginTest.php' "// Like Authentik's discovery document"
     expect 'the compose file of an app may name a provider' 0 \
@@ -69,6 +73,8 @@ main() {
         'apps/web/src/Index.php' 'final class Index { private bool $category; }'
     expect 'words that contain the names of providers pass' 0 \
         'packages/platform-api/src/Hydrator.php' 'final class Hydrator { private string $directory = DIRECTORY_SEPARATOR . $index . $central . $Central . $memory . $DEXTER; }'
+    expect 'identifiers that join words around a provider name pass' 0 \
+        'apps/web/src/Webhook.php' 'final class Webhook { private string $webhookTarget, $hookTask, $bookTag, $lookTable, $incognito; }'
     expect 'another host of the domain passes' 0 \
         'apps/identity/config/packages/mailer.yaml' '    sender: identity@gm.localtest.me'
     if (cd "$work" && sh "$root/tools/check-neutrality" extra >/dev/null 2>&1); then
