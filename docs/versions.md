@@ -202,6 +202,7 @@ Verified on 2026-12-10 by `GM-29` with the lockfile of `templates/service`: Symf
 - API Platform's `ValidationException` implements Symfony's `HttpExceptionInterface`; the problem-details listener looks for violations before it looks at the status, so that it too answers `validation-failed` with `violations`.
 - Rector's `AddFormatArgumentToIsValidRector` adds the format argument to `Ulid::isValid()`.
 - `docker build --build-context base-dev=docker-image://gm-frankenphp-dev` builds on the base image that Compose built, without a registry.
+- DBAL 4.5 deprecated every in-place change of a `Schema` (`createTable()`, `Table::addColumn()`, `setPrimaryKey()`) in favour of editors that build new objects, while `up(Schema $schema)` of Doctrine Migrations 3.10 still reads the changes from the schema it passes. A migration therefore builds its table with `Table::editor()` and adds the SQL of `$this->platform->getCreateTableSQL()`. `migrations:diff` writes SQL statements only.
 
 ## Web application
 

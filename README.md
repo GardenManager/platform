@@ -68,7 +68,7 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make build` | Build the images of every service, or of one with `service=<name>`; this includes the FrankenPHP base images. `target=prod` builds the prod images of the apps instead |
 | `make new-service name=<name>` | Generate a service in `apps/<name>` from the template; see [Services](#services) |
 | `make migrate service=<name>` | Apply the migrations of a service as its `owner` role |
-| `make migrate-diff service=<name>` | Generate a migration of a service from its Doctrine mapping |
+| `make migrate-diff service=<name>` | Generate a migration of a service from its Doctrine mapping, as SQL to rewrite with the schema API |
 | `make test-images` | Build the FrankenPHP base images and check them from the inside: required PHP extensions, the dev and prod setup, requests served in worker mode |
 | `make test-edge` | Check name resolution and certificate trust through Traefik, from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve and for broken certificates. Needs `curl` and `openssl` on the host |
 | `make test-infra` | Check the databases and roles, and reach PostgreSQL, Valkey and Mailpit from a container of the PHP development image |
