@@ -11,8 +11,10 @@ services:
         resource: '../src/'
         exclude:
             - '../src/Kernel.php'
+            - '../src/Authentication/Infrastructure/Security/LoginHookFailed.php'
             - '../src/Authentication/Infrastructure/Security/WebUser.php'
             - '../src/Authentication/Infrastructure/TokenStore/OidcTokens.php'
+            - '../src/Identity/Application/View/'
 
     Redis:
         class: Redis
@@ -30,6 +32,19 @@ services:
     GardenManager\Platform\Security\PrincipalIdFactory:
         arguments: ['%env(CELL_NAMESPACE)%']
 
+    GardenManager\Platform\ApiClient\AccessTokenSource:
+        alias: GardenManager\Web\Authentication\Infrastructure\TokenStore\SessionAccessTokenSource
+
+    # Every call to the API of identity carries the access token of the session and the trace context.
+    identity.client.bearer_token:
+        class: GardenManager\Platform\ApiClient\Http\BearerTokenHttpClient
+        decorates: identity.client
+        arguments: ['@.inner']
+    identity.client.trace_context:
+        class: GardenManager\Platform\Observability\Http\TraceContextHttpClient
+        decorates: identity.client
+        arguments: ['@.inner']
+
     # The health endpoints of platform-api, without PlatformApiBundle.
     GardenManager\Platform\Api\Health\HealthRouteLoader:
         tags: [routing.loader]
@@ -46,3 +61,7 @@ services:
 when@test:
     services:
         GardenManager\Web\Tests\Fixture\StubOidcProvider: ~
+        GardenManager\Web\Tests\Fixture\StubIdentityApi: ~
+        # Keeps every record at every level.
+        logger:
+            class: GardenManager\Web\Tests\Fixture\RecordingLogger

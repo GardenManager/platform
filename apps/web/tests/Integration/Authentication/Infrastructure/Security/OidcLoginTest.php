@@ -11,6 +11,8 @@ use GardenManager\Web\Authentication\Infrastructure\Security\WebUser;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\OidcTokens;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\TokenStore;
 use GardenManager\Web\Home\Infrastructure\Http\LandingController;
+use GardenManager\Web\Tests\Fixture\SignsIn;
+use GardenManager\Web\Tests\Fixture\StubIdentityApi;
 use GardenManager\Web\Tests\Fixture\StubOidcProvider;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -35,7 +37,8 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 #[CoversClass(LoginFailedController::class)]
 final class OidcLoginTest extends WebTestCase
 {
-    private const string APP = 'https://app.gm.localtest.me';
+    use SignsIn;
+
     /** The mock session storage of the test environment names its cookie so; the session options name it. */
     private const string SESSION_COOKIE = 'MOCKSESSID';
     private const string SUBJECT = '3f8e5d2c-7b1a-4c9e-a6d4-0b2e1f9c8a77';
@@ -49,13 +52,14 @@ final class OidcLoginTest extends WebTestCase
     {
         $this->browser = self::createClient();
         StubOidcProvider::start(self::SUBJECT, self::NAME);
+        StubIdentityApi::start(self::PRINCIPAL_ID, self::NAME);
     }
 
     public function testAnUnauthenticatedRequestRedirectsToTheProviderWithPkceS256(): void
     {
         $this->browser->request('GET', self::APP . '/');
 
-        $query = $this->authorizationRequest($this->browser->getResponse());
+        $query = self::authorizationRequest($this->browser->getResponse());
         self::assertSame('code', $query['response_type'] ?? null);
         self::assertSame(StubOidcProvider::CLIENT_ID, $query['client_id'] ?? null);
         self::assertSame(self::APP . '/oidc/callback', $query['redirect_uri'] ?? null);
@@ -70,7 +74,7 @@ final class OidcLoginTest extends WebTestCase
     {
         $this->browser->request('GET', self::APP . '/oidc/start');
 
-        $query = $this->authorizationRequest($this->browser->getResponse());
+        $query = self::authorizationRequest($this->browser->getResponse());
         self::assertSame('S256', $query['code_challenge_method'] ?? null);
         self::assertSame(self::APP . '/oidc/callback', $query['redirect_uri'] ?? null);
     }
@@ -92,7 +96,7 @@ final class OidcLoginTest extends WebTestCase
     {
         if ($started) {
             $this->browser->request('GET', self::APP . '/');
-            $query['state'] = $this->authorizationRequest($this->browser->getResponse())['state'] ?? '';
+            $query['state'] = self::authorizationRequest($this->browser->getResponse())['state'] ?? '';
         }
 
         $this->browser->request('GET', self::APP . '/oidc/callback?' . http_build_query($query));
@@ -107,7 +111,7 @@ final class OidcLoginTest extends WebTestCase
 
     public function testAFailedCallbackOfASignedInUserLeadsBackToTheLandingPage(): void
     {
-        $this->signIn();
+        self::signIn($this->browser);
 
         $this->browser->request('GET', self::APP . '/oidc/callback?' . http_build_query(['code' => 'the-code', 'state' => 'used']));
         self::assertResponseRedirects(self::APP . '/login/failed');
@@ -121,11 +125,11 @@ final class OidcLoginTest extends WebTestCase
     public function testALoginWhoseTokensCannotBeStoredLeavesNoLoginAndNoToken(): void
     {
         $this->browser->disableReboot();
-        $this->browser->request('GET', self::APP . '/');
-        $query = $this->authorizationRequest($this->browser->getResponse());
         self::getContainer()->set(TokenStore::class, new TokenStore(new Redis(), random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES), 600));
+        $this->browser->request('GET', self::APP . '/');
+        $query = self::authorizationRequest($this->browser->getResponse());
 
-        $this->returnFromProvider($query);
+        self::returnFromProvider($this->browser, $query);
 
         self::assertResponseStatusCodeSame(Response::HTTP_INTERNAL_SERVER_ERROR);
         $payload = serialize($this->browser->getRequest()->getSession()->all());
@@ -134,14 +138,14 @@ final class OidcLoginTest extends WebTestCase
         }
         self::assertStringNotContainsString(self::PRINCIPAL_ID, $payload);
         $this->browser->request('GET', self::APP . '/');
-        $this->authorizationRequest($this->browser->getResponse());
+        self::authorizationRequest($this->browser->getResponse());
     }
 
     public function testTheCodeIsExchangedWithTheVerifierOfTheChallengeAndTheClientCredentials(): void
     {
         $this->browser->request('GET', self::APP . '/');
-        $query = $this->authorizationRequest($this->browser->getResponse());
-        $this->returnFromProvider($query);
+        $query = self::authorizationRequest($this->browser->getResponse());
+        self::returnFromProvider($this->browser, $query);
 
         $form = StubOidcProvider::lastTokenRequest();
         self::assertSame('authorization_code', $form['grant_type'] ?? null);
@@ -156,7 +160,7 @@ final class OidcLoginTest extends WebTestCase
 
     public function testAfterLoginTheUserLandsOnTheLandingPageWithTheirName(): void
     {
-        $this->signIn();
+        self::signIn($this->browser);
 
         self::assertResponseIsSuccessful();
         self::assertSame(self::APP . '/', $this->browser->getRequest()->getUri());
@@ -170,7 +174,7 @@ final class OidcLoginTest extends WebTestCase
         self::assertSame('__Host-gm_session', $options['name'] ?? null);
 
         $this->browser->request('GET', self::APP . '/');
-        $this->returnFromProvider($this->authorizationRequest($this->browser->getResponse()));
+        self::returnFromProvider($this->browser, self::authorizationRequest($this->browser->getResponse()));
 
         $cookies = array_values(array_filter(
             $this->browser->getResponse()->headers->getCookies(),
@@ -187,7 +191,7 @@ final class OidcLoginTest extends WebTestCase
 
     public function testNoTokenIsInACookieInTheHtmlOrInTheSessionButAllAreInTheTokenStore(): void
     {
-        $this->signIn();
+        self::signIn($this->browser);
         $issued = StubOidcProvider::lastIssued();
         $html = (string) $this->browser->getResponse()->getContent();
         $cookies = $this->browser->getCookieJar()->all();
@@ -216,7 +220,7 @@ final class OidcLoginTest extends WebTestCase
 
     public function testWithoutItsSessionTheNextRequestStartsANewLogin(): void
     {
-        $this->signIn();
+        self::signIn($this->browser);
         $sessionId = $this->sessionCookie()->getValue();
         $file = sprintf('%s/sessions/%s.mocksess', $this->browser->getKernel()->getCacheDir(), $sessionId);
         self::assertFileExists($file);
@@ -224,65 +228,22 @@ final class OidcLoginTest extends WebTestCase
 
         $this->browser->request('GET', self::APP . '/');
 
-        $this->authorizationRequest($this->browser->getResponse());
+        self::authorizationRequest($this->browser->getResponse());
     }
 
     public function testThePrincipalIdIsTheSameAcrossTwoLogins(): void
     {
-        $this->signIn();
+        self::signIn($this->browser);
         $first = $this->signedInUser();
         $firstSession = $this->sessionCookie()->getValue();
 
         $this->browser->restart();
-        $this->signIn();
+        self::signIn($this->browser);
         $second = $this->signedInUser();
 
         self::assertNotSame($firstSession, $this->sessionCookie()->getValue());
         self::assertSame(self::PRINCIPAL_ID, $first->principalId);
         self::assertSame(self::PRINCIPAL_ID, $second->principalId);
-    }
-
-    /**
-     * Requests the landing page, completes the login at the stub and follows the redirect back.
-     */
-    private function signIn(): void
-    {
-        $this->browser->request('GET', self::APP . '/');
-        $this->returnFromProvider($this->authorizationRequest($this->browser->getResponse()));
-        self::assertResponseRedirects(self::APP . '/');
-        $this->browser->followRedirect();
-    }
-
-    /**
-     * Answers an authorization request as the provider does after the user signed in.
-     *
-     * @param array<string, string> $query
-     */
-    private function returnFromProvider(array $query): void
-    {
-        StubOidcProvider::expectNonce($query['nonce'] ?? '');
-        $this->browser->request('GET', self::APP . '/oidc/callback?' . http_build_query(['code' => 'the-code', 'state' => $query['state'] ?? '']));
-    }
-
-    /**
-     * Asserts a redirect to the authorization endpoint of the stub and returns its query.
-     *
-     * @return array<string, string>
-     */
-    private function authorizationRequest(Response $response): array
-    {
-        self::assertSame(Response::HTTP_FOUND, $response->getStatusCode());
-        $location = (string) $response->headers->get('Location');
-        self::assertStringStartsWith(StubOidcProvider::AUTHORIZE . '?', $location);
-        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
-        $fields = [];
-        foreach ($query as $name => $value) {
-            if (is_string($value)) {
-                $fields[(string) $name] = $value;
-            }
-        }
-
-        return $fields;
     }
 
     private function sessionCookie(): Cookie

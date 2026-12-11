@@ -1,0 +1,81 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Web\Authentication\Infrastructure\Security;
+
+use GardenManager\Platform\ApiClient\Exception\ApiUnauthenticated;
+use GardenManager\Web\Authentication\Infrastructure\TokenStore\TokenStore;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpKernel\Event\ExceptionEvent;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Throwable;
+
+/**
+ * When a service API refuses the access token of a signed-in user, as it does once the token expired, ends the login
+ * and the session with its tokens, and redirects to the page again, which starts a new login. A GET or HEAD goes
+ * back to its own URL, any other method to the landing page.
+ *
+ * The refusal may be wrapped, as Twig wraps an exception of a template, but not in LoginHookFailed. It is left to
+ * the error handling without a signed-in user, and within RESTART_INTERVAL seconds of the last restart of the
+ * session, when the token of the new login is refused too.
+ */
+#[AsEventListener(priority: self::PRIORITY)]
+final readonly class RestartLoginOnRefusedToken
+{
+    /** Before the firewall and the error handling of the framework. */
+    public const int PRIORITY = 16;
+    public const int RESTART_INTERVAL = 60;
+    /** The session attribute that holds the Unix time of the last restart; a login keeps it. */
+    public const string RESTARTED_AT = 'authentication.login_restarted_at';
+
+    public function __construct(
+        private TokenStore $store,
+        private TokenStorageInterface $tokenStorage,
+        private UrlGeneratorInterface $urls,
+        private LoggerInterface $logger,
+    ) {}
+
+    public function __invoke(ExceptionEvent $event): void
+    {
+        $refusal = self::refusal($event->getThrowable());
+        $request = $event->getRequest();
+        if (null === $refusal || !$event->isMainRequest() || null === $this->tokenStorage->getToken() || !$request->hasSession()) {
+            return;
+        }
+        $session = $request->getSession();
+        $restartedAt = $session->get(self::RESTARTED_AT);
+        if (is_int($restartedAt) && time() - $restartedAt < self::RESTART_INTERVAL) {
+            return;
+        }
+
+        $this->tokenStorage->setToken(null);
+        if ('' !== $session->getId()) {
+            $this->store->delete($session->getId());
+        }
+        $session->invalidate();
+        $session->set(self::RESTARTED_AT, time());
+        $this->logger->notice('A service API refused the access token of the session; the login starts again: {message}', ['message' => $refusal->getMessage()]);
+
+        $event->setResponse(new RedirectResponse($request->isMethod('GET') || $request->isMethod('HEAD')
+            ? $request->getUri()
+            : $this->urls->generate('home_landing')));
+    }
+
+    private static function refusal(Throwable $exception): ?ApiUnauthenticated
+    {
+        for ($current = $exception; null !== $current; $current = $current->getPrevious()) {
+            if ($current instanceof LoginHookFailed) {
+                return null;
+            }
+            if ($current instanceof ApiUnauthenticated) {
+                return $current;
+            }
+        }
+
+        return null;
+    }
+}

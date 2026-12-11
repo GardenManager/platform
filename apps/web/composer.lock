@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "3078a32a7b1700f03013abe64eafcde4",
+    "content-hash": "899423ebd7dd3fba4d9921d7277a122d",
     "packages": [
         {
             "name": "brick/math",
@@ -268,6 +268,81 @@
                 "AGPL-3.0-only"
             ],
             "description": "Problem details, health endpoints and the core exception type of the service APIs",
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
+            "name": "garden-manager/platform-api-client",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../../packages/platform-api-client"
+            },
+            "require": {
+                "php": ">=8.6",
+                "symfony/http-client": "^8.2.1",
+                "symfony/http-client-contracts": "^3.8.1",
+                "symfony/service-contracts": "^3.8.1"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^13.5",
+                "psr/log": "^3.0.2"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "GardenManager\\Platform\\ApiClient\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "GardenManager\\Platform\\ApiClient\\Tests\\": "tests/"
+                }
+            },
+            "license": [
+                "AGPL-3.0-only"
+            ],
+            "description": "Calls to the service APIs: the bearer access token, and their problem details as typed exceptions",
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
+            "name": "garden-manager/platform-observability",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../../packages/platform-observability"
+            },
+            "require": {
+                "php": ">=8.6",
+                "symfony/config": "^8.2.1",
+                "symfony/dependency-injection": "^8.2.1",
+                "symfony/http-client": "^8.2.1",
+                "symfony/http-client-contracts": "^3.8.1",
+                "symfony/http-foundation": "^8.2.1",
+                "symfony/http-kernel": "^8.2.1",
+                "symfony/service-contracts": "^3.8.1"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^13.5"
+            },
+            "type": "symfony-bundle",
+            "autoload": {
+                "psr-4": {
+                    "GardenManager\\Platform\\Observability\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "GardenManager\\Platform\\Observability\\Tests\\": "tests/"
+                }
+            },
+            "license": [
+                "AGPL-3.0-only"
+            ],
+            "description": "Trace context of a request and its propagation to the HTTP calls it makes",
             "transport-options": {
                 "relative": true
             }
@@ -7085,6 +7160,8 @@
     "minimum-stability": "stable",
     "stability-flags": {
         "garden-manager/platform-api": 20,
+        "garden-manager/platform-api-client": 20,
+        "garden-manager/platform-observability": 20,
         "garden-manager/platform-security": 20
     },
     "prefer-stable": false,

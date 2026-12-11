@@ -71,7 +71,7 @@ doctor: .env ## Check Docker, name resolution, ports 80 and 443 and certificate 
 	@sh docker/doctor.sh $(DEV_DOMAIN) $(DEV_HOSTS)
 
 .PHONY: up
-up: .env $(ROOT_CA) ## Start the stack; profiles="core events" overrides COMPOSE_PROFILES from .env
+up: .env $(ROOT_CA) ## Start the stack and apply the migrations of its services; profiles="core events" overrides COMPOSE_PROFILES from .env
 	$(if $(filter-out $(KNOWN_PROFILES),$(profiles)),$(error Unknown profile "$(filter-out $(KNOWN_PROFILES),$(profiles))". Known profiles: $(KNOWN_PROFILES)))
 	@$(QA_RUN) tools/qa install
 	$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --remove-orphans || { sh docker/init-logs.sh postgres-init authentik-init; exit 1; }
@@ -80,6 +80,12 @@ up: .env $(ROOT_CA) ## Start the stack; profiles="core events" overrides COMPOSE
 		$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --no-deps --force-recreate $$init \
 			|| { sh docker/init-logs.sh $$init; exit 1; }; \
 	fi
+	@services=$$($(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | sed -n 's/-migrate$$//p'); \
+	for service in $$services; do \
+		echo "Migrating $$service"; \
+		$(COMPOSE) --progress quiet $(addprefix --profile ,$(profiles)) run --rm --no-deps $$service-migrate \
+			doctrine:migrations:migrate --no-interaction --allow-no-migration || exit 1; \
+	done
 
 .PHONY: down
 down: .env ## Stop and remove the containers of every profile; volumes are kept
@@ -220,7 +226,7 @@ test-authentik: .env $(ROOT_CA) ## Start authentik, mark a built-in blueprint as
 	exit $$status
 
 .PHONY: test-login
-test-login: .env $(ROOT_CA) ## Start web and identity, then sign in to web as alice through Traefik and authentik and check the cookie, the landing page, Valkey, and the login hook and /v1/me of identity, also after renaming her
+test-login: .env $(ROOT_CA) ## Start web and identity, then sign in to web as alice through Traefik and authentik and check the cookie, Valkey, the login hook web calls, the name of identity on the landing page, also after renaming her, and a new login when identity refuses her token
 	@$(QA_RUN) tools/qa install apps/web apps/identity
 	@status=0; \
 	if $(COMPOSE) --profile core up --detach --wait web identity \

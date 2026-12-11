@@ -59,7 +59,7 @@ services:
       start_period: 30s
       start_interval: 1s
 
-  # Runs the console with the owner role, for the migrations; `make migrate` and `make migrate-diff` start it.
+  # Runs the console with the owner role, for the migrations; `make up`, `make migrate` and `make migrate-diff` start it.
   identity-migrate:
     extends: identity
     scale: 0
