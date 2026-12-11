@@ -5,12 +5,16 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Observability\Tests\Unit\OpenTelemetry;
 
 use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
+use InvalidArgumentException;
 use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Instrumentation\Configurator;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\Contrib\Otlp\LogsExporter;
+use OpenTelemetry\SDK\Logs\Exporter\InMemoryExporter as InMemoryLogExporter;
+use OpenTelemetry\SDK\Logs\Exporter\NoopExporter;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\BatchSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
@@ -143,5 +147,49 @@ final class TelemetryTest extends TestCase
         self::assertCount(0, $exporter->getSpans());
         $tracerProvider->forceFlush();
         self::assertCount(1, $exporter->getSpans());
+    }
+
+    public function testTheEndOfARequestExportsItsLogRecords(): void
+    {
+        $exporter = new InMemoryLogExporter();
+        $loggerProvider = Telemetry::loggerProvider($exporter);
+        $caller = Configurator::create()->withLoggerProvider($loggerProvider)->activate();
+
+        try {
+            Telemetry::startRequest();
+            $loggerProvider->getLogger('test')->logRecordBuilder()->setBody('handled')->emit();
+            self::assertCount(0, $exporter->getStorage());
+
+            Telemetry::endRequest();
+
+            self::assertCount(1, $exporter->getStorage());
+        } finally {
+            $caller->detach();
+        }
+    }
+
+    public function testTheLogExporterIsOtlpByDefaultAndNoneWhenSwitchedOff(): void
+    {
+        self::assertInstanceOf(LogsExporter::class, Telemetry::logExporter());
+
+        $_SERVER['OTEL_LOGS_EXPORTER'] = 'none';
+        try {
+            self::assertInstanceOf(NoopExporter::class, Telemetry::logExporter());
+        } finally {
+            unset($_SERVER['OTEL_LOGS_EXPORTER']);
+        }
+    }
+
+    public function testAnotherLogExporterIsRefused(): void
+    {
+        $_SERVER['OTEL_LOGS_EXPORTER'] = 'console';
+        try {
+            $this->expectException(InvalidArgumentException::class);
+            $this->expectExceptionMessageIsOrContains('OTEL_LOGS_EXPORTER is "console"; it must be otlp or none.');
+
+            Telemetry::logExporter();
+        } finally {
+            unset($_SERVER['OTEL_LOGS_EXPORTER']);
+        }
     }
 }

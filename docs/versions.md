@@ -20,6 +20,7 @@ Several of these versions are newer than most tooling and examples assume. When 
 | symfonycasts/tailwind-bundle | 1.0 | Tailwind v4 without Node |
 | Temporal PHP SDK | 2.21 | Workers require RoadRunner 3; `vanta/temporal-bundle` 0.5 for Symfony |
 | ext-opentelemetry | 1.5.0 | With the SDK 1.19.0 and `opentelemetry-auto-symfony` 1.7.2; see [Observability](#observability) |
+| Monolog | 3.13.0 | With MonologBundle 4.1.0; JSON lines on the standard output and OTLP log records, see [Logs](#logs) |
 | Kafka client | ext-rdkafka 6.0.5 | Patched to build on PHP 8.6; librdkafka 2.8.0 from Debian 13. `koco/messenger-kafka` 0.19 or a thin own loop, decided by a spike. No official Symfony transport exists |
 
 ## FrankenPHP base images
@@ -294,8 +295,38 @@ Decided by the owner on 2026-12-11: VictoriaTraces stays (ADR-009), read in Graf
 - Composer keeps the old `autoload` section of a path package in `vendor/composer/installed.json` when only that section changes, so `composer update` and `reinstall` leave `src/register.php` out of the autoloader of an existing `vendor/`. `make up` installs such a package again (see *Service template*).
 - VictoriaMetrics leaves out the last 30 s of a query (`-search.latencyOffset`); its series API shows a new series at once.
 - Grafana's Jaeger data source needs `queryType: ""` to read a trace by its id through `/api/ds/query`.
-- Grafana 13.2 builds a LogsQL query (`trace_id:="…"`) for "Logs for this trace" from both the Jaeger and the Tempo data source into the VictoriaLogs plugin. The other way, a derived field of the plugin with the `label` matcher finds only the labels of a log frame, and the `trace_id` of an OTLP log record is none of them: the link opened an empty trace query, so no derived field is provisioned.
+- Grafana 13.2 builds a LogsQL query (`trace_id:="…"`) for "Logs for this trace" from both the Jaeger and the Tempo data source into the VictoriaLogs plugin. `GM-74` found that a provisioned derived field opened an empty trace query and read it as the plugin missing the `trace_id` of an OTLP log record; `GM-77` found the actual cause, provisioning's replacement of `${…}` (see *Logs*).
 - The images of VictoriaMetrics, VictoriaLogs and VictoriaTraces have no shell; their `-healthcheck` flag serves the Docker health check. The Collector image has none either and runs without a health check; the services depend on it being started.
+
+## Logs
+
+Verified on 2026-12-11 by `GM-77` with the lockfiles of `apps/web`, `apps/identity` and `templates/service`, on PHP 8.6.0 ZTS in FrankenPHP 1.14.1 worker mode, with the Collector, VictoriaLogs, VictoriaTraces and Grafana of *Observability*. `make test-obs` checks a login of `alice` from the standard output of both services to a log line in Grafana.
+
+| Component | Version | Notes |
+|---|---|---|
+| monolog/monolog | 3.13.0 | The latest release; there is no Monolog 4 |
+| symfony/monolog-bundle | 4.1.0 | With `symfony/monolog-bridge` 8.2.0. `PlatformObservabilityBundle` prepends its two handlers as `type: service` |
+| open-telemetry/sdk | 1.19.0 | Its Logs SDK: `LoggerProvider`, the batch log record processor and the OTLP logs exporter of `exporter-otlp` 1.7.0 |
+| open-telemetry/opentelemetry-logger-monolog | not used | 1.3.1 copies the raw context and the exception of a record into attributes, past any formatter; `OtlpHandler` of `platform-observability` emits the normalized and redacted record instead |
+| victoriametrics-logs-datasource | 0.34.0 | The latest release in the Grafana catalog on 2026-12-11. 0.35.0 to 0.36.1 are on GitHub only, where `grafana cli plugins install … 0.36.1` fails with `versionNotFound` and `--pluginUrl` installs them; 0.34.0 links a log line to its trace as well |
+
+Decided by the owner on 2026-12-11: every service and `web` write JSON lines to the standard output and send the same records over OTLP to the Collector, flushed with the spans after the response; `OTEL_LOGS_EXPORTER=none` turns the export off where a log shipper of the cluster collects the standard output instead, decided with the cell chart. The principal comes from a shared `PrincipalIdSource` that reads the security token, the tenant from a `TenantIdSource` that the tenant story replaces. The redaction covers credential keys at any depth, JWTs and `Bearer` or `Basic` credentials in any string, and the `code`, `state` and `*token` parameters of URLs; the first review round added the values of `Authorization`, `Cookie`, `Set-Cookie` and API key header lines in any string, the string form of a request or a response. `info` is the default level; kernel tests and `make test-obs` check the criteria.
+
+### Measured
+
+- In FrankenPHP worker mode with one worker thread, 200 sequential requests to `/login/failed`, which write one log line each, in three alternating runs: 1.02 to 1.21 ms at the median without the SDK, 2.10 to 2.25 ms with tracing and `OTEL_LOGS_EXPORTER=none`, 3.04 to 3.28 ms with both. The OTLP log export costs about 1 ms of the worker's time per request, a second POST to the Collector after the response; the browser does not wait for it.
+- A log line can be found in VictoriaLogs by its trace id about a second after the flush.
+
+### Surprises
+
+- Grafana's provisioning replaces `${…}` in a data source file with an environment variable, so a derived field with `url: '${__value.raw}'` arrives with an empty URL and opens an empty trace query. Written as `$${__value.raw}` it links to the trace, in the plugin 0.34.0 as in 0.36.1: the plugin passes every field of a line but `_time` and `_msg` as its labels.
+- VictoriaLogs takes every resource attribute of an OTLP record as a stream field, the host name, the operating system version and the process id included; `VL-Stream-Fields` on the exporter of the Collector names the stream fields. Its `/insert/opentelemetry/v1/logs` accepts protobuf only. `-opentelemetry.consistentPrefix` (since 1.55.0) is left off: it renames the fields, `service.name` to `resource.attribute.service.name`, which the link from a span to its logs filters by.
+- FrankenPHP passes `error_log()`, which Symfony's default logger uses, to the logger of Caddy, which writes it to the standard error wrapped in its own JSON; `frankenphp_log()` does the same with context fields and exists in no plain PHP CLI. `php://stdout` is the standard output of the process, which nothing else writes to.
+- Every worker thread's `php://stdout` is a duplicate of the one file description of the standard output, and `flock()` locks belong to the description, so a lock on it does not keep the threads apart. A pipe writes a line longer than 4 KiB (`PIPE_BUF`) in parts: in a test, four writers of 100 KB lines on one inherited pipe interleaved their lines. `JsonLinesHandler` locks a file in the temporary directory that each handler opens itself, a description of its own; with it, the lines stayed whole in that test and in 320 concurrent refused requests to `identity`, whose `Authenticator failed.` lines are about 7 KB. PHP cannot open `/proc/self/fd/1` instead: it resolves the link to `pipe:[…]`, which does not exist. The lock needs a writable temporary directory; without one the handler writes unlocked and says so once on the standard error, so a read-only root file system needs a writable `/tmp`.
+- Symfony's security logs `Authenticator successful!` before it stores the new token, so that line names no principal yet; the next one does. Its context holds the token object, whose attributes carry the OIDC tokens at that moment; the normalizer writes the token as its string, and the key `token` is redacted anyway.
+- A `type: service` handler of MonologBundle gets no PSR-3 placeholder processor; the bundle registers one for every channel, after the redaction, so that a placeholder takes the redacted value.
+- `StreamHandler::close()` forgets a stream it was given; Doctrine's logging connection logs `Disconnecting` from its destructor at shutdown, after the handlers were closed, and the write failed with `Missing stream url`. `JsonLinesHandler` keeps a given stream open.
+- The logging middleware of DBAL, active in debug mode, logs `Connecting with parameters` at info with the password masked; the key `password` is redacted as well.
 
 ## Data services
 

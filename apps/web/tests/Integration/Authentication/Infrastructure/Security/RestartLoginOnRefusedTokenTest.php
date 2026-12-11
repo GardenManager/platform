@@ -9,11 +9,11 @@ use GardenManager\Platform\ApiClient\Exception\ApiProblemException;
 use GardenManager\Platform\ApiClient\Exception\ApiServerError;
 use GardenManager\Platform\ApiClient\Exception\ApiTransportFailed;
 use GardenManager\Platform\ApiClient\Problem\Problem;
+use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Web\Authentication\Infrastructure\Security\LoginHookFailed;
 use GardenManager\Web\Authentication\Infrastructure\Security\RestartLoginOnRefusedToken;
 use GardenManager\Web\Authentication\Infrastructure\Security\WebUser;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\TokenStore;
-use GardenManager\Web\Tests\Fixture\RecordingLogger;
 use GardenManager\Web\Tests\Fixture\SignsIn;
 use GardenManager\Web\Tests\Fixture\StubIdentityApi;
 use GardenManager\Web\Tests\Fixture\StubOidcProvider;
@@ -60,7 +60,7 @@ final class RestartLoginOnRefusedTokenTest extends WebTestCase
         $this->browser = self::createClient();
         StubOidcProvider::start(self::SUBJECT, 'Alice Example');
         StubIdentityApi::start(self::PRINCIPAL_ID, 'Alice Example');
-        RecordingLogger::clear();
+        CapturedLog::clear();
     }
 
     public function testARefusedTokenEndsTheSessionAndStartsANewLoginAtTheSamePage(): void
@@ -81,10 +81,7 @@ final class RestartLoginOnRefusedTokenTest extends WebTestCase
         self::assertNull($this->tokenStore()->load($sessionId));
         self::assertNull($this->signedInUser());
         self::assertNotSame($sessionId, $this->browser->getRequest()->getSession()->getId());
-        $notices = array_filter(
-            RecordingLogger::records(),
-            static fn(array $record): bool => 'notice' === $record['level'] && str_starts_with($record['message'], 'A service API refused'),
-        );
+        $notices = array_filter(CapturedLog::messages('notice'), static fn(string $message): bool => str_starts_with($message, 'A service API refused'));
         self::assertCount(1, $notices);
 
         $this->browser->followRedirect();
@@ -104,7 +101,7 @@ final class RestartLoginOnRefusedTokenTest extends WebTestCase
         $this->browser->followRedirect();
 
         self::assertResponseStatusCodeSame(Response::HTTP_INTERNAL_SERVER_ERROR);
-        self::assertCount(1, array_filter(RecordingLogger::records(), static fn(array $record): bool => str_starts_with($record['message'], 'A service API refused')));
+        self::assertCount(1, array_filter(CapturedLog::messages(), static fn(string $message): bool => str_starts_with($message, 'A service API refused')));
     }
 
     /**
@@ -135,11 +132,7 @@ final class RestartLoginOnRefusedTokenTest extends WebTestCase
         self::assertResponseStatusCodeSame(Response::HTTP_INTERNAL_SERVER_ERROR);
         self::assertInstanceOf(WebUser::class, $this->signedInUser());
         self::assertNotNull($this->tokenStore()->load($sessionId));
-        $uncaught = array_filter(array_map(
-            static fn(array $record): mixed => 'critical' === $record['level'] ? $record['context']['exception'] ?? null : null,
-            RecordingLogger::records(),
-        ), static fn(mixed $exception): bool => $exception instanceof Throwable);
-        self::assertSame([$class], array_values(array_map(get_class(...), $uncaught)));
+        self::assertSame([$class], CapturedLog::exceptionClasses('critical'));
     }
 
     public function testAnotherMethodThanGetGoesToTheLandingPage(): void

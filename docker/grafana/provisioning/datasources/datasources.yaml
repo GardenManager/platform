@@ -1,5 +1,5 @@
 # Every data source of the obs profile. VictoriaTraces serves a Jaeger and a Tempo API: Jaeger is the default, Tempo
-# adds TraceQL search; both link a span to the logs of its trace.
+# adds TraceQL search; both link a span to the logs of its trace, and a log line links to its trace.
 apiVersion: 1
 
 prune: true
@@ -32,12 +32,31 @@ datasources:
     jsonData:
       tracesToLogsV2: *traces-to-logs
 
+  # A log line links to its trace in the default data source. Provisioning replaces ${...} with an environment
+  # variable, so the value of the link is escaped as $${...}.
   - name: VictoriaLogs
     uid: victoria-logs
     type: victoriametrics-logs-datasource
     access: proxy
     url: http://victoria-logs:9428
     editable: false
+    jsonData:
+      derivedFields:
+        - name: trace_id
+          matcherType: label
+          matcherRegex: trace_id
+          url: '$${__value.raw}'
+          urlDisplayLabel: View trace
+          datasourceUid: victoria-traces
+      logLevelRules:
+        - {field: severity_text, operator: equals, value: DEBUG, level: debug}
+        - {field: severity_text, operator: equals, value: INFO, level: info}
+        - {field: severity_text, operator: equals, value: NOTICE, level: info}
+        - {field: severity_text, operator: equals, value: WARNING, level: warning}
+        - {field: severity_text, operator: equals, value: ERROR, level: error}
+        - {field: severity_text, operator: equals, value: CRITICAL, level: critical}
+        - {field: severity_text, operator: equals, value: ALERT, level: critical}
+        - {field: severity_text, operator: equals, value: EMERGENCY, level: critical}
 
   - name: VictoriaMetrics
     uid: victoria-metrics

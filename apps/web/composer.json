@@ -31,6 +31,7 @@
         "symfony/dotenv": "^8.2.1",
         "symfony/framework-bundle": "^8.2.1",
         "symfony/http-client": "^8.2.1",
+        "symfony/monolog-bundle": "^4.1",
         "symfony/runtime": "^8.2.1",
         "symfony/security-bundle": "^8.2.1",
         "symfony/translation": "^8.2.1",

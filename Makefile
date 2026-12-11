@@ -239,7 +239,7 @@ test-login: .env $(ROOT_CA) ## Start web and identity, then sign in to web as al
 	exit $$status
 
 .PHONY: test-obs
-test-obs: .env $(ROOT_CA) ## Start web, identity and the obs profile, then check the data sources of Grafana, one trace across web and identity for a login without a token in it, the logs and metrics paths of the Collector, consecutive requests on one worker thread of web, and the time tracing adds to a request
+test-obs: .env $(ROOT_CA) ## Start web, identity and the obs profile, then check the data sources of Grafana, one trace across web and identity for a login with its log lines and without a token in either, the link from a log line to its trace, the JSON lines on the standard output, the logs and metrics paths of the Collector, consecutive requests of two users on one worker thread of web, and the time tracing adds to a request
 	@$(QA_RUN) tools/qa install apps/web apps/identity
 	@sh tests/obs/check-obs.sh
 

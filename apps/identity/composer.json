@@ -37,6 +37,7 @@
         "symfony/http-client": "^8.2.1",
         "symfony/mailer": "^8.2.1",
         "symfony/messenger": "^8.2.1",
+        "symfony/monolog-bundle": "^4.1",
         "symfony/property-access": "^8.2.1",
         "symfony/property-info": "^8.2.1",
         "symfony/runtime": "^8.2.1",

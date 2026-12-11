@@ -59,6 +59,3 @@ when@test:
     services:
         GardenManager\Web\Tests\Fixture\StubOidcProvider: ~
         GardenManager\Web\Tests\Fixture\StubIdentityApi: ~
-        # Keeps every record at every level.
-        logger:
-            class: GardenManager\Web\Tests\Fixture\RecordingLogger

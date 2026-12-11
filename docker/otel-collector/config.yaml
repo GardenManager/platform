@@ -22,6 +22,9 @@ exporters:
       queue_size: 100
   otlphttp/victorialogs:
     logs_endpoint: http://victoria-logs:9428/insert/opentelemetry/v1/logs
+    # The log streams of VictoriaLogs; every other resource attribute is a field of each line.
+    headers:
+      VL-Stream-Fields: service.namespace,service.name,deployment.environment.name
     retry_on_failure: *retry
     sending_queue: *queue
   otlphttp/victoriametrics:

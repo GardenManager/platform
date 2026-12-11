@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Tests\Integration\Authentication\Infrastructure\Security;
 
+use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Web\Authentication\Infrastructure\Security\LoginHookFailed;
 use GardenManager\Web\Authentication\Infrastructure\Security\StartSessionOnLogin;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\TokenStore;
-use GardenManager\Web\Tests\Fixture\RecordingLogger;
 use GardenManager\Web\Tests\Fixture\SignsIn;
 use GardenManager\Web\Tests\Fixture\StubIdentityApi;
 use GardenManager\Web\Tests\Fixture\StubOidcProvider;
@@ -18,7 +18,6 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
-use Throwable;
 
 /**
  * The login hook at the callback of oidc_login: a login stands only when identity answered it.
@@ -39,7 +38,7 @@ final class StartSessionOnLoginTest extends WebTestCase
         $this->browser = self::createClient();
         StubOidcProvider::start(self::SUBJECT, 'Alice Example');
         StubIdentityApi::start(self::PRINCIPAL_ID, 'Alice Example');
-        RecordingLogger::clear();
+        CapturedLog::clear();
     }
 
     public function testALoginCallsTheHookOnceWithoutABody(): void
@@ -85,21 +84,10 @@ final class StartSessionOnLoginTest extends WebTestCase
             self::assertStringNotContainsString($value, $payload, $kind . ' in the session');
         }
         self::assertStringNotContainsString(self::PRINCIPAL_ID, $payload);
-        self::assertSame(LoginHookFailed::class, $this->uncaughtException()::class);
+        self::assertSame([LoginHookFailed::class], CapturedLog::exceptionClasses('critical'));
 
         $this->browser->request('GET', self::APP . '/');
         self::authorizationRequest($this->browser->getResponse());
-    }
-
-    private function uncaughtException(): Throwable
-    {
-        foreach (RecordingLogger::records() as $record) {
-            $exception = $record['context']['exception'] ?? null;
-            if ('critical' === $record['level'] && $exception instanceof Throwable) {
-                return $exception;
-            }
-        }
-        self::fail('No uncaught exception was logged.');
     }
 
     private function signedInUser(): mixed

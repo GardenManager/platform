@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 // Checks the telemetry pipeline from a container of the dev base image, against the running stack:
 //   php check-obs.php traces            the data sources of Grafana, one trace across web and identity for a login of
-//                                       alice, no token in it, a new trace for a request from outside, and the logs
-//                                       and metrics paths of the Collector
-//   php check-obs.php worker            consecutive requests to web while it runs one worker thread
+//                                       alice, the log lines of both services in VictoriaLogs by its trace id, no
+//                                       token in either, the link from a log line to its trace, a new trace for a
+//                                       request from outside, and the logs and metrics paths of the Collector
+//   php check-obs.php stdout <service>  the standard output of a service on standard input: JSON lines with the
+//                                       trace, span, tenant and principal of each
+//   php check-obs.php worker            consecutive requests to web while it runs one worker thread, of one user
+//                                       and then of another
 //   php check-obs.php measure <label>   the time a request to web takes on that thread
 // with APP_URL, WEB_URL, GRAFANA_URL, TRACES_URL, LOGS_URL, METRICS_URL, COLLECTOR_URL, AUTHENTIK_URL,
 // DEV_USER_PASSWORD, VALKEY_HOST and WEB_TOKEN_KEY set. tests/obs/check-obs.sh runs it for `make test-obs`.
@@ -14,7 +18,9 @@ declare(strict_types=1);
 require '/docker/authentik/api.php';
 
 const USER = 'alice';
+const OTHER_USER = 'bob';
 const SESSION_COOKIE = '__Host-gm_session';
+const LINE_FIELDS = ['datetime', 'level', 'channel', 'message', 'trace_id', 'span_id', 'tenant_id', 'principal_id', 'context', 'extra'];
 const SESSION_PREFIX = 'web:session:';
 const TOKEN_PREFIX = 'web:tokens:';
 const DATA_SOURCES = ['victoria-traces' => 'jaeger', 'victoria-traces-traceql' => 'tempo', 'victoria-logs' => 'victoriametrics-logs-datasource', 'victoria-metrics' => 'prometheus'];
@@ -257,6 +263,79 @@ function grafana(string $path, ?array $body = null): array
     return json($answer['body'], 'Grafana');
 }
 
+/**
+ * Signs a user in to web through Traefik and authentik; the requests carry the User-Agents $agent/start,
+ * $agent/callback and $agent/landing.
+ *
+ * @return array{browser: Http, session: string, code: string}
+ */
+function signInToWeb(string $user, string $agent): array
+{
+    $browser = new Http();
+    $app = env('APP_URL');
+    $start = $browser->get($app . '/', $agent . '/start');
+    $authorize = (string) $start['location'];
+    expect($start['status'] === 302 && str_starts_with($authorize, env('AUTHENTIK_URL') . '/application/o/authorize/?'), sprintf('the landing page answered %d to %s', $start['status'], $authorize));
+    $provider = new Client(env('AUTHENTIK_URL'));
+    signIn($provider, $user, env('DEV_USER_PASSWORD'));
+    $callback = (string) $provider->request('GET', $authorize, follow: false)['location'];
+    expect(str_starts_with($callback, $app . '/oidc/callback?'), sprintf('authentik answered the authorization request to %s', $callback));
+    parse_str((string) parse_url($callback, PHP_URL_QUERY), $query);
+    $code = is_string($query['code'] ?? null) ? $query['code'] : '';
+    expect($code !== '', 'the callback carries no code');
+    $returned = $browser->get($callback, $agent . '/callback');
+    expect($returned['status'] === 302, sprintf('the callback answered %d', $returned['status']));
+    $landing = $browser->get($app . '/', $agent . '/landing');
+    expect($landing['status'] === 200 && str_contains($landing['body'], 'Signed in as'), sprintf('the landing page answered %d', $landing['status']));
+    $session = $browser->cookies()[SESSION_COOKIE] ?? null;
+    expect(is_string($session), 'the browser holds no session cookie');
+
+    return ['browser' => $browser, 'session' => $session, 'code' => $code];
+}
+
+/**
+ * The log lines VictoriaLogs holds for a trace, once it has lines of each of the services.
+ *
+ * @param list<string> $services
+ *
+ * @return list<array<mixed>>
+ */
+function logsOf(string $traceId, array $services): array
+{
+    return eventually(static function () use ($traceId, $services): ?array {
+        $answer = new Http()->get(env('LOGS_URL') . '/select/logsql/query?' . http_build_query(['query' => 'trace_id:="' . $traceId . '"']), 'check-obs');
+        if ($answer['status'] !== 200) {
+            return null;
+        }
+        $lines = [];
+        foreach (explode("\n", trim($answer['body'])) as $line) {
+            if ($line !== '') {
+                $lines[] = json($line, 'VictoriaLogs');
+            }
+        }
+
+        return array_diff($services, array_column($lines, 'service.name')) === [] ? $lines : null;
+    }, sprintf('VictoriaLogs has no lines of %s with the trace id %s', implode(' and ', $services), $traceId));
+}
+
+/**
+ * The principal ids that the log lines of web name for the request sent with the User-Agent.
+ *
+ * @return list<string>
+ */
+function principalsOfRequest(string $agent): array
+{
+    $traceId = (string) (traceOf('web', $agent)['trace']['traceID'] ?? '');
+    $principals = [];
+    foreach (logsOf($traceId, ['web']) as $line) {
+        if (($line['service.name'] ?? null) === 'web' && is_string($line['principal_id'] ?? null)) {
+            $principals[] = $line['principal_id'];
+        }
+    }
+
+    return array_values(array_unique($principals));
+}
+
 function randomHex(int $bytes): string
 {
     return bin2hex(random_bytes($bytes));
@@ -330,10 +409,11 @@ $mode = $argv[1] ?? '';
 if ($mode === 'traces') {
     $valkey = new Redis();
     $valkey->connect(env('VALKEY_HOST'));
-    $browser = new Http();
     $session = null;
     /** @var array<string, array<mixed>> $loginTraces */
     $loginTraces = [];
+    /** @var array<string, list<array<mixed>>> $loginLogs */
+    $loginLogs = [];
     $callbackCode = '';
 
     $failures = run([
@@ -355,24 +435,8 @@ if ($mode === 'traces') {
 
             return sprintf('Grafana at %s shows %s to the anonymous viewer, each healthy', env('GRAFANA_URL'), implode(', ', array_keys(DATA_SOURCES)));
         },
-        'login' => static function () use ($browser, $run, $valkey, &$session, &$callbackCode): string {
-            $app = env('APP_URL');
-            $start = $browser->get($app . '/', $run . '/start');
-            $authorize = (string) $start['location'];
-            expect($start['status'] === 302 && str_starts_with($authorize, env('AUTHENTIK_URL') . '/application/o/authorize/?'), sprintf('the landing page answered %d to %s', $start['status'], $authorize));
-            $provider = new Client(env('AUTHENTIK_URL'));
-            signIn($provider, USER, env('DEV_USER_PASSWORD'));
-            $callback = (string) $provider->request('GET', $authorize, follow: false)['location'];
-            expect(str_starts_with($callback, $app . '/oidc/callback?'), sprintf('authentik answered the authorization request to %s', $callback));
-            parse_str((string) parse_url($callback, PHP_URL_QUERY), $query);
-            $callbackCode = is_string($query['code'] ?? null) ? $query['code'] : '';
-            expect($callbackCode !== '', 'the callback carries no code');
-            $returned = $browser->get($callback, $run . '/callback');
-            expect($returned['status'] === 302, sprintf('the callback answered %d', $returned['status']));
-            $landing = $browser->get($app . '/', $run . '/landing');
-            expect($landing['status'] === 200 && str_contains($landing['body'], 'Signed in as'), sprintf('the landing page answered %d', $landing['status']));
-            $session = $browser->cookies()[SESSION_COOKIE] ?? null;
-            expect(is_string($session), 'the browser holds no session cookie');
+        'login' => static function () use ($run, $valkey, &$session, &$callbackCode): string {
+            ['session' => $session, 'code' => $callbackCode] = signInToWeb(USER, $run);
             storedTokens($valkey, $session);
 
             return sprintf('%s signed in to web through Traefik and authentik', USER);
@@ -388,6 +452,45 @@ if ($mode === 'traces') {
             expect($queries !== [], 'the login hook has no database span of identity');
 
             return sprintf('the callback (with the login hook) and the landing page (with GET /v1/me) are each one trace with spans of web and identity; the hook has %d database spans', count($queries));
+        },
+        'logs of the trace' => static function () use (&$loginTraces, &$loginLogs): string {
+            $counts = [];
+            foreach ($loginTraces as $step => $trace) {
+                $traceId = (string) ($trace['traceID'] ?? '');
+                $lines = logsOf($traceId, ['web', 'identity']);
+                $principals = array_values(array_unique(array_filter(array_column($lines, 'principal_id'), is_string(...))));
+                expect(count($principals) === 1, sprintf('the log lines of the %s name the principals %s', $step, json_encode($principals, JSON_THROW_ON_ERROR)));
+                foreach ($lines as $line) {
+                    expect(($line['span_id'] ?? '') !== '', sprintf('a log line of the %s has no span id', $step));
+                }
+                $loginLogs[$step] = $lines;
+                $counts[] = sprintf('%d lines of the %s', count($lines), $step);
+            }
+            expect($counts !== [], 'there is no trace of the login');
+
+            return sprintf('a query of VictoriaLogs by the trace id returns lines of web and identity with one principal: %s', implode(', ', $counts));
+        },
+        'link to the trace' => static function () use (&$loginTraces): string {
+            $source = grafana('/api/datasources/uid/victoria-logs');
+            $links = is_array($source['jsonData']['derivedFields'] ?? null) ? $source['jsonData']['derivedFields'] : [];
+            $link = ['name' => 'trace_id', 'matcherType' => 'label', 'matcherRegex' => 'trace_id', 'url' => '${__value.raw}', 'urlDisplayLabel' => 'View trace', 'datasourceUid' => 'victoria-traces'];
+            expect(in_array($link, $links), sprintf('the log lines of VictoriaLogs do not link to their trace: %s', json_encode($links, JSON_THROW_ON_ERROR)));
+            $traceId = (string) ($loginTraces['landing']['traceID'] ?? '');
+            $now = (int) (microtime(true) * 1000);
+            $answer = grafana('/api/ds/query', [
+                'from' => (string) ($now - 3_600_000),
+                'to' => (string) $now,
+                'queries' => [['refId' => 'A', 'datasource' => ['uid' => 'victoria-logs'], 'expr' => 'trace_id:="' . $traceId . '"', 'queryType' => 'instant', 'maxLines' => 1000]],
+            ]);
+            $fields = $answer['results']['A']['frames'][0]['schema']['fields'] ?? [];
+            $values = $answer['results']['A']['frames'][0]['data']['values'] ?? [];
+            $labels = is_array($fields) && is_array($values) ? $values[array_search('labels', array_column($fields, 'name'), true)] ?? [] : [];
+            expect(is_array($labels) && $labels !== [], 'Grafana reads no log line of the landing page');
+            foreach ($labels as $label) {
+                expect(is_array($label) && ($label['trace_id'] ?? null) === $traceId, 'a log line Grafana reads carries no trace_id label for its link');
+            }
+
+            return sprintf('the VictoriaLogs data source links the trace_id of a log line to the trace in VictoriaTraces, and Grafana reads the %d lines of the landing page with it', count($labels));
         },
         'grafana reads the trace' => static function () use (&$loginTraces): string {
             $traceId = (string) ($loginTraces['landing']['traceID'] ?? '');
@@ -409,18 +512,22 @@ if ($mode === 'traces') {
 
             return sprintf('the default data source of Grafana reads the %d spans of the trace %s', $rows, $traceId);
         },
-        'no token' => static function () use ($valkey, &$session, &$loginTraces, &$callbackCode): string {
-            expect(is_string($session) && count($loginTraces) === 2, 'the login did not complete');
+        'no token' => static function () use ($valkey, &$session, &$loginTraces, &$loginLogs, &$callbackCode): string {
+            expect(is_string($session) && count($loginTraces) === 2 && count($loginLogs) === 2, 'the login did not complete');
             $dump = json_encode($loginTraces, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+            $logs = json_encode($loginLogs, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
             foreach (storedTokens($valkey, $session) as $index => $token) {
                 expect(!str_contains($dump, $token), sprintf('token %d of the session is in a span', $index));
+                expect(!str_contains($logs, $token), sprintf('token %d of the session is in a log line', $index));
             }
             expect(preg_match('/bearer\s/i', $dump) !== 1, 'a span carries a bearer authorization');
+            expect(preg_match('/bearer\s+(?!\[redacted\])/i', $logs) !== 1, 'a log line carries a bearer authorization');
             expect(!str_contains($dump, $callbackCode), 'the code of the callback is in a span');
+            expect(!str_contains($logs, $callbackCode), 'the code of the callback is in a log line');
             $callback = array_values(array_filter(servers(spans($loginTraces['callback']), 'web')));
             expect(($callback[0]['tags']['url.full'] ?? null) === env('APP_URL') . '/oidc/callback', sprintf('the callback span records the URL %s', json_encode($callback[0]['tags']['url.full'] ?? null, JSON_THROW_ON_ERROR)));
 
-            return 'neither the access, ID or refresh token of the session, nor a bearer authorization, nor the code of the callback is in a span; url.full of the callback has no query';
+            return 'neither the access, ID or refresh token of the session, nor a bearer authorization, nor the code of the callback is in a span or a log line; url.full of the callback has no query';
         },
         'exports not recorded' => static function (): string {
             foreach (['web', 'identity'] as $service) {
@@ -471,9 +578,64 @@ if ($mode === 'traces') {
     if (is_string($session)) {
         $valkey->del(SESSION_PREFIX . $session, TOKEN_PREFIX . $session);
     }
+} elseif ($mode === 'stdout') {
+    $service = $argv[2] ?? '';
+    $failures = run([
+        'standard output of ' . $service => static function () use ($service): string {
+            $lines = 0;
+            $traced = 0;
+            $principals = [];
+            while (($line = fgets(STDIN)) !== false) {
+                ++$lines;
+                $record = json_decode($line, true);
+                expect(is_array($record) && !array_is_list($record), sprintf('line %d is not a JSON object: %s', $lines, substr($line, 0, 200)));
+                expect(array_keys($record) === LINE_FIELDS, sprintf('line %d has the fields %s', $lines, implode(', ', array_keys($record))));
+                if (is_string($record['trace_id'])) {
+                    expect(is_string($record['span_id']), sprintf('line %d names a trace without a span', $lines));
+                    ++$traced;
+                }
+                if (is_string($record['principal_id'])) {
+                    $principals[$record['principal_id']] = true;
+                }
+            }
+            expect($traced > 0, sprintf('%s wrote no line of a traced request', $service));
+            expect(count($principals) === 1, sprintf('the lines of %s name %d principals', $service, count($principals)));
+
+            return sprintf('every one of the %d lines %s wrote is a JSON object with the trace, span, tenant and principal fields; %d belong to a trace, and they name one principal', $lines, $service, $traced);
+        },
+    ]);
 } elseif ($mode === 'worker') {
     $unsampled = randomHex(16);
+    $valkey = new Redis();
+    $valkey->connect(env('VALKEY_HOST'));
     $failures = run([
+        'one user after another' => static function () use ($run, $valkey): string {
+            // Traefik routes to the recreated container of web a moment after it is healthy.
+            eventually(static fn(): ?bool => new Http()->get(env('APP_URL') . '/login/failed', 'check-obs')['status'] === 200 ? true : null, 'Traefik does not route to web');
+            $alice = signInToWeb(USER, $run . '/alice');
+            $bob = signInToWeb(OTHER_USER, $run . '/bob');
+            $principals = [];
+            try {
+                foreach (range(1, 2) as $round) {
+                    foreach (['alice' => $alice, 'bob' => $bob] as $user => $signedIn) {
+                        $agent = sprintf('%s/%s/%d', $run, $user, $round);
+                        $answer = $signedIn['browser']->get(env('APP_URL') . '/', $agent);
+                        expect($answer['status'] === 200, sprintf('the landing page of %s answered %d', $user, $answer['status']));
+                        $principals[$user][] = principalsOfRequest($agent);
+                    }
+                }
+            } finally {
+                foreach ([$alice, $bob] as $signedIn) {
+                    $valkey->del(SESSION_PREFIX . $signedIn['session'], TOKEN_PREFIX . $signedIn['session']);
+                }
+            }
+            foreach ($principals as $user => $requests) {
+                expect(count(array_unique(array_merge(...$requests))) === 1 && count($requests[0]) === 1, sprintf('the log lines of the requests of %s name the principals %s', $user, json_encode($requests, JSON_THROW_ON_ERROR)));
+            }
+            expect($principals['alice'][0] !== $principals['bob'][0], 'the requests of alice and bob name the same principal');
+
+            return sprintf('on the one worker thread, the requests of %s and %s, one after the other, each log only the principal of their own user', USER, OTHER_USER);
+        },
         'consecutive requests' => static function () use ($run, $unsampled): string {
             $web = env('WEB_URL') . '/login/failed';
             $answer = new Http()->get($web, $run . '/unsampled', sprintf('traceparent: 00-%s-%s-00', $unsampled, randomHex(8)));
@@ -519,7 +681,7 @@ if ($mode === 'traces') {
     printf("measure %s: median %.2f ms, p95 %.2f ms over %d sequential requests to /login/failed\n", $label, percentile($times, 0.5), percentile($times, 0.95), MEASURED_REQUESTS);
     $failures = 0;
 } else {
-    fwrite(STDERR, "usage: php check-obs.php traces|worker|measure <label>\n");
+    fwrite(STDERR, "usage: php check-obs.php traces|stdout <service>|worker|measure <label>\n");
     exit(2);
 }
 

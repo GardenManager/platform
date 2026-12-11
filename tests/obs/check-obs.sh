@@ -1,7 +1,8 @@
 #!/bin/sh
 # make test-obs: starts web and identity with the obs profile, then runs tests/obs/check-obs.php against them: the
-# traces of a login, consecutive requests while web runs one worker thread, and the time of a request on that thread
-# with and without the SDK. Restores web as `make up` starts it. Run from the repository root.
+# traces and log lines of a login, the standard output of both services, consecutive requests while web runs one
+# worker thread, and the time of a request on that thread with and without the SDK. Restores web as `make up` starts
+# it. Run from the repository root.
 
 set -u
 
@@ -31,7 +32,13 @@ if ! compose --profile core --profile obs up --detach --wait web identity grafan
 fi
 compose --profile core build --quiet obs-check || exit 1
 
+since=$(date +%s)
 check traces || status=1
+# The standard output only: FrankenPHP and Caddy write their own lines to the standard error.
+for service in web identity; do
+    docker logs --since "$since" "$(compose --profile core ps --quiet "$service")" 2>/dev/null \
+        | check stdout "$service" || status=1
+done
 
 if start_web compose.worker.yaml; then
     check worker || status=1
