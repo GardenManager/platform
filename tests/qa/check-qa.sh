@@ -199,11 +199,10 @@ check_install() {
     expect 'install refreshes a path package whose locked metadata changed' \
         grep -qsF 'platform-sample/src/register.php' "$autoload"
 
-    # Composer writes installed.json only when an entry changed.
-    touch -r "$installed" "$work/install/installed-before"
+    # composer install writes the autoloader on every run.
+    rm -f "$autoload"
     expect_pass install "$project"
-    expect 'install keeps a path package whose locked metadata is unchanged' \
-        test -z "$(find "$installed" -newer "$work/install/installed-before")"
+    expect 'install runs no composer install when the path packages are unchanged' test ! -e "$autoload"
 
     edit_json "$lock" '$json->packages[0]->require->{"ext-gm-missing"} = "*";'
     touch -t 200001010000 "$lock"
