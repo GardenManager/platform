@@ -3,6 +3,7 @@
 !apps/web/
 !packages/
 **/vendor/
+!apps/web/assets/vendor/
 **/var/
 **/.env.local
 **/.env.*.local
@@ -12,5 +13,6 @@ apps/web/.env.dev
 apps/web/.env.test
 apps/web/config/reference.php
 apps/web/config/schema.json
+apps/web/public/assets/
 apps/web/tests/
 packages/*/tests/

@@ -11,6 +11,8 @@ services:
     profiles: [core]
     user: "${HOST_UID:?copy HOST_UID from .env.dist to .env}:${HOST_GID:?copy HOST_GID from .env.dist to .env}"
     depends_on:
+      web-assets:
+        condition: service_healthy
       valkey:
         condition: service_healthy
       authentik-init:
@@ -67,6 +69,26 @@ services:
     healthcheck:
       # The body too: in dev, a fatal error at boot answers 200 with the error page.
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/live | grep -q '\"status\":\"pass\"'"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+
+  # Rebuilds the Tailwind CSS of web when a template, controller or style changes; healthy after the first build.
+  web-assets:
+    extends: web
+    init: true
+    entrypoint: ["dev-entrypoint", "sh", "-c", "rm -f var/tailwind/app.built.css && exec php bin/console tailwind:build --watch"]
+    command: []
+    depends_on: !reset []
+    environment:
+      OTEL_SDK_DISABLED: "true"
+      LOG_LEVEL: warning
+    labels: !override
+      traefik.enable: "false"
+    healthcheck:
+      test: ["CMD", "test", "-s", "var/tailwind/app.built.css"]
       interval: 5s
       timeout: 3s
       retries: 5

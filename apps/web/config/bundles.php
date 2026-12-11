@@ -7,11 +7,25 @@ use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\MonologBundle\MonologBundle;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
 use Symfony\Bundle\TwigBundle\TwigBundle;
+use Symfony\UX\StimulusBundle\StimulusBundle;
+use Symfony\UX\Toolkit\UXToolkitBundle;
+use Symfony\UX\Turbo\TurboBundle;
+use Symfony\UX\TwigComponent\TwigComponentBundle;
+use Symfonycasts\TailwindBundle\SymfonycastsTailwindBundle;
+use TalesFromADev\Twig\Extra\Tailwind\Bridge\Symfony\Bundle\TalesFromADevTwigExtraTailwindBundle;
+use Twig\Extra\TwigExtraBundle\TwigExtraBundle;
 
 return [
     FrameworkBundle::class => ['all' => true],
     MonologBundle::class => ['all' => true],
     SecurityBundle::class => ['all' => true],
     TwigBundle::class => ['all' => true],
+    TwigExtraBundle::class => ['all' => true],
+    TwigComponentBundle::class => ['all' => true],
+    TalesFromADevTwigExtraTailwindBundle::class => ['all' => true],
+    StimulusBundle::class => ['all' => true],
+    TurboBundle::class => ['all' => true],
+    SymfonycastsTailwindBundle::class => ['all' => true],
+    UXToolkitBundle::class => ['dev' => true],
     PlatformObservabilityBundle::class => ['all' => true],
 ];
