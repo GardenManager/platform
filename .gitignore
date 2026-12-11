@@ -11,9 +11,12 @@
 
 # Dependencies and build output
 vendor/
+# The importmap packages of web are committed.
+!/apps/web/assets/vendor/
 node_modules/
 var/
 /public/assets/
+/apps/*/public/assets/
 
 # Written by Symfony in debug mode
 /apps/*/config/reference.php

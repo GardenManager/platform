@@ -1,0 +1,5 @@
+when@dev:
+    ux_toolkit:
+        components:
+            dir: templates/components
+            subdirectory: ui

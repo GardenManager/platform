@@ -252,6 +252,11 @@ test-conformance: .env $(ROOT_CA) ## Start web, identity and the mock OIDC provi
 	@$(QA_RUN) tools/qa install apps/web apps/identity
 	@sh tests/conformance/check-conformance.sh $(or $(provider),$(CONFORMANCE_PROFILES))
 
+.PHONY: test-assets
+test-assets: .env $(ROOT_CA) ## Check that no Node.js project exists, start web-assets and web, then check the stylesheet of the demo page, a new utility in a template reaching it without a command, two theme tokens and every rule that reads them, and the compiled, versioned assets of the prod image of web without the Tailwind binary
+	@$(QA_RUN) tools/qa install apps/web
+	@sh tests/assets/check-assets.sh $(if $(cache),--cache=$(cache))
+
 .PHONY: test-qa
 test-qa: .env ## Check the QA toolchain against the passing and failing fixtures in tests/qa
 	@$(QA_RUN) sh tests/qa/check-qa.sh

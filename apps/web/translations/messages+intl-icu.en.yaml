@@ -3,6 +3,51 @@ authentication:
         title: Sign-in failed
         message: 'The sign-in could not be completed.'
         retry: Sign in again
+design_system:
+    components:
+        title: Components
+        intro: 'Every installed component of the design system, in the light and the dark theme.'
+        theme:
+            light: Light
+            dark: Dark
+        variant:
+            default: Default
+            secondary: Secondary
+            destructive: Destructive
+            outline: Outline
+            ghost: Ghost
+            link: Link
+        button:
+            title: Button
+            small: Small
+            medium: Medium
+            large: Large
+            disabled: Disabled
+        badge:
+            title: Badge
+        field:
+            title: Input and label
+            email: Email
+            email_placeholder: name@example.com
+            invalid: Invalid
+            invalid_value: not-an-email
+            disabled: Disabled
+            disabled_placeholder: 'Not editable'
+        card:
+            title: Card
+            heading: 'Raised bed 3'
+            description: 'Tomatoes and basil, watered every morning.'
+            badge: Active
+            content: 'The next watering starts at 06:00.'
+            confirm: Save
+            cancel: Cancel
+        alert:
+            title: Alert
+            default_title: 'Watering scheduled'
+            default_description: 'The irrigation of the raised beds starts tomorrow morning.'
+            destructive_title: 'Valve not responding'
+            destructive_description: 'The valve of zone 2 did not answer the last command.'
+            action: Retry
 home:
     landing:
         title: Garden Manager

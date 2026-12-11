@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="{{ app.request.locale }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}{% endblock %}</title>
+    {{ importmap('app') }}
+</head>
+<body class="min-h-screen antialiased">
+    {% block body %}{% endblock %}
+</body>
+</html>
