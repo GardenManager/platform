@@ -453,6 +453,57 @@ Verified on 2026-12-10 by `GM-66` with the lockfile of `apps/identity`: Symfony 
 - PostgreSQL aborts the transaction at a unique violation. DBAL 4 nests `Connection::transactional()` in a savepoint, so the insert of the login hook rolls back to the savepoint alone when a concurrent first call inserted the record, and the transaction of the command goes on: ten first calls leave one row. The repository updates only when the name or the email differ from the record it read.
 - `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY` makes PostgreSQL refuse a write in every later transaction of the session, autocommit statements included, with `SQLSTATE 25006`; the test of `GET /v1/me` relies on it.
 
+## Mock OIDC provider
+
+Verified on 2026-12-11 by `GM-79` on linux/amd64 with Docker Engine 29.10.1 and Compose 5.1.3, against `web` and `identity` with the lockfiles of `main` at 68ab69b. `make test-conformance` runs the login of `web` and the token validation of `identity` against Authentik and against this provider, switched by the settings of ADR-020 alone.
+
+| Component | Image digest | Notes |
+|---|---|---|
+| Ory Hydra v26.2.0 | `sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9` | `oryd/hydra`, released 2026-03-20, the latest open-source release; later 26.x releases are Ory Network and enterprise only. Alpine 3.21, 73.7 MB, runs as `nonroot`, has `wget` for the health check. Healthy 2 s after `up`, about 30 MiB of memory |
+
+Chosen by the owner over `ghcr.io/navikt/mock-oauth2-server` 8.0.1 (505 MB, JWT access tokens only) because it issues opaque access tokens, so `oidc_user_info` runs against a real provider, and lets a test sign a user in headless with a fixed subject. Dex issues JWT access tokens; `node-oidc-provider` would need a Node container and a configuration of our own.
+
+Settings in `tests/conformance/compose.yaml`: storage in memory (`DSN=memory`), issuer `https://oidc.gm.localtest.me/realm` with `urls.self.public` under the same path, opaque access tokens of five minutes, no login or consent pages, `--sqa-opt-out`.
+
+### Token profile
+
+The profile `hydra` against the profile `authentik`, as `make test-conformance` runs them:
+
+| Point | `authentik` | `hydra` |
+|---|---|---|
+| Discovery document | `/application/o/web/.well-known/openid-configuration`, not under the issuer | `<issuer>/.well-known/openid-configuration`, under the issuer |
+| `iss` | `https://auth.gm.localtest.me/`, with a trailing slash | `https://oidc.gm.localtest.me/realm`, a path without a trailing slash, exactly as configured |
+| Subject claim | `sub`, the user's UUID | `oid`, `conformance|alice`, set at the login; `sub` is `alice` |
+| Access token | A JWS, RS256; `aud` and `azp` the client id; `oidc` handler | Opaque, `ory_at_…`; `oidc_user_info` handler |
+| ID token | RS256, `aud` the client id as a string | RS256, header `typ` `JWT`, `aud` a list with the client id, no `azp` |
+| Profile claims | `name`, `preferred_username`, `email` and more | Only what the consent puts into the session: `preferred_username` and `email`, so the display name falls back to the user name |
+| Refresh token | Opaque, 128 characters | Opaque, `ory_rt_…` |
+| Token response | `token_type` `Bearer` | `token_type` `bearer`, lowercase |
+
+- The userinfo endpoint answers an access token of any client of the instance with `iss`, `sub`, `aud` (a list), `auth_time`, `iat`, `rat` and the claims of the consent session, without `azp`, and refuses the ID token with 401 `request_unauthorized`. With `oidc_user_info` the `azp` check of `platform-security` therefore never acts, and a token of any client of the provider passes, as ADR-020 says.
+- Introspection is on the admin port and asks for no client credentials. A client can get JWT access tokens instead (`access_token_strategy: jwt`): `aud` is then the granted audience, a list that is empty unless the consent grants one, with `client_id` and `scp` and no `azp`.
+
+### Surprises
+
+- The discovery document and the JWKS are served at the root of the public port whatever the issuer's path; the endpoints the document announces follow `urls.self.public`. An issuer with a path therefore needs the proxy to strip it, as Traefik does with `/realm`.
+- Without `--dev`, Hydra serves plain HTTP on both ports and only warns that HTTPS is disabled; Traefik terminates TLS in front of it, and nothing needs `serve.tls.allow_termination_from`.
+- `LOG_LEVEL` takes `warn`, not `warning`; another value stops Hydra at start with a schema error.
+- Hydra sends anonymous usage reports to Ory unless it runs with `--sqa-opt-out`.
+- The admin API takes a chosen `client_id` when it creates a client, and `PUT /admin/clients/{id}/lifespans` sets the lifetimes of one client's tokens; the conformance check gives a second client eight-second access tokens for the expiry case.
+- Login and consent are accepted with `PUT /admin/oauth2/auth/requests/{login,consent}/accept`; `redirect_to` of the answer continues the flow in the browser, which carries Hydra's CSRF cookies from the authorization request.
+- In memory, Hydra forgets its clients when it restarts; the conformance check creates them at every run.
+- Authentik, seen by the conformance check: the token endpoint called at `http://authentik-server:9000` issues tokens with `iss` `http://authentik-server:9000/`, signed with the key of `web`, which `identity` refuses; a changed `access_token_validity` of a provider takes effect at the next token request.
+
+### Symfony with a second provider
+
+- `oidc_login` signs in against Hydra with the same configuration: an opaque access token, a lowercase `token_type`, an ID token whose `aud` is a list, and `user_identifier_claim` set to `oid`, which the userinfo answer carries.
+- `oidc_user_info` works against Hydra, the first real provider it ran against: `identity` asks the userinfo endpoint once per request and reads `OIDC_SUBJECT_CLAIM` from the answer. A token of another provider is refused there, with 401, by the provider's own userinfo endpoint.
+- `oidc_login` caches the discovery document under a key derived from its URL, and `platform-security` under one derived from the URL and the issuer, so recreating `web` and `identity` with another profile reads no entry of the previous one.
+
+### Time
+
+`make test-conformance` on a running stack: 62 s for both profiles, the restore and the cross-provider check; 42 s for `provider=hydra` alone.
+
 ## Continuous integration
 
 Verified on 2026-12-10 by `GM-51` on GitHub-hosted runners, in the run of the pull request that added the workflow and in a rerun of it. [.github/workflows/ci.yaml](../.github/workflows/ci.yaml) is the workflow; [.github/actions/setup](../.github/actions/setup/action.yaml) prepares Docker in every job that needs it.

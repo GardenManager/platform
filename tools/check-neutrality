@@ -1,0 +1,54 @@
+#!/bin/sh
+# Checks that no code of the apps, the packages and the service template names an OIDC provider or the host of one,
+# so that switching the provider of a cell stays configuration only: tools/check-neutrality
+# Searches the files git tracks in what the applications run and their Symfony .env files, from the working directory,
+# which is the repository root; prints every line it finds and fails when there is one.
+
+set -u
+
+# Names no word contains, found anywhere and in any case, such as in AuthentikClaims or AUTHENTIK_ISSUER, and the
+# development hosts of the providers in tests/conformance/profiles.
+DISTINCT='authentik|keycloak|auth0|zitadel|navikt|(auth|oidc)\.gm\.localtest\.me'
+# Names that are parts of words, such as in Hydrator, directory, index, central, hookTarget or incognito: found only
+# as a part of an identifier, lowercase (hydra_admin), capitalized (isHydra) or uppercase (HYDRA_URL).
+AMBIGUOUS='hydra ory dex entra okta cognito'
+
+if [ $# -ne 0 ]; then
+    echo 'usage: tools/check-neutrality' >&2
+    exit 2
+fi
+
+parts=''
+for name in $AMBIGUOUS; do
+    upper=$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')
+    capitalized=$(printf '%s' "$upper" | cut -c1)$(printf '%s' "$name" | cut -c2-)
+    parts="$parts${parts:+|}(^|[^A-Za-z])$name([^a-z]|\$)|$capitalized([^a-z]|\$)|(^|[^A-Z])$upper([^A-Z]|\$)"
+done
+
+set --
+for project in 'apps/*' 'packages/*' 'templates/service'; do
+    for directory in src config templates translations public bin migrations; do
+        set -- "$@" "$project/$directory/*"
+    done
+    # The Symfony .env files, whose values are defaults of the code.
+    set -- "$@" "$project/.env*"
+done
+
+status=0
+# Prints the lines it finds; status 1 when there is one.
+search() {
+    git grep --line-number -I --extended-regexp "$@"
+    case $? in
+        0) status=1 ;;
+        1) ;;
+        *) exit 2 ;;
+    esac
+}
+search --ignore-case -e "$DISTINCT" -- "$@"
+search -e "$parts" -- "$@"
+
+if [ "$status" -ne 0 ]; then
+    echo 'FAIL  the code above names an OIDC provider or its host; the provider of a cell is configuration only'
+    exit 1
+fi
+echo 'ok    no code of the apps, the packages and the service template names an OIDC provider or its host'

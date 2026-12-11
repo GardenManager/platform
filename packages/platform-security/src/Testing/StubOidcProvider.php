@@ -11,8 +11,9 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 
 /**
  * An OIDC provider for the tests of a service API, as the mock response factory of the HTTP client: discovery, JWKS
- * and userinfo shaped like Authentik's with issuer mode global. accessToken() signs a JWS access token with an RS256
- * key made once per process; the userinfo endpoint answers the claims of such a token until it expires.
+ * and userinfo, with the issuer at the host and the discovery document under an application path. accessToken()
+ * signs a JWS access token with an RS256 key made once per process; the userinfo endpoint answers the claims of such
+ * a token until it expires.
  */
 final class StubOidcProvider
 {

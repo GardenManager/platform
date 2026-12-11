@@ -6,7 +6,7 @@ set -u
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 fixtures="$root/tests/ci/fixtures"
 failures=0
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance'
 ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-security packages/platform-unused tools'
 
 ok() { printf 'ok    %s\n' "$*"; }
@@ -55,22 +55,22 @@ check_projects() {
     expect 'a change in one app runs that app only' \
         'apps/audit/src/Log/Domain/Entry.php' \
         'apps/audit' 'cross-cutting'
-    expect 'a change in identity runs identity and the login check' \
+    expect 'a change in identity runs identity and the login and conformance checks' \
         'apps/identity/src/Tenancy/Domain/Tenant.php' \
-        'apps/identity' 'cross-cutting test-login test-obs'
-    expect 'a change in two apps runs both, and web the login check' \
+        'apps/identity' 'cross-cutting test-login test-obs test-conformance'
+    expect 'a change in two apps runs both, and web the login and conformance checks' \
         'apps/web/config/services.yaml
 apps/identity/composer.lock' \
-        'apps/identity apps/web' 'cross-cutting test-login test-obs'
-    expect 'a package runs itself and the apps that require it, and the login check when identity is one' \
+        'apps/identity apps/web' 'cross-cutting test-login test-obs test-conformance'
+    expect 'a package runs itself and the apps that require it, and the login and conformance checks when identity is one' \
         'packages/platform-cqrs/src/CommandBus.php' \
-        'apps/identity packages/platform-cqrs' 'cross-cutting test-new-service test-login test-obs'
-    expect 'a package runs its dependents through other packages, and the login check when web is one' \
+        'apps/identity packages/platform-cqrs' 'cross-cutting test-new-service test-login test-obs test-conformance'
+    expect 'a package runs its dependents through other packages, and the login and conformance checks when web is one' \
         'packages/platform-api/src/Problem.php' \
-        'apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-security' 'cross-cutting test-new-service test-login test-obs'
-    expect 'a package web and identity require runs both and the login check' \
+        'apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-security' 'cross-cutting test-new-service test-login test-obs test-conformance'
+    expect 'a package web and identity require runs both and the login and conformance checks' \
         'packages/platform-security/src/PrincipalIdFactory.php' \
-        'apps/identity apps/web packages/platform-security' 'cross-cutting test-new-service test-login test-obs'
+        'apps/identity apps/web packages/platform-security' 'cross-cutting test-new-service test-login test-obs test-conformance'
     expect 'a package nobody requires runs itself' \
         'packages/platform-unused/composer.json' \
         'packages/platform-unused' 'cross-cutting test-new-service'
@@ -89,10 +89,10 @@ check_shared() {
     echo '== Shared paths'
     expect 'the FrankenPHP base images run every project and the image checks' \
         'docker/frankenphp/Dockerfile' \
-        "$ALL_PROJECTS" 'cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs'
+        "$ALL_PROJECTS" 'cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance'
     expect 'compose.yaml runs every project and the image checks' \
         'compose.yaml' \
-        "$ALL_PROJECTS" 'cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs'
+        "$ALL_PROJECTS" 'cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance'
     expect 'the Makefile runs everything' \
         'Makefile' \
         "$ALL_PROJECTS" "$CHECKS"
@@ -110,7 +110,7 @@ check_shared() {
         "$ALL_PROJECTS" 'cross-cutting test-qa'
     expect 'tools/build runs the tools, every app and the image checks' \
         'tools/build' \
-        'apps/audit apps/identity apps/web tools' 'cross-cutting test-images test-new-service test-login test-obs'
+        'apps/audit apps/identity apps/web tools' 'cross-cutting test-images test-new-service test-login test-obs test-conformance'
     expect 'the workflow runs everything' \
         '.github/workflows/ci.yaml' \
         "$ALL_PROJECTS" "$CHECKS"
@@ -151,6 +151,9 @@ check_checks() {
     expect 'tools/check-conventions runs the tools' \
         'tools/check-conventions' \
         'tools' 'cross-cutting'
+    expect 'tools/check-neutrality runs the tools' \
+        'tools/check-neutrality' \
+        'tools' 'cross-cutting'
     expect 'the pull request template runs nothing' \
         '.github/pull_request_template.md' \
         '' ''
@@ -160,12 +163,16 @@ check_checks() {
     expect 'a deployment file runs no project' \
         'deploy/charts/cell/values.yaml' \
         '' 'cross-cutting'
-    expect 'an authentik blueprint runs the new-service and login checks' \
+    expect 'an authentik blueprint runs the new-service, login and conformance checks' \
         'docker/authentik/blueprints/web.yaml' \
-        '' 'cross-cutting test-new-service test-login test-obs'
-    expect 'the login check runs itself' \
+        '' 'cross-cutting test-new-service test-login test-obs test-conformance'
+    expect 'the login check runs itself and the conformance check, which uses its browser' \
         'tests/login/check-login.php' \
-        '' 'cross-cutting test-login'
+        '' 'cross-cutting test-login test-conformance'
+    expect 'the conformance check runs itself' \
+        'tests/conformance/check-conformance.php
+tests/conformance/profiles/hydra.env' \
+        '' 'cross-cutting test-conformance'
     expect 'the telemetry check runs itself' \
         'tests/obs/check-obs.php' \
         '' 'cross-cutting test-obs'
@@ -192,7 +199,7 @@ LICENSE' \
     expect 'documentation next to code runs the code' \
         'docs/versions.md
 apps/web/src/Kernel.php' \
-        'apps/web' 'cross-cutting test-login test-obs'
+        'apps/web' 'cross-cutting test-login test-obs test-conformance'
 }
 
 check_modes() {

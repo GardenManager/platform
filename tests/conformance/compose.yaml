@@ -1,0 +1,69 @@
+# The mock OIDC provider and the client of the conformance suite, started by `make test-conformance` only.
+services:
+  # Ory Hydra in memory, at https://oidc.gm.localtest.me/realm; it forgets its clients when it restarts.
+  hydra:
+    image: oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+    profiles: [core]
+    # No telemetry reports to Ory.
+    command: [serve, all, --sqa-opt-out]
+    environment:
+      DSN: memory
+      SECRETS_SYSTEM: development-only-system-secret-of-the-mock-provider
+      URLS_SELF_ISSUER: https://oidc.gm.localtest.me/realm
+      URLS_SELF_PUBLIC: https://oidc.gm.localtest.me/realm/
+      # No login or consent pages: the conformance check accepts both through the admin API.
+      URLS_LOGIN: https://oidc.gm.localtest.me/login
+      URLS_CONSENT: https://oidc.gm.localtest.me/consent
+      STRATEGIES_ACCESS_TOKEN: opaque
+      TTL_ACCESS_TOKEN: 5m
+      LOG_LEVEL: warn
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.hydra.rule: Host(`oidc.gm.localtest.me`) && PathPrefix(`/realm/`)
+      traefik.http.routers.hydra.middlewares: hydra-realm
+      traefik.http.middlewares.hydra-realm.stripprefix.prefixes: /realm
+      traefik.http.services.hydra.loadbalancer.server.port: "4444"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4445/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+      start_interval: 1s
+
+  conformance-check:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [core]
+    user: "10000:10000"
+    environment:
+      APP_URL: https://app.gm.localtest.me
+      API_URL: https://api.gm.localtest.me
+      VALKEY_HOST: valkey
+      CELL_NAMESPACE: ${CELL_NAMESPACE}
+      WEB_TOKEN_KEY: ${WEB_TOKEN_KEY}
+      WEB_OIDC_CLIENT_SECRET: ${WEB_OIDC_CLIENT_SECRET}
+      # The profile under check, as web and identity run with it.
+      OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL}
+      OIDC_ISSUER: ${OIDC_ISSUER}
+      OIDC_AUDIENCES: ${OIDC_AUDIENCES}
+      OIDC_SUBJECT_CLAIM: ${OIDC_SUBJECT_CLAIM}
+      OIDC_ACCESS_TOKEN_HANDLER: ${OIDC_ACCESS_TOKEN_HANDLER}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
+      # How the check signs in and gets the tokens of the negative cases, per provider.
+      AUTHENTIK_URL: https://auth.gm.localtest.me
+      AUTHENTIK_INTERNAL_URL: http://authentik-server:9000
+      AUTHENTIK_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN}
+      DEV_USER_PASSWORD: ${DEV_USER_PASSWORD}
+      HYDRA_ADMIN_URL: http://hydra:4445
+    volumes:
+      - ./tests/conformance:/tests/conformance:ro
+      - ./tests/login:/tests/login:ro
+      - ./docker/authentik:/docker/authentik:ro
+      - type: bind
+        source: ./docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false
