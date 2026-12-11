@@ -263,7 +263,7 @@ Verified on 2026-12-11 by `GM-83` with the lockfile and the import map of `apps/
 | Symfony AssetMapper | 8.2.1 | Import maps without a build step; `symfony/asset` 8.2.0 is the latest release of the Asset component |
 | Symfony UX StimulusBundle, Turbo, TwigComponent | 3.9.0 | Released 2026-11-27 to 2026-12-11 |
 | Symfony UX Toolkit | 3.9.0 | Development only; `ux:install <recipe> --kit=shadcn` copies a recipe into `templates/components/ui` |
-| shadcn kit | UX Toolkit 3.9.0 | `button`, `input`, `label`, `card`, `badge`, `alert`, copied unchanged; `sidebar` with `sheet` and `dialog`, `dropdown-menu`, `breadcrumb`, `toast` and `separator` since GM-85, with their texts as `ui.*` translation keys and the backdrop as the token `--overlay` |
+| shadcn kit | UX Toolkit 3.9.0 | `button`, `input`, `label`, `card`, `badge`, `alert`, copied unchanged; `sidebar` with `sheet` and `dialog`, `dropdown-menu`, `breadcrumb`, `toast` and `separator` since GM-85, with their texts as keys of the translation domain `ui` and the backdrop as the token `--overlay` |
 | Symfony UX Icons | 3.9.0 | `iconify.on_demand: false`: the icons are files in `assets/icons`, which `ux:icons:import` takes from the Iconify API |
 | Lucide icons | ISC (Feather icons MIT) | Through the Iconify API on 2026-12-11; the licence is `assets/icons/lucide/LICENSE` |
 | symfonycasts/tailwind-bundle | 1.0.0 | `binary: /usr/local/bin/tailwindcss`, so it never downloads one |
@@ -313,7 +313,7 @@ Decided by the owner on 2026-12-11 for the app shell (`GM-85`): modules contribu
 - Turbo 8 prefetches a link on hover and follows a click with `fetch()`, which cannot follow the redirect of `/oidc/start` to the provider: such a link starts two extra authorization requests before Turbo falls back to a full visit, unless it has `data-turbo="false"`.
 - The content of a component tag is the `content` block of an embedded template: a `{% block %}` written inside a component tag belongs to the component, cannot be overridden by a child template, and one named `content` is a duplicate. The shell layout renders the blocks of the page into variables before its component tags.
 - `ux:install` installs the recipes a recipe depends on: `sidebar` also copied `sheet`, `dialog` and `button`, and the Stimulus controllers `sidebar` and `dialog`.
-- The kit gives labels English defaults as props (`label = 'Toggle Sidebar'`), and the sheet, the dialog and the breadcrumb hard-code a few screen reader texts; the sheet and the dialog colour their backdrop with `bg-black/10`. A prop default may be an expression such as `'ui.sidebar.toggle'|trans`.
+- The kit gives labels English defaults as props (`label = 'Toggle Sidebar'`), and the sheet, the dialog and the breadcrumb hard-code a few screen reader texts; the sheet and the dialog colour their backdrop with `bg-black/10`. A prop default may be an expression such as `'sidebar.toggle'|trans`.
 - The sidebar of the kit moves its content into a `<dialog>` below its breakpoint: `showModal()` gives the drawer Escape, the focus trap and the return of the focus to the trigger.
 - The `Toaster` of the kit keeps the markup of a toast in a `<template>`, which DomCrawler reads as part of the page; a test looks for toasts in `[data-slot="toast-viewport"]`.
 - Turbo Drive caches a page before it leaves it, with the toasts still shown; `data-turbo-temporary` removes them from the cached copy.
@@ -322,6 +322,28 @@ Decided by the owner on 2026-12-11 for the app shell (`GM-85`): modules contribu
 - The `Toaster` of the kit shows at most `limit` toasts, 3 by default, and runs the timeout of the hidden ones too, so a toast beyond the limit could expire unseen. Our copy pauses the timeout of a toast while it is beyond the limit; the shell renders the flash messages the most severe first.
 - The menu button of the kit's sidebar marks an active entry with `aria-current="page"`. Our copy takes the value of an `aria-current` attribute instead, which the shell sets to `true` for an entry that is active through a prefix of its route.
 - Chrome on Linux does not make a window narrower than about 520 px; the drawer was checked at 375 px in a 375 px wide iframe of the same origin.
+
+## Translations
+
+Verified on 2026-12-11 by `GM-89` with the lockfile of `apps/web`; [docs/conventions/translations.md](conventions/translations.md) is the convention.
+
+| Component | Version | Notes |
+|---|---|---|
+| Symfony Translation, Twig Bridge | 8.2.1 | `trans_default_domain … for _self`, `lint:translations` and the extractors of `translation:extract` |
+| nikic/php-parser | 5.10.0 | Development only: the PHP extractor of `translation:extract` and the key check of `lint:translation-conventions` |
+
+Decided by the owner on 2026-12-11 (`GM-89`): a translation domain and a catalogue per module, plus `common` and `ui`, instead of one `messages` domain split into directories, because `translation:extract --force` writes one file per domain into `translations/`; the key inside a domain is `<object>.<element>[.<variant>]`, and the keys of GM-83 and GM-85 only lost their domain prefix; keys are literals, with no allow-list of keys built at runtime; the check of hard-coded text reads the templates as Twig parses them, and an exception is the comment `{# i18n-ignore-next-line: <reason> #}`.
+
+### Surprises
+
+- `{% trans_default_domain %}` does not reach the body of an `embed` tag, and the content of every Twig component tag is one. Symfony 8.2 adds `for _self`, which applies the domain to the whole template, component content included. Twig's `t()` takes no default domain.
+- The pre-lexer of Twig components writes a `<twig:…>` tag that spans several lines on one line, so every line number Twig reports below such a tag is too small, in errors too. `lint:translation-conventions` moves the line breaks of such a tag into a Twig comment after it before it parses a template.
+- `translation:extract --force` without `--domain` also writes the catalogues of the Symfony bundles, such as `security.en.yaml`, into `translations/`. A new key gets the message `__<key>`.
+- `lint:translations` checks the locales of `framework.enabled_locales` only, and passes without checking anything when none are set; `web` sets `[en]`.
+- The file extractors read a list given to `extract()` as files, not directories.
+- `trans_html` takes the default domain only when its tags argument is given, which it requires anyway.
+- The `default` filter compiles to a conditional with a copy of its fallback, so a literal fallback is in the syntax tree three times.
+- The translator logs a missing translation only with `framework.translator.logging`, off by default; the test environment of `web` turns it on.
 
 ## Observability
 
