@@ -12,7 +12,6 @@ use InvalidArgumentException;
  */
 final readonly class TraceParent
 {
-    public const string HEADER = 'traceparent';
     public const int SAMPLED = 0x01;
 
     private const string VERSION = '00';

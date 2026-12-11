@@ -36,6 +36,7 @@ use function OpenTelemetry\Instrumentation\hook;
 final class Telemetry
 {
     private static bool $registered = false;
+    private static int $handling = 0;
     private static bool $inRequest = false;
     private static ?ContextStorageScopeInterface $outerScope = null;
 
@@ -59,14 +60,11 @@ final class Telemetry
             Kernel::class,
             'handle',
             pre: static function (): void {
-                self::startRequest();
+                self::handleStarted();
             },
             /** @param array<mixed> $params */
             post: static function (Kernel $kernel, array $params, mixed $response, ?Throwable $exception): void {
-                // The worker runner terminates the kernel only after a response.
-                if (null !== $exception) {
-                    self::endRequest();
-                }
+                self::handleReturned($exception);
             },
         );
         hook(Kernel::class, 'terminate', post: static function (): void {
@@ -86,6 +84,27 @@ final class Telemetry
             ->setResource(ResourceInfoFactory::defaultResource())
             ->setSampler(new SkipHealthChecks(new SamplerFactory()->create()))
             ->build();
+    }
+
+    /**
+     * Called when Kernel::handle() starts; a nested call belongs to the request of the outermost one.
+     */
+    public static function handleStarted(): void
+    {
+        if (0 === self::$handling++) {
+            self::startRequest();
+        }
+    }
+
+    /**
+     * Called when Kernel::handle() returns or throws. The worker runner terminates the kernel only after a response,
+     * so an outermost call that throws ends the request here.
+     */
+    public static function handleReturned(?Throwable $exception): void
+    {
+        if (0 === --self::$handling && null !== $exception) {
+            self::endRequest();
+        }
     }
 
     /**

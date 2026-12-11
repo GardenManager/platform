@@ -17,6 +17,7 @@ use OpenTelemetry\SDK\Trace\TracerProvider;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 #[CoversClass(Telemetry::class)]
 final class TelemetryTest extends TestCase
@@ -71,6 +72,56 @@ final class TelemetryTest extends TestCase
             Telemetry::endRequest();
 
             self::assertSame($tracerProvider, Globals::tracerProvider());
+        } finally {
+            $caller->detach();
+        }
+    }
+
+    public function testAnOutermostHandleThatThrowsEndsTheRequest(): void
+    {
+        $exporter = new InMemoryExporter();
+        $tracerProvider = new TracerProvider(new BatchSpanProcessor($exporter, Clock::getDefault(), scheduledDelayMillis: 3_600_000));
+        $caller = Configurator::create()->withTracerProvider($tracerProvider)->activate();
+
+        try {
+            Telemetry::handleStarted();
+            $span = $tracerProvider->getTracer('test')->spanBuilder('GET')->startSpan();
+            Context::storage()->attach($span->storeInContext(Context::getCurrent()));
+            $span->end();
+
+            Telemetry::handleReturned(new RuntimeException('handling failed'));
+
+            self::assertCount(1, $exporter->getSpans());
+            self::assertFalse(Span::getCurrent()->getContext()->isValid());
+            self::assertSame($tracerProvider, Globals::tracerProvider());
+        } finally {
+            $caller->detach();
+        }
+    }
+
+    public function testANestedHandleThatThrowsLeavesTheOuterRequestGoing(): void
+    {
+        $exporter = new InMemoryExporter();
+        $tracerProvider = new TracerProvider(new BatchSpanProcessor($exporter, Clock::getDefault(), scheduledDelayMillis: 3_600_000));
+        $caller = Configurator::create()->withTracerProvider($tracerProvider)->activate();
+
+        try {
+            Telemetry::handleStarted();
+            $span = $tracerProvider->getTracer('test')->spanBuilder('GET')->startSpan();
+            Context::storage()->attach($span->storeInContext(Context::getCurrent()));
+            Telemetry::handleStarted();
+
+            Telemetry::handleReturned(new RuntimeException('a sub-request failed'));
+
+            self::assertSame($span->getContext()->getSpanId(), Span::getCurrent()->getContext()->getSpanId());
+            self::assertCount(0, $exporter->getSpans());
+
+            $span->end();
+            Telemetry::handleReturned(null);
+            Telemetry::endRequest();
+
+            self::assertCount(1, $exporter->getSpans());
+            self::assertFalse(Span::getCurrent()->getContext()->isValid());
         } finally {
             $caller->detach();
         }
