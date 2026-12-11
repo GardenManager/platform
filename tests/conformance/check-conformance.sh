@@ -2,8 +2,8 @@
 # make test-conformance: tests/conformance/check-conformance.sh <profile>...
 # Starts web, identity and the mock provider, then for each profile in tests/conformance/profiles recreates web and
 # identity with its environment and runs tests/conformance/check-conformance.php against them. Restores both as
-# `make up` starts them, checks that identity then refuses the tokens of the other providers, and removes the mock
-# provider. Run from the repository root.
+# `make up` starts them, checks that identity then refuses the tokens of the other providers and accepts its own, and
+# removes the mock provider, also when a step fails. Run from the repository root.
 
 set -u
 
@@ -13,7 +13,8 @@ compose() {
 
 # The access tokens each profile leaves for the others.
 handover=$(mktemp -d) || exit 1
-trap 'rm -rf "$handover"' EXIT
+# Left running, hydra would be an orphan of every compose command without tests/conformance/compose.yaml.
+trap 'compose --profile core rm --stop --force hydra >/dev/null 2>&1; rm -rf "$handover"' EXIT
 
 start_apps() {
     compose --profile core up --detach --wait --no-deps --force-recreate web identity
@@ -30,6 +31,11 @@ for profile in "$@"; do
         exit 2
     fi
 done
+# The restore runs web and identity with .env, which .env.dist gives Authentik's settings.
+if [ "$(grep '^OIDC_' .env.dist)" != "$(grep '^OIDC_' tests/conformance/profiles/authentik.env)" ]; then
+    echo 'The OIDC settings of .env.dist and tests/conformance/profiles/authentik.env differ' >&2
+    exit 1
+fi
 
 if ! compose --profile core up --detach --wait web identity hydra \
     || ! compose --profile core run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then
@@ -56,7 +62,5 @@ if start_apps; then
 else
     status=1
 fi
-# Left running, it would be an orphan of every compose command without tests/conformance/compose.yaml.
-compose --profile core rm --stop --force hydra || status=1
 
 exit $status

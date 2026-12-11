@@ -13,6 +13,35 @@ require '/tests/login/web.php';
 require '/tests/conformance/providers.php';
 
 const HANDOVER = '/handover';
+const ROUTE_TIMEOUT = 30;
+
+/**
+ * Waits until Traefik routes to the recreated web and identity, a moment after they are healthy.
+ *
+ * @return string what was checked
+ */
+function waitForRoutes(): string
+{
+    $urls = [env('APP_URL') . '/health/live', env('API_URL') . '/identity/health/live'];
+    foreach ($urls as $url) {
+        $deadline = microtime(true) + ROUTE_TIMEOUT;
+        do {
+            try {
+                $last = (string) jsonRequest('GET', $url)['status'];
+                if ($last === '200') {
+                    continue 2;
+                }
+            } catch (RuntimeException $exception) {
+                $last = $exception->getMessage();
+            }
+            usleep(250_000);
+        } while (microtime(true) < $deadline);
+
+        throw new RuntimeException(sprintf('Traefik does not route %s within %d s: %s', $url, ROUTE_TIMEOUT, $last));
+    }
+
+    return sprintf('Traefik routes %s to the recreated containers', implode(' and ', $urls));
+}
 
 /**
  * Decodes the claims of a JWS, or null for an opaque token.
@@ -44,28 +73,39 @@ function expectAnsweredByIssuer(string $userinfoEndpoint, string $accessToken, s
 }
 
 /**
- * Expects identity to refuse every access token in HANDOVER that a provider with another issuer issued.
+ * Expects identity to refuse every access token in HANDOVER that a provider with another issuer issued, and to accept
+ * one its own provider issued, when a profile left one.
  *
  * @return string what was checked
  */
 function checkOtherProviders(): string
 {
-    $checked = [];
+    $refused = [];
+    $accepted = false;
     foreach (glob(HANDOVER . '/*.json') ?: [] as $file) {
         $token = json_decode((string) file_get_contents($file), true);
         expect(is_array($token) && is_string($token['issuer'] ?? null) && is_string($token['userinfo'] ?? null) && is_string($token['access_token'] ?? null), sprintf('%s is not a token of the check', $file));
-        if ($token['issuer'] === env('OIDC_ISSUER')) {
-            continue;
-        }
         $case = sprintf('an access token of %s', $token['issuer']);
         expectAnsweredByIssuer($token['userinfo'], $token['access_token'], $case);
+        if ($token['issuer'] === env('OIDC_ISSUER')) {
+            $answer = identity('GET', '/v1/me', $token['access_token']);
+            expect($answer['status'] === 200, sprintf('GET /v1/me with %s, the issuer identity is set up for, answered %d: %s', $case, $answer['status'], json_encode($answer['body'])));
+            $accepted = true;
+            continue;
+        }
         expectRefused($token['access_token'], $case);
-        $checked[] = $token['issuer'];
+        $refused[] = $token['issuer'];
+    }
+    if ($refused === []) {
+        return 'n/a: no profile with another issuer left a token in this run';
     }
 
-    return $checked === []
-        ? 'n/a: no profile with another issuer left a token in this run'
-        : sprintf('identity, set up for %s, refuses the access tokens of alice that %s issued, which their providers still answer', env('OIDC_ISSUER'), implode(' and ', $checked));
+    return sprintf(
+        'identity, set up for %s, refuses the access tokens of alice that %s issued, which their providers still answer%s',
+        env('OIDC_ISSUER'),
+        implode(' and ', $refused),
+        $accepted ? ', and accepts the one of its own provider' : '',
+    );
 }
 
 /**
@@ -89,7 +129,7 @@ function run(array $checks): int
 $profile = $argv[1] ?? '';
 if ($profile === '--other-providers') {
     printf("== other providers, identity set up for %s\n", env('OIDC_ISSUER'));
-    $failures = run(['other providers' => checkOtherProviders(...)]);
+    $failures = run(['routes' => waitForRoutes(...), 'other providers' => checkOtherProviders(...)]);
     exit($failures > 0 ? 1 : 0);
 }
 
@@ -102,6 +142,7 @@ $valkey->connect(env('VALKEY_HOST'));
 $logins = [];
 
 $checks = [
+    'routes' => waitForRoutes(...),
     'discovery' => static function () use ($provider): string {
         $document = discovery();
         expect(($document['issuer'] ?? null) === env('OIDC_ISSUER'), sprintf('the discovery document announces the issuer %s, not %s', json_encode($document['issuer'] ?? null), env('OIDC_ISSUER')));
