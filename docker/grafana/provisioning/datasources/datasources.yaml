@@ -1,0 +1,49 @@
+# Every data source of the obs profile. VictoriaTraces serves a Jaeger and a Tempo API: Jaeger is the default, Tempo
+# adds TraceQL search; both link a span to the logs of its trace.
+apiVersion: 1
+
+prune: true
+
+datasources:
+  - name: VictoriaTraces
+    uid: victoria-traces
+    type: jaeger
+    access: proxy
+    url: http://victoria-traces:10428/select/jaeger
+    isDefault: true
+    editable: false
+    jsonData:
+      tracesToLogsV2: &traces-to-logs
+        datasourceUid: victoria-logs
+        spanStartTimeShift: -5m
+        spanEndTimeShift: 5m
+        filterByTraceID: true
+        filterBySpanID: false
+        tags:
+          - key: service.name
+            value: service.name
+
+  - name: VictoriaTraces (TraceQL)
+    uid: victoria-traces-traceql
+    type: tempo
+    access: proxy
+    url: http://victoria-traces:10428/select/tempo
+    editable: false
+    jsonData:
+      tracesToLogsV2: *traces-to-logs
+
+  - name: VictoriaLogs
+    uid: victoria-logs
+    type: victoriametrics-logs-datasource
+    access: proxy
+    url: http://victoria-logs:9428
+    editable: false
+
+  - name: VictoriaMetrics
+    uid: victoria-metrics
+    type: prometheus
+    access: proxy
+    url: http://victoria-metrics:8428
+    editable: false
+    jsonData:
+      httpMethod: POST
