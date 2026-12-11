@@ -105,7 +105,7 @@ final class OidcLoginTest extends WebTestCase
         $this->browser->followRedirect();
         self::assertResponseIsSuccessful();
         self::assertSelectorTextSame('h1', 'Sign-in failed');
-        self::assertSelectorExists('a[data-test="retry"][href="/oidc/start"]');
+        self::assertSelectorExists('a[data-test="retry"][href="/oidc/start"][data-turbo="false"]');
         self::assertNull($this->signedInUserOrNull());
     }
 
