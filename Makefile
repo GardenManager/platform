@@ -19,6 +19,8 @@ EDGE_COMPOSE := $(COMPOSE) --file compose.yaml --file docker/traefik/compose.che
 INFRA_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/frankenphp/compose.check.yaml --profile core
 AUTHENTIK_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/authentik/compose.check.yaml --profile core
 LOGIN_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file tests/login/compose.yaml --profile core
+# make test-authentik marks this built-in blueprint as failed before it recreates authentik-init.
+FAILED_BLUEPRINT := system/providers-oauth2.yaml
 # tokens=write: the token check writes its fixtures as the user of this machine.
 TOKEN_FIXTURES = $(if $(tokens),--user "$$(id -u):$$(id -g)" --volume "$(CURDIR)/docker/authentik/tokens:/docker/authentik/tokens")
 
@@ -27,7 +29,7 @@ QA_RUN = $(COMPOSE) --progress quiet $(ALL_PROFILES) run --rm --no-deps --build 
 	$(if $(suite),--env QA_SUITE=$(suite)) qa
 QA_PROJECTS = $(addprefix apps/,$(service)) $(addprefix packages/,$(package)) $(if $(path),"$(path)")
 # PostgreSQL and Valkey for the integration tests, unless only the unit suite runs.
-QA_DATABASE = $(if $(filter unit,$(suite)),,$(COMPOSE) --progress quiet --profile core up --detach --wait postgres postgres-init valkey)
+QA_DATABASE = $(if $(filter unit,$(suite)),,$(COMPOSE) --progress quiet --profile core up --detach --wait postgres postgres-init valkey || { sh docker/init-logs.sh postgres-init; exit 1; })
 SERVICE_CHECK := tests/template/check-new-service.sh
 BUILD = sh tools/build $(if $(target),--target=$(target)) $(if $(cache),--cache=$(cache))
 
@@ -72,10 +74,11 @@ doctor: .env ## Check Docker, name resolution, ports 80 and 443 and certificate 
 up: .env $(ROOT_CA) ## Start the stack; profiles="core events" overrides COMPOSE_PROFILES from .env
 	$(if $(filter-out $(KNOWN_PROFILES),$(profiles)),$(error Unknown profile "$(filter-out $(KNOWN_PROFILES),$(profiles))". Known profiles: $(KNOWN_PROFILES)))
 	@$(QA_RUN) tools/qa install
-	$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --remove-orphans
+	$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --remove-orphans || { sh docker/init-logs.sh postgres-init authentik-init; exit 1; }
 	@init=$$($(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | grep -xE 'postgres-init|authentik-init'); \
 	if [ -n "$$init" ]; then \
-		$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --no-deps --force-recreate $$init; \
+		$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --no-deps --force-recreate $$init \
+			|| { sh docker/init-logs.sh $$init; exit 1; }; \
 	fi
 
 .PHONY: down
@@ -187,26 +190,31 @@ test-edge: .env $(ROOT_CA) ## Check name resolution and certificate trust throug
 	exit $$status
 
 .PHONY: test-infra
-test-infra: .env $(ROOT_CA) ## Check the databases and roles, and PostgreSQL, Valkey and Mailpit from a service container
+test-infra: .env $(ROOT_CA) ## Check the databases and roles, PostgreSQL, Valkey and Mailpit from a service container, and the error make test prints for a failing postgres-init
 	@status=0; \
 	if $(COMPOSE) --profile core up --detach --wait traefik postgres postgres-init valkey mailpit; then \
 		$(INFRA_COMPOSE) run --rm --no-deps -T postgres-init sh /docker/postgres/check-roles.sh || status=1; \
 		$(INFRA_COMPOSE) run --rm --no-deps --build --quiet-build -T client-check php < docker/frankenphp/check-clients.php || status=1; \
+		sh docker/check-init-logs.sh || status=1; \
 	else \
+		sh docker/init-logs.sh postgres-init; \
 		status=1; \
 	fi; \
 	exit $$status
 
 .PHONY: test-authentik
-test-authentik: .env $(ROOT_CA) ## Start authentik, then check its discovery document, blueprints, worker, test users and token profile from a service container and from the host; tokens=write rewrites the token fixtures
+test-authentik: .env $(ROOT_CA) ## Start authentik, mark a built-in blueprint as failed for authentik-init to apply again, then check its discovery document, blueprints, worker, test users and token profile from a service container and from the host; tokens=write rewrites the token fixtures
 	$(if $(filter-out write,$(tokens)),$(error tokens= takes only write))
 	@status=0; \
 	if $(COMPOSE) --profile core up --detach --wait authentik-init \
+		&& $(COMPOSE) --profile core exec -T authentik-postgres psql --quiet --no-psqlrc --username=authentik --dbname=authentik \
+			-v ON_ERROR_STOP=1 -c "UPDATE authentik_blueprints_blueprintinstance SET status = 'error' WHERE path = '$(FAILED_BLUEPRINT)'" \
 		&& $(COMPOSE) --profile core up --detach --wait --no-deps --force-recreate authentik-init; then \
 		$(AUTHENTIK_COMPOSE) run --rm --no-deps --build --quiet-build -T authentik-check php /docker/authentik/check-authentik.php || status=1; \
 		$(AUTHENTIK_COMPOSE) run --rm --no-deps -T $(TOKEN_FIXTURES) authentik-check php /docker/authentik/check-tokens.php $(if $(tokens),--write) || status=1; \
-		sh docker/authentik/check-host.sh $(DEV_DOMAIN) $(ROOT_CA) || status=1; \
+		sh docker/authentik/check-host.sh $(DEV_DOMAIN) $(ROOT_CA) $(FAILED_BLUEPRINT) || status=1; \
 	else \
+		sh docker/init-logs.sh authentik-init; \
 		status=1; \
 	fi; \
 	exit $$status
@@ -219,6 +227,7 @@ test-login: .env $(ROOT_CA) ## Start web and identity, then sign in to web as al
 		&& $(COMPOSE) --profile core run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then \
 		$(LOGIN_COMPOSE) run --rm --no-deps --build --quiet-build -T login-check php /tests/login/check-login.php || status=1; \
 	else \
+		sh docker/init-logs.sh postgres-init authentik-init; \
 		status=1; \
 	fi; \
 	exit $$status
