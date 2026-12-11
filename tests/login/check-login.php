@@ -2,14 +2,18 @@
 
 declare(strict_types=1);
 
-// Signs in to web as alice through Traefik and authentik, twice, and checks the session and the token store in
-// Valkey, from a container of the dev base image: php check-login.php, with AUTHENTIK_URL, APP_URL, DEV_USER_PASSWORD,
-// CELL_NAMESPACE, WEB_TOKEN_KEY and VALKEY_HOST set. `make test-login` runs it against the running stack.
+// Signs in to web as alice through Traefik and authentik and checks the session and the token store in Valkey, then
+// calls the login hook and /v1/me of identity with her access token, also after renaming her at authentik, from a
+// container of the dev base image: php check-login.php, with AUTHENTIK_URL, AUTHENTIK_TOKEN, APP_URL, API_URL,
+// DEV_USER_PASSWORD, CELL_NAMESPACE, WEB_TOKEN_KEY and VALKEY_HOST set. `make test-login` runs it against the running
+// stack.
 
 require '/docker/authentik/api.php';
 
 const USER = 'alice';
 const NAME = 'Alice Example';
+const RENAMED = 'Alice Renamed';
+const EMAIL = 'alice@example.com';
 const SESSION_COOKIE = '__Host-gm_session';
 const SESSION_PREFIX = 'web:session:';
 const TOKEN_PREFIX = 'web:tokens:';
@@ -159,9 +163,56 @@ function storedTokens(Redis $valkey, string $sessionId): array
 }
 
 /**
- * Runs one login from the first request to the landing page and checks what each step leaves in the browser.
+ * A request to identity through Traefik, with a bearer access token when one is given, and no request body.
+ *
+ * @return array{status: int, type: string, body: array<mixed>}
  */
-function login(Redis $valkey): Login
+function identity(string $method, string $path, ?string $accessToken = null): array
+{
+    $curl = curl_init(env('API_URL') . '/identity' . $path);
+    expect($curl !== false, 'curl_init() failed');
+    $headers = ['Accept: application/json', 'Content-Type:'];
+    if ($accessToken !== null) {
+        $headers[] = 'Authorization: Bearer ' . $accessToken;
+    }
+    curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30, CURLOPT_HTTPHEADER => $headers]);
+    if ($method === 'POST') {
+        curl_setopt_array($curl, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => '']);
+    }
+    $answer = curl_exec($curl);
+    expect(is_string($answer), sprintf('%s %s failed: %s', $method, $path, curl_error($curl)));
+    $body = json_decode($answer, true);
+    expect(is_array($body), sprintf('%s %s did not answer with JSON: %s', $method, $path, substr($answer, 0, 200)));
+
+    return ['status' => curl_getinfo($curl, CURLINFO_RESPONSE_CODE), 'type' => (string) curl_getinfo($curl, CURLINFO_CONTENT_TYPE), 'body' => $body];
+}
+
+/**
+ * Sets the name of the test user at authentik through its API.
+ */
+function renameUser(string $name): void
+{
+    $base = env('AUTHENTIK_URL');
+    $user = one(new Client($base, env('AUTHENTIK_TOKEN')), '/api/v3/core/users/?username=' . USER);
+    $curl = curl_init(sprintf('%s/api/v3/core/users/%s/', $base, (string) field($user, 'pk')));
+    expect($curl !== false, 'curl_init() failed');
+    curl_setopt_array($curl, [
+        CURLOPT_CUSTOMREQUEST => 'PATCH',
+        CURLOPT_POSTFIELDS => json_encode(['name' => $name], JSON_THROW_ON_ERROR),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json', 'Authorization: Bearer ' . env('AUTHENTIK_TOKEN')],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 30,
+    ]);
+    $answer = curl_exec($curl);
+    $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    expect(is_string($answer) && $status === 200, sprintf('renaming %s at authentik answered %d: %s', USER, $status, is_string($answer) ? substr($answer, 0, 200) : curl_error($curl)));
+}
+
+/**
+ * Runs one login from the first request to the landing page, which shows $name, and checks what each step leaves in
+ * the browser.
+ */
+function login(Redis $valkey, string $name = NAME): Login
 {
     $app = env('APP_URL');
     $authentik = env('AUTHENTIK_URL');
@@ -191,7 +242,7 @@ function login(Redis $valkey): Login
     }
 
     $landing = $browser->get($app . '/');
-    expect($landing['status'] === 200 && str_contains($landing['body'], 'Signed in as ' . NAME), sprintf('the landing page answered %d without the name of %s', $landing['status'], USER));
+    expect($landing['status'] === 200 && str_contains($landing['body'], 'Signed in as ' . $name), sprintf('the landing page answered %d without the name %s of %s', $landing['status'], $name, USER));
 
     $cookies = $browser->cookies();
     expect(array_keys($cookies) === [SESSION_COOKIE], sprintf('the browser holds the cookies %s, expected only %s', implode(', ', array_keys($cookies)), SESSION_COOKIE));
@@ -253,6 +304,43 @@ $checks = [
         expect($first->principalId === $second->principalId, sprintf('the principal id changed from %s to %s', $first->principalId, $second->principalId));
 
         return sprintf('a second login of %s gets another session and the same principal id %s, UUIDv5 of the subject in CELL_NAMESPACE', USER, $second->principalId);
+    },
+    'login hook' => static function () use (&$logins): string {
+        $login = $logins[1] ?? null;
+        expect($login instanceof Login, 'the second login failed');
+        $accessToken = (string) $login->tokens['access_token'];
+        $expected = ['principalId' => $login->principalId, 'displayName' => NAME, 'email' => EMAIL];
+
+        $hook = identity('POST', '/v1/me/session', $accessToken);
+        expect($hook['status'] === 200 && $hook['body'] === $expected, sprintf('POST /v1/me/session answered %d: %s', $hook['status'], json_encode($hook['body'])));
+        $me = identity('GET', '/v1/me', $accessToken);
+        expect($me['status'] === 200 && $me['body'] === $expected, sprintf('GET /v1/me answered %d: %s', $me['status'], json_encode($me['body'])));
+        foreach (['without a token' => null, 'with a token that is not one' => 'not-a-token'] as $case => $token) {
+            $refused = identity('GET', '/v1/me', $token);
+            expect($refused['status'] === 401 && $refused['type'] === 'application/problem+json' && ($refused['body']['type'] ?? null) === 'unauthenticated', sprintf('GET /v1/me %s answered %d %s: %s', $case, $refused['status'], $refused['type'], json_encode($refused['body'])));
+        }
+
+        return sprintf('the login hook of identity, POST /v1/me/session, with the access token of %s answers her record under the principal id %s, and GET /v1/me the same; without a token or with another string identity answers a 401 problem', USER, $login->principalId);
+    },
+    'renamed at authentik' => static function () use ($valkey, &$logins): string {
+        try {
+            renameUser(RENAMED);
+            $logins[] = $renamed = login($valkey, RENAMED);
+            $accessToken = (string) $renamed->tokens['access_token'];
+
+            $before = identity('GET', '/v1/me', $accessToken);
+            expect(($before['body']['displayName'] ?? null) === NAME, sprintf('before the login hook GET /v1/me answered %s', json_encode($before['body'])));
+            $hook = identity('POST', '/v1/me/session', $accessToken);
+            expect($hook['status'] === 200 && ($hook['body']['displayName'] ?? null) === RENAMED, sprintf('POST /v1/me/session answered %d: %s', $hook['status'], json_encode($hook['body'])));
+            $after = identity('GET', '/v1/me', $accessToken);
+            expect(($after['body']['displayName'] ?? null) === RENAMED, sprintf('after the login hook GET /v1/me answered %s', json_encode($after['body'])));
+        } finally {
+            renameUser(NAME);
+            $logins[] = $restored = login($valkey);
+            identity('POST', '/v1/me/session', (string) $restored->tokens['access_token']);
+        }
+
+        return sprintf('renamed to %s at authentik, %s keeps the cached name in GET /v1/me until the login hook of her next login, and then has the new one', RENAMED, USER);
     },
     'session deleted' => static function () use ($valkey, &$logins): string {
         $login = $logins[1] ?? null;

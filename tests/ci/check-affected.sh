@@ -53,21 +53,24 @@ expect() {
 check_projects() {
     echo '== Projects'
     expect 'a change in one app runs that app only' \
+        'apps/audit/src/Log/Domain/Entry.php' \
+        'apps/audit' 'cross-cutting'
+    expect 'a change in identity runs identity and the login check' \
         'apps/identity/src/Tenancy/Domain/Tenant.php' \
-        'apps/identity' 'cross-cutting'
+        'apps/identity' 'cross-cutting test-login'
     expect 'a change in two apps runs both, and web the login check' \
         'apps/web/config/services.yaml
 apps/identity/composer.lock' \
         'apps/identity apps/web' 'cross-cutting test-login'
-    expect 'a package runs itself and the apps that require it' \
+    expect 'a package runs itself and the apps that require it, and the login check when identity is one' \
         'packages/platform-cqrs/src/CommandBus.php' \
-        'apps/identity packages/platform-cqrs' 'cross-cutting test-new-service'
+        'apps/identity packages/platform-cqrs' 'cross-cutting test-new-service test-login'
     expect 'a package runs its dependents through other packages, and the login check when web is one' \
         'packages/platform-api/src/Problem.php' \
         'apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-security' 'cross-cutting test-new-service test-login'
-    expect 'a package web requires runs web and the login check' \
+    expect 'a package web and identity require runs both and the login check' \
         'packages/platform-security/src/PrincipalIdFactory.php' \
-        'apps/web packages/platform-security' 'cross-cutting test-new-service test-login'
+        'apps/identity apps/web packages/platform-security' 'cross-cutting test-new-service test-login'
     expect 'a package nobody requires runs itself' \
         'packages/platform-unused/composer.json' \
         'packages/platform-unused' 'cross-cutting test-new-service'

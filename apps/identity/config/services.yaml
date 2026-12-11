@@ -1,0 +1,34 @@
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    GardenManager\Identity\:
+        resource: '../src/'
+        exclude:
+            - '../src/Kernel.php'
+            - '../src/*/Application/Command/*Command.php'
+            - '../src/*/Application/Query/*Query.php'
+            - '../src/*/Application/{Dto,View}/'
+            - '../src/*/Domain/{Entity,Enum,Exception,ValueObject}/'
+            - '../src/*/Infrastructure/Http/Api/*Resource.php'
+
+    Redis:
+        class: Redis
+        factory: ['Symfony\Component\Cache\Adapter\RedisAdapter', 'createConnection']
+        arguments: ['%env(REDIS_URL)%', { lazy: true }]
+
+    GardenManager\Platform\Api\Health\Check\DatabaseCheck: ~
+    GardenManager\Platform\Api\Health\Check\RedisCheck: ~
+
+    # The user that the access token of the request authenticates, in every environment.
+    GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal: '@GardenManager\Platform\Cqrs\Authorization\AuthenticatedPrincipal'
+
+when@test:
+    services:
+        GardenManager\Platform\Security\Testing\StubOidcProvider: ~
+
+# Until the OpenFGA checker exists, prod denies every permission that a message requires.
+when@prod:
+    services:
+        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\DenyingPermissionChecker'

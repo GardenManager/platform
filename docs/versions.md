@@ -202,6 +202,7 @@ Verified on 2026-12-10 by `GM-29` with the lockfile of `templates/service`: Symf
 - API Platform's `ValidationException` implements Symfony's `HttpExceptionInterface`; the problem-details listener looks for violations before it looks at the status, so that it too answers `validation-failed` with `violations`.
 - Rector's `AddFormatArgumentToIsValidRector` adds the format argument to `Ulid::isValid()`.
 - `docker build --build-context base-dev=docker-image://gm-frankenphp-dev` builds on the base image that Compose built, without a registry.
+- DBAL 4.5 deprecated every in-place change of a `Schema` (`createTable()`, `Table::addColumn()`, `setPrimaryKey()`) in favour of editors that build new objects, while `up(Schema $schema)` of Doctrine Migrations 3.10 still reads the changes from the schema it passes. A migration therefore builds its table with `Table::editor()` and adds the SQL of `$this->platform->getCreateTableSQL()`. `migrations:diff` writes SQL statements only.
 
 ## Web application
 
@@ -333,6 +334,21 @@ Read on 2026-12-10 by `GM-60` in the source of `symfony/security-http` and `symf
 - `oidc_login` keeps the tokens in the attributes `oauth2_access_token`, `oidc_id_token`, `oauth2_refresh_token` and `oauth2_access_token_expires_at` of the security token; the 8.2 blog post names the first one `oidc_access_token`. Its default paths are `/oidc/start` and `/oidc/callback`.
 - `oidc_login` in 8.2.1 offers RP-initiated logout (`enable_end_session`) and back-channel logout (`backchannel_logout`).
 - Verified by `GM-63` against authentik: `provider_uri` set to the issuer and `discovery_uri` to the document under `/application/o/web/` work together; `client_secret_basic` authenticates the client; with `user_data_source: userinfo` the claims of the `profile` and `email` scopes arrive; `offline_access` brings a refresh token. An unauthenticated request starts the login at the entry point, which keeps the URL it came from, and the callback returns there.
+
+## Service API authentication
+
+Verified on 2026-12-10 by `GM-66` with the lockfile of `apps/identity`: Symfony 8.2.1 (SecurityBundle, HttpClient), web-token/jwt-library 4.3.1 and API Platform 5.0.13, on PHP 8.6.0 in FrankenPHP 1.14.1 worker mode, against authentik 2026.11.0 and PostgreSQL 19.0. `make test-login` calls the login hook and `GET /v1/me` of `identity` with the access token of `alice` through Traefik.
+
+- `security.yaml` picks the token handler of `access_token` when the container compiles, and the prod image compiles it at build time without the environment. `ConfiguredAccessTokenHandler` of `platform-security` therefore builds Symfony's `OidcTokenHandler` or `OidcUserInfoTokenHandler` itself, at runtime, from `OIDC_ACCESS_TOKEN_HANDLER`, and the firewall names it as a custom `token_handler`.
+- `OidcTokenHandler::enableDiscovery()` with a client keyed by an issuer refuses a discovery document that announces another issuer, and verifies a token only with the keys of the issuer in its `iss`. The handler of `platform-security` keys its client by `OIDC_ISSUER`. The discovery document and the key sets are cached in `cache.security.discovery` under `platform_security.access_token.<handler>.<hash of the discovery URL and the issuer>`, so a changed setting does not read an entry of the old one; `oidc_user_info` caches the document without expiry. In development `identity` fetched the discovery document and the JWKS of authentik once.
+- `OidcTokenHandler` builds its `OidcDiscovery` without an issuer, and then nothing refuses a discovery URL over plain HTTP. `OidcSettings` refuses one unless its host is a loopback, as `OidcDiscovery::isSecureUrl()` decides.
+- Without `entry_point` and `failure_handler`, the `access_token` authenticator answers a missing or refused token with a `text/plain` 401. The firewall's exception listener sets that response before `platform-api` sees the exception, so `BearerChallenge` is both. A refused token only logs its reason, at info on the `security` channel, such as `Unsupported input.` for a string that is no JWT.
+- The router listener runs before the firewall, so an unknown route answers 404 even without a token.
+- Symfony's `oidc` handler puts every claim of the token into the attributes of the user badge, and `oidc_user_info` the answer of the userinfo endpoint. With `oidc_user_info` the `azp` check therefore acts only when that answer carries one.
+- API Platform 5 leaves out a null property unless the resource sets `skip_null_values: false` in its normalization context; `MeResource` sets it, so `displayName` and `email` are always present.
+- A `Post` operation with `input: false` takes a request without a body and without `Content-Type`.
+- PostgreSQL aborts the transaction at a unique violation. DBAL 4 nests `Connection::transactional()` in a savepoint, so the insert of the login hook rolls back to the savepoint alone when a concurrent first call inserted the record, and the transaction of the command goes on: ten first calls leave one row. The repository updates only when the name or the email differ from the record it read.
+- `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY` makes PostgreSQL refuse a write in every later transaction of the session, autocommit statements included, with `SQLSTATE 25006`; the test of `GET /v1/me` relies on it.
 
 ## Continuous integration
 

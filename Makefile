@@ -212,10 +212,11 @@ test-authentik: .env $(ROOT_CA) ## Start authentik, then check its discovery doc
 	exit $$status
 
 .PHONY: test-login
-test-login: .env $(ROOT_CA) ## Start web, then sign in to it as alice through Traefik and authentik twice and check the cookie, the landing page and the session and token store in Valkey
-	@$(QA_RUN) tools/qa install apps/web
+test-login: .env $(ROOT_CA) ## Start web and identity, then sign in to web as alice through Traefik and authentik and check the cookie, the landing page, Valkey, and the login hook and /v1/me of identity, also after renaming her
+	@$(QA_RUN) tools/qa install apps/web apps/identity
 	@status=0; \
-	if $(COMPOSE) --profile core up --detach --wait web; then \
+	if $(COMPOSE) --profile core up --detach --wait web identity \
+		&& $(COMPOSE) --profile core run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then \
 		$(LOGIN_COMPOSE) run --rm --no-deps --build --quiet-build -T login-check php /tests/login/check-login.php || status=1; \
 	else \
 		status=1; \

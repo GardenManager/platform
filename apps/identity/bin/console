@@ -1,0 +1,18 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use GardenManager\Identity\Kernel;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
+
+require_once dirname(__DIR__) . '/vendor/autoload_runtime.php';
+
+return static function (array $context): Application {
+    $environment = $context['APP_ENV'] ?? null;
+    if (!is_string($environment)) {
+        throw new LogicException('APP_ENV is not set.');
+    }
+
+    return new Application(new Kernel($environment, (bool) ($context['APP_DEBUG'] ?? false)));
+};

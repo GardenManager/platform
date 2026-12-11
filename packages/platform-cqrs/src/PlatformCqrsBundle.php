@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Cqrs;
 
+use GardenManager\Platform\Cqrs\Authorization\AuthenticatedPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\DenyingPermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
@@ -21,6 +22,7 @@ use GardenManager\Platform\Cqrs\Messenger\MessageKindMiddleware;
 use GardenManager\Platform\Cqrs\Messenger\PermissionDeclarations;
 use GardenManager\Platform\Cqrs\Messenger\PermissionMiddleware;
 use GardenManager\Platform\Cqrs\Messenger\QueryBus;
+use Symfony\Bundle\SecurityBundle\SecurityBundle;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Kernel\AbstractBundle;
@@ -34,7 +36,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
  * development environments get the stub as a default, and only test gets InMemoryPermissionChecker.
  * Likewise CurrentPrincipal defaults to DevelopmentPrincipal in the development environments only.
  * DenyingPermissionChecker and NoAuthentication are there to be aliased by an application that has
- * no real checker or authenticator yet.
+ * no real checker or authenticator yet; with SecurityBundle, AuthenticatedPrincipal by one that authenticates.
  */
 final class PlatformCqrsBundle extends AbstractBundle
 {
@@ -80,6 +82,10 @@ final class PlatformCqrsBundle extends AbstractBundle
             ->args([service(PermissionChecker::class), service(PermissionDeclarations::class)]);
         $services->set(DenyingPermissionChecker::class);
         $services->set(NoAuthentication::class);
+        $bundles = $builder->getParameter('kernel.bundles');
+        if (is_array($bundles) && in_array(SecurityBundle::class, $bundles, true)) {
+            $services->set(AuthenticatedPrincipal::class)->args([service('security.token_storage')]);
+        }
         $environment = $builder->getParameter('kernel.environment');
         if (in_array($environment, self::DEVELOPMENT_ENVIRONMENTS, true)) {
             $services->set(StubPermissionChecker::class)->args([service('logger')]);

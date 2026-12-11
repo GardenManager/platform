@@ -1,0 +1,23 @@
+framework:
+    secret: '%env(APP_SECRET)%'
+    trusted_proxies: '%env(TRUSTED_PROXIES)%'
+    trusted_headers: ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port', 'x-forwarded-prefix']
+    php_errors:
+        log: true
+    cache:
+        app: cache.adapter.redis
+        default_redis_provider: '%env(REDIS_URL)%'
+    mailer:
+        dsn: '%env(MAILER_DSN)%'
+        headers:
+            From: '%env(MAILER_FROM)%'
+
+when@test:
+    framework:
+        test: true
+        cache:
+            app: cache.adapter.array
+        mailer:
+            dsn: 'null://null'
+        http_client:
+            mock_response_factory: GardenManager\Platform\Security\Testing\StubOidcProvider

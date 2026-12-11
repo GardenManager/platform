@@ -1,0 +1,78 @@
+# The identity service; the root compose.yaml includes it with the root .env, not the Symfony .env here.
+services:
+  identity:
+    build:
+      context: ../..
+      dockerfile: apps/identity/Dockerfile
+      target: dev
+      additional_contexts:
+        base-dev: service:frankenphp-dev
+        base-prod: service:frankenphp-prod
+    profiles: [core]
+    user: "${HOST_UID:?copy HOST_UID from .env.dist to .env}:${HOST_GID:?copy HOST_GID from .env.dist to .env}"
+    depends_on:
+      postgres-init:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+      authentik-init:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://identity_app:${POSTGRES_PASSWORD}@postgres:5432/identity?serverVersion=19.0&charset=utf8
+      # The settings of ADR-020 for the access tokens that authentik issues to web through Traefik.
+      OIDC_DISCOVERY_URL: https://auth.gm.localtest.me/application/o/web/.well-known/openid-configuration
+      OIDC_ISSUER: https://auth.gm.localtest.me/
+      OIDC_AUDIENCES: web
+      OIDC_SUBJECT_CLAIM: sub
+      OIDC_ACCESS_TOKEN_HANDLER: oidc
+      CELL_NAMESPACE: ${CELL_NAMESPACE:?copy CELL_NAMESPACE from .env.dist to .env}
+      FRANKENPHP_CONFIG: |
+        worker {
+            file ./public/index.php
+            watch ./src/**/*.php
+            watch ./config/**/*.{php,yaml}
+            watch ../../packages/*/src/**/*.php
+        }
+    volumes:
+      - ./:/srv/gm/apps/identity
+      - ../../packages:/srv/gm/packages:ro
+      - type: bind
+        source: ../../docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.identity.rule: Host(`api.gm.localtest.me`) && PathPrefix(`/identity/`)
+      traefik.http.routers.identity.middlewares: identity-prefix
+      traefik.http.middlewares.identity-prefix.stripprefix.prefixes: /identity
+      traefik.http.services.identity.loadbalancer.server.port: "8080"
+    healthcheck:
+      # The body too: in dev, a fatal error at boot answers 200 with the error page.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/live | grep -q '\"status\":\"pass\"'"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+
+  # Runs the console with the owner role, for the migrations; `make migrate` and `make migrate-diff` start it.
+  identity-migrate:
+    extends: identity
+    scale: 0
+    entrypoint: ["dev-entrypoint", "php", "bin/console"]
+    command: ["list"]
+    depends_on: !override
+      postgres-init:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://identity_owner:${POSTGRES_PASSWORD}@postgres:5432/identity?serverVersion=19.0&charset=utf8
+    labels:
+      traefik.enable: "false"

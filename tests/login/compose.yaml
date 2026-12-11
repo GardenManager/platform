@@ -8,7 +8,9 @@ services:
     user: "10000:10000"
     environment:
       APP_URL: https://app.gm.localtest.me
+      API_URL: https://api.gm.localtest.me
       AUTHENTIK_URL: https://auth.gm.localtest.me
+      AUTHENTIK_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN}
       VALKEY_HOST: valkey
       DEV_USER_PASSWORD: ${DEV_USER_PASSWORD}
       CELL_NAMESPACE: ${CELL_NAMESPACE}

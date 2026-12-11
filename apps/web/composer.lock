@@ -280,13 +280,29 @@
                 "url": "../../packages/platform-security"
             },
             "require": {
+                "ext-openssl": "*",
+                "garden-manager/platform-api": "dev-main",
                 "php": ">=8.6",
-                "symfony/uid": "^8.2.1"
+                "psr/clock": "^1.0",
+                "psr/log": "^3.0.2",
+                "symfony/cache-contracts": "^3.8.1",
+                "symfony/config": "^8.2.1",
+                "symfony/dependency-injection": "^8.2.1",
+                "symfony/http-client": "^8.2.1",
+                "symfony/http-client-contracts": "^3.8.1",
+                "symfony/http-foundation": "^8.2.1",
+                "symfony/http-kernel": "^8.2.1",
+                "symfony/security-core": "^8.2.1",
+                "symfony/security-http": "^8.2.1",
+                "symfony/service-contracts": "^3.8.1",
+                "symfony/uid": "^8.2.1",
+                "web-token/jwt-library": "^4.3.1"
             },
             "require-dev": {
-                "phpunit/phpunit": "^13.5"
+                "phpunit/phpunit": "^13.5",
+                "symfony/cache": "^8.2.1"
             },
-            "type": "library",
+            "type": "symfony-bundle",
             "autoload": {
                 "psr-4": {
                     "GardenManager\\Platform\\Security\\": "src/"

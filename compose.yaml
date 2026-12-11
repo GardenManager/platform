@@ -9,6 +9,8 @@
 include:
   - path: apps/web/compose.yaml
     env_file: .env
+  - path: apps/identity/compose.yaml
+    env_file: .env
 
 services:
   # Build-only base images; a service uses one through

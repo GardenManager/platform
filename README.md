@@ -42,11 +42,12 @@ cd garden-manager
 make certs   # creates the certificate of *.gm.localtest.me and says how to trust it
 make doctor  # checks Docker, name resolution, ports 80 and 443 and certificate trust
 make up      # starts the core profile
+make migrate service=identity  # creates the tables of identity
 make ps      # shows the running containers
 make down    # stops them again
 ```
 
-The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey, Mailpit, Authentik and the web application; https://app.gm.localtest.me/ sends you to Authentik to sign in and then shows who is signed in, https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard, https://mail.gm.localtest.me/ the mail sent in development, and https://auth.gm.localtest.me/ is Authentik, the OpenID Connect provider of development. There the admin `akadmin` signs in with `AUTHENTIK_BOOTSTRAP_PASSWORD` and the test users `alice` and `bob` with `DEV_USER_PASSWORD` from `.env`. The first `make up` also builds the FrankenPHP base images and pulls the Authentik image, which takes a few minutes and needs network access; Authentik then needs about two more minutes to set up its database. A placeholder container stands in for the other profiles (`make up profiles=events`). The application services arrive with the epics that build them.
+The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey, Mailpit, Authentik, the web application and `identity`; https://app.gm.localtest.me/ sends you to Authentik to sign in and then shows who is signed in, `https://api.gm.localtest.me/identity/v1/me` answers the user record of an access token after its login hook `POST /v1/me/session`, https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard, https://mail.gm.localtest.me/ the mail sent in development, and https://auth.gm.localtest.me/ is Authentik, the OpenID Connect provider of development. There the admin `akadmin` signs in with `AUTHENTIK_BOOTSTRAP_PASSWORD` and the test users `alice` and `bob` with `DEV_USER_PASSWORD` from `.env`. The first `make up` also builds the FrankenPHP base images and pulls the Authentik image, which takes a few minutes and needs network access; Authentik then needs about two more minutes to set up its database. A placeholder container stands in for the other profiles (`make up profiles=events`). The application services arrive with the epics that build them.
 
 ### Makefile targets
 
@@ -67,12 +68,12 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make build` | Build the images of every service, or of one with `service=<name>`; this includes the FrankenPHP base images. `target=prod` builds the prod images of the apps instead |
 | `make new-service name=<name>` | Generate a service in `apps/<name>` from the template; see [Services](#services) |
 | `make migrate service=<name>` | Apply the migrations of a service as its `owner` role |
-| `make migrate-diff service=<name>` | Generate a migration of a service from its Doctrine mapping |
+| `make migrate-diff service=<name>` | Generate a migration of a service from its Doctrine mapping, as SQL to rewrite with the schema API |
 | `make test-images` | Build the FrankenPHP base images and check them from the inside: required PHP extensions, the dev and prod setup, requests served in worker mode |
 | `make test-edge` | Check name resolution and certificate trust through Traefik, from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve and for broken certificates. Needs `curl` and `openssl` on the host |
 | `make test-infra` | Check the databases and roles, and reach PostgreSQL, Valkey and Mailpit from a container of the PHP development image |
 | `make test-authentik` | Check Authentik: the discovery document, the blueprints and what they provision, applying them again, the worker, a login of each test user and the token profile, from a container of the PHP development image and from the host; `tokens=write` writes the token fixtures again. Needs `curl` on the host |
-| `make test-login` | Sign in to the web application as `alice` twice, through Traefik and Authentik, and check the redirect, the landing page, the session cookie, and the session and token store in Valkey |
+| `make test-login` | Sign in to the web application as `alice` through Traefik and Authentik and check the redirect, the landing page, the session cookie, the session and token store in Valkey, and the login hook and `/v1/me` of `identity` with her access token |
 | `make lint` | Check the PHP code with PHP-CS-Fixer and Rector and the shell scripts with ShellCheck |
 | `make fix` | Apply the Rector and PHP-CS-Fixer changes |
 | `make stan` | Run PHPStan at the maximum level, including the architecture tests |
