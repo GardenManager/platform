@@ -1,0 +1,33 @@
+{%- props
+    ## string The id of the input.
+    id,
+    ## string The name of the input in the submitted form.
+    name,
+    ## string|false|null The translated label.
+    label = null,
+    ## string|null The value, as YYYY-MM-DD.
+    value = null,
+    ## string|null The translated help text.
+    help = null,
+    ## list<string> The translated errors.
+    errors = [],
+    ## bool
+    required = false,
+    ## bool
+    disabled = false
+-%}
+{#- A date field without Symfony Form: a native date input; other attributes, such as min and max, go to the input. -#}
+{%- set described = (help ? [id ~ '_help'] : [])|merge(errors is empty ? [] : [id ~ '_error']) -%}
+{%- set control_aria = (described is empty ? {} : {'aria-describedby': described|join(' ')})|merge(errors is empty ? {} : {'aria-invalid': 'true'}) -%}
+<twig:DesignSystem:Field :id="id" :label="label" :help="help" :errors="errors" :required="required" :disabled="disabled">
+    <twig:ui:Input
+        id="{{ id }}"
+        name="{{ name }}"
+        type="date"
+        value="{{ value }}"
+        :required="required"
+        :disabled="disabled"
+        {{ ...control_aria }}
+        {{ ...attributes }}
+    />
+</twig:DesignSystem:Field>

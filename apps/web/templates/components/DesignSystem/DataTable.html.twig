@@ -1,0 +1,130 @@
+{%- trans_default_domain 'design_system' for _self -%}
+{#- The rows of a TableSource, page by page. A page may override the blocks cell (the content of a cell, with row and
+    column), row_actions (the actions of a row, with row) and empty (the empty state), with <twig:block name="…">. The blocks and the values of the
+    component are taken into variables first: inside a component tag, a block belongs to that component and this is
+    that component. -#}
+{%- macro placeholder(props) -%}
+    <twig:DesignSystem:TableSkeleton />
+{%- endmacro -%}
+{%- set table_page = this.page -%}
+{%- set table_order = this.order -%}
+{%- set table_columns = this.columns -%}
+{%- set table_caption = this.tableSource.caption -%}
+{%- set table_heads = [] -%}
+{%- for column in table_columns -%}
+    {%- set table_heads = table_heads|merge([{
+        column: column,
+        sorted: column.name == table_order.column,
+        href: column.sortable ? this.query(table_order.by(column.name).value, null) : null,
+    }]) -%}
+{%- endfor -%}
+{%- set table_previous = table_page.previous ? this.query(this.sort, table_page.previous) : null -%}
+{%- set table_next = table_page.next ? this.query(this.sort, table_page.next) : null -%}
+{%- set table_rows = [] -%}
+{%- for row in table_page.items -%}
+    {%- set table_cells = [] -%}
+    {%- for column in table_columns -%}
+        {%- set table_cell %}{% block cell %}{{ row[column.name] ?? '' }}{% endblock %}{% endset -%}
+        {%- set table_cells = table_cells|merge([table_cell]) -%}
+    {%- endfor -%}
+    {%- set table_actions %}{% block row_actions %}{% endblock %}{% endset -%}
+    {%- set table_rows = table_rows|merge([{cells: table_cells, actions: table_actions}]) -%}
+{%- endfor -%}
+{%- set table_has_actions = table_rows|filter(table_row => table_row.actions|trim is not empty) is not empty -%}
+{%- set table_empty -%}
+    {%- if table_rows is empty -%}
+        {%- block empty -%}
+            <twig:DesignSystem:EmptyState :title="'table.empty.title'|trans" :text="'table.empty.text'|trans" />
+        {%- endblock -%}
+    {%- endif -%}
+{%- endset -%}
+<div {{ attributes.defaults({class: 'flex w-full flex-col gap-4', 'data-slot': 'data-table'}) }}>
+    {%- if table_rows is empty -%}
+        <div data-loading="hide">{{ table_empty }}</div>
+    {%- else -%}
+        <twig:ui:Table data-loading="hide">
+            <twig:ui:Table:Caption class="sr-only">{{ table_caption|trans }}</twig:ui:Table:Caption>
+            <twig:ui:Table:Header>
+                <twig:ui:Table:Row>
+                    {%- for table_head in table_heads -%}
+                        <twig:ui:Table:Head
+                            scope="col"
+                            {{ ...(table_head.column.sortable ? {'aria-sort': table_head.sorted ? (table_order.descending ? 'descending' : 'ascending') : 'none'} : {}) }}
+                        >
+                            {%- if table_head.column.sortable -%}
+                                <a
+                                    href="{{ table_head.href }}"
+                                    class="inline-flex items-center gap-1 rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                                    data-action="live#action:prevent"
+                                    data-live-action-param="sortBy"
+                                    data-live-column-param="{{ table_head.column.name }}"
+                                >
+                                    {{- table_head.column.label|trans -}}
+                                    {%- if not table_head.sorted -%}
+                                        <twig:ux:icon name="lucide:chevrons-up-down" class="size-3.5 text-muted-foreground" aria-hidden="true" />
+                                    {%- elseif table_order.descending -%}
+                                        <twig:ux:icon name="lucide:arrow-down" class="size-3.5" aria-hidden="true" />
+                                    {%- else -%}
+                                        <twig:ux:icon name="lucide:arrow-up" class="size-3.5" aria-hidden="true" />
+                                    {%- endif -%}
+                                </a>
+                            {%- else -%}
+                                {{- table_head.column.label|trans -}}
+                            {%- endif -%}
+                        </twig:ui:Table:Head>
+                    {%- endfor -%}
+                    {%- if table_has_actions -%}
+                        <twig:ui:Table:Head scope="col" class="text-end">
+                            <span class="sr-only">{{ 'table.actions'|trans }}</span>
+                        </twig:ui:Table:Head>
+                    {%- endif -%}
+                </twig:ui:Table:Row>
+            </twig:ui:Table:Header>
+            <twig:ui:Table:Body>
+                {%- for table_row in table_rows -%}
+                    <twig:ui:Table:Row>
+                        {%- for table_cell in table_row.cells -%}
+                            <twig:ui:Table:Cell>{{ table_cell }}</twig:ui:Table:Cell>
+                        {%- endfor -%}
+                        {%- if table_has_actions -%}
+                            <twig:ui:Table:Cell class="text-end">{{ table_row.actions }}</twig:ui:Table:Cell>
+                        {%- endif -%}
+                    </twig:ui:Table:Row>
+                {%- endfor -%}
+            </twig:ui:Table:Body>
+        </twig:ui:Table>
+    {%- endif -%}
+    <twig:DesignSystem:TableSkeleton data-loading="show" :columns="table_columns|length" />
+    {%- if table_previous or table_next -%}
+        <twig:ui:Pagination data-loading="addAttribute(aria-busy)">
+            <twig:ui:Pagination:Content>
+                <twig:ui:Pagination:Item>
+                    {%- if table_previous -%}
+                        <twig:ui:Pagination:Previous
+                            href="{{ table_previous }}"
+                            rel="prev"
+                            data-action="live#action:prevent"
+                            data-live-action-param="goTo"
+                            data-live-cursor-param="{{ table_page.previous }}"
+                        />
+                    {%- else -%}
+                        <twig:ui:Pagination:Previous aria-disabled="true" class="pointer-events-none opacity-50" />
+                    {%- endif -%}
+                </twig:ui:Pagination:Item>
+                <twig:ui:Pagination:Item>
+                    {%- if table_next -%}
+                        <twig:ui:Pagination:Next
+                            href="{{ table_next }}"
+                            rel="next"
+                            data-action="live#action:prevent"
+                            data-live-action-param="goTo"
+                            data-live-cursor-param="{{ table_page.next }}"
+                        />
+                    {%- else -%}
+                        <twig:ui:Pagination:Next aria-disabled="true" class="pointer-events-none opacity-50" />
+                    {%- endif -%}
+                </twig:ui:Pagination:Item>
+            </twig:ui:Pagination:Content>
+        </twig:ui:Pagination>
+    {%- endif -%}
+</div>

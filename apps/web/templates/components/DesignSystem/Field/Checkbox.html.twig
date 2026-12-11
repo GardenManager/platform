@@ -1,0 +1,35 @@
+{%- props
+    ## string The id of the checkbox.
+    id,
+    ## string The name of the checkbox in the submitted form.
+    name,
+    ## string|false|null The translated label, after the checkbox.
+    label = null,
+    ## string The value submitted when checked.
+    value = '1',
+    ## bool
+    checked = false,
+    ## string|null The translated help text.
+    help = null,
+    ## list<string> The translated errors.
+    errors = [],
+    ## bool
+    required = false,
+    ## bool
+    disabled = false
+-%}
+{#- A checkbox without Symfony Form, its label after it. -#}
+{%- set described = (help ? [id ~ '_help'] : [])|merge(errors is empty ? [] : [id ~ '_error']) -%}
+{%- set control_aria = (described is empty ? {} : {'aria-describedby': described|join(' ')})|merge(errors is empty ? {} : {'aria-invalid': 'true'}) -%}
+<twig:DesignSystem:Field :id="id" :label="label" :help="help" :errors="errors" :required="required" :disabled="disabled" orientation="horizontal">
+    <twig:ui:Checkbox
+        id="{{ id }}"
+        name="{{ name }}"
+        value="{{ value }}"
+        :checked="checked"
+        :required="required"
+        :disabled="disabled"
+        {{ ...control_aria }}
+        {{ ...attributes }}
+    />
+</twig:DesignSystem:Field>

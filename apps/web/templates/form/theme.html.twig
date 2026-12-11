@@ -1,0 +1,109 @@
+{% use 'form_div_layout.html.twig' with choice_widget_collapsed as base_choice_widget_collapsed %}
+
+{#- The form theme of web: a row is a DesignSystem:Field, a control a kit component. TranslatableTexts translates the
+    texts of the view, so these blocks print them. -#}
+
+{%- block form_row -%}
+    {%- if compound -%}
+        <twig:ui:Field:Set {{ ...row_attr }}>
+            {%- if label is not same as(false) -%}
+                <twig:ui:Field:Legend>{{ label }}</twig:ui:Field:Legend>
+            {%- endif -%}
+            {%- if help -%}
+                <twig:ui:Field:Description id="{{ id }}_help">{{ help }}</twig:ui:Field:Description>
+            {%- endif -%}
+            {{- form_errors(form) -}}
+            {{- form_widget(form) -}}
+        </twig:ui:Field:Set>
+    {%- else -%}
+        {{- block('field_row') -}}
+    {%- endif -%}
+{%- endblock form_row -%}
+
+{%- block checkbox_row -%}
+    {%- set orientation = 'horizontal' -%}
+    {{- block('field_row') -}}
+{%- endblock checkbox_row -%}
+
+{%- block field_row -%}
+    {%- set described = (help ? [id ~ '_help'] : [])|merge(errors|length > 0 ? [id ~ '_error'] : []) -%}
+    {%- set widget_attr = {attr: (described is empty ? {} : {'aria-describedby': described|join(' ')})|merge(errors|length > 0 ? {'aria-invalid': 'true'} : {})} -%}
+    <twig:DesignSystem:Field
+        :id="id"
+        :label="label"
+        :help="help"
+        :errors="errors|map(error => error.message)"
+        :required="required"
+        :disabled="disabled"
+        :orientation="orientation ?? 'vertical'"
+        {{ ...row_attr }}
+    >
+        {{- form_widget(form, widget_attr) -}}
+    </twig:DesignSystem:Field>
+{%- endblock field_row -%}
+
+{%- block form_label -%}
+    {%- if label is not same as(false) -%}
+        <twig:ui:Field:Label :for="compound ? false : id" {{ ...label_attr }}>
+            {{- label -}}
+            {%- if required %}<span aria-hidden="true" class="text-destructive">*</span>{% endif -%}
+        </twig:ui:Field:Label>
+    {%- endif -%}
+{%- endblock form_label -%}
+
+{%- block form_help -%}
+    {%- if help -%}
+        <twig:ui:Field:Description id="{{ id }}_help" {{ ...help_attr }}>{{ help }}</twig:ui:Field:Description>
+    {%- endif -%}
+{%- endblock form_help -%}
+
+{%- block form_errors -%}
+    {%- if compound -%}
+        <twig:DesignSystem:FormErrors :errors="errors|map(error => error.message)" />
+    {%- else -%}
+        <twig:ui:Field:Error id="{{ id }}_error" :errors="errors|map(error => error.message)" />
+    {%- endif -%}
+{%- endblock form_errors -%}
+
+{%- block form_widget_simple -%}
+    <twig:ui:Input
+        type="{{ type|default('text') }}"
+        value="{{ value }}"
+        {{ ...{id: id, name: full_name, required: required, disabled: disabled}|merge(attr) }}
+    />
+{%- endblock form_widget_simple -%}
+
+{%- block textarea_widget -%}
+    <twig:ui:Textarea {{ ...{id: id, name: full_name, required: required, disabled: disabled}|merge(attr) }}>{{ value }}</twig:ui:Textarea>
+{%- endblock textarea_widget -%}
+
+{%- block choice_widget_collapsed -%}
+    {%- if multiple -%}
+        {{- block('base_choice_widget_collapsed') -}}
+    {%- else -%}
+        <twig:ui:NativeSelect class="w-full" {{ ...{id: id, name: full_name, required: required and (placeholder is not none or placeholder_in_choices), disabled: disabled}|merge(attr) }}>
+            {%- if placeholder is not none -%}
+                <twig:ui:NativeSelect:Option value="" :selected="value is empty">{{ placeholder }}</twig:ui:NativeSelect:Option>
+            {%- endif -%}
+            {%- for choice in choices -%}
+                {%- if choice is iterable -%}
+                    <twig:ui:NativeSelect:OptGroup :label="choice.label">
+                        {%- for option in choice -%}
+                            <twig:ui:NativeSelect:Option value="{{ option.value }}" :selected="option is selectedchoice(value)" {{ ...option.attr }}>{{ option.label }}</twig:ui:NativeSelect:Option>
+                        {%- endfor -%}
+                    </twig:ui:NativeSelect:OptGroup>
+                {%- else -%}
+                    <twig:ui:NativeSelect:Option value="{{ choice.value }}" :selected="choice is selectedchoice(value)" {{ ...choice.attr }}>{{ choice.label }}</twig:ui:NativeSelect:Option>
+                {%- endif -%}
+            {%- endfor -%}
+        </twig:ui:NativeSelect>
+    {%- endif -%}
+{%- endblock choice_widget_collapsed -%}
+
+{%- block checkbox_widget -%}
+    <twig:ui:Checkbox
+        value="{{ value }}"
+        :checked="checked"
+        {{ ...{id: id, name: full_name, required: required, disabled: disabled}|merge(attr) }}
+    />
+{%- endblock checkbox_widget -%}

@@ -1,0 +1,18 @@
+{%- trans_default_domain 'design_system' for _self -%}
+{%- props
+    ## int The rows of the placeholder.
+    rows = 5,
+    ## int The columns of the placeholder.
+    columns = 4
+-%}
+{#- The placeholder of a table whose rows are loading. -#}
+<div role="status" aria-busy="true" data-slot="table-skeleton" {{ attributes.defaults({class: 'flex w-full flex-col gap-3'}) }}>
+    <span class="sr-only">{{ 'table.loading'|trans }}</span>
+    {%- for row in 0..rows %}
+        <div class="flex gap-4" aria-hidden="true">
+            {%- for column in 1..columns %}
+                <twig:ui:Skeleton class="{{ html_classes('h-4 flex-1', {'h-5': row == 0}) }}" />
+            {%- endfor %}
+        </div>
+    {%- endfor %}
+</div>

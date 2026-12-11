@@ -55,6 +55,20 @@ final class ComponentsControllerTest extends WebTestCase
         yield 'sheet' => ['sheet', '[data-slot="sheet"] dialog[data-slot="sheet-content"] [data-slot="sheet-title"]', 1];
         yield 'toast' => ['toast', '[data-slot="toaster"] button[data-action="click->toast#add"]', 1];
         yield 'sidebar' => ['sidebar', 'aside[data-slot="sidebar"] [data-slot="sidebar-menu-sub"] a[data-slot="sidebar-menu-sub-button"]', 2];
+        yield 'text fields' => ['form-fields', '[data-slot="field"] label[data-slot="field-label"] + input[data-slot="input"]', 4];
+        yield 'field with an error' => ['form-fields', '[data-slot="field"][data-invalid="true"] [data-slot="field-error"][role="alert"]', 1];
+        yield 'textarea' => ['form-fields', '[data-slot="field"] textarea[data-slot="textarea"]', 1];
+        yield 'select' => ['form-fields', '[data-slot="field"] select[data-slot="native-select"] option', 3];
+        yield 'checkbox' => ['form-fields', '[data-slot="field"][data-orientation="horizontal"] [data-slot="checkbox"] input[type="checkbox"]', 1];
+        yield 'errors of a form' => ['form-fields', '[data-test="form-errors"][role="alert"] [data-slot="alert-title"]', 1];
+        yield 'field set' => ['field-set', 'fieldset[data-slot="field-set"] legend[data-slot="field-legend"]', 1];
+        yield 'table of a list API' => ['data-table', '[data-slot="data-table"] table tbody tr', 5];
+        yield 'pagination of the table' => ['data-table', '[data-slot="data-table"] nav[data-slot="pagination"] a[rel="next"]', 1];
+        yield 'empty state' => ['empty-state', '[data-test="empty-state"] [data-slot="empty-title"]', 2];
+        yield 'skeleton of a table' => ['skeletons', '[data-slot="table-skeleton"][role="status"]', 1];
+        yield 'skeleton of a form' => ['skeletons', '[data-slot="form-skeleton"][role="status"]', 1];
+        yield 'table of the kit' => ['kit-table', 'table tfoot[data-slot="table-footer"]', 1];
+        yield 'pagination of the kit' => ['kit-table', 'nav[data-slot="pagination"] [data-slot="pagination-ellipsis"]', 1];
     }
 
     #[DataProvider('components')]
@@ -72,22 +86,40 @@ final class ComponentsControllerTest extends WebTestCase
     private const string TEMPLATES = __DIR__ . '/../../../../../templates';
 
     /**
-     * @return iterable<string, array{string, list<string>}> the tag and the data slots of each installed kit component
+     * @return iterable<string, array{string, list<string>}> the tag and the data slots of each installed kit component;
+     *                                                       of one without a slot of its own, such as
+     *                                                       Pagination:Next, the slots of the kit components it renders
      */
     public static function installedComponents(): iterable
     {
         $templates = new Finder()->files()->in(self::TEMPLATES . '/components/ui')->name('*.html.twig')->sortByName();
         foreach ($templates as $template) {
-            preg_match_all(
-                '/data-slot="([a-z-]+)"|\'data-slot\':\s*\'([a-z-]+)\'|render\(\'data-slot\'\)\|default\(\'([a-z-]+)\'\)/',
-                new Filesystem()->readFile($template->getPathname()),
-                $matches,
-            );
+            $slots = self::slots($template->getPathname());
+            if ([] === $slots) {
+                preg_match_all('/<twig:ui:([\w:]+)/', new Filesystem()->readFile($template->getPathname()), $rendered);
+                foreach ($rendered[1] as $component) {
+                    $slots = [...$slots, ...self::slots(self::TEMPLATES . '/components/ui/' . str_replace(':', '/', $component) . '.html.twig')];
+                }
+            }
             yield $template->getRelativePathname() => [
                 'ui:' . str_replace('/', ':', substr($template->getRelativePathname(), 0, -strlen('.html.twig'))),
-                array_values(array_unique(array_filter([...$matches[1], ...$matches[2], ...$matches[3]], static fn(string $slot): bool => '' !== $slot))),
+                array_values(array_unique($slots)),
             ];
         }
+    }
+
+    /**
+     * @return list<string> the data slots a kit template renders itself
+     */
+    private static function slots(string $template): array
+    {
+        preg_match_all(
+            '/data-slot="([a-z-]+)"|\'data-slot\':\s*\'([a-z-]+)\'|render\(\'data-slot\'\)\|default\(\'([a-z-]+)\'\)/',
+            new Filesystem()->readFile($template),
+            $matches,
+        );
+
+        return array_values(array_filter([...$matches[1], ...$matches[2], ...$matches[3]], static fn(string $slot): bool => '' !== $slot));
     }
 
     /**

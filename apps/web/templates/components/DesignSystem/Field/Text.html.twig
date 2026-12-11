@@ -1,0 +1,35 @@
+{%- props
+    ## string The id of the input.
+    id,
+    ## string The name of the input in the submitted form.
+    name,
+    ## string|false|null The translated label.
+    label = null,
+    ## string|null The value.
+    value = null,
+    ## string The type of the input: text, email, number, url, tel, password, search.
+    type = 'text',
+    ## string|null The translated help text.
+    help = null,
+    ## list<string> The translated errors.
+    errors = [],
+    ## bool
+    required = false,
+    ## bool
+    disabled = false
+-%}
+{#- A one-line text field without Symfony Form; other attributes, such as maxlength or autocomplete, go to the input. -#}
+{%- set described = (help ? [id ~ '_help'] : [])|merge(errors is empty ? [] : [id ~ '_error']) -%}
+{%- set control_aria = (described is empty ? {} : {'aria-describedby': described|join(' ')})|merge(errors is empty ? {} : {'aria-invalid': 'true'}) -%}
+<twig:DesignSystem:Field :id="id" :label="label" :help="help" :errors="errors" :required="required" :disabled="disabled">
+    <twig:ui:Input
+        id="{{ id }}"
+        name="{{ name }}"
+        type="{{ type }}"
+        value="{{ value }}"
+        :required="required"
+        :disabled="disabled"
+        {{ ...control_aria }}
+        {{ ...attributes }}
+    />
+</twig:DesignSystem:Field>

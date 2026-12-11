@@ -14,6 +14,7 @@
                 <section class="{{ html_classes('flex flex-col gap-8 rounded-xl border bg-background p-6 text-foreground', {dark: theme == 'dark'}) }}" data-test="theme-{{ theme }}">
                     <h2 class="cn-font-heading text-lg font-semibold">{{ name }}</h2>
                     {{ include('design_system/_showcase.html.twig', {theme: theme}) }}
+                    {{ include('design_system/_patterns.html.twig', {theme: theme}) }}
                 </section>
             {% endfor %}
         </div>

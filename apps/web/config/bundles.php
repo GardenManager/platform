@@ -8,6 +8,7 @@ use Symfony\Bundle\MonologBundle\MonologBundle;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
 use Symfony\Bundle\TwigBundle\TwigBundle;
 use Symfony\UX\Icons\UXIconsBundle;
+use Symfony\UX\LiveComponent\LiveComponentBundle;
 use Symfony\UX\StimulusBundle\StimulusBundle;
 use Symfony\UX\Toolkit\UXToolkitBundle;
 use Symfony\UX\Turbo\TurboBundle;
@@ -23,6 +24,7 @@ return [
     TwigBundle::class => ['all' => true],
     TwigExtraBundle::class => ['all' => true],
     TwigComponentBundle::class => ['all' => true],
+    LiveComponentBundle::class => ['all' => true],
     UXIconsBundle::class => ['all' => true],
     TalesFromADevTwigExtraTailwindBundle::class => ['all' => true],
     StimulusBundle::class => ['all' => true],
