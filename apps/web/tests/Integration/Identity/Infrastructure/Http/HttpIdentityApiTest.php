@@ -40,6 +40,8 @@ final class HttpIdentityApiTest extends WebTestCase
     private const string PRINCIPAL_ID = 'cec7633c-828d-5577-8a4a-bbc0cc5aacfe';
     private const string TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
     private const string INCOMING = '00-' . self::TRACE_ID . '-00f067aa0ba902b7-01';
+    /** The mock session storage of the test environment names its cookie so. */
+    private const string SESSION_COOKIE = 'MOCKSESSID';
 
     private KernelBrowser $browser;
 
@@ -75,6 +77,29 @@ final class HttpIdentityApiTest extends WebTestCase
             $traceIds[] = $traceParent->traceId;
         }
         self::assertCount(2, array_unique($traceIds), 'the login and the landing page are two requests, so two traces');
+    }
+
+    public function testOnOneKernelEachSessionCallsWithItsOwnTokenInATraceOfItsOwn(): void
+    {
+        $this->browser->disableReboot();
+        self::signIn($this->browser);
+        $first = StubOidcProvider::lastIssued()['access_token'];
+        $firstSession = $this->browser->getCookieJar()->get(self::SESSION_COOKIE, '/', 'app.gm.localtest.me') ?? self::fail('No session cookie.');
+        $this->browser->getCookieJar()->clear();
+        StubOidcProvider::start('5a1c2e3d-4b5f-4a6e-9c7d-8e9f0a1b2c3d', 'Bob Example');
+        self::signIn($this->browser);
+        $second = StubOidcProvider::lastIssued()['access_token'];
+
+        $this->browser->getCookieJar()->set($firstSession);
+        $this->browser->request('GET', self::APP . '/');
+
+        $calls = array_values(array_filter(StubIdentityApi::requests(), static fn(array $request): bool => 'GET' === $request['method']));
+        self::assertSame(
+            [['Bearer ' . $first], ['Bearer ' . $second], ['Bearer ' . $first]],
+            array_map(static fn(array $request): ?array => $request['headers']['authorization'] ?? null, $calls),
+        );
+        $traceIds = array_map(static fn(array $request): string => TraceParent::fromHeader($request['headers']['traceparent'][0] ?? '')->traceId ?? '', $calls);
+        self::assertCount(3, array_unique($traceIds));
     }
 
     public function testTheLandingPageShowsTheNameThatIdentityKeeps(): void
