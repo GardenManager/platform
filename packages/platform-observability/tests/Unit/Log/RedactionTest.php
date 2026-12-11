@@ -71,8 +71,11 @@ final class RedactionTest extends TestCase
         yield 'an authorization header' => ['Authorization: Bearer abc.DEF-ghi_jkl~mno+pq/rs==', 'Authorization: [redacted]'];
         yield 'header lines' => ["GET / HTTP/1.1\r\nAccept:          text/html\r\nCookie:          __Host-gm_session=abc123; other=1\r\nProxy-Authorization: Basic YWxpY2U6c2VjcmV0\r\nX-Api-Key: k3y\r\n", "GET / HTTP/1.1\r\nAccept:          text/html\r\nCookie:          [redacted]\r\nProxy-Authorization: [redacted]\r\nX-Api-Key: [redacted]\r\n"];
         yield 'a set-cookie header' => ['set-cookie: __Host-gm_session=abc123; path=/; secure; httponly', 'set-cookie: [redacted]'];
-        yield 'a bearer credential in a sentence' => ['refused Bearer abc.DEF-ghi_jkl~mno+pq/rs4==', 'refused Bearer [redacted]'];
+        yield 'a bearer credential in a sentence' => ['refused Bearer abc.DEF-ghi_jkl~mno+pq/rs==', 'refused Bearer [redacted]'];
+        yield 'a bearer credential without a digit' => ['Bearer AbcDefGhiJklMnoPqrStuVwx', 'Bearer [redacted]'];
         yield 'a basic credential' => ['basic YWxpY2U6c2VjcmV0', 'basic [redacted]'];
+        yield 'a short basic credential' => ['Upstream refused Basic Ym9iOmh1bnRlcjI=.', 'Upstream refused Basic [redacted].'];
+        yield 'a class named like a header' => ['TypeError: "Symfony\Component\HttpFoundation\Cookie::create(): Argument #1 ($name) must be of type string"', 'TypeError: "Symfony\Component\HttpFoundation\Cookie::create(): Argument #1 ($name) must be of type string"'];
         yield 'a short word after bearer' => ['Bearer error="invalid_token"', 'Bearer error="invalid_token"'];
         yield 'words after basic and bearer' => ['Basic authentication is required, Bearer authentication failed', 'Basic authentication is required, Bearer authentication failed'];
         yield 'the code and state of a callback' => ['https://app.gm.localtest.me/oidc/callback?code=abc123&state=xyz&iss=https%3A%2F%2Fauth', 'https://app.gm.localtest.me/oidc/callback?code=[redacted]&state=[redacted]&iss=https%3A%2F%2Fauth'];

@@ -32,12 +32,13 @@ final readonly class Redaction
     ];
 
     /**
-     * A credential after Bearer or Basic has 16 characters at least, one of them a digit, unlike a word of a sentence.
+     * A header name followed by :: is a class. A credential after Bearer or Basic has 8 characters at least and is not
+     * a plain word, such as the one of "Basic authentication".
      */
     private const array TEXT_PATTERNS = [
         '/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/' => self::REDACTED,
-        '/\b((?:proxy-)?authorization|(?:set-)?cookie|(?:x-)?api-key)([ \t]*:[ \t]*)[^\r\n]*/i' => '$1$2' . self::REDACTED,
-        '/\b(bearer|basic)(\s+)(?=[A-Za-z0-9._~+\/-]{16})(?=[A-Za-z._~+\/-]*[0-9])[A-Za-z0-9._~+\/-]+=*/i' => '$1$2' . self::REDACTED,
+        '/\b((?:proxy-)?authorization|(?:set-)?cookie|(?:x-)?api-key)([ \t]*:(?!:)[ \t]*)[^\r\n]*/i' => '$1$2' . self::REDACTED,
+        '/\b(bearer|basic)(\s+)(?!(?-i:[A-Z]?[a-z]+)(?![A-Za-z0-9._~+\/=-]))[A-Za-z0-9._~+\/-]{8,}=*/i' => '$1$2' . self::REDACTED,
         '/([?&#](?:code|state|session_state|password|client_secret|[A-Za-z0-9_.-]*token)=)[^&#\s"\'<>]*/i' => '$1' . self::REDACTED,
     ];
 
