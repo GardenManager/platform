@@ -114,6 +114,22 @@ final class ShellControllerTest extends WebTestCase
         self::assertResponseRedirects('/_components/shell', Response::HTTP_SEE_OTHER);
     }
 
+    public function testTheDarkShellStaysDarkAfterItsDemoActions(): void
+    {
+        $page = $this->browser->request('GET', self::APP . '/_components/shell?theme=dark');
+        self::assertSame('/_components/shell/flash?theme=dark', $page->filter('form[data-test="flash"]')->attr('action'));
+        self::assertSame('/_components/shell/stream?theme=dark', $page->filter('form[data-test="stream"]')->attr('action'));
+
+        $this->browser->request('POST', self::APP . '/_components/shell/flash?theme=dark');
+        self::assertResponseRedirects('/_components/shell?theme=dark', Response::HTTP_SEE_OTHER);
+        $page = $this->browser->followRedirect();
+        self::assertSame('dark', $page->filter('html')->attr('class'));
+        self::assertCount(4, $page->filter('html.dark [data-slot="toast-viewport"] [data-slot="toast"]'));
+
+        $this->browser->request('POST', self::APP . '/_components/shell/stream?theme=dark');
+        self::assertResponseRedirects('/_components/shell?theme=dark', Response::HTTP_SEE_OTHER);
+    }
+
     public function testTheShellDemoDoesNotExistInProduction(): void
     {
         $kernel = new Kernel('prod', false);

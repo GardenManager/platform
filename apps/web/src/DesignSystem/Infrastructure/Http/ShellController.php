@@ -51,19 +51,27 @@ final readonly class ShellController
             $flashes->add('error', new TranslatableMessage('design_system.shell.flash.error'));
         }
 
-        return new RedirectResponse($this->urls->generate('design_system_shell'), Response::HTTP_SEE_OTHER);
+        return new RedirectResponse($this->shell($request), Response::HTTP_SEE_OTHER);
     }
 
     #[Route('/_components/shell/stream', name: 'design_system_shell_stream', methods: ['POST'], env: ['dev', 'test'])]
     public function stream(Request $request): Response
     {
         if (TurboBundle::STREAM_FORMAT !== $request->getPreferredFormat()) {
-            return new RedirectResponse($this->urls->generate('design_system_shell'), Response::HTTP_SEE_OTHER);
+            return new RedirectResponse($this->shell($request), Response::HTTP_SEE_OTHER);
         }
 
         return new Response(
             $this->twig->render('shell/_toast.stream.html.twig', ['type' => 'info', 'message' => new TranslatableMessage('design_system.shell.stream.message')]),
             headers: ['Content-Type' => 'text/vnd.turbo-stream.html'],
         );
+    }
+
+    /**
+     * The shell in the theme of the request.
+     */
+    private function shell(Request $request): string
+    {
+        return $this->urls->generate('design_system_shell', 'dark' === $request->query->get('theme') ? ['theme' => 'dark'] : []);
     }
 }

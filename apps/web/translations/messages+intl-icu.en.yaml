@@ -88,6 +88,8 @@ design_system:
             title: Toast
             trigger: 'Show toast'
             message: 'Watering started'
+            description: 'Zone 2 waters for ten minutes.'
+            action: Undo
         sidebar:
             title: Sidebar
             label: '{theme, select, dark {Sample sidebar, dark} other {Sample sidebar, light}}'
