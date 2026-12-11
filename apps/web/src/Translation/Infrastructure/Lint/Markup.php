@@ -6,13 +6,19 @@ namespace GardenManager\Web\Translation\Infrastructure\Lint;
 
 /**
  * Reads the HTML of a template piece by piece, the Twig code between the pieces as holes, and finds the text a user
- * reads in it: text nodes and the values of the attributes of VISIBLE_ATTRIBUTES. The content of script and style
- * elements and of HTML comments is no such text.
+ * reads in it: text nodes, the values of the attributes of VISIBLE_ATTRIBUTES and the value of an input that shows
+ * it. The content of script and style elements and of HTML comments is no such text.
  */
 final class Markup
 {
-    /** Attributes a user reads or a screen reader announces, and the Stimulus params that become one of them. */
-    public const string VISIBLE_ATTRIBUTES = '/^(?:title|alt|placeholder|label|tooltip|aria-(?:label|description|roledescription|placeholder|valuetext|braillelabel|brailleroledescription)|data-[\w-]*(?:title|description|label|message|text|placeholder|tooltip)[\w-]*-param)$/i';
+    /**
+     * Attributes a user reads or a screen reader announces: the confirmation of Turbo, and the Stimulus params and
+     * values named like a text, which a controller shows.
+     */
+    public const string VISIBLE_ATTRIBUTES = '/^(?:title|alt|placeholder|label|tooltip|aria-(?:label|description|roledescription|placeholder|valuetext|braillelabel|brailleroledescription)|data-turbo-confirm|data-[\w-]*(?:title|description|label|message|text|placeholder|tooltip|heading|caption)[\w-]*-(?:param|value))$/i';
+
+    /** The types of an input that does not show its value. */
+    private const array VALUELESS_INPUT_TYPES = ['hidden', 'checkbox', 'radio', 'color', 'range', 'file', 'image'];
 
     private const int TEXT = 0;
 
@@ -51,6 +57,13 @@ final class Markup
     private string $value = '';
 
     private int $valueLine = 0;
+
+    private bool $valueHasHole = false;
+
+    /** @var array{int, string}|null */
+    private ?array $inputValue = null;
+
+    private ?string $inputType = null;
 
     private string $text = '';
 
@@ -99,9 +112,12 @@ final class Markup
                 $this->value = '';
                 $this->valueLine = $this->line;
                 $this->state = self::VALUE;
+                $this->valueHasHole = true;
 
                 return $this->isVisible($this->attribute);
             case self::VALUE:
+                $this->valueHasHole = true;
+
                 return $this->isVisible($this->attribute);
             default:
                 return false;
@@ -206,6 +222,7 @@ final class Markup
                     $this->quote = $quoted ? $char : '';
                     $this->value = $quoted ? '' : $char;
                     $this->valueLine = $this->line;
+                    $this->valueHasHole = false;
                     $this->state = self::VALUE;
                 }
 
@@ -266,19 +283,32 @@ final class Markup
         $this->state = $state;
         $this->tag = '';
         $this->recent = '';
+        $this->inputValue = null;
+        $this->inputType = null;
 
         return true;
     }
 
     private function endTag(): void
     {
+        if ('input' === $this->tag && null !== $this->inputValue && self::hasLetter($this->inputValue[1])
+            && !in_array($this->inputType ?? 'text', self::VALUELESS_INPUT_TYPES, true)) {
+            $this->found[] = [$this->inputValue[0], sprintf('hard-coded text in the attribute value: "%s"', self::excerpt($this->inputValue[1]))];
+        }
+        $this->inputValue = null;
+        $this->inputType = null;
         $this->state = in_array($this->tag, self::RAW_TEXT_ELEMENTS, true) ? self::RAW_TEXT : self::TEXT;
         $this->recent = '';
     }
 
     private function endValue(): void
     {
-        if ($this->isVisible($this->attribute) && self::hasLetter($this->value)) {
+        $attribute = strtolower($this->attribute);
+        if ('input' === $this->tag && 'value' === $attribute) {
+            $this->inputValue = [$this->valueLine, $this->value];
+        } elseif ('input' === $this->tag && 'type' === $attribute) {
+            $this->inputType = $this->valueHasHole ? 'text' : strtolower(trim($this->value));
+        } elseif ($this->isVisible($this->attribute) && self::hasLetter($this->value)) {
             $this->found[] = [$this->valueLine, sprintf('hard-coded text in the attribute %s: "%s"', $this->attribute, self::excerpt($this->value))];
         }
         $this->attribute = '';

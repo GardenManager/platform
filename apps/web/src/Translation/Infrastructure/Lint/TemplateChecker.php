@@ -18,7 +18,13 @@ use Twig\Node\Expression\Binary\ConcatBinary;
 use Twig\Node\Expression\ConstantExpression;
 use Twig\Node\Expression\FilterExpression;
 use Twig\Node\Expression\FunctionExpression;
+use Twig\Node\Expression\GetAttrExpression;
+use Twig\Node\Expression\MethodCallExpression;
+use Twig\Node\Expression\NameExpression;
 use Twig\Node\Expression\OperatorEscapeInterface;
+use Twig\Node\Expression\TempNameExpression;
+use Twig\Node\ForNode;
+use Twig\Node\MacroNode;
 use Twig\Node\ModuleNode;
 use Twig\Node\Node;
 use Twig\Node\PrintNode;
@@ -30,7 +36,9 @@ use Twig\TwigFilter;
 /**
  * Checks templates as the Twig environment of the app parses them: the text a user reads comes from a translation,
  * a translation key is a literal, and a deliberate exception carries {# i18n-ignore-next-line: <reason> #} on the
- * line before it. Collects the literal keys with the domain Twig gives them.
+ * line before it. Text is a literal with a letter in the markup, in a visible attribute or bound to a name that holds
+ * a text, and anywhere in Twig code a literal that reads like text (see readsLikeText()). Collects the literal keys
+ * with the domain Twig gives them.
  */
 final class TemplateChecker
 {
@@ -41,8 +49,11 @@ final class TemplateChecker
 
     private string $file = '';
 
-    /** @var list<array{int, string}> */
+    /** @var array<string, array{int, string}> by line and text */
     private array $hardCoded = [];
+
+    /** @var array<string, true> the names the template binds to a string, which are no translatable object */
+    private array $boundToText = [];
 
     /** @var list<Finding> */
     private array $findings = [];
@@ -82,6 +93,7 @@ final class TemplateChecker
 
             return;
         }
+        $this->boundToText = self::namesBoundToText($module);
         $this->module($module);
         $this->ignoreMarkedLines($source);
         usort($this->found, static fn(Finding $a, Finding $b): int => $a->line <=> $b->line);
@@ -258,8 +270,8 @@ final class TemplateChecker
     {
         $markup = new Markup();
         $this->statement($node, $markup);
-        foreach ($markup->found() as $found) {
-            $this->hardCoded[] = $found;
+        foreach ($markup->found() as [$line, $description]) {
+            $this->hardCoded[$line . "\n" . $description] ??= [$line, $description];
         }
     }
 
@@ -269,10 +281,10 @@ final class TemplateChecker
             $markup->text(self::text($node, 'data'), $node->getTemplateLine());
         } elseif ($node instanceof PrintNode) {
             $expression = $node->getNode('expr');
-            $this->expression($expression);
             if ($markup->hole()) {
                 $this->literals($expression, 'hard-coded text "%s"');
             }
+            $this->expression($expression);
         } elseif ($node instanceof BlockReferenceNode) {
             $name = self::text($node, 'name');
             if (isset($this->blocks[$name]) && !isset($this->visited[$name])) {
@@ -281,8 +293,10 @@ final class TemplateChecker
             }
         } elseif (null !== $index = self::embeddedIndex($node)) {
             $markup->hole();
-            foreach ($node as $child) {
-                $this->expression($child);
+            foreach (['props', 'variables'] as $variables) {
+                if ($node->hasNode($variables)) {
+                    $this->expression($node->getNode($variables));
+                }
             }
             if (isset($this->embedded[$index])) {
                 $this->module($this->embedded[$index]);
@@ -297,6 +311,13 @@ final class TemplateChecker
                     $this->assignment($name, $node->getNode($name));
                 }
             }
+        } elseif ($node instanceof MacroNode) {
+            foreach (array_chunk(array_values(iterator_to_array($node->getNode('arguments'))), 2) as $argument) {
+                if (isset($argument[1])) {
+                    $this->assignment(self::text($argument[0], 'name'), $argument[1]);
+                }
+            }
+            $this->statement($node->getNode('body'), $markup);
         } elseif ($node instanceof AbstractExpression) {
             $this->expression($node);
         } else {
@@ -325,43 +346,64 @@ final class TemplateChecker
 
     private function assignment(string $name, Node $value): void
     {
-        $this->expression($value);
         if (1 === preg_match(self::TEXT_NAME, $name)) {
             $this->literals($value, sprintf('hard-coded text in %s: "%%s"', $name));
         }
+        $this->expression($value);
     }
 
     private function expression(Node $node): void
     {
+        if ($node instanceof ConstantExpression) {
+            $value = $node->getAttribute('value');
+            if (is_string($value) && self::readsLikeText($value)) {
+                $this->hardCoded($node->getTemplateLine(), $value, sprintf('hard-coded text "%s"', Markup::excerpt($value)));
+            }
+
+            return;
+        }
+        $children = iterator_to_array($node);
         if ($node instanceof FilterExpression && in_array(self::filterName($node), ['trans', 'trans_html'], true)) {
-            $this->translated($node->getNode('node'), $node->getNode('arguments'), 'trans_html' === self::filterName($node) ? 2 : 1, $node->getTemplateLine());
+            $arguments = $node->getNode('arguments');
+            $domain = self::argument($arguments, 'domain', 'trans_html' === self::filterName($node) ? 2 : 1);
+            $message = $node->getNode('node');
+            $this->translated($message, $domain, $node->getTemplateLine());
+            $children = array_filter(iterator_to_array($arguments), static fn(Node $argument): bool => $argument !== $domain);
+            if (!$message instanceof ConstantExpression) {
+                $children[] = $message;
+            }
         } elseif ($node instanceof FunctionExpression && 't' === $node->getAttribute('name')) {
             $arguments = $node->getNode('arguments');
             $key = self::argument($arguments, 'message', 0);
+            $domain = self::argument($arguments, 'domain', 2);
             if ($key instanceof ConstantExpression && is_string($key->getAttribute('value'))) {
-                $this->translated($key, $arguments, 2, $node->getTemplateLine());
+                $this->translated($key, $domain, $node->getTemplateLine());
             } else {
                 $this->found[] = new Finding($this->file, $node->getTemplateLine(), 'the key of t() is not a literal: write the key as a string');
             }
+            $children = array_filter(iterator_to_array($arguments), static fn(Node $child): bool => $child !== $key && $child !== $domain);
         } elseif ($node instanceof ArrayExpression) {
+            $children = [];
             foreach (array_chunk(array_values(iterator_to_array($node)), 2) as $pair) {
                 $name = $pair[0] instanceof ConstantExpression ? $pair[0]->getAttribute('value') : null;
                 if (isset($pair[1]) && is_string($name) && (1 === preg_match(Markup::VISIBLE_ATTRIBUTES, $name) || 1 === preg_match(self::TEXT_NAME, $name))) {
                     $this->literals($pair[1], sprintf('hard-coded text in %s: "%%s"', $name));
                 }
+                $children = [...$children, ...($pair[0] instanceof ConstantExpression ? [] : [$pair[0]]), ...array_slice($pair, 1)];
             }
+        } elseif ($node instanceof GetAttrExpression) {
+            $children = array_filter([$node->getNode('node'), $node->hasNode('arguments') ? $node->getNode('arguments') : null]);
         }
-        foreach ($node as $child) {
+        foreach ($children as $child) {
             $this->expression($child);
         }
     }
 
     /**
-     * A message translated in the domain from $arguments: a literal key, or an object that is translatable itself.
+     * A message translated in $domain: a literal key, or a translatable object from a variable, an attribute or a call.
      */
-    private function translated(Node $message, Node $arguments, int $domainIndex, int $line): void
+    private function translated(Node $message, ?Node $domain, int $line): void
     {
-        $domain = self::argument($arguments, 'domain', $domainIndex);
         if (null !== $domain && !($domain instanceof ConstantExpression && is_string($domain->getAttribute('value')))) {
             $this->found[] = new Finding($this->file, $line, 'the domain of a translation is not a literal: write the domain as a string');
 
@@ -369,7 +411,11 @@ final class TemplateChecker
         }
         if ($message instanceof ConstantExpression && is_string($key = $message->getAttribute('value'))) {
             $this->uses[] = new KeyUse(null === $domain ? 'messages' : self::text($domain, 'value'), $key, $this->file, $line);
-        } elseif ($message instanceof ConcatBinary || [] !== self::constants($message, false)) {
+        } elseif ($message instanceof NameExpression || $message instanceof TempNameExpression) {
+            if (isset($this->boundToText[self::text($message, 'name')])) {
+                $this->found[] = new Finding($this->file, $line, sprintf('the translation key is the string the template binds to %s: write the key as a literal or pass a translatable object', self::text($message, 'name')));
+            }
+        } elseif (!$message instanceof GetAttrExpression && !$message instanceof MethodCallExpression && !$message instanceof FunctionExpression) {
             $this->found[] = new Finding($this->file, $line, 'the translation key is built at runtime: write the key as a literal or pass a translatable object');
         }
     }
@@ -379,27 +425,81 @@ final class TemplateChecker
      */
     private function literals(Node $node, string $description): void
     {
-        $found = [];
-        foreach (self::constants($node, true) as $literal) {
-            $text = sprintf($description, Markup::excerpt(self::text($literal, 'value')));
-            $found[$literal->getTemplateLine() . "\n" . $text] = [$literal->getTemplateLine(), $text];
-        }
-        foreach ($found as $entry) {
-            $this->hardCoded[] = $entry;
+        foreach (self::constants($node) as $literal) {
+            $value = self::text($literal, 'value');
+            $this->hardCoded($literal->getTemplateLine(), $value, sprintf($description, Markup::excerpt($value)));
         }
     }
 
     /**
-     * The string literals that $node writes as they are, with a letter in them when $withLetter is set.
+     * Records the literal $text at $line once, with the description of the first rule that finds it.
+     */
+    private function hardCoded(int $line, string $text, string $description): void
+    {
+        $this->hardCoded[$line . "\n" . $text] ??= [$line, $description];
+    }
+
+    /**
+     * Whether a literal of Twig code reads like a text: a word that starts with a capital letter followed by a small
+     * one, or words whose last one ends a sentence with a full stop, a question mark or an ellipsis. Identifiers,
+     * paths, routes, CSS classes and date formats do not.
+     */
+    private static function readsLikeText(string $literal): bool
+    {
+        $literal = trim($literal);
+        if (1 === preg_match('/^[\p{L}\p{N}_]+[.!?…]?$/u', $literal)) {
+            return 1 === preg_match('/^\p{Lu}\p{Ll}/u', $literal);
+        }
+        if (1 !== preg_match('/\s/u', $literal)) {
+            return false;
+        }
+
+        return 1 === preg_match('/(?:^|\s)\p{Lu}\p{Ll}|(?:^|\s)\p{L}+[.?…]$/u', $literal);
+    }
+
+    /**
+     * The names that a set tag binds to anything but a variable, an attribute or a call, which can hold a translatable
+     * object, and the targets of a for loop over a literal list, in the template and the templates it embeds.
+     *
+     * @return array<string, true>
+     */
+    private static function namesBoundToText(Node $node): array
+    {
+        $names = [];
+        if ($node instanceof SetNode) {
+            $values = $node->getNode('values');
+            $values = $values instanceof AbstractExpression ? [$values] : array_values(iterator_to_array($values));
+            foreach (array_values(iterator_to_array($node->getNode('names'))) as $index => $name) {
+                $value = $values[$index] ?? null;
+                if (true === $node->getAttribute('capture') || !($value instanceof NameExpression || $value instanceof TempNameExpression || $value instanceof GetAttrExpression || $value instanceof MethodCallExpression || $value instanceof FunctionExpression)) {
+                    $names[self::text($name, 'name')] = true;
+                }
+            }
+        } elseif ($node instanceof ForNode && $node->getNode('seq') instanceof ArrayExpression) {
+            $names[self::text($node->getNode('value_target'), 'name')] = true;
+        }
+        foreach ($node as $child) {
+            $names += self::namesBoundToText($child);
+        }
+        $embedded = $node instanceof ModuleNode ? $node->getAttribute('embedded_templates') : null;
+        foreach ($embedded instanceof Node ? $embedded : [] as $template) {
+            $names += self::namesBoundToText($template);
+        }
+
+        return $names;
+    }
+
+    /**
+     * The string literals with a letter that $node writes as they are.
      *
      * @return list<ConstantExpression>
      */
-    private static function constants(Node $node, bool $withLetter): array
+    private static function constants(Node $node): array
     {
         if ($node instanceof ConstantExpression) {
             $value = $node->getAttribute('value');
 
-            return is_string($value) && (!$withLetter || Markup::hasLetter($value)) ? [$node] : [];
+            return is_string($value) && Markup::hasLetter($value) ? [$node] : [];
         }
         $operands = [];
         if ($node instanceof ConcatBinary) {
@@ -416,7 +516,7 @@ final class TemplateChecker
         }
         $constants = [];
         foreach ($operands as $operand) {
-            $constants = [...$constants, ...self::constants($operand, $withLetter)];
+            $constants = [...$constants, ...self::constants($operand)];
         }
 
         return $constants;

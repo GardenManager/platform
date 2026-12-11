@@ -49,9 +49,10 @@ final class TemplateCheckerTest extends KernelTestCase
             'templates/example.html.twig:2: hard-coded text in label: "Close"',
             'templates/example.html.twig:7: hard-coded text in title: "Settings"',
             'templates/example.html.twig:9: hard-coded text in aria-label: "Open menu"',
+            'templates/example.html.twig:10: hard-coded text "Alex"',
             'templates/example.html.twig:11: hard-coded text in aria-label: "breadcrumb"',
             'templates/example.html.twig:11: hard-coded text "More"',
-            'templates/example.html.twig:12: hard-coded text in aria-label: "Menu"',
+            'templates/example.html.twig:12: hard-coded text in aria-label: "Open the menu"',
             'templates/example.html.twig:12: hard-coded text in title: "Menu"',
             'templates/example.html.twig:12: hard-coded text "Sign out"',
             'templates/example.html.twig:13: hard-coded text in label: "Toggle"',
@@ -69,9 +70,53 @@ final class TemplateCheckerTest extends KernelTestCase
             {%- set trigger_attrs = {'aria-haspopup': 'menu', 'aria-label': 'Open menu', title: 'menu.open'|trans(domain: 'ui')} -%}
             {%- set user_name = 'Alex' -%}
             <nav {{ attributes.defaults({'aria-label': 'breadcrumb', title: 'breadcrumb.label'|trans(domain: 'ui'), class: 'flex gap-2'}) }}>{{ 'More' }}</nav>
-            <twig:ui:Button data-action="click->menu#close" aria-label="Menu" title="Menu" class="text-sm">{{ 'user_menu.sign_out'|trans(domain: 'shell') }} Sign out</twig:ui:Button>
+            <twig:ui:Button data-action="click->menu#close" aria-label="Open the menu" title="Menu" class="text-sm">{{ 'user_menu.sign_out'|trans(domain: 'shell') }} Sign out</twig:ui:Button>
             <twig:ui:Sidebar:Trigger :label="'Toggle'" :tooltip="entry.label" :title="'sidebar.toggle'|trans(domain: 'ui')" />
             <p title="Hello {{ name }}" class="{{ 'p-2 text-sm' }}" aria-current="{{ current ? 'page' : 'true' }}">{{ name|default('Anonymous') }}</p>
+            TWIG));
+    }
+
+    public function testALiteralThatReadsLikeTextIsFoundWhereverTheTemplateUsesIt(): void
+    {
+        self::assertSame([
+            'templates/example.html.twig:2: hard-coded text "Welcome to Garden Manager"',
+            'templates/example.html.twig:4: hard-coded text "Tomatoes"',
+            'templates/example.html.twig:4: hard-coded text "Basil"',
+            'templates/example.html.twig:5: hard-coded text "Raised bed three"',
+            'templates/example.html.twig:7: hard-coded text in label: "click me now"',
+            'templates/example.html.twig:9: hard-coded text "Hello there, gardener"',
+            'templates/example.html.twig:10: hard-coded text "Alex Gardener"',
+            'templates/example.html.twig:11: hard-coded text "watering starts at dawn."',
+            'templates/example.html.twig:11: hard-coded text "Saved!"',
+        ], $this->findings(<<<'TWIG'
+            {% trans_default_domain 'home' for _self %}
+            {% set greeting = 'Welcome to Garden Manager' %}
+            <h1>{{ greeting }}</h1>
+            <ul>{% for item in ['Tomatoes', 'Basil'] %}<li>{{ item }}</li>{% endfor %}</ul>
+            {% set beds = [{name: 'Raised bed three'}] %}
+            <ul>{% for bed in beds %}<li>{{ bed.name }}</li>{% endfor %}</ul>
+            {% macro button(label = 'click me now') %}<button>{{ label }}</button>{% endmacro %}
+            {% macro field(text) %}<span>{{ text }}</span>{% endmacro %}
+            {{ _self.button() }}{{ _self.field('Hello there, gardener') }}
+            <twig:Shell:UserMenu name="Alex Gardener" />
+            {{ x ? 'watering starts at dawn.' : 'Saved!' }}
+            TWIG));
+    }
+
+    public function testLiteralsThatAreNoTextPass(): void
+    {
+        self::assertSame([], $this->findings(<<<'TWIG'
+            {% trans_default_domain 'home' for _self %}
+            {% extends 'shell/layout.html.twig' %}
+            {% set html_class = dark ? 'dark' : null %}
+            {% block main %}
+                {% include 'shell/_toast.stream.html.twig' with {type: 'info', message: t('landing.title', domain: 'home')} %}
+                <twig:Shell:Toast type="success" :message="t('landing.title', domain: 'home')" />
+                <twig:ui:Button variant="ghost" class="no-scrollbar flex min-h-0 overflow-hidden! [&_svg]:size-4" data-action="keydown.esc->dialog#close" />
+                <a href="{{ path('home_landing', {view: 'all'}) }}" aria-current="{{ current ? 'page' : 'true' }}">{{ now|date('F j, Y') }}</a>
+                <twig:ux:icon name="lucide:house" aria-hidden="true" />
+                {% set method = 'GET' %}{{ entry.Label|trans }}
+            {% endblock %}
             TWIG));
     }
 
@@ -123,6 +168,10 @@ final class TemplateCheckerTest extends KernelTestCase
             'templates/example.html.twig:5: the key of t() is not a literal: write the key as a string',
             'templates/example.html.twig:6: the domain of a translation is not a literal: write the domain as a string',
             'templates/example.html.twig:7: the trans tag translates its content as a message: use the trans filter with a key',
+            'templates/example.html.twig:10: the translation key is the string the template binds to key: write the key as a literal or pass a translatable object',
+            'templates/example.html.twig:11: the translation key is built at runtime: write the key as a literal or pass a translatable object',
+            'templates/example.html.twig:12: the translation key is the string the template binds to part: write the key as a literal or pass a translatable object',
+            'templates/example.html.twig:13: the translation key is the string the template binds to captured: write the key as a literal or pass a translatable object',
         ], $this->findings(<<<'TWIG'
             {% trans_default_domain 'design_system' for _self %}
             {{ ('shell.flash.' ~ type)|trans }}
@@ -132,6 +181,12 @@ final class TemplateCheckerTest extends KernelTestCase
             {{ 'shell.title'|trans(domain: domain) }}
             {% trans %}shell.title{% endtrans %}
             {{ entry.label|trans }}{{ message|trans }}{{ t('shell.title', domain: 'design_system')|trans }}
+            {% set key = 'shell.flash.' ~ type %}
+            {{ key|trans }}
+            {{ ['shell', 'flash', type]|join('.')|trans }}
+            {% for part in ['shell.title', 'shell.intro'] %}{{ part|trans }}{% endfor %}
+            {% set captured %}shell.title{% endset %}{{ captured|trans }}
+            {% set label = t('shell.title', domain: 'design_system') %}{% set crumb = item.label %}{{ label|trans }}{{ crumb|trans }}
             TWIG));
     }
 

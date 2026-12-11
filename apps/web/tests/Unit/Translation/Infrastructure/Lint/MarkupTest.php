@@ -32,6 +32,31 @@ final class MarkupTest extends TestCase
         ], $markup->found());
     }
 
+    public function testTheConfirmationOfTurboAndStimulusValuesNamedLikeATextAreFound(): void
+    {
+        $markup = new Markup();
+        $markup->text("<a href=\"/beds/3\" data-turbo-method=\"delete\" data-turbo-confirm=\"Delete this bed?\">\n<div data-controller=\"clipboard\" data-clipboard-success-message-value=\"Copied\" data-clipboard-timeout-value=\"slow\"></div>", 1);
+
+        self::assertSame([
+            [1, 'hard-coded text in the attribute data-turbo-confirm: "Delete this bed?"'],
+            [2, 'hard-coded text in the attribute data-clipboard-success-message-value: "Copied"'],
+        ], $markup->found());
+    }
+
+    public function testTheValueOfAnInputIsFoundUnlessTheTypeHidesIt(): void
+    {
+        $markup = new Markup();
+        $markup->text("<input type=\"submit\" value=\"Save changes\">\n<input value=\"Raised bed\" name=\"bed\">\n<input value=\"csrf\" type=\"hidden\">\n<input type=\"checkbox\" value=\"tomatoes\">\n<input type=\"", 1);
+        $markup->hole();
+        $markup->text("\" value=\"Basil\">\n<button value=\"save\">", 5);
+
+        self::assertSame([
+            [1, 'hard-coded text in the attribute value: "Save changes"'],
+            [2, 'hard-coded text in the attribute value: "Raised bed"'],
+            [5, 'hard-coded text in the attribute value: "Basil"'],
+        ], $markup->found());
+    }
+
     public function testCommentsScriptsStylesAndDeclarationsHoldNoText(): void
     {
         $markup = new Markup();

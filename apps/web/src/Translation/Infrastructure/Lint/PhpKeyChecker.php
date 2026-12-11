@@ -8,16 +8,14 @@ use PhpParser\Error;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
-use PhpParser\Node\Expr\BinaryOp\Coalesce;
-use PhpParser\Node\Expr\BinaryOp\Concat;
 use PhpParser\Node\Expr\FuncCall;
-use PhpParser\Node\Expr\Match_;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\New_;
-use PhpParser\Node\Expr\Ternary;
+use PhpParser\Node\Expr\NullsafePropertyFetch;
+use PhpParser\Node\Expr\PropertyFetch;
+use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
-use PhpParser\Node\Scalar\InterpolatedString;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\NodeFinder;
 use PhpParser\NodeTraverser;
@@ -26,9 +24,10 @@ use PhpParser\ParserFactory;
 use Symfony\Component\Translation\TranslatableMessage;
 
 /**
- * Checks that PHP code writes a translation key and its domain as literals: in a TranslatableMessage, in t() and,
- * where the key is built from pieces, in a call of trans(). It extends no class of nikic/php-parser, a development
- * dependency: the attribute route loader loads every class of src/ in production too.
+ * Checks that PHP code writes a translation key and its domain as literals: in a TranslatableMessage, in t() and in
+ * a call of trans(), unless that call passes the translator, as TranslatableInterface::trans() does. It extends no
+ * class of nikic/php-parser, a development dependency: the attribute route loader loads every class of src/ in
+ * production too.
  */
 final class PhpKeyChecker
 {
@@ -73,9 +72,17 @@ final class PhpKeyChecker
         } elseif ($node instanceof FuncCall && $node->name instanceof Name && self::T_FUNCTION === $node->name->toString()) {
             $this->literal($node, 'message', 't()');
         } elseif ($node instanceof MethodCall && $node->name instanceof Identifier && 'trans' === $node->name->toString() && !$node->isFirstClassCallable()) {
-            $key = self::argument($node->getArgs(), 'id', 0);
-            if ($key instanceof Concat || $key instanceof InterpolatedString || $key instanceof Ternary || $key instanceof Coalesce || $key instanceof Match_) {
-                $this->findings[] = new Finding($this->file, $node->getStartLine(), 'the translation key is built at runtime: write the key as a literal or pass a translatable object');
+            $arguments = $node->getArgs();
+            $key = self::argument($arguments, 'id', 0);
+            if (null === $key || null !== self::argument($arguments, 'translator', -1) || self::isTranslator($key)) {
+                return;
+            }
+            if (!$key instanceof String_) {
+                $this->findings[] = new Finding($this->file, $node->getStartLine(), 'the key of trans() is not a literal: write the key as a string or pass a TranslatableMessage');
+            }
+            $domain = self::argument($arguments, 'domain', 2);
+            if (null !== $domain && !$domain instanceof String_) {
+                $this->findings[] = new Finding($this->file, $node->getStartLine(), 'the domain of trans() is not a literal: write the domain as a string');
             }
         }
     }
@@ -99,6 +106,21 @@ final class PhpKeyChecker
         if (null !== $domain && !$domain instanceof String_) {
             $this->findings[] = new Finding($this->file, $node->getStartLine(), sprintf('the domain of %s is not a literal: write the domain as a string', $what));
         }
+    }
+
+    /**
+     * Whether $argument is a translator by its name: $translator, $this->translator or getTranslator().
+     */
+    private static function isTranslator(Expr $argument): bool
+    {
+        $name = match (true) {
+            $argument instanceof Variable => $argument->name,
+            $argument instanceof PropertyFetch, $argument instanceof NullsafePropertyFetch, $argument instanceof MethodCall => $argument->name,
+            default => null,
+        };
+        $name = $name instanceof Identifier ? $name->toString() : $name;
+
+        return is_string($name) && 1 === preg_match('/translator$/i', $name);
     }
 
     /**
