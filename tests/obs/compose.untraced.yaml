@@ -1,0 +1,5 @@
+# web without the OpenTelemetry SDK, the baseline of the measurement.
+services:
+  web:
+    environment:
+      OTEL_SDK_DISABLED: "true"
