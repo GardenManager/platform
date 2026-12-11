@@ -1,0 +1,4 @@
+# The icons are committed in assets/icons: a page never downloads one. ux:icons:import adds an icon.
+ux_icons:
+    iconify:
+        on_demand: false
