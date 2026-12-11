@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Observability\OpenTelemetry;
 
 use Http\Client\Curl\Client;
+use InvalidArgumentException;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\Context\Context;
@@ -169,15 +170,21 @@ final class Telemetry
     }
 
     /**
-     * OTLP, unless OTEL_LOGS_EXPORTER is none.
+     * The exporter of OTEL_LOGS_EXPORTER: otlp, the default, or none.
+     *
+     * @throws InvalidArgumentException for any other value
+     *
+     * @phpstan-impure
      */
-    private static function logExporter(): LogRecordExporterInterface
+    public static function logExporter(): LogRecordExporterInterface
     {
-        if (in_array('none', Configuration::getList(Variables::OTEL_LOGS_EXPORTER), true)) {
-            return new NoopExporter();
-        }
+        $exporters = Configuration::getList(Variables::OTEL_LOGS_EXPORTER);
 
-        return new LogsExporterFactory(self::transportFactory())->create();
+        return match ($exporters) {
+            ['otlp'] => new LogsExporterFactory(self::transportFactory())->create(),
+            ['none'] => new NoopExporter(),
+            default => throw new InvalidArgumentException(sprintf('OTEL_LOGS_EXPORTER is "%s"; it must be otlp or none.', implode(',', $exporters))),
+        };
     }
 
     /**
