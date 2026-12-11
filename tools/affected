@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-assets'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -77,6 +77,7 @@ classify() {
             app=apps/${app%%/*}
             if [ -f "$app/composer.json" ]; then select_project "$app"; fi
             if [ "$app" = apps/web ] || [ "$app" = apps/identity ]; then turn_on test-login test-obs test-conformance; fi
+            if [ "$app" = apps/web ]; then turn_on test-assets; fi
             ;;
         packages/*/*)
             package=${1#packages/}
@@ -95,6 +96,7 @@ classify() {
         tests/login/*) turn_on test-login test-conformance ;;
         tests/conformance/*) turn_on test-conformance ;;
         tests/obs/* | docker/otel-collector/* | docker/grafana/*) turn_on test-obs ;;
+        tests/assets/*) turn_on test-assets ;;
         tests/ci/* | deploy/*) ;;
         docker/traefik/* | docker/mkcert/* | docker/doctor.sh | docker/check-doctor.sh) turn_on test-edge ;;
         docker/postgres/*) turn_on test-infra test-new-service ;;
@@ -105,11 +107,11 @@ classify() {
             ;;
         docker/frankenphp/*)
             select_every_project
-            turn_on test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance
+            turn_on test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-assets
             ;;
         compose.yaml | .env.dist)
             select_every_project
-            turn_on test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance
+            turn_on test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-assets
             ;;
         phpstan.base.neon | rector.base.php | deptrac.base.php | .php-cs-fixer.dist.php | .shellcheckrc)
             select_every_project
@@ -127,7 +129,7 @@ classify() {
         tools/build)
             select_project tools
             select_every_app
-            turn_on test-images test-new-service test-login test-obs test-conformance
+            turn_on test-images test-new-service test-login test-obs test-conformance test-assets
             ;;
         tools/*)
             select_every_project
@@ -234,6 +236,9 @@ EOF
             select_dependents
             if [ -n "$changed_packages" ] && { requires_changed_package apps/web || requires_changed_package apps/identity; }; then
                 turn_on test-login test-obs test-conformance
+            fi
+            if [ -n "$changed_packages" ] && requires_changed_package apps/web; then
+                turn_on test-assets
             fi
             ;;
     esac
