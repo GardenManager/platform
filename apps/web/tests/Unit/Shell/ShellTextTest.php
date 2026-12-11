@@ -12,7 +12,9 @@ use Symfony\Component\Finder\Finder;
 
 /**
  * The templates of the shell and the kit components it is built from show no text of their own: every text node and
- * every attribute a user reads or hears comes from a Twig expression, and no label prop defaults to a literal.
+ * every attribute a user reads or hears comes from a translation or a variable. A literal fails in the markup, printed
+ * by an expression, as the value of a visible attribute in a hash, and as the default of a label prop or the value of a
+ * label variable without a translation.
  */
 #[CoversNothing]
 final class ShellTextTest extends TestCase
@@ -22,8 +24,14 @@ final class ShellTextTest extends TestCase
     /** Attributes a user reads or a screen reader announces. */
     private const string VISIBLE_ATTRIBUTES = '/^(?:title|alt|placeholder|label|tooltip|aria-(?:label|description|roledescription|placeholder|valuetext)|data-toast-[\w-]*(?:title|description|label)[\w-]*-param)$/i';
 
-    /** A prop that names something to the user, with a default that is a literal and no translation. */
+    /** A prop or variable that names something to the user, set to a literal without a translation. */
     private const string LITERAL_LABEL_PROP = '/\b(\w*(?:label|Label)|title|description|placeholder|tooltip)\s*=\s*([\'"])([^\'"]*)\2(?!\s*\|\s*trans\b)/';
+
+    /** A visible attribute in a hash of an expression, set to a literal with a letter and no translation. */
+    private const string LITERAL_VISIBLE_KEY = '/([\'"]?)(title|alt|placeholder|label|tooltip|aria-(?:label|description|roledescription|placeholder|valuetext))\1\s*:\s*([\'"])([^\'"]*\p{L}[^\'"]*)\3(?!\s*\|\s*trans\b)/u';
+
+    /** An expression that prints a literal with a letter without a translation. */
+    private const string PRINTED_LITERAL = '/\{\{-?\s*([\'"])([^\'"]*\p{L}[^\'"]*)\1\s*-?\}\}/u';
 
     /**
      * @return iterable<string, array{string}>
@@ -51,11 +59,21 @@ final class ShellTextTest extends TestCase
                 closeLabel = 'ui.dialog.close'|trans,
                 side = 'left'
             -%}
+            {%- set title = 'Settings' -%}
+            {%- set _id = 'menu-' ~ id -%}
             {# A comment. #}
+            <nav {{ attributes.defaults({'aria-label': 'breadcrumb', title: 'ui.breadcrumb.label'|trans, class: 'flex gap-2'}) }}>{{ 'More' }}</nav>
             <twig:ui:Button data-action="click->menu#close" aria-label="{{ label }}" title="Menu" class="text-sm">{{ 'shell.user_menu.sign_out'|trans }} Sign out</twig:ui:Button>
             TWIG;
 
-        self::assertSame(['label = \'Close\'', 'title="Menu"', 'Sign out'], self::ownText($source));
+        self::assertSame([
+            'label = \'Close\'',
+            'title = \'Settings\'',
+            '\'aria-label\': \'breadcrumb\'',
+            '{{ \'More\' }}',
+            'title="Menu"',
+            'Sign out',
+        ], self::ownText($source));
     }
 
     /**
@@ -64,11 +82,21 @@ final class ShellTextTest extends TestCase
     private static function ownText(string $source): array
     {
         $found = [];
-        preg_match_all('/\{%-?\s*props\b(.*?)-?%\}/s', $source, $props);
-        foreach ($props[1] as $declarations) {
+        preg_match_all('/\{%-?\s*(?:props|set)\b(.*?)-?%\}/s', $source, $tags);
+        foreach ($tags[1] as $declarations) {
             preg_match_all(self::LITERAL_LABEL_PROP, (string) preg_replace('/^\s*##.*$/m', '', $declarations), $literals, PREG_SET_ORDER);
             foreach ($literals as $literal) {
                 $found[] = $literal[0];
+            }
+        }
+        preg_match_all('/\{\{.*?\}\}/s', $source, $expressions);
+        foreach ($expressions[0] as $expression) {
+            preg_match_all(self::LITERAL_VISIBLE_KEY, $expression, $literals, PREG_SET_ORDER);
+            foreach ($literals as $literal) {
+                $found[] = $literal[0];
+            }
+            if (1 === preg_match(self::PRINTED_LITERAL, $expression)) {
+                $found[] = $expression;
             }
         }
 

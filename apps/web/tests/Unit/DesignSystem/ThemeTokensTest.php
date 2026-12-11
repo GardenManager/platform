@@ -11,9 +11,9 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Finder;
 
 /**
- * The theme of assets/styles/app.css and the components in templates/components, the kit's in ui and the shell's in
- * Shell: every colour a component uses is a token of the theme, so changing the token changes each component that uses
- * it.
+ * The theme of assets/styles/app.css, the components in templates/components, the kit's in ui and the shell's in
+ * Shell, and the layout of the shell: every colour they use is a token of the theme, so changing the token changes
+ * each component that uses it.
  */
 #[CoversNothing]
 final class ThemeTokensTest extends TestCase
@@ -55,7 +55,7 @@ final class ThemeTokensTest extends TestCase
      */
     public static function components(): iterable
     {
-        $templates = new Finder()->files()->in(self::PROJECT . '/templates/components')->name('*.html.twig')->sortByName();
+        $templates = new Finder()->files()->in([self::PROJECT . '/templates/components', self::PROJECT . '/templates/shell'])->name('*.html.twig')->sortByName();
         foreach ($templates as $template) {
             yield $template->getRelativePathname() => [$template->getPathname()];
         }
