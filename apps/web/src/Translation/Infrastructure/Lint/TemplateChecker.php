@@ -15,14 +15,24 @@ use Twig\Node\EmbedNode;
 use Twig\Node\Expression\AbstractExpression;
 use Twig\Node\Expression\ArrayExpression;
 use Twig\Node\Expression\Binary\ConcatBinary;
+use Twig\Node\Expression\Binary\EndsWithBinary;
+use Twig\Node\Expression\Binary\EqualBinary;
+use Twig\Node\Expression\Binary\InBinary;
+use Twig\Node\Expression\Binary\MatchesBinary;
+use Twig\Node\Expression\Binary\NotEqualBinary;
+use Twig\Node\Expression\Binary\NotInBinary;
+use Twig\Node\Expression\Binary\NotSameAsBinary;
+use Twig\Node\Expression\Binary\SameAsBinary;
+use Twig\Node\Expression\Binary\StartsWithBinary;
+use Twig\Node\Expression\BlockReferenceExpression;
 use Twig\Node\Expression\ConstantExpression;
 use Twig\Node\Expression\FilterExpression;
 use Twig\Node\Expression\FunctionExpression;
 use Twig\Node\Expression\GetAttrExpression;
-use Twig\Node\Expression\MethodCallExpression;
 use Twig\Node\Expression\NameExpression;
 use Twig\Node\Expression\OperatorEscapeInterface;
 use Twig\Node\Expression\TempNameExpression;
+use Twig\Node\Expression\TestExpression;
 use Twig\Node\ForNode;
 use Twig\Node\MacroNode;
 use Twig\Node\ModuleNode;
@@ -52,8 +62,20 @@ final class TemplateChecker
     /** @var array<string, array{int, string}> by line and text */
     private array $hardCoded = [];
 
-    /** @var array<string, true> the names the template binds to a string, which are no translatable object */
-    private array $boundToText = [];
+    /** Comparisons, whose literals are not shown. */
+    private const array COMPARISONS = [EqualBinary::class, NotEqualBinary::class, SameAsBinary::class, NotSameAsBinary::class, InBinary::class, NotInBinary::class, StartsWithBinary::class, EndsWithBinary::class, MatchesBinary::class];
+
+    /** Functions whose first argument names a component, a block or a template; block() has a node of its own. */
+    private const array NAMING_FUNCTIONS = ['component', 'block', 'include', 'source'];
+
+    /** Filters that make a string of their input. */
+    private const array STRING_FILTERS = ['join', 'format', 'replace', 'lower', 'upper', 'capitalize', 'title', 'trim', 'striptags', 'nl2br', 'spaceless', 'url_encode', 'slug', 'u'];
+
+    /** A name bound to itself, as in {% set a = [a] %}, would nest its shape deeper on every pass. */
+    private const int BINDING_PASSES = 10;
+
+    /** @var array<string, ValueShape> what the template binds to each name */
+    private array $bindings = [];
 
     /** @var list<Finding> */
     private array $findings = [];
@@ -93,7 +115,14 @@ final class TemplateChecker
 
             return;
         }
-        $this->boundToText = self::namesBoundToText($module);
+        $this->bindings = [];
+        for ($pass = 0; $pass < self::BINDING_PASSES; ++$pass) {
+            $before = serialize($this->bindings);
+            $this->bind($module);
+            if (serialize($this->bindings) === $before) {
+                break;
+            }
+        }
         $this->module($module);
         $this->ignoreMarkedLines($source);
         usort($this->found, static fn(Finding $a, Finding $b): int => $a->line <=> $b->line);
@@ -352,17 +381,22 @@ final class TemplateChecker
         $this->expression($value);
     }
 
-    private function expression(Node $node): void
+    /**
+     * Checks an expression; a literal in it that reads like a text is hard-coded text where $shown, outside
+     * comparisons and the arguments of a method.
+     */
+    private function expression(Node $node, bool $shown = true): void
     {
         if ($node instanceof ConstantExpression) {
             $value = $node->getAttribute('value');
-            if (is_string($value) && self::readsLikeText($value)) {
+            if ($shown && is_string($value) && self::readsLikeText($value)) {
                 $this->hardCoded($node->getTemplateLine(), $value, sprintf('hard-coded text "%s"', Markup::excerpt($value)));
             }
 
             return;
         }
         $children = iterator_to_array($node);
+        $hidden = [];
         if ($node instanceof FilterExpression && in_array(self::filterName($node), ['trans', 'trans_html'], true)) {
             $arguments = $node->getNode('arguments');
             $domain = self::argument($arguments, 'domain', 'trans_html' === self::filterName($node) ? 2 : 1);
@@ -382,6 +416,11 @@ final class TemplateChecker
                 $this->found[] = new Finding($this->file, $node->getTemplateLine(), 'the key of t() is not a literal: write the key as a string');
             }
             $children = array_filter(iterator_to_array($arguments), static fn(Node $child): bool => $child !== $key && $child !== $domain);
+        } elseif ($node instanceof FunctionExpression && in_array($node->getAttribute('name'), self::NAMING_FUNCTIONS, true)) {
+            $name = self::argument($node->getNode('arguments'), 'name', 0);
+            $children = array_filter(iterator_to_array($node->getNode('arguments')), static fn(Node $child): bool => $child !== $name);
+        } elseif ($node instanceof BlockReferenceExpression) {
+            $children = $node->hasNode('template') ? [$node->getNode('template')] : [];
         } elseif ($node instanceof ArrayExpression) {
             $children = [];
             foreach (array_chunk(array_values(iterator_to_array($node)), 2) as $pair) {
@@ -392,15 +431,22 @@ final class TemplateChecker
                 $children = [...$children, ...($pair[0] instanceof ConstantExpression ? [] : [$pair[0]]), ...array_slice($pair, 1)];
             }
         } elseif ($node instanceof GetAttrExpression) {
-            $children = array_filter([$node->getNode('node'), $node->hasNode('arguments') ? $node->getNode('arguments') : null]);
+            $children = [$node->getNode('node')];
+            $hidden = $node->hasNode('arguments') ? [$node->getNode('arguments')] : [];
+        } elseif ($node instanceof TestExpression || in_array($node::class, self::COMPARISONS, true)) {
+            [$children, $hidden] = [[], $children];
         }
         foreach ($children as $child) {
-            $this->expression($child);
+            $this->expression($child, $shown);
+        }
+        foreach ($hidden as $child) {
+            $this->expression($child, false);
         }
     }
 
     /**
-     * A message translated in $domain: a literal key, or a translatable object from a variable, an attribute or a call.
+     * A message translated in $domain: a literal key, or anything but a string the template builds, which is a
+     * translatable object.
      */
     private function translated(Node $message, ?Node $domain, int $line): void
     {
@@ -411,12 +457,8 @@ final class TemplateChecker
         }
         if ($message instanceof ConstantExpression && is_string($key = $message->getAttribute('value'))) {
             $this->uses[] = new KeyUse(null === $domain ? 'messages' : self::text($domain, 'value'), $key, $this->file, $line);
-        } elseif ($message instanceof NameExpression || $message instanceof TempNameExpression) {
-            if (isset($this->boundToText[self::text($message, 'name')])) {
-                $this->found[] = new Finding($this->file, $line, sprintf('the translation key is the string the template binds to %s: write the key as a literal or pass a translatable object', self::text($message, 'name')));
-            }
-        } elseif (!$message instanceof GetAttrExpression && !$message instanceof MethodCallExpression && !$message instanceof FunctionExpression) {
-            $this->found[] = new Finding($this->file, $line, 'the translation key is built at runtime: write the key as a literal or pass a translatable object');
+        } elseif ($this->shape($message)->string) {
+            $this->found[] = new Finding($this->file, $line, 'the translation key is a string the template builds: write the key as a literal or pass a translatable object');
         }
     }
 
@@ -441,52 +483,98 @@ final class TemplateChecker
 
     /**
      * Whether a literal of Twig code reads like a text: a word that starts with a capital letter followed by a small
-     * one, or words whose last one ends a sentence with a full stop, a question mark or an ellipsis. Identifiers,
-     * paths, routes, CSS classes and date formats do not.
+     * one, alone or among other words, or words whose last one ends a sentence with a full stop, a question mark or
+     * an ellipsis. Identifiers, paths, routes, CSS classes and date formats do not.
      */
     private static function readsLikeText(string $literal): bool
     {
         $literal = trim($literal);
-        if (1 === preg_match('/^[\p{L}\p{N}_]+[.!?…]?$/u', $literal)) {
-            return 1 === preg_match('/^\p{Lu}\p{Ll}/u', $literal);
-        }
         if (1 !== preg_match('/\s/u', $literal)) {
-            return false;
+            return 1 === preg_match('/^[(\'"“‘]?\p{Lu}\p{Ll}[\p{L}\p{N}\'’-]*[)\'"”’]?[.,:;!?…]?$/u', $literal);
         }
 
-        return 1 === preg_match('/(?:^|\s)\p{Lu}\p{Ll}|(?:^|\s)\p{L}+[.?…]$/u', $literal);
+        return 1 === preg_match('/(?:^|\s)[(\'"“‘]?\p{Lu}\p{Ll}|(?:^|\s)\p{L}+[.?…]$/u', $literal);
     }
 
     /**
-     * The names that a set tag binds to anything but a variable, an attribute or a call, which can hold a translatable
-     * object, and the targets of a for loop over a literal list, in the template and the templates it embeds.
-     *
-     * @return array<string, true>
+     * Records what the template binds to a name with set, a captured set or a for loop, in the template and the
+     * templates it embeds, joined with what it bound to that name before.
      */
-    private static function namesBoundToText(Node $node): array
+    private function bind(Node $node): void
     {
-        $names = [];
         if ($node instanceof SetNode) {
             $values = $node->getNode('values');
             $values = $values instanceof AbstractExpression ? [$values] : array_values(iterator_to_array($values));
             foreach (array_values(iterator_to_array($node->getNode('names'))) as $index => $name) {
                 $value = $values[$index] ?? null;
-                if (true === $node->getAttribute('capture') || !($value instanceof NameExpression || $value instanceof TempNameExpression || $value instanceof GetAttrExpression || $value instanceof MethodCallExpression || $value instanceof FunctionExpression)) {
-                    $names[self::text($name, 'name')] = true;
-                }
+                $this->bindTo(self::text($name, 'name'), true === $node->getAttribute('capture') || null === $value ? ValueShape::string() : $this->shape($value));
             }
-        } elseif ($node instanceof ForNode && $node->getNode('seq') instanceof ArrayExpression) {
-            $names[self::text($node->getNode('value_target'), 'name')] = true;
+        } elseif ($node instanceof ForNode) {
+            $sequence = $this->shape($node->getNode('seq'));
+            $this->bindTo(self::text($node->getNode('value_target'), 'name'), $sequence->element(null));
+            if ($sequence->isCollection()) {
+                $this->bindTo(self::text($node->getNode('key_target'), 'name'), ValueShape::string());
+            }
         }
         foreach ($node as $child) {
-            $names += self::namesBoundToText($child);
+            $this->bind($child);
         }
         $embedded = $node instanceof ModuleNode ? $node->getAttribute('embedded_templates') : null;
         foreach ($embedded instanceof Node ? $embedded : [] as $template) {
-            $names += self::namesBoundToText($template);
+            $this->bind($template);
+        }
+    }
+
+    private function bindTo(string $name, ValueShape $shape): void
+    {
+        $this->bindings[$name] = isset($this->bindings[$name]) ? ValueShape::union([$this->bindings[$name], $shape]) : $shape;
+    }
+
+    /**
+     * What an expression of the template is: a string it builds from literals, a list or hash, or anything else.
+     */
+    private function shape(Node $node): ValueShape
+    {
+        if ($node instanceof ConstantExpression) {
+            return is_string($node->getAttribute('value')) ? ValueShape::string() : ValueShape::other();
+        }
+        if ($node instanceof ConcatBinary) {
+            return ValueShape::string();
+        }
+        if ($node instanceof NameExpression || $node instanceof TempNameExpression) {
+            return $this->bindings[self::text($node, 'name')] ?? ValueShape::other();
+        }
+        if ($node instanceof ArrayExpression) {
+            $elements = [];
+            foreach (array_chunk(array_values(iterator_to_array($node)), 2) as $index => $pair) {
+                $key = $pair[0] instanceof ConstantExpression ? $pair[0]->getAttribute('value') : null;
+                $elements[is_int($key) || is_string($key) ? $key : $index] = isset($pair[1]) ? $this->shape($pair[1]) : ValueShape::other();
+            }
+
+            return ValueShape::collection($elements);
+        }
+        if ($node instanceof GetAttrExpression) {
+            $attribute = $node->getNode('attribute');
+            $key = $attribute instanceof ConstantExpression ? $attribute->getAttribute('value') : null;
+
+            return $this->shape($node->getNode('node'))->element(is_int($key) || is_string($key) ? $key : null);
+        }
+        if ($node instanceof FilterExpression) {
+            $filter = self::filterName($node);
+
+            return match (true) {
+                in_array($filter, self::STRING_FILTERS, true) => ValueShape::string(),
+                'default' === $filter => ValueShape::union([$this->shape($node->getNode('node')), ...array_map($this->shape(...), array_values(iterator_to_array($node->getNode('arguments'))))]),
+                in_array($filter, ['first', 'last'], true) => $this->shape($node->getNode('node'))->element(null),
+                in_array($filter, ['escape', 'e', 'raw'], true) => $this->shape($node->getNode('node')),
+                default => ValueShape::other(),
+            };
+        }
+        if ($node instanceof OperatorEscapeInterface) {
+            return ValueShape::union(array_values(array_map(fn(string $operand): ValueShape => $this->shape($node->getNode($operand)), $node->getOperandNamesToEscape())));
         }
 
-        return $names;
+        return ValueShape::other();
     }
 
     /**

@@ -41,7 +41,9 @@ final class PhpKeyCheckerTest extends TestCase
             $label->trans($translator);
             $label->trans($this->translator, 'en');
             $label?->trans($this->getTranslator());
+            $label->trans($this->getTranslator());
             $label->trans(translator: $anyTranslator);
+            $this->translator?->trans('plant.name', [], 'common');
             PHP));
     }
 
@@ -59,6 +61,8 @@ final class PhpKeyCheckerTest extends TestCase
             'src/Example.php:14: the key of trans() is not a literal: write the key as a string or pass a TranslatableMessage',
             'src/Example.php:15: the key of trans() is not a literal: write the key as a string or pass a TranslatableMessage',
             'src/Example.php:16: the domain of trans() is not a literal: write the domain as a string',
+            'src/Example.php:17: the key of trans() is not a literal: write the key as a string or pass a TranslatableMessage',
+            'src/Example.php:18: the key of trans() is not a literal: write the key as a string or pass a TranslatableMessage',
         ], $this->check(<<<'PHP'
             <?php
             use Symfony\Component\Translation\TranslatableMessage;
@@ -76,6 +80,8 @@ final class PhpKeyCheckerTest extends TestCase
             $translator->trans($key, [], 'home');
             $this->translator->trans($message);
             $translator->trans('plant.name', [], $domain);
+            $this->translator?->trans('landing.' . $part, [], 'home');
+            $this->translator?->trans($key, [], 'home');
             PHP));
     }
 

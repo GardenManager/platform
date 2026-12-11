@@ -88,6 +88,9 @@ final class TemplateCheckerTest extends KernelTestCase
             'templates/example.html.twig:10: hard-coded text "Alex Gardener"',
             'templates/example.html.twig:11: hard-coded text "watering starts at dawn."',
             'templates/example.html.twig:11: hard-coded text "Saved!"',
+            'templates/example.html.twig:12: hard-coded text "Sign-up"',
+            'templates/example.html.twig:12: hard-coded text "Beds:"',
+            'templates/example.html.twig:12: hard-coded text "(Optional)"',
         ], $this->findings(<<<'TWIG'
             {% trans_default_domain 'home' for _self %}
             {% set greeting = 'Welcome to Garden Manager' %}
@@ -100,6 +103,7 @@ final class TemplateCheckerTest extends KernelTestCase
             {{ _self.button() }}{{ _self.field('Hello there, gardener') }}
             <twig:Shell:UserMenu name="Alex Gardener" />
             {{ x ? 'watering starts at dawn.' : 'Saved!' }}
+            <ul>{% for word in ['Sign-up', 'Beds:', '(Optional)'] %}<li>{{ word }}</li>{% endfor %}</ul>
             TWIG));
     }
 
@@ -116,6 +120,8 @@ final class TemplateCheckerTest extends KernelTestCase
                 <a href="{{ path('home_landing', {view: 'all'}) }}" aria-current="{{ current ? 'page' : 'true' }}">{{ now|date('F j, Y') }}</a>
                 <twig:ux:icon name="lucide:house" aria-hidden="true" />
                 {% set method = 'GET' %}{{ entry.Label|trans }}
+                <twig:Alert />{{ block('Sidebar') }}{{ app.request.headers.get('Accept') }}
+                {% if member.role == 'Admin' or member.role in ['Owner'] or member.role is same as('Guest') or member.name starts with 'Al' %}{% endif %}
             {% endblock %}
             TWIG));
     }
@@ -162,16 +168,19 @@ final class TemplateCheckerTest extends KernelTestCase
     public function testAKeyBuiltAtRuntimeIsFound(): void
     {
         self::assertSame([
-            'templates/example.html.twig:2: the translation key is built at runtime: write the key as a literal or pass a translatable object',
-            'templates/example.html.twig:3: the translation key is built at runtime: write the key as a literal or pass a translatable object',
-            'templates/example.html.twig:4: the translation key is built at runtime: write the key as a literal or pass a translatable object',
+            'templates/example.html.twig:2: the translation key is a string the template builds: write the key as a literal or pass a translatable object',
+            'templates/example.html.twig:3: the translation key is a string the template builds: write the key as a literal or pass a translatable object',
+            'templates/example.html.twig:4: the translation key is a string the template builds: write the key as a literal or pass a translatable object',
             'templates/example.html.twig:5: the key of t() is not a literal: write the key as a string',
             'templates/example.html.twig:6: the domain of a translation is not a literal: write the domain as a string',
             'templates/example.html.twig:7: the trans tag translates its content as a message: use the trans filter with a key',
-            'templates/example.html.twig:10: the translation key is the string the template binds to key: write the key as a literal or pass a translatable object',
-            'templates/example.html.twig:11: the translation key is built at runtime: write the key as a literal or pass a translatable object',
-            'templates/example.html.twig:12: the translation key is the string the template binds to part: write the key as a literal or pass a translatable object',
-            'templates/example.html.twig:13: the translation key is the string the template binds to captured: write the key as a literal or pass a translatable object',
+            'templates/example.html.twig:10: the translation key is a string the template builds: write the key as a literal or pass a translatable object',
+            'templates/example.html.twig:11: the translation key is a string the template builds: write the key as a literal or pass a translatable object',
+            'templates/example.html.twig:12: the translation key is a string the template builds: write the key as a literal or pass a translatable object',
+            'templates/example.html.twig:13: the translation key is a string the template builds: write the key as a literal or pass a translatable object',
+            'templates/example.html.twig:16: the translation key is a string the template builds: write the key as a literal or pass a translatable object',
+            'templates/example.html.twig:18: the translation key is a string the template builds: write the key as a literal or pass a translatable object',
+            'templates/example.html.twig:20: the translation key is a string the template builds: write the key as a literal or pass a translatable object',
         ], $this->findings(<<<'TWIG'
             {% trans_default_domain 'design_system' for _self %}
             {{ ('shell.flash.' ~ type)|trans }}
@@ -187,6 +196,18 @@ final class TemplateCheckerTest extends KernelTestCase
             {% for part in ['shell.title', 'shell.intro'] %}{{ part|trans }}{% endfor %}
             {% set captured %}shell.title{% endset %}{{ captured|trans }}
             {% set label = t('shell.title', domain: 'design_system') %}{% set crumb = item.label %}{{ label|trans }}{{ crumb|trans }}
+            {% set keys = ['shell.title', 'shell.flash.' ~ type] %}
+            {% for listed in keys %}{{ listed|trans }}{% endfor %}
+            {% set labels = {current: 'shell.title', archived: 'shell.flash.' ~ kind} %}
+            {{ labels[status]|trans }}
+            {% set built = 'shell.flash.' ~ type %}{% set again = built %}
+            {{ again|trans }}
+            {% set maybe = entry.label ?? null %}{{ maybe|trans }}
+            {% set chosen = urgent ? t('shell.title', domain: 'design_system') : t('shell.intro', domain: 'design_system') %}{{ chosen|trans }}
+            {% for item in [t('shell.title', domain: 'design_system')] %}{{ item|trans }}{% endfor %}
+            {% set fallback = entry.label|default(t('shell.title', domain: 'design_system')) %}{{ fallback|trans }}
+            {% set objects = {current: t('shell.title', domain: 'design_system')} %}{{ objects[status]|trans }}
+            {% set nested = [nested] %}{{ nested|trans }}
             TWIG));
     }
 

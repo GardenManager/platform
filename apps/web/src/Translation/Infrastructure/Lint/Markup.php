@@ -13,9 +13,9 @@ final class Markup
 {
     /**
      * Attributes a user reads or a screen reader announces: the confirmation of Turbo, and the Stimulus params and
-     * values named like a text, which a controller shows.
+     * values whose name ends in a word for a text, which a controller shows.
      */
-    public const string VISIBLE_ATTRIBUTES = '/^(?:title|alt|placeholder|label|tooltip|aria-(?:label|description|roledescription|placeholder|valuetext|braillelabel|brailleroledescription)|data-turbo-confirm|data-[\w-]*(?:title|description|label|message|text|placeholder|tooltip|heading|caption)[\w-]*-(?:param|value))$/i';
+    public const string VISIBLE_ATTRIBUTES = '/^(?:title|alt|placeholder|label|tooltip|aria-(?:label|description|roledescription|placeholder|valuetext|braillelabel|brailleroledescription)|data-turbo-confirm|data-[\w-]+-(?:title|description|label|message|text|placeholder|tooltip|heading|caption)-(?:param|value))$/i';
 
     /** The types of an input that does not show its value. */
     private const array VALUELESS_INPUT_TYPES = ['hidden', 'checkbox', 'radio', 'color', 'range', 'file', 'image'];

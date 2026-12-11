@@ -35,11 +35,12 @@ final class MarkupTest extends TestCase
     public function testTheConfirmationOfTurboAndStimulusValuesNamedLikeATextAreFound(): void
     {
         $markup = new Markup();
-        $markup->text("<a href=\"/beds/3\" data-turbo-method=\"delete\" data-turbo-confirm=\"Delete this bed?\">\n<div data-controller=\"clipboard\" data-clipboard-success-message-value=\"Copied\" data-clipboard-timeout-value=\"slow\"></div>", 1);
+        $markup->text("<a href=\"/beds/3\" data-turbo-method=\"delete\" data-turbo-confirm=\"Delete this bed?\">\n<div data-controller=\"clipboard\" data-clipboard-success-message-value=\"Copied\" data-clipboard-timeout-value=\"slow\"></div>\n<div data-tooltip-placement-value=\"top\" data-message-scroller-auto-scroll-value=\"true\" data-toast-action-label-param=\"Undo\"></div>", 1);
 
         self::assertSame([
             [1, 'hard-coded text in the attribute data-turbo-confirm: "Delete this bed?"'],
             [2, 'hard-coded text in the attribute data-clipboard-success-message-value: "Copied"'],
+            [3, 'hard-coded text in the attribute data-toast-action-label-param: "Undo"'],
         ], $markup->found());
     }
 

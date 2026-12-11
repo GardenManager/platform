@@ -199,7 +199,7 @@ final class TranslationLinterTest extends KernelTestCase
     {
         self::assertSame([
             'src/DesignSystem/Infrastructure/Flash.php:4: the key of TranslatableMessage is not a literal: write the key as a string',
-            'templates/home/landing.html.twig:5: the translation key is built at runtime: write the key as a literal or pass a translatable object',
+            'templates/home/landing.html.twig:5: the translation key is a string the template builds: write the key as a literal or pass a translatable object',
         ], $this->lint([
             'src/DesignSystem/Infrastructure/Flash.php' => <<<'PHP'
                 <?php

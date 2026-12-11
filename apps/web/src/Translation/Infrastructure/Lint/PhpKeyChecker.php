@@ -11,6 +11,7 @@ use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\New_;
+use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\NullsafePropertyFetch;
 use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Expr\Variable;
@@ -71,7 +72,7 @@ final class PhpKeyChecker
             $this->literal($node, 'message', 'TranslatableMessage');
         } elseif ($node instanceof FuncCall && $node->name instanceof Name && self::T_FUNCTION === $node->name->toString()) {
             $this->literal($node, 'message', 't()');
-        } elseif ($node instanceof MethodCall && $node->name instanceof Identifier && 'trans' === $node->name->toString() && !$node->isFirstClassCallable()) {
+        } elseif (($node instanceof MethodCall || $node instanceof NullsafeMethodCall) && $node->name instanceof Identifier && 'trans' === $node->name->toString() && !$node->isFirstClassCallable()) {
             $arguments = $node->getArgs();
             $key = self::argument($arguments, 'id', 0);
             if (null === $key || null !== self::argument($arguments, 'translator', -1) || self::isTranslator($key)) {
@@ -115,7 +116,7 @@ final class PhpKeyChecker
     {
         $name = match (true) {
             $argument instanceof Variable => $argument->name,
-            $argument instanceof PropertyFetch, $argument instanceof NullsafePropertyFetch, $argument instanceof MethodCall => $argument->name,
+            $argument instanceof PropertyFetch, $argument instanceof NullsafePropertyFetch, $argument instanceof MethodCall, $argument instanceof NullsafeMethodCall => $argument->name,
             default => null,
         };
         $name = $name instanceof Identifier ? $name->toString() : $name;
