@@ -84,6 +84,16 @@ final class ComponentsControllerTest extends WebTestCase
         self::assertArrayHasKey('app', $importMap['imports']);
     }
 
+    public function testTheLinkedStylesheetIsServed(): void
+    {
+        $page = $this->browser->request('GET', self::PAGE);
+        $this->browser->request('GET', 'https://app.gm.localtest.me' . $page->filter('link[rel="stylesheet"]')->attr('href'));
+
+        self::assertResponseIsSuccessful();
+        self::assertResponseHeaderSame('Content-Type', 'text/css');
+        self::assertStringContainsString('--primary:', $this->browser->getInternalResponse()->getContent());
+    }
+
     public function testTheDemoDoesNotExistInProduction(): void
     {
         $kernel = new Kernel('prod', false);

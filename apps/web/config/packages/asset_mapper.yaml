@@ -8,3 +8,9 @@ when@prod:
     framework:
         asset_mapper:
             missing_import_mode: warn
+
+# Tests have no Tailwind binary and read the source of app.css, whose @import "tailwindcss" is no asset.
+when@test:
+    framework:
+        asset_mapper:
+            missing_import_mode: ignore
