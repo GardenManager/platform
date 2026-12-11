@@ -27,7 +27,7 @@ QA_RUN = $(COMPOSE) --progress quiet $(ALL_PROFILES) run --rm --no-deps --build 
 	$(if $(suite),--env QA_SUITE=$(suite)) qa
 QA_PROJECTS = $(addprefix apps/,$(service)) $(addprefix packages/,$(package)) $(if $(path),"$(path)")
 # PostgreSQL and Valkey for the integration tests, unless only the unit suite runs.
-QA_DATABASE = $(if $(filter unit,$(suite)),,$(COMPOSE) --progress quiet --profile core up --detach --wait postgres postgres-init valkey || { sh docker/init-logs.sh; exit 1; })
+QA_DATABASE = $(if $(filter unit,$(suite)),,$(COMPOSE) --progress quiet --profile core up --detach --wait postgres postgres-init valkey || { sh docker/init-logs.sh postgres-init; exit 1; })
 SERVICE_CHECK := tests/template/check-new-service.sh
 BUILD = sh tools/build $(if $(target),--target=$(target)) $(if $(cache),--cache=$(cache))
 
@@ -72,11 +72,11 @@ doctor: .env ## Check Docker, name resolution, ports 80 and 443 and certificate 
 up: .env $(ROOT_CA) ## Start the stack; profiles="core events" overrides COMPOSE_PROFILES from .env
 	$(if $(filter-out $(KNOWN_PROFILES),$(profiles)),$(error Unknown profile "$(filter-out $(KNOWN_PROFILES),$(profiles))". Known profiles: $(KNOWN_PROFILES)))
 	@$(QA_RUN) tools/qa install
-	$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --remove-orphans || { sh docker/init-logs.sh; exit 1; }
+	$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --remove-orphans || { sh docker/init-logs.sh postgres-init authentik-init; exit 1; }
 	@init=$$($(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | grep -xE 'postgres-init|authentik-init'); \
 	if [ -n "$$init" ]; then \
 		$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --no-deps --force-recreate $$init \
-			|| { sh docker/init-logs.sh; exit 1; }; \
+			|| { sh docker/init-logs.sh $$init; exit 1; }; \
 	fi
 
 .PHONY: down
@@ -194,7 +194,7 @@ test-infra: .env $(ROOT_CA) ## Check the databases and roles, and PostgreSQL, Va
 		$(INFRA_COMPOSE) run --rm --no-deps -T postgres-init sh /docker/postgres/check-roles.sh || status=1; \
 		$(INFRA_COMPOSE) run --rm --no-deps --build --quiet-build -T client-check php < docker/frankenphp/check-clients.php || status=1; \
 	else \
-		sh docker/init-logs.sh; \
+		sh docker/init-logs.sh postgres-init; \
 		status=1; \
 	fi; \
 	exit $$status
@@ -209,7 +209,7 @@ test-authentik: .env $(ROOT_CA) ## Start authentik, then check its discovery doc
 		$(AUTHENTIK_COMPOSE) run --rm --no-deps -T $(TOKEN_FIXTURES) authentik-check php /docker/authentik/check-tokens.php $(if $(tokens),--write) || status=1; \
 		sh docker/authentik/check-host.sh $(DEV_DOMAIN) $(ROOT_CA) || status=1; \
 	else \
-		sh docker/init-logs.sh; \
+		sh docker/init-logs.sh authentik-init; \
 		status=1; \
 	fi; \
 	exit $$status
@@ -222,7 +222,7 @@ test-login: .env $(ROOT_CA) ## Start web and identity, then sign in to web as al
 		&& $(COMPOSE) --profile core run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then \
 		$(LOGIN_COMPOSE) run --rm --no-deps --build --quiet-build -T login-check php /tests/login/check-login.php || status=1; \
 	else \
-		sh docker/init-logs.sh; \
+		sh docker/init-logs.sh postgres-init authentik-init; \
 		status=1; \
 	fi; \
 	exit $$status

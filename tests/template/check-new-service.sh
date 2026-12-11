@@ -40,11 +40,13 @@ cleanup() {
     docker rm --force "$name-prod-check" >/dev/null 2>&1
     docker image rm --force "$prod_image" >/dev/null 2>&1
     # postgres-init follows the restored compose.yaml again, so that a later run recreates the roles.
-    if drop_databases && admin --dbname=postgres -c "DROP ROLE IF EXISTS ${name}_owner, ${name}_app, ${name}_system" \
-        && compose up --detach --wait postgres-init >/dev/null 2>&1; then
-        ok "removed apps/$name, its entries in compose.yaml, its databases, roles and images"
-    else
+    if ! drop_databases || ! admin --dbname=postgres -c "DROP ROLE IF EXISTS ${name}_owner, ${name}_app, ${name}_system"; then
         fail "could not drop the databases or roles of $name"
+    elif ! output=$(compose up --detach --wait postgres-init 2>&1); then
+        fail "postgres-init does not start again from the restored compose.yaml"
+        { printf '%s\n' "$output"; sh docker/init-logs.sh postgres-init 2>&1; } | tail -n 30 | indent
+    else
+        ok "removed apps/$name, its entries in compose.yaml, its databases, roles and images"
     fi
     rm -rf "$work"
     if [ "$failures" -gt 0 ]; then
