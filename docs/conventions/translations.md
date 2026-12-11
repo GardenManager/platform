@@ -74,9 +74,13 @@ A message is never empty and never the placeholder `__<key>` that `translation:e
 A key is always a literal, written where the text is translated or wrapped in a translatable object. A key built at
 runtime fails the check, because no tool can tell which keys it uses:
 
-- in Twig, `|trans` takes a literal key, or a variable, an attribute or a call that holds a translatable object. A
-  filter or an expression under it (`('flash.' ~ type)|trans`, `parts|join('.')|trans`) fails, and so does a name the
-  template itself binds to a string: with `set`, a captured `set`, or a `for` over a list. `t()` takes a literal key;
+- in Twig, `|trans` takes a literal key, or a value that is not a string the template builds. The check follows what
+  the template binds with `set`, a captured `set` and `for`, through lists, hashes, copies and lookups, and fails on a
+  string built from literals: joined (`('flash.' ~ type)|trans`, `parts|join('.')|trans`), chosen
+  (`(urgent ? 'flash.error' : 'flash.info')|trans`), or read from a name, list or hash the template filled with such
+  strings (`{% set labels = {draft: 'status.draft'} %}{{ labels[status]|trans }}`). A translatable object passes:
+  `t()`, a variable or attribute the template gets from outside, and `??`, `default` or a choice between them.
+  `t()` takes a literal key;
 - in PHP, `TranslatableMessage` and `t()` take a literal key, and `trans()` takes one unless its argument is the
   translator (`$translator`, `$this->translator`, `getTranslator()`), as in `TranslatableInterface::trans()`.
 
@@ -119,9 +123,9 @@ The check reads every template as the Twig environment of `web` parses it and fa
 
 - a text node with a letter in it, character references decoded (`&times;` and `42` pass, `&Eacute;` fails);
 - a literal with a letter in a visible attribute: `title`, `alt`, `placeholder`, `label`, `tooltip`, the
-  `aria-` attributes a screen reader announces, `data-turbo-confirm`, and the Stimulus params and values named like a
-  text (`data-toast-title-param`, `data-clipboard-success-message-value`); also the `value` of an `<input>`, unless
-  its type is `hidden`, `checkbox`, `radio`, `color`, `range`, `file` or `image`;
+  `aria-` attributes a screen reader announces, `data-turbo-confirm`, and the Stimulus params and values whose name
+  ends in a word for a text (`data-toast-title-param`, `data-clipboard-success-message-value`); also the `value` of an
+  `<input>`, unless its type is `hidden`, `checkbox`, `radio`, `color`, `range`, `file` or `image`;
 - such a literal as an attribute or prop of a Twig component (`<twig:ui:Button title="Menu">`, `:label="'Close'"`), as
   a key of a hash (`attributes.defaults({'aria-label': 'More'})`), or printed into the text or a visible attribute
   (`{{ 'More' }}`, `{{ name|default('Anonymous') }}`);
@@ -129,10 +133,14 @@ The check reads every template as the Twig environment of `web` parses it and fa
   it holds a text (`label`, `closeLabel`, `title`, `description`, `placeholder`, `tooltip`, `message`, `text`,
   `heading`, `caption`);
 - anywhere in Twig code, a literal that reads like a text: a word that starts with a capital letter followed by a small
-  one (`'Tomatoes'`, `'Alex Gardener'`, `{% set greeting = 'Welcome' %}`), or words whose last one ends with a full
-  stop, a question mark or an ellipsis (`'watering starts at dawn.'`). Translation keys, domains, component names,
-  attribute names and the lowercase identifiers, paths, CSS classes and date formats of templates do not read like
-  text. A lowercase phrase without such an ending is found only in the places above.
+  one, alone, with hyphens or in quotes or brackets, and with a punctuation mark after it (`'Tomatoes'`, `'Sign-up'`,
+  `'(Optional)'`), such a word among others (`'Alex Gardener'`, `{% set greeting = 'Welcome' %}`), or words whose
+  last one ends with a full stop, a question mark or an ellipsis (`'watering starts at dawn.'`). Not shown, and not
+  checked this way: translation keys and domains, the names that `component()`, `block()`, `include()` and
+  `source()` take, attribute names and hash keys, the operands of comparisons and tests (`role == 'Admin'`,
+  `role is same as('Guest')`) and the arguments of a method (`headers.get('Accept')`). The lowercase identifiers,
+  paths, CSS classes and date formats of templates do not read like text. A lowercase phrase without such an ending
+  is found only in the places above.
 
 The content of `<script>` and `<style>`, HTML comments, and the values of other attributes (`class`, `data-test`,
 `href`) are not checked.
