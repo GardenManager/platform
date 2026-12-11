@@ -1,6 +1,7 @@
 #!/bin/sh
-# Checks authentik from the host: check-host.sh <domain> <root-ca>
-# The discovery document of web through Traefik, and the health of the authentik containers.
+# Checks authentik from the host: check-host.sh <domain> <root-ca> <failed blueprint>
+# The discovery document of web through Traefik, the health of the authentik containers, and that authentik-init
+# applied the blueprint that make test-authentik marked as failed again, before the blueprints of the repository.
 set -u
 
 url=https://auth.$1/application/o/web/.well-known/openid-configuration
@@ -32,5 +33,14 @@ for service in authentik-server authentik-worker authentik-init; do
         failures=$((failures + 1))
     fi
 done
+
+expected="applied again: $3, custom/users.yaml, custom/web.yaml"
+last=$(docker compose --profile core logs --no-log-prefix authentik-init 2>&1 | tail -n 1)
+case $last in
+    *"$expected") echo "ok    authentik-init applied $3, marked as failed, again before the blueprints of the repository" ;;
+    *)
+        echo "FAIL  authentik-init did not report \"$expected\": $last"
+        failures=$((failures + 1)) ;;
+esac
 
 [ "$failures" -eq 0 ]
