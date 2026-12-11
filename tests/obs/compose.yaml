@@ -1,0 +1,29 @@
+# The client of the telemetry check on the dev base image, run by `make test-obs` only.
+services:
+  obs-check:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [core]
+    user: "10000:10000"
+    environment:
+      APP_URL: https://app.gm.localtest.me
+      WEB_URL: http://web:8080
+      GRAFANA_URL: https://grafana.gm.localtest.me
+      TRACES_URL: http://victoria-traces:10428
+      LOGS_URL: http://victoria-logs:9428
+      METRICS_URL: http://victoria-metrics:8428
+      COLLECTOR_URL: http://otel-collector:4318
+      AUTHENTIK_URL: https://auth.gm.localtest.me
+      DEV_USER_PASSWORD: ${DEV_USER_PASSWORD}
+      VALKEY_HOST: valkey
+      WEB_TOKEN_KEY: ${WEB_TOKEN_KEY}
+    volumes:
+      - ./tests/obs:/tests/obs:ro
+      - ./docker/authentik:/docker/authentik:ro
+      - type: bind
+        source: ./docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false

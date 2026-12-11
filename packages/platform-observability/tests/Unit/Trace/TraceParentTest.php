@@ -63,28 +63,6 @@ final class TraceParentTest extends TestCase
         self::assertNull(TraceParent::fromHeader($header));
     }
 
-    public function testANewTraceIsSampledAndRandom(): void
-    {
-        $first = TraceParent::newTrace();
-        $second = TraceParent::newTrace();
-
-        self::assertMatchesRegularExpression('/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/', $first->toHeader());
-        self::assertNotSame($first->traceId, $second->traceId);
-        self::assertNotSame($first->parentId, $second->parentId);
-    }
-
-    public function testAChildKeepsTheTraceAndTheSampledFlagWithANewParentId(): void
-    {
-        $parent = new TraceParent(self::TRACE_ID, self::PARENT_ID, 0x03);
-
-        $child = $parent->child();
-
-        self::assertSame(self::TRACE_ID, $child->traceId);
-        self::assertNotSame(self::PARENT_ID, $child->parentId);
-        self::assertSame(TraceParent::SAMPLED, $child->flags);
-        self::assertSame(0, new TraceParent(self::TRACE_ID, self::PARENT_ID, 0x02)->child()->flags);
-    }
-
     /**
      * @return iterable<string, array{string, string, int}>
      */

@@ -19,7 +19,7 @@ Several of these versions are newer than most tooling and examples assume. When 
 | Symfony UX | 3.8 | UX Toolkit with the shadcn kit; needs Tailwind CSS v4 |
 | symfonycasts/tailwind-bundle | 1.0 | Tailwind v4 without Node |
 | Temporal PHP SDK | 2.21 | Workers require RoadRunner 3; `vanta/temporal-bundle` 0.5 for Symfony |
-| ext-opentelemetry | 1.5.0 | `opentelemetry-auto-symfony` 1.7; flush per request in worker mode |
+| ext-opentelemetry | 1.5.0 | With the SDK 1.19.0 and `opentelemetry-auto-symfony` 1.7.2; see [Observability](#observability) |
 | Kafka client | ext-rdkafka 6.0.5 | Patched to build on PHP 8.6; librdkafka 2.8.0 from Debian 13. `koco/messenger-kafka` 0.19 or a thin own loop, decided by a spike. No official Symfony transport exists |
 
 ## FrankenPHP base images
@@ -165,7 +165,7 @@ Lift the workaround or add the set when:
 | OpenFGA | pin at implementation | No official PHP SDK |
 | Authentik | 2026.11.0 | Image `ghcr.io/goauthentik/server:2026.11.0`, pinned by digest, with a PostgreSQL 18.7 of its own; see [Authentik](#authentik). No Redis since 2025.10. Issuer is per provider unless issuer mode is global |
 | Istio | 1.32 | Ambient mode is GA. See Confluence for the Cilium prerequisites |
-| VictoriaTraces | 0.13 | Not GA; storage format not frozen |
+| VictoriaTraces | 0.13.0 | Not GA; storage format not frozen. See [Observability](#observability) |
 | Traefik | 3.8.1 | Image `traefik:v3.8.1`, pinned by digest. Configured by command-line flags only: Traefik reads its static configuration from one source, and the flags can take `COMPOSE_PROJECT_NAME` |
 | mkcert | 1.4.4 | No official container image. `make certs` uses the host's binary, or builds [docker/mkcert/Dockerfile](../docker/mkcert/Dockerfile) with `go install filippo.io/mkcert@v1.4.4` on `golang:1.27.5-alpine` (pinned by digest) into a 7 MB image from scratch. The Go checksum database verifies the source, so no per-architecture binary and checksum are needed; arm64 was not built |
 
@@ -232,8 +232,8 @@ Verified on 2026-12-11 by `GM-70` with the lockfile of `apps/web`: Symfony HttpC
 
 | Component | Version | Notes |
 |---|---|---|
-| Symfony HttpClient | 8.2.1 | One scoped client per API (`identity.client`), decorated by `BearerTokenHttpClient` of `platform-api-client` and `TraceContextHttpClient` of `platform-observability` |
-| W3C Trace Context | Level 1, version 00 | Implemented in `platform-observability` until the OpenTelemetry spike: a valid incoming `traceparent` is continued and its `tracestate` passed on unchanged, otherwise a new sampled trace starts per request |
+| Symfony HttpClient | 8.2.1 | One scoped client per API (`identity.client`), decorated by `BearerTokenHttpClient` of `platform-api-client`; OpenTelemetry's instrumentation sends the `traceparent` since GM-74 |
+| W3C Trace Context | Level 1, version 00 | OpenTelemetry's `tracecontext` propagator since GM-74; until then `platform-observability` implemented it |
 
 Decided by the owner on 2026-12-11: the generic client code lives in two packages, `platform-api-client` and `platform-observability`, and the typed `IdentityApi` in `web`; a refused access token ends the session and starts a new login; a failed login hook undoes the login; `make up` applies the migrations of the services it starts.
 
@@ -251,6 +251,50 @@ Decided by the owner on 2026-12-11: the generic client code lives in two package
 - The mock session storage of the test environment does not call the session handler, so `invalidate()` there does not delete the tokens of the session; `RestartLoginOnRefusedToken` deletes them itself.
 - A `kernel.exception` listener is created at the first exception of a request, such as the `AccessDeniedException` before a login, and its dependencies with it; a test that replaces such a dependency in the container does so before the first request.
 - The OpenTelemetry API without the SDK has a no-op tracer whose spans carry no valid context, so its W3C propagator writes no `traceparent`.
+
+## Observability
+
+Verified on 2026-12-11 by `GM-74` on linux/amd64 with Docker Engine 29.10.1, on PHP 8.6.0 ZTS in FrankenPHP 1.14.1 worker mode. `make test-obs` checks the pipeline from a login of `alice` to Grafana.
+
+| Component | Version | Notes |
+|---|---|---|
+| open-telemetry/sdk | 1.19.0 | With `api` 1.13.0, `context` 1.7.0, `sem-conv` 1.45.1. Built by `Telemetry` of `platform-observability`, not by the SDK's own autoloader (`OTEL_PHP_AUTOLOAD_ENABLED` stays off) |
+| open-telemetry/exporter-otlp | 1.7.0 | OTLP/HTTP with protobuf, through `php-http/curl-client` 2.4.0 and `nyholm/psr7` 1.8.3; `google/protobuf` 5.37.0 with `ext-protobuf` |
+| open-telemetry/opentelemetry-auto-symfony | 1.7.2 | HttpKernel, HttpClient and Messenger. 1.7.2 fixes GHSA-rpgv-956x-cv52: up to 1.7.0 its hook disabled `framework.trusted_hosts` |
+| open-telemetry/opentelemetry-auto-doctrine | 0.5.1 | In `identity` and the template. `opentelemetry-auto-pdo` 0.6.0 also installs on PHP 8.6; only one of the two is used, or every query is two spans |
+| ext-opentelemetry | 1.5.0 | Hooks work in FrankenPHP worker threads (ZTS) and in the CLI |
+| OpenTelemetry Collector contrib | 0.167.0 | Image `otel/opentelemetry-collector-contrib:0.167.0`, pinned by digest. `otlphttp` exporters only |
+| VictoriaTraces | 0.13.0 | Image pinned by digest. Jaeger API at `/select/jaeger`, Tempo API at `/select/tempo` |
+| VictoriaLogs | 1.56.0 | Image pinned by digest |
+| VictoriaMetrics | 1.158.0 | Image pinned by digest |
+| Grafana | 13.2.8 | Image pinned by digest; built-in Jaeger, Tempo and Prometheus data sources |
+| victoriametrics-logs-datasource | 0.34.0 | Grafana plugin, installed when `docker/grafana/Dockerfile` builds |
+
+Decided by the owner on 2026-12-11: VictoriaTraces stays (ADR-009), read in Grafana through its Jaeger API as the default data source and through its Tempo API for TraceQL; spans are exported per request by a batch processor flushed after `Kernel::terminate()`; the Collector runs in `core`; OpenTelemetry replaces the trace context of GM-70 behind the `TraceContext` interface; Grafana has anonymous viewers in development; `web` ignores a trace context from outside; the template is instrumented with Doctrine; `make test-obs` runs in CI.
+
+### Measured
+
+- Flushing one request's spans with a batch processor (CLI, local Collector, 205 requests): 0.8 ms median and 1.3 ms p95 for 5 spans, 1.1 ms and 1.6 ms for 25. A simple processor costs 0.75 ms per span inside the request instead: 3.8 ms for 5 spans, 19 ms for 25.
+- In FrankenPHP worker mode with one worker thread, 200 sequential requests to `/login/failed` took 0.94 to 1.64 ms at the median without the SDK (`OTEL_SDK_DISABLED`, the instrumentation's hooks still run) and 2.00 to 2.04 ms with it, flush included, in three runs: recording and exporting the spans cost 0.4 to 1.1 ms of the worker's time per request. The flush runs after the response was sent, so the browser does not wait for it.
+- Without a Collector a flush took about 0.5 s per request (three retries), hence the Collector in `core`.
+- A span can be searched in VictoriaTraces about 1.3 s after its export and found by its trace id after about 3.6 s, with `-search.latencyOffset=1s` and `-insert.indexFlushInterval=1s`; with the defaults it takes 50 s and 14 s.
+
+### Surprises
+
+- The SDK's own autoloader only registers shutdown functions, which a FrankenPHP worker runs once, when it stops. Nothing in the SDK or the instrumentation exports per request; the batch processor has no timer and exports only when a later span ends after its 5 s delay.
+- `opentelemetry-auto-symfony` ends the span of a request in a post hook of `HttpKernel::terminate()`, after every `kernel.terminate` listener, so a listener cannot flush that span; `Telemetry` hooks `Kernel::terminate()`, which returns after it.
+- Symfony's `FrankenPhpWorkerRunner` calls `handle()` outside its `try`, so when `handle()` throws, for example from a `kernel.exception` listener, the kernel is not terminated; FrankenPHP reports the exception and the worker goes on. `Telemetry` also ends the request in a post hook of `Kernel::handle()` that sees an exception.
+- For a request it does not sample, the instrumentation leaves the context scope attached (open-telemetry/opentelemetry-php#2158), and the next request of the worker becomes its unsampled child. `Telemetry` detaches what a request left, down to the scope that was current when `Kernel::handle()` began.
+- The HTTP client instrumentation hooks `HttpClientInterface::request()`, so it records every client, the OTLP exporter's own included when it sends through Symfony HttpClient, which the SDK's discovery prefers; the exporter gets a cURL client of its own.
+- `url.full` keeps the query string (an OIDC callback's `code`), and the HTTP client sets it only once the call resolved the URL; `DropUrlQuery` removes the query in `onEnding()`, an experimental hook of `ExtendedSpanProcessorInterface`.
+- `OTEL_PHP_EXCLUDED_URLS` is read once per process, so in worker mode it cannot exclude the health endpoints; `SkipHealthChecks` does it per request in the sampler.
+- PHPUnit loads the Composer autoloader before it applies the `<env>` of its configuration, so `OTEL_SDK_DISABLED` for the tests comes from the `qa` container.
+- `Globals::registerInitializer()` and `Context::getRoot()` are internal; `Sdk::builder()->buildAndRegisterGlobal()` attaches the SDK as a context scope instead, which is why the end of a request detaches only down to the scope current at its start.
+- Composer keeps the old `autoload` section of a path package in `vendor/composer/installed.json` when only that section changes: `composer update`, `reinstall` and `make up` leave it, and only a new `vendor/` picks up `src/register.php`. An existing checkout of `web` therefore records nothing until `apps/web/vendor` is removed and `make up` runs.
+- VictoriaMetrics leaves out the last 30 s of a query (`-search.latencyOffset`); its series API shows a new series at once.
+- Grafana's Jaeger data source needs `queryType: ""` to read a trace by its id through `/api/ds/query`.
+- Grafana 13.2 builds a LogsQL query (`trace_id:="…"`) for "Logs for this trace" from both the Jaeger and the Tempo data source into the VictoriaLogs plugin. The other way, a derived field of the plugin with the `label` matcher finds only the labels of a log frame, and the `trace_id` of an OTLP log record is none of them: the link opened an empty trace query, so no derived field is provisioned.
+- The images of VictoriaMetrics, VictoriaLogs and VictoriaTraces have no shell; their `-healthcheck` flag serves the Docker health check. The Collector image has none either and runs without a health check; the services depend on it being started.
 
 ## Data services
 

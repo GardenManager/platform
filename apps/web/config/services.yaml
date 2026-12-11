@@ -35,13 +35,10 @@ services:
     GardenManager\Platform\ApiClient\AccessTokenSource:
         alias: GardenManager\Web\Authentication\Infrastructure\TokenStore\SessionAccessTokenSource
 
-    # Every call to the API of identity carries the access token of the session and the trace context.
+    # Every call to the API of identity carries the access token of the session; the trace context is added by
+    # the HTTP client instrumentation of OpenTelemetry.
     identity.client.bearer_token:
         class: GardenManager\Platform\ApiClient\Http\BearerTokenHttpClient
-        decorates: identity.client
-        arguments: ['@.inner']
-    identity.client.trace_context:
-        class: GardenManager\Platform\Observability\Http\TraceContextHttpClient
         decorates: identity.client
         arguments: ['@.inner']
 

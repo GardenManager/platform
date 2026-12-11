@@ -1,10 +1,10 @@
 # Every service belongs to exactly one profile:
 #
-#   core      Traefik, the application services, PostgreSQL, Valkey, Authentik, Mailpit
+#   core      Traefik, the application services, PostgreSQL, Valkey, Authentik, Mailpit, the OpenTelemetry Collector
 #   events    Kafka, outbox relays and consumers
 #   authz     OpenFGA
 #   temporal  Temporal, its UI and the workers
-#   obs       OpenTelemetry Collector, VictoriaMetrics, VictoriaLogs, VictoriaTraces, Grafana
+#   obs       VictoriaMetrics, VictoriaLogs, VictoriaTraces, Grafana
 
 include:
   - path: apps/web/compose.yaml
@@ -40,6 +40,9 @@ services:
     # The integration tests of packages/; the owner URL only creates their tables.
     # An app's .env.test builds the URLs of its own test database from POSTGRES_PASSWORD.
     environment:
+      # The autoloader sets up OpenTelemetry before PHPUnit reads its configuration; a test that needs spans
+      # activates its own tracer provider.
+      OTEL_SDK_DISABLED: "true"
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       PLATFORM_TEST_DATABASE_URL: postgresql://platform_app:${POSTGRES_PASSWORD}@postgres:5432/platform_test?serverVersion=19.0&charset=utf8
       PLATFORM_TEST_OWNER_DATABASE_URL: postgresql://platform_owner:${POSTGRES_PASSWORD}@postgres:5432/platform_test?serverVersion=19.0&charset=utf8
@@ -273,10 +276,95 @@ services:
       start_period: 600s
       start_interval: 1s
 
+  # The services export their telemetry here over OTLP/HTTP; it forwards to the backends of the obs profile.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
+    profiles: [core]
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./docker/otel-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro
+
+  victoria-metrics:
+    image: victoriametrics/victoria-metrics:v1.158.0@sha256:ba4d76cc1259e3cd11333778b303a9ba3e0929c7d6331888596abb056b31e4af
+    profiles: [obs]
+    command: ["-storageDataPath=/storage", "-retentionPeriod=7d", "-httpListenAddr=:8428"]
+    volumes:
+      - victoria-metrics-data:/storage
+    healthcheck:
+      test: ["CMD", "/victoria-metrics-prod", "-healthcheck", "-httpListenAddr=:8428"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  victoria-logs:
+    image: victoriametrics/victoria-logs:v1.56.0@sha256:66f069eca6c23ac2480e4344df62e70875834d90659d54897ab8ab46380ab673
+    profiles: [obs]
+    command: ["-storageDataPath=/storage", "-retentionPeriod=7d", "-httpListenAddr=:9428"]
+    volumes:
+      - victoria-logs-data:/storage
+    healthcheck:
+      test: ["CMD", "/victoria-logs-prod", "-healthcheck", "-httpListenAddr=:9428"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # The two flags make a span queryable about a second after it arrives instead of 50 s.
+  victoria-traces:
+    image: victoriametrics/victoria-traces:v0.13.0@sha256:3018df8f99429d7d3029167ab9f70848bf0a778c31c49dff16c86c7e34759fbd
+    profiles: [obs]
+    command:
+      - -storageDataPath=/storage
+      - -retentionPeriod=7d
+      - -httpListenAddr=:10428
+      - -insert.indexFlushInterval=1s
+      - -search.latencyOffset=1s
+    volumes:
+      - victoria-traces-data:/storage
+    healthcheck:
+      test: ["CMD", "/victoria-traces-prod", "-healthcheck", "-httpListenAddr=:10428"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Anonymous viewers with Explore and no login; the data sources come from docker/grafana/provisioning.
+  grafana:
+    build:
+      context: docker/grafana
+    profiles: [obs]
+    depends_on:
+      victoria-metrics:
+        condition: service_healthy
+      victoria-logs:
+        condition: service_healthy
+      victoria-traces:
+        condition: service_healthy
+    environment:
+      GF_SERVER_ROOT_URL: https://grafana.gm.localtest.me
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_USERS_VIEWERS_CAN_EDIT: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.grafana.rule: Host(`grafana.gm.localtest.me`)
+      traefik.http.services.grafana.loadbalancer.server.port: "3000"
+
   # Declares the profiles that have no service yet.
   placeholder:
     image: busybox:1.37
-    profiles: [events, authz, temporal, obs]
+    profiles: [events, authz, temporal]
     init: true
     command: ["tail", "-f", "/dev/null"]
     volumes:
@@ -286,4 +374,7 @@ volumes:
   postgres-data:
   valkey-data:
   authentik-postgres-data:
+  victoria-metrics-data:
+  victoria-logs-data:
+  victoria-traces-data:
   placeholder-data:

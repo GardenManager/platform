@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Web\Tests\Integration\Identity\Infrastructure\Http;
 
 use GardenManager\Platform\ApiClient\Http\BearerTokenHttpClient;
-use GardenManager\Platform\Observability\Http\TraceContextHttpClient;
-use GardenManager\Platform\Observability\Trace\RequestTraceContext;
+use GardenManager\Platform\Observability\Testing\RecordedSpans;
 use GardenManager\Platform\Observability\Trace\TraceParent;
 use GardenManager\Web\Authentication\Infrastructure\Security\StartSessionOnLogin;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\SessionAccessTokenSource;
@@ -29,8 +28,6 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 #[CoversClass(LandingController::class)]
 #[CoversClass(SessionAccessTokenSource::class)]
 #[CoversClass(BearerTokenHttpClient::class)]
-#[CoversClass(TraceContextHttpClient::class)]
-#[CoversClass(RequestTraceContext::class)]
 final class HttpIdentityApiTest extends WebTestCase
 {
     use SignsIn;
@@ -44,12 +41,20 @@ final class HttpIdentityApiTest extends WebTestCase
     private const string SESSION_COOKIE = 'MOCKSESSID';
 
     private KernelBrowser $browser;
+    private RecordedSpans $spans;
 
     protected function setUp(): void
     {
         $this->browser = self::createClient();
         StubOidcProvider::start(self::SUBJECT, 'Alice Example');
         StubIdentityApi::start(self::PRINCIPAL_ID, 'Alice From Identity', 'alice@example.com');
+        $this->spans = RecordedSpans::start();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->spans->stop();
+        parent::tearDown();
     }
 
     public function testTheLoginHookAndTheLandingPageCallIdentityWithTheAccessTokenOfTheSessionAndATraceparent(): void

@@ -1,0 +1,9 @@
+# web with one worker thread and no file watcher, so that consecutive requests reach the same worker.
+services:
+  web:
+    environment:
+      FRANKENPHP_CONFIG: |
+        worker {
+            file ./public/index.php
+            num 1
+        }

@@ -12,7 +12,6 @@ use InvalidArgumentException;
  */
 final readonly class TraceParent
 {
-    public const string HEADER = 'traceparent';
     public const int SAMPLED = 0x01;
 
     private const string VERSION = '00';
@@ -60,27 +59,6 @@ final readonly class TraceParent
         return new self($traceId, $parentId, (int) hexdec($flags));
     }
 
-    /**
-     * A new trace, sampled, with random ids.
-     */
-    public static function newTrace(): self
-    {
-        do {
-            $traceId = bin2hex(random_bytes(16));
-        } while (self::INVALID_TRACE_ID === $traceId);
-
-        return new self($traceId, self::newParentId(), self::SAMPLED);
-    }
-
-    /**
-     * The same trace with a new parent id: the context a call made from this one carries. Only the sampled flag is
-     * passed on, the one flag of version 00.
-     */
-    public function child(): self
-    {
-        return new self($this->traceId, self::newParentId(), $this->flags & self::SAMPLED);
-    }
-
     public function isSampled(): bool
     {
         return self::SAMPLED === ($this->flags & self::SAMPLED);
@@ -89,14 +67,5 @@ final readonly class TraceParent
     public function toHeader(): string
     {
         return sprintf('%s-%s-%s-%02x', self::VERSION, $this->traceId, $this->parentId, $this->flags);
-    }
-
-    private static function newParentId(): string
-    {
-        do {
-            $parentId = bin2hex(random_bytes(8));
-        } while (self::INVALID_PARENT_ID === $parentId);
-
-        return $parentId;
     }
 }
