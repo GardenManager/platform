@@ -73,6 +73,7 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make test-infra` | Check the databases and roles, and reach PostgreSQL, Valkey and Mailpit from a container of the PHP development image |
 | `make test-authentik` | Check Authentik: the discovery document, the blueprints and what they provision, applying them again, the worker, a login of each test user and the token profile, from a container of the PHP development image and from the host; `tokens=write` writes the token fixtures again. Needs `curl` on the host |
 | `make test-login` | Sign in to the web application as `alice` through Traefik and Authentik and check the redirect, the session cookie, the session and token store in Valkey, the login hook the web application calls, the name of `identity` on the landing page, the endpoints of `identity` with her access token, and a new login when `identity` refuses it |
+| `make test-conformance` | Run the login of the web application and the token checks of `identity` against Authentik and against a mock OIDC provider with other tokens, switching both by their OIDC settings alone; `provider=<name>` runs one of the profiles in `tests/conformance/profiles` |
 | `make lint` | Check the PHP code with PHP-CS-Fixer and Rector and the shell scripts with ShellCheck |
 | `make fix` | Apply the Rector and PHP-CS-Fixer changes |
 | `make stan` | Run PHPStan at the maximum level, including the architecture tests |
@@ -81,7 +82,8 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make test` | Run PHPUnit; `suite=unit` or `suite=integration` runs one suite. Starts PostgreSQL first, unless only the unit suite runs |
 | `make qa` | Run `lint`, `stan`, `deptrac` and `test`; fails when any of them fails |
 | `make test-qa` | Check the QA toolchain itself against passing and failing fixtures |
-| `make test-ci` | Check the scripts that pick the CI jobs and check the naming rules against their cases |
+| `make test-ci` | Check the scripts that pick the CI jobs, check the naming rules and look for provider names against their cases |
+| `make neutrality` | Check that no code of the apps, the packages and the service template names an OIDC provider or its host |
 | `make conventions` | Check the branch name and the commits of the current branch against the naming rules |
 | `make affected` | Show which projects and checks CI runs for the changes since `base=<revision>`, by default since the branch left `origin/main` |
 | `make test-new-service` | Generate a throwaway service, check it from the generator to the running container and the prod image, and remove it. Needs `curl` on the host |
@@ -188,6 +190,8 @@ make up profiles="core events obs"
 ### Configuration
 
 `.env.dist` holds every variable Docker Compose reads, with its default. The Makefile copies it to `.env` on first use; `.env` is git-ignored and is the place for local changes. An existing `.env` is never overwritten, so a variable added to `.env.dist` later has to be copied over by hand. Compose stops with a message that names the variable when an older `.env` lacks one.
+
+The `OIDC_*` variables are the OIDC settings of the web application and the APIs, as ADR-020 names them; `.env.dist` points them at the Authentik of development. Another provider is another set of these values and nothing else: `tests/conformance/profiles` holds the sets `make test-conformance` checks.
 
 ### Repository layout
 
