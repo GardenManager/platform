@@ -256,7 +256,7 @@ Decided by the owner on 2026-12-11: the generic client code lives in two package
 
 ## Web assets and design system
 
-Verified on 2026-12-11 by `GM-83` with the lockfile and the import map of `apps/web`, on linux/amd64 in the FrankenPHP 1.14.1 images (Debian 13, glibc 2.41). `make test-assets` checks the stylesheet of development, the theme tokens and the compiled assets of the prod image; arm64 was not built.
+Verified on 2026-12-11 by `GM-83` with the lockfile and the import map of `apps/web`, on linux/amd64 in the FrankenPHP 1.14.1 images (Debian 13, glibc 2.41). `make test-assets` checks the stylesheet of development, the theme tokens and the compiled assets of the prod image; arm64 was not built. `GM-85` added Symfony UX Icons, the Lucide icons and the recipes of the app shell on the same day, checked by the tests of `web` and by hand in Chrome.
 
 | Component | Version | Notes |
 |---|---|---|
@@ -319,7 +319,8 @@ Decided by the owner on 2026-12-11 for the app shell (`GM-85`): modules contribu
 - Turbo Drive caches a page before it leaves it, with the toasts still shown; `data-turbo-temporary` removes them from the cached copy.
 - Symfony UX Icons reads `assets/icons`, which AssetMapper would also publish; `excluded_patterns` keeps the icons out of `asset-map:compile`.
 - The dropdown menu of the kit is a `manual` popover where the browser supports anchor positioning, which Escape does not close; the kit handles Escape only inside the menu, and the menu takes the focus only when it has an enabled item. Our copy also closes it on Escape at its trigger.
-- The `Toaster` of the kit shows at most `limit` toasts, 3 by default, and runs the timeout of the hidden ones too, so a toast beyond the limit can expire unseen; the shell renders the flash messages the most severe first.
+- The `Toaster` of the kit shows at most `limit` toasts, 3 by default, and runs the timeout of the hidden ones too, so a toast beyond the limit could expire unseen. Our copy pauses the timeout of a toast while it is beyond the limit; the shell renders the flash messages the most severe first.
+- The menu button of the kit's sidebar marks an active entry with `aria-current="page"`. Our copy takes the value of an `aria-current` attribute instead, which the shell sets to `true` for an entry that is active through a prefix of its route.
 - Chrome on Linux does not make a window narrower than about 520 px; the drawer was checked at 375 px in a 375 px wide iframe of the same origin.
 
 ## Observability
