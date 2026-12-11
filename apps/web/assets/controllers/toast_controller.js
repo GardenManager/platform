@@ -351,6 +351,12 @@ export default class extends Controller {
             this.#toggle(element, 'expanded', this.#expanded);
             this.#toggle(element, 'limited', index >= this.limitValue);
             element.inert = index >= this.limitValue;
+            // A toast beyond the limit waits with its timeout until it is shown.
+            if (index >= this.limitValue) {
+                this.#pauseTimer(element);
+            } else if (!this.#expanded) {
+                this.#resumeTimer(element);
+            }
 
             const content = element.querySelector('[data-slot="toast-content"]');
             if (content) {
@@ -436,23 +442,33 @@ export default class extends Controller {
     }
 
     #pauseTimers() {
-        const now = Date.now();
-        for (const timer of this.#timers.values()) {
-            if (null !== timer.id) {
-                clearTimeout(timer.id);
-                timer.remaining = Math.max(0, timer.remaining - (now - timer.start));
-                timer.id = null;
-            }
+        for (const element of this.#timers.keys()) {
+            this.#pauseTimer(element);
         }
     }
 
     #resumeTimers() {
-        const now = Date.now();
-        for (const [element, timer] of this.#timers) {
-            if (null === timer.id && timer.remaining > 0) {
-                timer.start = now;
-                timer.id = setTimeout(() => this.#dismiss(element, 'timeout'), timer.remaining);
+        for (const element of this.#timers.keys()) {
+            if (!('limited' in element.dataset)) {
+                this.#resumeTimer(element);
             }
+        }
+    }
+
+    #pauseTimer(element) {
+        const timer = this.#timers.get(element);
+        if (timer && null !== timer.id) {
+            clearTimeout(timer.id);
+            timer.remaining = Math.max(0, timer.remaining - (Date.now() - timer.start));
+            timer.id = null;
+        }
+    }
+
+    #resumeTimer(element) {
+        const timer = this.#timers.get(element);
+        if (timer && null === timer.id && timer.remaining > 0) {
+            timer.start = Date.now();
+            timer.id = setTimeout(() => this.#dismiss(element, 'timeout'), timer.remaining);
         }
     }
 
