@@ -278,7 +278,8 @@ Decided by the owner on 2026-12-11: the Tailwind watcher of development is the C
 ### Setup
 
 - The Dockerfile of `web` adds the binary with `ADD --checksum` in a stage per `TARGETARCH`, then copies it into the `dev` stage and the build stage of `prod`. The build stage runs `tailwind:build --minify` and `asset-map:compile` and deletes `var/tailwind`; the `prod` image serves `public/assets` through Caddy and has no binary.
-- `web-assets` runs `tailwind:build --watch` from the image of `web` on the same bind mount. It deletes the earlier output at start and is healthy once the first build wrote `var/tailwind/app.built.css`; `web` depends on it. In development AssetMapper compiles `app.css` on request and serves the built file.
+- `web-assets` runs `tailwind:build --watch` from an image built from the `dev` stage of `web`, on the same bind mount. It is healthy once `var/tailwind/app.built.css` is newer than a marker it writes at start, so after its first build; until then `web` serves the earlier output. `web` depends on it. In development AssetMapper compiles `app.css` on request and serves the built file.
+- The test environment has no binary. The bundle is not strict there, so AssetMapper compiles the source of `app.css`, and `missing_import_mode: ignore` keeps it from refusing `@import "tailwindcss"`.
 - `assets/styles/app.css` holds the theme: the colours of the kit in `:root` and `.dark`, `--radius`, `--font-sans`, `--font-mono`, `--font-heading` and `--spacing`. `@theme inline` maps them to utilities that read the variable at runtime (`.bg-primary { background-color: var(--primary) }`), so a token changes every component that uses it. `.dark` on an element switches its descendants to the dark values.
 
 ### Measured
@@ -303,6 +304,8 @@ Decided by the owner on 2026-12-11: the Tailwind watcher of development is the C
 - The kit's `Card:Title` has the class `cn-font-heading`, which neither the kit nor the shadcn CSS defines; `app.css` defines it with `--font-heading`.
 - TwigComponent requires `twig_component.defaults`, which may be empty, and `anonymous_template_directory`. StimulusBundle fails when `assets/controllers` does not exist.
 - Caddy serves the versioned assets of `prod` with an `ETag` and without a `Cache-Control` header.
+- AssetMapper reads every `@import "…"` of a stylesheet as an asset path. Without the built output, as in the tests, it refuses `@import "tailwindcss"` in strict mode.
+- Turbo 8 prefetches a link on hover and follows a click with `fetch()`, which cannot follow the redirect of `/oidc/start` to the provider: such a link starts two extra authorization requests before Turbo falls back to a full visit, unless it has `data-turbo="false"`.
 
 ## Observability
 
