@@ -1,0 +1,50 @@
+{
+    "_readme": [
+        "This file locks the dependencies of your project to a known state",
+        "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
+        "This file is @generated automatically"
+    ],
+    "content-hash": "1e59e18690e19031a8048e8783d6d0d9",
+    "packages": [
+        {
+            "name": "fixture/platform-sample",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../../packages/platform-sample"
+            },
+            "require": {
+                "php": ">=8.6"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Fixture\\Platform\\Sample\\": "src/"
+                },
+                "files": [
+                    "src/register.php"
+                ]
+            },
+            "license": [
+                "proprietary"
+            ],
+            "description": "Fixture of the QA toolchain",
+            "transport-options": {
+                "relative": true
+            }
+        }
+    ],
+    "packages-dev": [],
+    "aliases": [],
+    "minimum-stability": "stable",
+    "stability-flags": {
+        "fixture/platform-sample": 20
+    },
+    "prefer-stable": false,
+    "prefer-lowest": false,
+    "platform": {
+        "php": ">=8.6"
+    },
+    "platform-dev": {},
+    "plugin-api-version": "2.11.0"
+}
