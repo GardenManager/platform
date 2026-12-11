@@ -191,21 +191,25 @@ check_install() {
     expect_pass install "$project"
     expect 'install loads the files of the path package' grep -qsF 'platform-sample/src/register.php' "$autoload"
 
-    # A vendor/ installed before the package declared its files.
+    # A vendor/ written after composer.lock, from before the package declared its files.
     edit_json "$installed" 'unset($json->packages[0]->autoload->files);'
     rm "$autoload"
-    touch -t 200001010000 "$installed"
+    touch -t 200001010000 "$lock"
     expect_pass install "$project"
     expect 'install refreshes a path package whose locked metadata changed' \
         grep -qsF 'platform-sample/src/register.php' "$autoload"
 
     # Composer writes installed.json only when an entry changed.
-    touch -t 200001010000 "$installed"
+    touch -r "$installed" "$work/install/installed-before"
     expect_pass install "$project"
-    expect 'install keeps a path package whose locked metadata is unchanged' newer "$lock" "$installed"
+    expect 'install keeps a path package whose locked metadata is unchanged' \
+        test -z "$(find "$installed" -newer "$work/install/installed-before")"
 
     edit_json "$lock" '$json->packages[0]->require->{"ext-gm-missing"} = "*";'
+    touch -t 200001010000 "$lock"
     expect_fail install "$project" 'ext-gm-missing'
+    expect 'install drops a path package whose locked requirements changed' \
+        test -z "$(grep -F '"fixture/platform-sample"' "$installed")"
     expect 'a failed install leaves composer.lock newer than installed.json' newer "$lock" "$installed"
     cp "$fixture/apps/demo/composer.lock" "$lock"
     expect_pass install "$project"
