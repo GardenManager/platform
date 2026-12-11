@@ -78,6 +78,16 @@ final class StubOidcProvider
     }
 
     /**
+     * Every token issued since start().
+     *
+     * @return list<string>
+     */
+    public static function issuedTokens(): array
+    {
+        return array_merge(...array_map(array_values(...), self::$issued));
+    }
+
+    /**
      * @return array{access_token: string, id_token: string, refresh_token: string}
      */
     public static function lastIssued(): array
