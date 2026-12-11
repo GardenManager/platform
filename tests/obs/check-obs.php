@@ -182,7 +182,7 @@ function wholeTrace(array $searched): array
         usleep(250_000);
     } while (microtime(true) < $deadline);
 
-    throw new RuntimeException(sprintf('VictoriaTraces holds %d spans of the trace %s by its id, a search found %d', $count, $traceId, $minimum));
+    throw new RuntimeException(sprintf('VictoriaTraces holds %d spans of the trace %s by its id, a search found %d; the count last changed %.1f s before the deadline', $count, $traceId, $minimum, $deadline - $since));
 }
 
 /**
@@ -543,7 +543,10 @@ if ($mode === 'traces') {
 
                     return $rows === $expected ? $rows : null;
                 }, '');
-            } catch (RuntimeException) {
+            } catch (RuntimeException $exception) {
+                if ($exception->getMessage() !== '') {
+                    throw $exception;
+                }
                 throw new RuntimeException(sprintf('Grafana reads %d of the %d spans that VictoriaTraces holds of the trace %s by its id', $rows, $expected, $traceId));
             }
 
