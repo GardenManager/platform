@@ -90,7 +90,6 @@ final class StartSessionOnLoginTest extends WebTestCase
         self::authorizationRequest($this->browser->getResponse());
     }
 
-
     private function signedInUser(): mixed
     {
         $tokenStorage = self::getContainer()->get('security.token_storage');
