@@ -7,6 +7,7 @@ use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Doctrine\Bundle\MigrationsBundle\DoctrineMigrationsBundle;
 use GardenManager\Platform\Api\PlatformApiBundle;
 use GardenManager\Platform\Cqrs\PlatformCqrsBundle;
+use GardenManager\Platform\Observability\PlatformObservabilityBundle;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 
 return [
@@ -16,4 +17,5 @@ return [
     ApiPlatformBundle::class => ['all' => true],
     PlatformApiBundle::class => ['all' => true],
     PlatformCqrsBundle::class => ['all' => true],
+    PlatformObservabilityBundle::class => ['all' => true],
 ];

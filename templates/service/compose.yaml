@@ -17,8 +17,18 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+      otel-collector:
+        condition: service_started
     environment:
       DATABASE_URL: postgresql://skeleton_app:${POSTGRES_PASSWORD}@postgres:5432/skeleton?serverVersion=19.0&charset=utf8
+      # Read when the autoloader loads platform-observability, before the Symfony .env.
+      OTEL_SERVICE_NAME: skeleton
+      OTEL_RESOURCE_ATTRIBUTES: service.namespace=garden-manager,deployment.environment.name=development
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_TIMEOUT: "1000"
+      OTEL_PROPAGATORS: tracecontext
+      OTEL_TRACES_SAMPLER: parentbased_always_on
       FRANKENPHP_CONFIG: |
         worker {
             file ./public/index.php
@@ -58,5 +68,6 @@ services:
     command: ["list"]
     environment:
       DATABASE_URL: postgresql://skeleton_owner:${POSTGRES_PASSWORD}@postgres:5432/skeleton?serverVersion=19.0&charset=utf8
+      OTEL_SDK_DISABLED: "true"
     labels:
       traefik.enable: "false"
