@@ -161,6 +161,10 @@ stan: .env ## Run PHPStan with the architecture tests; service=, package= or pat
 deptrac: .env ## Check the layer rules with Deptrac; service=, package= or path= limit it to one project
 	@$(QA_RUN) tools/qa deptrac $(QA_PROJECTS)
 
+.PHONY: lint-translations
+lint-translations: .env ## Check the ICU messages, the translation keys and the hard-coded text of every app with translations; service=, package= or path= limit it to one project
+	@$(QA_RUN) tools/qa lint-translations $(QA_PROJECTS)
+
 .PHONY: shellcheck
 shellcheck: .env ## Check every shell script of the repository with ShellCheck
 	@$(QA_RUN) tools/qa shellcheck
@@ -171,7 +175,7 @@ test: .env ## Run PHPUnit, starting PostgreSQL first; suite=unit|integration pic
 	@$(QA_RUN) tools/qa test $(QA_PROJECTS)
 
 .PHONY: qa
-qa: .env ## Run lint, stan, deptrac and test; all of them run, and qa fails when one of them fails
+qa: .env ## Run lint, stan, deptrac, lint-translations and test; all of them run, and qa fails when one of them fails
 	@$(QA_DATABASE)
 	@$(QA_RUN) tools/qa qa $(QA_PROJECTS)
 

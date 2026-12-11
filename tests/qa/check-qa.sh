@@ -80,6 +80,7 @@ check_qa() {
     echo '== qa runs every step'
     expect_fail qa "$fixtures/qa-stan-fails/apps/demo" \
         '== Deptrac: ' \
+        '== Translations: no project has translations' \
         '== PHPUnit: '
     if printf '%s\n' "$output" | grep -qx '== qa failed: stan'; then
         ok '  reports stan as the only failed step'
@@ -130,6 +131,14 @@ check_stan() {
         'ignoreErrors and baselines are not allowed'
     expect_fail stan "$fixtures/phpstan-lowered-level/apps/demo" \
         'The PHPStan level must stay at max'
+}
+
+check_lint_translations() {
+    echo '== Translations'
+    expect_fail lint-translations "$fixtures/lint-translations/apps/demo" \
+        '== Translations: tests/qa/fixtures/lint-translations/apps/demo' \
+        'lint:translations in the test environment' \
+        'templates/page.html.twig:3: hard-coded text "Watering starts at dawn."'
 }
 
 check_shellcheck() {
@@ -220,6 +229,7 @@ main() {
     check_qa
     check_deptrac
     check_stan
+    check_lint_translations
     check_shellcheck
     check_fix
     check_install
