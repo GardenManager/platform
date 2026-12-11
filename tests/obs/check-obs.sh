@@ -53,7 +53,7 @@ median() {
 }
 if [ -n "$(median "${traced:-}")" ] && [ -n "$(median "${untraced:-}")" ]; then
     awk -v traced="$(median "$traced")" -v untraced="$(median "$untraced")" \
-        'BEGIN { printf "tracing, flush included, adds %.2f ms to the median request of one worker thread\n", traced - untraced }'
+        'BEGIN { printf "the SDK, flush included, adds %.2f ms to the median request of one worker thread\n", traced - untraced }'
 fi
 
 exit $status

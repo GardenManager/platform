@@ -422,6 +422,14 @@ if ($mode === 'traces') {
 
             return 'neither the access, ID or refresh token of the session, nor a bearer authorization, nor the code of the callback is in a span; url.full of the callback has no query';
         },
+        'exports not recorded' => static function (): string {
+            foreach (['web', 'identity'] as $service) {
+                $found = traces(['service' => $service, 'tags' => json_encode(['peer.service' => 'otel-collector'], JSON_THROW_ON_ERROR), 'limit' => '1']);
+                expect($found === [], sprintf('a call of %s to the Collector is a span', $service));
+            }
+
+            return 'the OTLP exports of web and identity to the Collector are no spans of their own';
+        },
         'new trace at the edge' => static function () use ($run): string {
             $traceId = randomHex(16);
             $answer = new Http()->get(env('APP_URL') . '/login/failed', $run . '/edge', sprintf('traceparent: 00-%s-%s-01', $traceId, randomHex(8)), 'tracestate: vendor=value');

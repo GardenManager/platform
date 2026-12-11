@@ -1,4 +1,4 @@
-# web without the OpenTelemetry SDK, the baseline of the measurement.
+# web without the OpenTelemetry SDK, the baseline of the measurement; the hooks of the instrumentation still run.
 services:
   web:
     environment:
