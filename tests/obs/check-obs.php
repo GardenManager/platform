@@ -495,9 +495,16 @@ if ($mode === 'traces') {
         'grafana reads the trace' => static function () use (&$loginTraces): string {
             $traceId = (string) ($loginTraces['landing']['traceID'] ?? '');
             expect($traceId !== '', 'there is no trace of the landing page');
-            $expected = count(spans($loginTraces['landing']));
-            // VictoriaTraces finds a trace by its id a few seconds after a search finds it.
-            $rows = eventually(static function () use ($traceId, $expected): ?int {
+            $searched = count(spans($loginTraces['landing']));
+            // VictoriaTraces finds a trace by its id a few seconds after a search finds it, and a search can find a
+            // trace before all of its spans arrived: Grafana has to read as many spans as the trace has by its id.
+            $rows = eventually(static function () use ($traceId, $searched): ?int {
+                $byId = new Http()->get(env('TRACES_URL') . '/select/jaeger/api/traces/' . $traceId, 'check-obs');
+                $trace = $byId['status'] === 200 ? (json($byId['body'], 'the Jaeger API')['data'][0] ?? null) : null;
+                $expected = is_array($trace) ? count(spans($trace)) : 0;
+                if ($expected < $searched) {
+                    return null;
+                }
                 $now = (int) (microtime(true) * 1000);
                 $answer = new Http()->request('POST', env('GRAFANA_URL') . '/api/ds/query', 'check-obs', ['Content-Type: application/json'], json_encode([
                     'from' => (string) ($now - 3_600_000),
@@ -508,7 +515,7 @@ if ($mode === 'traces') {
                 $rows = is_array($frames) && is_array($frames[0]['data']['values'][0] ?? null) ? count($frames[0]['data']['values'][0]) : 0;
 
                 return $rows === $expected ? $rows : null;
-            }, sprintf('Grafana does not read the %d spans of the trace %s', $expected, $traceId));
+            }, sprintf('Grafana does not read the spans of the trace %s, of which a search found %d', $traceId, $searched));
 
             return sprintf('the default data source of Grafana reads the %d spans of the trace %s', $rows, $traceId);
         },
