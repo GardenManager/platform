@@ -1,14 +1,10 @@
-<!DOCTYPE html>
-<html lang="{{ app.request.locale }}">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ 'home.landing.title'|trans }}</title>
-</head>
-<body>
-    <main>
-        <h1>{{ 'home.landing.title'|trans }}</h1>
-        <p data-test="signed-in-as">{{ 'home.landing.signed_in_as'|trans({name: name}) }}</p>
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ 'home.landing.title'|trans }}{% endblock %}
+
+{% block body %}
+    <main class="mx-auto flex max-w-2xl flex-col gap-2 p-6">
+        <h1 class="cn-font-heading text-2xl font-semibold">{{ 'home.landing.title'|trans }}</h1>
+        <p class="text-muted-foreground" data-test="signed-in-as">{{ 'home.landing.signed_in_as'|trans({name: name}) }}</p>
     </main>
-</body>
-</html>
+{% endblock %}

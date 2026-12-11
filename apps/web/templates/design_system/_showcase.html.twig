@@ -1,0 +1,83 @@
+{% set variants = {
+    default: 'design_system.components.variant.default'|trans,
+    secondary: 'design_system.components.variant.secondary'|trans,
+    destructive: 'design_system.components.variant.destructive'|trans,
+    outline: 'design_system.components.variant.outline'|trans,
+    ghost: 'design_system.components.variant.ghost'|trans,
+    link: 'design_system.components.variant.link'|trans,
+} %}
+
+<div class="flex flex-col gap-3" data-test="button">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.button.title'|trans }}</h3>
+    <div class="flex flex-wrap items-center gap-2">
+        {% for variant, label in variants %}
+            <twig:ui:Button :variant="variant">{{ label }}</twig:ui:Button>
+        {% endfor %}
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        <twig:ui:Button size="sm">{{ 'design_system.components.button.small'|trans }}</twig:ui:Button>
+        <twig:ui:Button>{{ 'design_system.components.button.medium'|trans }}</twig:ui:Button>
+        <twig:ui:Button size="lg">{{ 'design_system.components.button.large'|trans }}</twig:ui:Button>
+        <twig:ui:Button disabled>{{ 'design_system.components.button.disabled'|trans }}</twig:ui:Button>
+    </div>
+</div>
+
+<div class="flex flex-col gap-3" data-test="badge">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.badge.title'|trans }}</h3>
+    <div class="flex flex-wrap items-center gap-2">
+        {% for variant, label in variants %}
+            <twig:ui:Badge :variant="variant">{{ label }}</twig:ui:Badge>
+        {% endfor %}
+    </div>
+</div>
+
+<div class="flex flex-col gap-3" data-test="field">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.field.title'|trans }}</h3>
+    <div class="flex flex-col gap-2">
+        <twig:ui:Label for="email-{{ theme }}">{{ 'design_system.components.field.email'|trans }}</twig:ui:Label>
+        <twig:ui:Input id="email-{{ theme }}" type="email" placeholder="{{ 'design_system.components.field.email_placeholder'|trans }}" />
+    </div>
+    <div class="flex flex-col gap-2">
+        <twig:ui:Label for="invalid-{{ theme }}">{{ 'design_system.components.field.invalid'|trans }}</twig:ui:Label>
+        <twig:ui:Input id="invalid-{{ theme }}" aria-invalid="true" value="{{ 'design_system.components.field.invalid_value'|trans }}" />
+    </div>
+    <div class="flex flex-col gap-2">
+        <twig:ui:Label for="disabled-{{ theme }}">{{ 'design_system.components.field.disabled'|trans }}</twig:ui:Label>
+        <twig:ui:Input id="disabled-{{ theme }}" disabled placeholder="{{ 'design_system.components.field.disabled_placeholder'|trans }}" />
+    </div>
+</div>
+
+<div class="flex flex-col gap-3" data-test="card">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.card.title'|trans }}</h3>
+    <twig:ui:Card>
+        <twig:ui:Card:Header>
+            <twig:ui:Card:Title>{{ 'design_system.components.card.heading'|trans }}</twig:ui:Card:Title>
+            <twig:ui:Card:Description>{{ 'design_system.components.card.description'|trans }}</twig:ui:Card:Description>
+            <twig:ui:Card:Action>
+                <twig:ui:Badge variant="secondary">{{ 'design_system.components.card.badge'|trans }}</twig:ui:Badge>
+            </twig:ui:Card:Action>
+        </twig:ui:Card:Header>
+        <twig:ui:Card:Content>
+            <p>{{ 'design_system.components.card.content'|trans }}</p>
+        </twig:ui:Card:Content>
+        <twig:ui:Card:Footer class="gap-2">
+            <twig:ui:Button>{{ 'design_system.components.card.confirm'|trans }}</twig:ui:Button>
+            <twig:ui:Button variant="outline">{{ 'design_system.components.card.cancel'|trans }}</twig:ui:Button>
+        </twig:ui:Card:Footer>
+    </twig:ui:Card>
+</div>
+
+<div class="flex flex-col gap-3" data-test="alert">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'design_system.components.alert.title'|trans }}</h3>
+    <twig:ui:Alert>
+        <twig:ui:Alert:Title>{{ 'design_system.components.alert.default_title'|trans }}</twig:ui:Alert:Title>
+        <twig:ui:Alert:Description>{{ 'design_system.components.alert.default_description'|trans }}</twig:ui:Alert:Description>
+    </twig:ui:Alert>
+    <twig:ui:Alert variant="destructive">
+        <twig:ui:Alert:Title>{{ 'design_system.components.alert.destructive_title'|trans }}</twig:ui:Alert:Title>
+        <twig:ui:Alert:Description>{{ 'design_system.components.alert.destructive_description'|trans }}</twig:ui:Alert:Description>
+        <twig:ui:Alert:Action>
+            <twig:ui:Button size="xs" variant="outline">{{ 'design_system.components.alert.action'|trans }}</twig:ui:Button>
+        </twig:ui:Alert:Action>
+    </twig:ui:Alert>
+</div>
