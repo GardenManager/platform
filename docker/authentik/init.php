@@ -3,57 +3,60 @@
 declare(strict_types=1);
 
 // Run by the authentik-init container at every start, with AUTHENTIK_URL and AUTHENTIK_TOKEN set: waits until the
-// worker has applied every enabled blueprint, applies BLUEPRINTS again and requests the discovery document of web.
+// worker has no blueprint task left, applies again every blueprint that failed and BLUEPRINTS, one at a time, and
+// requests the discovery document of web.
 
 require __DIR__ . '/api.php';
 
 const TIMEOUT = 300;
+const BLUEPRINT_ACTORS = ['authentik.blueprints.v1.tasks.blueprints_discovery', 'authentik.blueprints.v1.tasks.apply_blueprint'];
+const UNFINISHED = ['waiting_for_dependencies', 'queued', 'consumed', 'preprocess', 'running', 'postprocess'];
 
 /**
- * What the worker has yet to apply. A blueprint of BLUEPRINTS that failed counts as applied: applying it again
- * below reports why it fails.
- *
- * @param array<string, array<mixed>> $instances
+ * The blueprint tasks the worker has yet to finish.
  *
  * @return list<string>
  */
-function pending(array $instances): array
+function unfinished(Client $api): array
 {
-    $pending = [];
-    foreach ($instances as $path => $instance) {
-        $status = text($instance, 'status');
-        if ($status !== 'successful' && !($status === 'error' && in_array($path, BLUEPRINTS, true))) {
-            $pending[] = sprintf('%s (%s)', $path, $status);
-        }
-    }
-    foreach (BLUEPRINTS as $path) {
-        if (!isset($instances[$path])) {
-            $pending[] = sprintf('%s (no instance)', $path);
+    $states = implode('', array_map(static fn(string $state): string => '&aggregated_status=' . $state, UNFINISHED));
+    $unfinished = [];
+    foreach (BLUEPRINT_ACTORS as $actor) {
+        foreach (lookup($api, sprintf('/api/v3/tasks/tasks/?actor_name=%s%s&page_size=500', $actor, $states)) as $task) {
+            if (is_array($task)) {
+                $unfinished[] = sprintf('%s (%s)', text($task, 'uid'), text($task, 'state'));
+            }
         }
     }
 
-    return $pending;
+    return $unfinished;
 }
 
 /**
+ * Waits until the worker has no blueprint task left and has discovered BLUEPRINTS, and returns the instances.
+ *
  * @return array<string, array<mixed>>
  */
-function settled(Client $api): array
+function settled(Client $api, int $deadline): array
 {
-    $deadline = time() + TIMEOUT;
     while (true) {
         try {
+            $waiting = unfinished($api);
             $instances = instances($api);
-            $pending = pending($instances);
+            foreach (BLUEPRINTS as $path) {
+                if (!isset($instances[$path])) {
+                    $waiting[] = sprintf('%s (no instance)', $path);
+                }
+            }
         } catch (RuntimeException $exception) {
             $instances = [];
-            $pending = [$exception->getMessage()];
+            $waiting = [$exception->getMessage()];
         }
-        if ($pending === []) {
+        if ($waiting === []) {
             return $instances;
         }
         if (time() >= $deadline) {
-            throw new RuntimeException(sprintf('not applied after %d s: %s', TIMEOUT, implode(', ', $pending)));
+            throw new RuntimeException(sprintf('the worker is not done with the blueprints after %d s: %s', TIMEOUT, implode(', ', $waiting)));
         }
         sleep(2);
     }
@@ -61,18 +64,23 @@ function settled(Client $api): array
 
 $base = rtrim(env('AUTHENTIK_URL'), '/');
 $api = new Client($base, env('AUTHENTIK_TOKEN'));
+$deadline = time() + TIMEOUT;
 try {
-    $instances = settled($api);
-    foreach (BLUEPRINTS as $path) {
-        $problems = apply($api, text($instances[$path], 'pk'));
+    $instances = settled($api, $deadline);
+    $failed = array_keys(array_filter($instances, static fn(array $instance): bool => field($instance, 'status') !== 'successful'));
+    $again = [...array_values(array_diff($failed, BLUEPRINTS)), ...BLUEPRINTS];
+    foreach ($again as $path) {
+        $instance = $instances[$path] ?? throw new RuntimeException(sprintf('%s has no instance', $path));
+        $problems = apply($api, text($instance, 'pk'));
         expect($problems === [], sprintf('applying %s reported %s', $path, implode('; ', $problems)));
     }
-    $failed = unsuccessful(instances($api));
-    expect($failed === '', sprintf('not successful: %s', $failed));
+    $instances = settled($api, $deadline);
+    $unsuccessful = unsuccessful($instances);
+    expect($unsuccessful === '', sprintf('not successful: %s', $unsuccessful));
     $issuer = text(new Client($base)->get('/application/o/web/.well-known/openid-configuration'), 'issuer');
     expect($issuer === $base . '/', sprintf('the issuer of web is %s, expected %s/', $issuer, $base));
 } catch (Throwable $exception) {
     fwrite(STDERR, sprintf("authentik-init: %s\n", $exception->getMessage()));
     exit(1);
 }
-printf("authentik-init: %d blueprint instances are successful; %s applied again\n", count($instances), implode(' and ', BLUEPRINTS));
+printf("authentik-init: %d blueprint instances are successful; applied again: %s\n", count($instances), implode(', ', $again));
