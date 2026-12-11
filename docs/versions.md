@@ -278,8 +278,8 @@ Decided by the owner on 2026-12-11: the Tailwind watcher of development is the C
 ### Setup
 
 - The Dockerfile of `web` adds the binary with `ADD --checksum` in a stage per `TARGETARCH`, then copies it into the `dev` stage and the build stage of `prod`. The build stage runs `tailwind:build --minify` and `asset-map:compile` and deletes `var/tailwind`; the `prod` image serves `public/assets` through Caddy and has no binary.
-- `web-assets` runs `tailwind:build --watch` from an image built from the `dev` stage of `web`, on the same bind mount. It is healthy once `var/tailwind/app.built.css` is newer than a marker it writes at start, so after its first build; until then `web` serves the earlier output. `web` depends on it. In development AssetMapper compiles `app.css` on request and serves the built file.
-- The test environment has no binary. The bundle is not strict there, so AssetMapper compiles the source of `app.css`, and `missing_import_mode: ignore` keeps it from refusing `@import "tailwindcss"`.
+- `web-assets` runs `tailwind:build --watch` from an image built from the `dev` stage of `web`, on the same bind mount. At every start it runs `tailwind:build` once, writes a marker in its `/tmp` and then starts the watcher; the marker is its health, and until then `web` serves the earlier output. `web` depends on it. In development AssetMapper compiles `app.css` on request and serves the built file.
+- The test environment has no binary. The bundle is not strict there, so without a built output AssetMapper compiles the source of `app.css`, and `missing_import_mode: ignore` keeps it from refusing `@import "tailwindcss"`. That mode covers every import of a test; a missing import still fails the demo page of development, which `make test-assets` requests.
 - `assets/styles/app.css` holds the theme: the colours of the kit in `:root` and `.dark`, `--radius`, `--font-sans`, `--font-mono`, `--font-heading` and `--spacing`. `@theme inline` maps them to utilities that read the variable at runtime (`.bg-primary { background-color: var(--primary) }`), so a token changes every component that uses it. `.dark` on an element switches its descendants to the dark values.
 
 ### Measured
@@ -294,6 +294,7 @@ Decided by the owner on 2026-12-11: the Tailwind watcher of development is the C
 
 ### Surprises
 
+- The Tailwind CLI does not write its output when the content is unchanged, so the modification time of the output does not show that a build ran.
 - Tailwind v4 adds classes in the incremental builds of watch mode and never removes them: a class removed from every template stays in the stylesheet until `web-assets` restarts.
 - Tailwind v4 detects its sources from the working directory and skips git-ignored paths. The build stage has no `.gitignore`, so it would read `vendor/`; `app.css` imports Tailwind with `source(none)` and lists `templates` and `assets/controllers` with `@source`.
 - The bundle downloads the binary into `var/tailwind/<version>` on its first build unless `binary` is set, and checks it against the release's `sha256sums.txt`. It detects musl through `phpinfo()`.
