@@ -75,20 +75,21 @@ services:
       start_period: 30s
       start_interval: 1s
 
-  # Rebuilds the Tailwind CSS of web when a template, controller or style changes; healthy after the first build.
+  # Rebuilds the Tailwind CSS of web when a template, controller or style changes; healthy after its first build.
   web-assets:
     extends: web
     init: true
-    entrypoint: ["dev-entrypoint", "sh", "-c", "rm -f var/tailwind/app.built.css && exec php bin/console tailwind:build --watch"]
+    entrypoint: ["dev-entrypoint", "sh", "-c", "touch /tmp/web-assets.started && exec php bin/console tailwind:build --watch"]
     command: []
     depends_on: !reset []
-    environment:
+    environment: !override
       OTEL_SDK_DISABLED: "true"
       LOG_LEVEL: warning
     labels: !override
       traefik.enable: "false"
     healthcheck:
-      test: ["CMD", "test", "-s", "var/tailwind/app.built.css"]
+      # The output is newer than this start; web keeps serving the earlier one meanwhile.
+      test: ["CMD-SHELL", "find var/tailwind/app.built.css -newer /tmp/web-assets.started | grep -q ."]
       interval: 5s
       timeout: 3s
       retries: 5

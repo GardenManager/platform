@@ -190,7 +190,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           job: test-login
-      - run: make build service="frankenphp-dev qa web identity" cache=gha
+      - run: make build service="frankenphp-dev qa web web-assets identity" cache=gha
       - run: make test-login
 
   test-obs:
@@ -206,7 +206,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           job: test-obs
-      - run: make build service="frankenphp-dev qa web identity grafana" cache=gha
+      - run: make build service="frankenphp-dev qa web web-assets identity grafana" cache=gha
       - run: make test-obs
 
   test-conformance:
@@ -222,7 +222,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           job: test-conformance
-      - run: make build service="frankenphp-dev qa web identity" cache=gha
+      - run: make build service="frankenphp-dev qa web web-assets identity" cache=gha
       - run: make test-conformance
 
   test-assets:
