@@ -133,6 +133,18 @@ else
 fi
 
 step 'Migrations'
+owner=$(admin --dbname="$name" -c "SELECT tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = 'example'")
+if [ "$owner" = "${name}_owner" ]; then
+    ok "make up applied the migration of the template as ${name}_owner"
+else
+    fail "make up did not apply the migration of the template; the example table belongs to: ${owner:-nobody}"
+fi
+if output=$(compose run --rm --no-deps "$name-migrate" doctrine:migrations:migrate first --no-interaction 2>&1); then
+    ok "the migration of the template reverts"
+else
+    fail "the migration of the template does not revert"
+    printf '%s\n' "$output" | tail -n 20 | indent
+fi
 rm -f "apps/$name"/migrations/*.php
 if output=$(make migrate-diff service="$name" 2>&1) && grep -lq 'CREATE TABLE example' "apps/$name"/migrations/*.php 2>/dev/null; then
     ok "make migrate-diff service=$name generates a migration from the mapping"
