@@ -347,7 +347,7 @@ Verified on 2026-12-10 by `GM-66` with the lockfile of `apps/identity`: Symfony 
 - Symfony's `oidc` handler puts every claim of the token into the attributes of the user badge, and `oidc_user_info` the answer of the userinfo endpoint. With `oidc_user_info` the `azp` check therefore acts only when that answer carries one.
 - API Platform 5 leaves out a null property unless the resource sets `skip_null_values: false` in its normalization context; `MeResource` sets it, so `displayName` and `email` are always present.
 - A `Post` operation with `input: false` takes a request without a body and without `Content-Type`.
-- `INSERT … ON CONFLICT DO NOTHING` makes a concurrent insert of the same key wait for the first one and then insert nothing, so ten first calls of the login hook leave one row; the `UPDATE … IS DISTINCT FROM` after it writes only when the name or the email changed.
+- PostgreSQL aborts the transaction at a unique violation. DBAL 4 nests `Connection::transactional()` in a savepoint, so the insert of the login hook rolls back to the savepoint alone when a concurrent first call inserted the record, and the transaction of the command goes on: ten first calls leave one row. The repository updates only when the name or the email differ from the record it read.
 - `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY` makes PostgreSQL refuse a write in every later transaction of the session, autocommit statements included, with `SQLSTATE 25006`; the test of `GET /v1/me` relies on it.
 
 ## Continuous integration
