@@ -457,7 +457,7 @@ Verified on 2026-12-12 by `GM-12` with the lockfiles of `apps/web`, `apps/identi
 | Component | Version | Notes |
 |---|---|---|
 | symfony/http-kernel | 8.2.1 | `services_resetter` empties the `kernel.reset` services when the next main request begins, not after the response |
-| symfony/routing | 8.2.1 | The matched route reaches a listener as `_route` and `_route_params`; its path does not, so the resolver classifies a match by its variables and defaults |
+| symfony/routing | 8.2.1 | The matched route reaches a listener as `_route` and `_route_params`, without its path; the request of a trailing-slash redirect carries the name of the route and the controller of the redirect, so the resolver reads the tenancy of a route by name from a table classified from the route collection |
 | symfony/uid | 8.2.1 | `Ulid::isValid()` accepts lowercase and the nil ULID, `Requirement::ULID` only uppercase |
 | api-platform/symfony | 5.0.13 | Registers routes of its own, also with the documentation off: `api_doc`, `api_genid`, `api_validation_errors` and one per error format of its `Error` and `ValidationException` resources |
 
@@ -465,6 +465,7 @@ Decided by the owner on 2026-12-12 for `GM-12`: the tenant context lives in a ne
 
 ### Surprises
 
+- For a GET or HEAD request that differs from a route only by a trailing slash, the redirectable matcher returns the name of that route with `RedirectController::urlRedirectAction` as its `_controller`. The first resolver classified the request's controller and kept the result by route name, so one such request turned the route into a 500 for the life of the worker; the first review round found it, and the tenancy of a route now comes from the route as declared.
 - `KernelBrowser::disableReboot()` keeps one kernel across the requests of a test, as a worker of FrankenPHP does, and the `services_resetter` runs between them, so a kernel test shows what a worker keeps from one request to the next.
 - The routes of the error resources of API Platform are named after their formats, and one of them contains a word that `make neutrality` reserves for a provider, so `PlatformApiBundle` declares those resources tenant-less by class in `tenant_less_resources`, which also covers a format a later release adds. A new route of another kind fails `RouteTenancyTest` of every service until `PlatformApiBundle::TENANT_LESS_ROUTES` lists it.
 - A Live Component re-renders on `/_live/{component}/{action}`, outside `/t/{tenant}`, so the Live Components of a tenant page need a route of their own under the prefix; `ux_live_component` is tenant-less until then.
