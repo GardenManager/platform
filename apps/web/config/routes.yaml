@@ -26,3 +26,10 @@ when@dev: &design_system_live
             _live_action: get
 
 when@test: *design_system_live
+
+# The last route: an unknown URL is a 404 that the firewall precedes, so a signed-in user sees it in the app shell.
+error_not_found:
+    path: /{path}
+    controller: GardenManager\Web\Error\Infrastructure\Http\NotFoundController
+    requirements:
+        path: .+

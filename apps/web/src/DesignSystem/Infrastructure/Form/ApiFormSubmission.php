@@ -4,20 +4,30 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\DesignSystem\Infrastructure\Form;
 
-use GardenManager\Platform\ApiClient\Exception\ApiValidationFailed;
+use GardenManager\Platform\ApiClient\Attribute\HandlesApiFailures;
+use GardenManager\Platform\ApiClient\Exception\ApiException;
+use GardenManager\Platform\ApiClient\Exception\ApiProblemException;
+use GardenManager\Platform\ApiClient\Exception\ApiUnauthenticated;
 use GardenManager\Web\DesignSystem\Application\Query\FormSubmission;
+use GardenManager\Web\Error\Application\Query\ApiFailures;
+use GardenManager\Web\Error\Application\View\ApiFailure;
+use GardenManager\Web\Error\Application\View\Presentation;
 use Symfony\Component\Form\FormError;
 use Symfony\Component\Form\FormInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\Translation\TranslatableMessage;
+use Symfony\Contracts\Translation\TranslatableInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
+#[HandlesApiFailures(reason: 'Shows the failure of a submitted form as ApiFailures presents it: as errors of the form or as a toast over it; it throws a refused token and every other failure.')]
 final readonly class ApiFormSubmission implements FormSubmission
 {
     public function __construct(
         private ApiViolationMapper $violations,
         private TranslatorInterface $translator,
+        private ApiFailures $failures,
     ) {}
 
     public function accepted(FormInterface $form, Request $request, callable $send): bool
@@ -28,11 +38,16 @@ final readonly class ApiFormSubmission implements FormSubmission
         }
         try {
             $send($form->getData());
-        } catch (ApiValidationFailed $failure) {
-            $this->violations->map($failure->violations(), $form);
-            if ([] === $failure->violations()) {
-                $form->addError($this->refusal($failure));
+        } catch (ApiException $failure) {
+            if ($failure instanceof ApiUnauthenticated) {
+                throw $failure;
             }
+            $presented = $this->failures->of($failure);
+            match ($presented->presentation) {
+                Presentation::FormErrors => $this->formErrors($form, $failure, $presented),
+                Presentation::Toast => $this->toast($form, $request, $presented->message, $failure),
+                Presentation::ErrorPage => throw $failure,
+            };
 
             return false;
         }
@@ -41,18 +56,47 @@ final readonly class ApiFormSubmission implements FormSubmission
     }
 
     /**
-     * The error of a 422 without violations, such as of a domain exception of the API: its detail, else a key of
-     * common.
+     * The violations at the fields they name; without violations, an error of the form: the text of a registered type,
+     * else the detail of the problem, else the generic text of the refusal.
+     *
+     * @param FormInterface<mixed> $form
      */
-    private function refusal(ApiValidationFailed $failure): FormError
+    private function formErrors(FormInterface $form, ApiException $failure, ApiFailure $presented): void
     {
-        $detail = $failure->detail();
-        if (null !== $detail && '' !== trim($detail)) {
-            return new FormError($detail, cause: $failure);
+        $violations = $failure instanceof ApiProblemException ? $failure->violations() : [];
+        $this->violations->map($violations, $form);
+        if ([] !== $violations) {
+            return;
         }
-        $message = new TranslatableMessage('validation.refused', domain: 'common');
+        $detail = !$presented->registered && $failure instanceof ApiProblemException ? $failure->detail() : null;
+        $form->addError(null !== $detail && '' !== trim($detail)
+            ? new FormError($detail, cause: $failure)
+            : $this->error($presented->message, $failure));
+    }
 
-        return new FormError($message->trans($this->translator), $message->getMessage(), cause: $failure);
+    /**
+     * An error toast over the form that shows again; without a session, an error of the form.
+     *
+     * @param FormInterface<mixed> $form
+     */
+    private function toast(FormInterface $form, Request $request, TranslatableInterface $message, ApiException $failure): void
+    {
+        $session = $request->hasSession() ? $request->getSession() : null;
+        if ($session instanceof FlashBagAwareSessionInterface) {
+            $session->getFlashBag()->add('error', $message);
+
+            return;
+        }
+        $form->addError($this->error($message, $failure));
+    }
+
+    private function error(TranslatableInterface $message, ApiException $failure): FormError
+    {
+        return new FormError(
+            $message->trans($this->translator),
+            $message instanceof TranslatableMessage ? $message->getMessage() : null,
+            cause: $failure,
+        );
     }
 
     public function status(FormInterface $form): int

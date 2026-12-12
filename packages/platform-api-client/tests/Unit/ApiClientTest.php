@@ -156,6 +156,7 @@ final class ApiClientTest extends TestCase
 
         self::assertInstanceOf(ApiTransportFailed::class, $exception);
         self::assertSame($status, $exception->status);
+        self::assertFalse($exception->timedOut);
         self::assertStringStartsWith('GET ' . self::URL . ' answered ' . $status . ' ', $exception->getMessage());
     }
 
@@ -169,9 +170,38 @@ final class ApiClientTest extends TestCase
 
         self::assertInstanceOf(ApiTransportFailed::class, $exception);
         self::assertNull($exception->status);
+        self::assertTrue($exception->timedOut);
         self::assertInstanceOf(TransportException::class, $exception->getPrevious());
         self::assertStringContainsStringIgnoringCase('timeout', $exception->getMessage());
         self::assertStringStartsWith('GET ' . self::URL . ' failed: ', $exception->getMessage());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function timeoutsOfTheTransport(): iterable
+    {
+        yield 'the maximum duration' => ['Max duration was reached for "https://api.test/identity/v1/me".'];
+        yield 'an operation of cURL' => ['Operation timed out after 5001 milliseconds with 0 bytes received for "https://api.test/identity/v1/me".'];
+        yield 'a connection of cURL' => ['Connection timed out after 2001 milliseconds for "https://api.test/identity/v1/me".'];
+        yield 'the code of cURL' => ['Timeout was reached for "https://api.test/identity/v1/me".'];
+    }
+
+    #[DataProvider('timeoutsOfTheTransport')]
+    public function testATransportFailureThatNamesATimeoutTimedOut(string $error): void
+    {
+        $exception = $this->failure($this->client(new MockResponse('', ['error' => $error])), 'v1/me');
+
+        self::assertInstanceOf(ApiTransportFailed::class, $exception);
+        self::assertTrue($exception->timedOut);
+    }
+
+    public function testAFailedConnectionToAUrlThatNamesATimeoutDidNotTimeOut(): void
+    {
+        $exception = $this->failure($this->client(new MockResponse('', ['error' => 'Failed to connect to api.test port 443 after 3 ms: Could not connect to server for "https://api.test/identity/v1/session-timeout?after=timeout".'])), 'v1/session-timeout?after=timeout');
+
+        self::assertInstanceOf(ApiTransportFailed::class, $exception);
+        self::assertFalse($exception->timedOut);
     }
 
     public function testAFailedConnectionIsATransportFailure(): void
@@ -180,6 +210,7 @@ final class ApiClientTest extends TestCase
 
         self::assertInstanceOf(ApiTransportFailed::class, $exception);
         self::assertNull($exception->status);
+        self::assertFalse($exception->timedOut);
         self::assertStringContainsString('Could not resolve host: api.test', $exception->getMessage());
     }
 

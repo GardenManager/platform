@@ -3,6 +3,8 @@ parameters:
     web.session_lifetime: 3600
     # The domain in which Symfony Form translates its CSRF error.
     validator.translation_domain: common
+    # Whether an exception that is no HTTP exception shows Symfony's exception page instead of the error page of web.
+    error.exception_page: '%kernel.debug%'
 
 services:
     _defaults:
@@ -19,6 +21,8 @@ services:
             - '../src/Identity/Application/View/'
             - '../src/Shell/Application/View/'
             - '../src/DesignSystem/Application/View/'
+            - '../src/Error/Application/View/'
+            - '../src/Error/Infrastructure/Http/PresentedApiFailure.php'
             - '../src/Translation/Infrastructure/Lint/'
 
     Redis:
@@ -65,6 +69,8 @@ services:
         tags: [platform_api.readiness_check]
 
 when@test:
+    parameters:
+        error.exception_page: false
     services:
         GardenManager\Web\Tests\Fixture\StubOidcProvider: ~
         GardenManager\Web\Tests\Fixture\StubIdentityApi: ~

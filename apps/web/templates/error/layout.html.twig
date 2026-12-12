@@ -1,0 +1,9 @@
+{% extends 'base.html.twig' %}
+
+{#- The frame of an error page without the app shell, for a visitor who is not signed in and when the shell fails. A
+    page fills the blocks title and main. -#}
+{% block body %}
+    <main id="main-content" class="mx-auto flex min-h-screen max-w-xl flex-col justify-center" data-test="error-layout">
+        {%- block main %}{% endblock -%}
+    </main>
+{% endblock %}

@@ -1,5 +1,6 @@
 includes:
     - ../../phpstan.base.neon
+    - vendor/garden-manager/platform-api-client/extension.neon
 
 parameters:
     paths:

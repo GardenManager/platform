@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}{% endblock %}</title>
     {{ importmap('app') }}
+    {%- block head %}{% endblock %}
 </head>
 <body class="min-h-screen antialiased">
     {% block body %}{% endblock %}

@@ -1,0 +1,12 @@
+{% trans_default_domain 'error' for _self %}
+{#- An error in place of the Turbo Frame `frame` that the request loads: the `status`, the translatable `title` and
+    `message`, and the `trace_id` of the request or null. -#}
+<turbo-frame id="{{ frame }}">
+    <twig:ui:Alert variant="destructive" data-test="error-frame" data-status="{{ status }}">
+        <twig:ui:Alert:Title>{{ title|trans }}</twig:ui:Alert:Title>
+        <twig:ui:Alert:Description data-test="error-message">{{ message|trans }}</twig:ui:Alert:Description>
+        {%- if trace_id %}
+            <twig:ui:Alert:Description data-test="error-reference" data-trace-id="{{ trace_id }}">{{ 'page.reference'|trans({trace_id: trace_id}) }}</twig:ui:Alert:Description>
+        {%- endif %}
+    </twig:ui:Alert>
+</turbo-frame>

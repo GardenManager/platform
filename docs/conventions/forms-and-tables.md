@@ -46,9 +46,11 @@ $builder
 
 `FormSubmission::accepted()` submits the form with the request and, when it is valid, calls the API with its data. It
 returns true when the API accepted the data; when the API answers 422, the violations become errors of the form and it
-returns false. Any other failure of the API is thrown, for the error handling of `web`. After an accepted form the
-controller redirects with `303 See Other`; otherwise it renders the form with the status of `FormSubmission::status()`,
-422 once the form was submitted, as Turbo expects of a form shown again.
+returns false. A failure that `web` presents as a toast, such as a 409, is an error toast over the form, which shows
+again with the entered values, and it returns false too. Any other failure of the API is thrown, for the error handling
+of `web`: [Errors](errors.md) describes both. After an accepted form the controller redirects with `303 See Other`;
+otherwise it renders the form with the status of `FormSubmission::status()`, 422 once the form was submitted, as Turbo
+expects of a form shown again.
 
 ```php
 $form = $this->forms->create(PlantType::class);
@@ -74,7 +76,8 @@ A violation of the API has a property path, a code and an English message.
   as the limit of a length. Any other code, such as one of an own constraint of a service, shows the message of the
   API, which is English.
 - A 422 without violations, such as the refusal of a domain rule of the service, is an error of the form with the
-  `detail` of the problem, which is English, or `validation.refused` of `common` when it has none.
+  text that a module registered for its problem type, else the `detail` of the problem, which is English, else
+  `validation.refused` of `common`.
 - The form keeps every value the user entered.
 
 The errors that Symfony Form makes itself are keys of `common` too: `validation.csrf` when the CSRF check fails, and

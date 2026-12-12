@@ -6,6 +6,7 @@ namespace GardenManager\Web\Tests\Integration\DesignSystem\Infrastructure\Http;
 
 use GardenManager\Platform\ApiClient\Problem\ConstraintCode;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
+use GardenManager\Web\DesignSystem\Infrastructure\Demo\DemoApi;
 use GardenManager\Web\DesignSystem\Infrastructure\Form\ApiFormSubmission;
 use GardenManager\Web\DesignSystem\Infrastructure\Form\ApiViolationMapper;
 use GardenManager\Web\DesignSystem\Infrastructure\Form\TransformationFailureMessages;
@@ -13,10 +14,12 @@ use GardenManager\Web\DesignSystem\Infrastructure\Form\TranslatableTexts;
 use GardenManager\Web\DesignSystem\Infrastructure\Http\FormController;
 use GardenManager\Web\Tests\Fixture\RecordingDemoApi;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\DomCrawler\Field\ChoiceFormField;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -147,6 +150,80 @@ final class FormControllerTest extends WebTestCase
             self::assertSame($message, $page->filter('[data-test="form-errors"] [data-slot="alert-description"]')->text());
             self::assertSame('Rosemary', $page->filter('input#plant_name')->attr('value'));
         }
+    }
+
+    public function testA422WithoutViolationsOfARegisteredTypeShowsTheTextOfItsModule(): void
+    {
+        RecordingDemoApi::answer('POST', '/v1/plants', RecordingDemoApi::problem(422, ['type' => DemoApi::BED_RESTING, 'title' => 'Bed resting', 'status' => 422, 'detail' => 'Bed 3 rests until spring.']));
+
+        $page = $this->submit(['plant[name]' => 'Rosemary', 'plant[zone]' => '3']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+        self::assertSame('This bed rests this season. Choose another one.', $page->filter('[data-test="form-errors"] [data-slot="alert-description"]')->text());
+        self::assertCount(0, $page->filter('[data-slot="toast-viewport"] [data-slot="toast"]'));
+    }
+
+    /**
+     * @return iterable<string, array{MockResponse, string}>
+     */
+    public static function conflicts(): iterable
+    {
+        yield 'a conflict of an unknown type' => [RecordingDemoApi::problem(409, ['type' => 'plant-moved', 'title' => 'Conflict', 'status' => 409, 'detail' => 'Moved to bed 2.']), 'This could not be done. Please try again.'];
+        yield 'a conflict of a registered type' => [RecordingDemoApi::problem(409, ['type' => DemoApi::BED_RESTING, 'title' => 'Conflict', 'status' => 409]), 'This bed rests this season. Choose another one.'];
+        yield 'another 4xx' => [RecordingDemoApi::problem(429, ['type' => 'too-many-requests', 'title' => 'Too Many Requests', 'status' => 429]), 'This could not be done. Please try again.'];
+    }
+
+    #[DataProvider('conflicts')]
+    public function testAConflictIsAnErrorToastOverTheFormWithTheEnteredValues(MockResponse $conflict, string $message): void
+    {
+        RecordingDemoApi::answer('POST', '/v1/plants', $conflict);
+
+        $page = $this->submit(['plant[name]' => 'Rosemary', 'plant[notes]' => 'By the gate.', 'plant[zone]' => '2', 'plant[plantedOn]' => '2026-04-01', 'plant[perennial]' => true]);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+        $toasts = $page->filter('#shell-toaster [data-slot="toast-viewport"] [data-slot="toast"]');
+        self::assertSame([['error', $message]], $toasts->each(static fn(Crawler $toast): array => [(string) $toast->attr('data-type'), $toast->filter('[data-slot="toast-title"]')->text()]));
+        self::assertSame('Rosemary', $page->filter('input#plant_name')->attr('value'));
+        self::assertSame('By the gate.', $page->filter('textarea#plant_notes')->text());
+        self::assertSame('2', $page->filter('select#plant_zone option[selected]')->attr('value'));
+        self::assertSame('2026-04-01', $page->filter('input#plant_plantedOn')->attr('value'));
+        self::assertNotNull($page->filter('input#plant_perennial')->attr('checked'));
+        self::assertCount(0, $page->filter('[data-test="form-errors"], [data-slot="field-error"]'));
+        self::assertCount(1, self::sentPlants());
+    }
+
+    public function testTheDemoApiRefusesTheNamesBusyAndRestingWithAConflict(): void
+    {
+        foreach (['Busy' => 'This could not be done. Please try again.', 'resting' => 'This bed rests this season. Choose another one.'] as $name => $message) {
+            $page = $this->submit(['plant[name]' => $name, 'plant[zone]' => '1']);
+
+            self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+            self::assertSame([$message], $page->filter('[data-slot="toast-viewport"] [data-slot="toast"] [data-slot="toast-title"]')->each(static fn(Crawler $title): string => $title->text()));
+            self::assertSame($name, $page->filter('input#plant_name')->attr('value'));
+        }
+    }
+
+    /**
+     * @return iterable<string, array{MockResponse, int, string}>
+     */
+    public static function failuresShownAsAPage(): iterable
+    {
+        yield '403' => [RecordingDemoApi::problem(403, ['type' => 'forbidden', 'title' => 'Forbidden', 'status' => 403]), Response::HTTP_FORBIDDEN, 'Access denied'];
+        yield '404' => [RecordingDemoApi::problem(404, ['type' => 'not-found', 'title' => 'Not Found', 'status' => 404]), Response::HTTP_NOT_FOUND, 'Not found'];
+        yield '500' => [RecordingDemoApi::problem(500, ['type' => 'internal-server-error', 'title' => 'Internal Server Error', 'status' => 500]), Response::HTTP_BAD_GATEWAY, 'Something went wrong'];
+    }
+
+    #[DataProvider('failuresShownAsAPage')]
+    public function testAFailureShownAsAPageTakesThePlaceOfTheFormWithItsStatus(MockResponse $failure, int $status, string $title): void
+    {
+        RecordingDemoApi::answer('POST', '/v1/plants', $failure);
+
+        $page = $this->submit(['plant[name]' => 'Rosemary', 'plant[zone]' => '1']);
+
+        self::assertResponseStatusCodeSame($status);
+        self::assertSame($title, $page->filter('[data-test="error-page"] [data-test="error-title"]')->text());
+        self::assertSame((string) $status, $page->filter('[data-test="error-page"]')->attr('data-status'));
+        self::assertCount(0, $page->filter('form[data-test="plant-form"]'));
     }
 
     public function testAnAcceptedPlantRedirectsToTheFormWithAToast(): void
