@@ -49,6 +49,7 @@
 
 <div id="{{ theme }}-field-set" class="flex scroll-mt-6 flex-col gap-3" data-test="field-set" data-gallery-components="ui:Field">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.field_set.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'patterns.field_set.states'|trans }}</p>
     <twig:ui:Field:Set>
         <twig:ui:Field:Legend>{{ 'patterns.field_set.legend'|trans }}</twig:ui:Field:Legend>
         <twig:ui:Field:Description>{{ 'patterns.field_set.description'|trans }}</twig:ui:Field:Description>
@@ -89,6 +90,7 @@
 
 <div id="{{ theme }}-empty-state" class="flex scroll-mt-6 flex-col gap-3" data-test="empty-state" data-gallery-components="DesignSystem:EmptyState ui:Empty">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.empty.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'patterns.empty.states'|trans }}</p>
     <twig:DesignSystem:DemoDataTable source="design_system.demo_harvests">
         <twig:block name="empty">
             <twig:DesignSystem:EmptyState :title="'patterns.empty.heading'|trans" :text="'patterns.empty.text'|trans" icon="lucide:sprout">
@@ -107,6 +109,7 @@
 
 <div id="{{ theme }}-kit-table" class="flex scroll-mt-6 flex-col gap-3" data-test="kit-table" data-gallery-components="ui:Table ui:Pagination">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.kit_table.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'patterns.kit_table.states'|trans }}</p>
     <twig:ui:Table>
         <twig:ui:Table:Caption>{{ 'patterns.kit_table.caption'|trans }}</twig:ui:Table:Caption>
         <twig:ui:Table:Header>

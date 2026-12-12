@@ -204,9 +204,10 @@ final class ComponentsControllerTest extends WebTestCase
         self::assertCount(23, $light);
         self::assertSame(array_map(static fn(string $id): string => '#' . $id, $light), $page->filter('nav[data-test="gallery-contents"] a')->each(static fn(Crawler $link): string => (string) $link->attr('href')));
         self::assertSame(array_map(static fn(string $id): string => 'dark-' . substr($id, strlen('light-')), $light), $ids('dark'));
-        $headings = $page->filter('[data-gallery-components]')->each(static fn(Crawler $entry): array => [(string) $entry->attr('id'), $entry->filter('h3')->count()]);
-        foreach ($headings as [$id, $count]) {
-            self::assertSame(1, $count, $id);
+        $headings = $page->filter('[data-gallery-components]')->each(static fn(Crawler $entry): array => [(string) $entry->attr('id'), $entry->filter('h3')->count(), $entry->filter('h3 + p')->count()]);
+        foreach ($headings as [$id, $heading, $states]) {
+            self::assertSame(1, $heading, sprintf('%s has one heading', $id));
+            self::assertSame(1, $states, sprintf('%s names its states after its heading', $id));
         }
     }
 

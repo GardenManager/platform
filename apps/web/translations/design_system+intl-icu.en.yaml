@@ -62,6 +62,7 @@ components:
         description: 'Tomatoes and basil, watered every morning.'
         badge: Active
         content: 'The next watering starts at 06:00.'
+        states: 'A header with a description and an action, the content, and a footer with two buttons.'
         confirm: Save
         cancel: Cancel
     alert:
@@ -77,10 +78,12 @@ components:
         garden: Garden
         beds: 'Raised beds'
         bed: 'Raised bed 3'
+        states: 'Links, a collapsed part and the current page.'
     separator:
         title: Separator
         before: Watering
         after: Planting
+        states: 'Vertical between two words, and horizontal.'
     dropdown_menu:
         title: 'Dropdown menu'
         trigger: Actions
@@ -184,6 +187,7 @@ patterns:
         eight: '20:00'
         or: or
         rain: 'Skip when rain is expected'
+        states: 'A legend with its description, a titled select with grouped options, a separator and a checkbox.'
     table:
         title: 'Table with cursor pagination'
         states: 'Sortable columns, the previous and the next page and an action per row. The table while it loads and without rows has an entry of its own; a failing table is on the error demo.'
@@ -192,6 +196,7 @@ patterns:
         heading: 'No harvest recorded'
         text: 'Record the first harvest of this season.'
         action: 'Record a harvest'
+        states: 'A list without rows, with a text and an action.'
     skeletons:
         title: 'Loading skeletons'
         states: 'A table that loads after the page, and the skeleton of a form.'
@@ -203,6 +208,7 @@ patterns:
         total: Total
         pages: 'Pages of the water report'
         description: 'The kit components that DesignSystem:DataTable is built from.'
+        states: 'A caption, a header and a footer row; the current page, a gap and the previous and the next page.'
     shell:
         title: 'App shell'
         states: 'The skip link, the sidebar expanded, collapsed to its icons and as a drawer below 768 px, the current page in the navigation, the breadcrumbs, the user menu, and a toast of each type from flash messages and from a Turbo Stream.'
