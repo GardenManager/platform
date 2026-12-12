@@ -1,0 +1,3 @@
+# The rule for the projects that call service APIs: only code marked #[HandlesApiFailures] catches their failures.
+rules:
+    - GardenManager\Platform\ApiClient\PHPStan\ApiFailureCatchRule
