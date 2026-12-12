@@ -254,6 +254,22 @@ Decided by the owner on 2026-12-11: the generic client code lives in two package
 - A `kernel.exception` listener is created at the first exception of a request, such as the `AccessDeniedException` before a login, and its dependencies with it; a test that replaces such a dependency in the container does so before the first request.
 - The OpenTelemetry API without the SDK has a no-op tracer whose spans carry no valid context, so its W3C propagator writes no `traceparent`.
 
+## Error pages
+
+Verified on 2026-12-12 by `GM-95` with the lockfile of `apps/web`: Symfony 8.2.1 (ErrorHandler, TwigBundle), Turbo 8.0.23 and Symfony UX LiveComponent 3.9.0, checked by the tests of `web`; [docs/conventions/errors.md](conventions/errors.md) is the guide.
+
+Decided by the owner on 2026-12-12: one `Error` module decides how a failed call of an API shows, modules register problem types as tagged services, Symfony's error controller renders through an own renderer, an error of the API or a response without a problem is a 502, a timeout a 504 and an unreachable API a 503, an unknown URL passes the firewall before its 404, and a PHPStan rule finds the code that catches the failure of a call.
+
+### Surprises
+
+- The router (`kernel.request`, priority 32) runs before the firewall (priority 8), and the firewall does not run for the sub-request of the error controller, so an error page of a 404 of the router knows no user. The route `error_not_found` matches every URL no other route matches, so the firewall runs before its 404; a method that the route of a path does not allow is then a 404, not a 405.
+- `TwigErrorRenderer` gives an error template only a `FlattenException`, and the error controller runs in a sub-request whose only attributes are `exception` and `logger`. `ErrorPageRenderer` decorates `error_renderer.html` to render with the exception itself.
+- Twig wraps an exception thrown inside a template in a `Twig\Error\RuntimeError`, once per nested template or component, and `framework.exceptions` matches the class of the outer exception only; `PresentApiFailures` looks through the chain of Twig errors.
+- `ErrorListener` logs an exception that is no HTTP exception at `critical`, whatever it is, and an HTTP exception of a 4xx at `warning`; `PresentApiFailures` replaces an API failure with an HTTP exception before it logs (priority 0), so a 403 or 404 of an API is a warning.
+- Symfony's HttpClient throws a `TimeoutException` only for an idle timeout: the maximum duration (`Max duration was reached`) and the timeouts of cURL (`Operation timed out`, `Timeout was reached`) are plain `TransportException`s that name the timeout.
+- The controller of LiveComponent shows any answer to a re-render or an action that is not `application/vnd.live-component+html`, and has no `X-Live-Redirect`, in a dialog with an iframe; its hook `response:error` can stop it with `controls.displayError = false`. The event `live:connect` hands over the component, also when an element connects again.
+- Turbo 8 renders a Turbo Stream answer whatever its status. It renders the HTML of a 4xx answer to a form submission as a page and replaces the document with the HTML of a 5xx one; a page with `turbo-visit-control: reload` would make Turbo reload the URL instead.
+
 ## Web assets and design system
 
 Verified on 2026-12-11 by `GM-83` with the lockfile and the import map of `apps/web`, on linux/amd64 in the FrankenPHP 1.14.1 images (Debian 13, glibc 2.41). `make test-assets` checks the stylesheet of development, the theme tokens and the compiled assets of the prod image; arm64 was not built. `GM-85` added Symfony UX Icons, the Lucide icons and the recipes of the app shell on the same day, checked by the tests of `web` and by hand in Chrome. `GM-92` added Symfony Form, the Live Components and the recipes of forms and tables on 2026-12-12, checked by the tests of `web`.
