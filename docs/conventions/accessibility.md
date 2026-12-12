@@ -99,3 +99,4 @@ the gallery and its demos, in both themes, with a screen reader:
 
 | Date | Screen reader | Browser | System | Checked by | Result |
 |---|---|---|---|---|---|
+| 2026-12-12 | Orca 50.3 | Chrome 158.0.8127.107 | Ubuntu 26.04 LTS, GNOME on Wayland | Project owner | Steps 1 to 12 pass; the fourth of four flash toasts shown at once is read too |
