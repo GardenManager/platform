@@ -7,3 +7,11 @@ api_platform:
 platform_api_health:
     resource: .
     type: platform_api_health
+
+# A tenant-scoped and a tenant-less probe of the TenantContext.
+when@test:
+    tenancy_probe:
+        resource:
+            path: ../tests/Fixture/Tenancy/
+            namespace: GardenManager\Identity\Tests\Fixture\Tenancy
+        type: attribute

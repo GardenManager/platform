@@ -12,7 +12,8 @@
                     "garden-manager/platform-api": "dev-main",
                     "garden-manager/platform-cqrs": "dev-main",
                     "garden-manager/platform-observability": "dev-main",
-                    "garden-manager/platform-security": "dev-main"
+                    "garden-manager/platform-security": "dev-main",
+                    "garden-manager/platform-tenancy": "dev-main"
                 }
             }
         }
@@ -27,6 +28,7 @@
         "garden-manager/platform-cqrs": "dev-main",
         "garden-manager/platform-observability": "dev-main",
         "garden-manager/platform-security": "dev-main",
+        "garden-manager/platform-tenancy": "dev-main",
         "open-telemetry/opentelemetry-auto-doctrine": "^0.5.1",
         "psr/clock": "^1.0",
         "symfony/cache": "^8.2.1",

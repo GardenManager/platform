@@ -27,6 +27,9 @@ services:
 when@test:
     services:
         GardenManager\Platform\Security\Testing\StubOidcProvider: ~
+        GardenManager\Identity\Tests\Fixture\Tenancy\TenancyProbeController:
+            autowire: true
+            tags: [controller.service_arguments]
 
 # Until the OpenFGA checker exists, prod denies every permission that a message requires.
 when@prod:

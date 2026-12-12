@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "272390db8fe922049501a64e049800f5",
+    "content-hash": "753d469a15ddb13aa06124fc7521c307",
     "packages": [
         {
             "name": "api-platform/documentation",
@@ -2606,6 +2606,48 @@
                 "AGPL-3.0-only"
             ],
             "description": "Authentication building blocks shared by the web application and the service APIs",
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
+            "name": "garden-manager/platform-tenancy",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../../packages/platform-tenancy"
+            },
+            "require": {
+                "garden-manager/platform-observability": "dev-main",
+                "php": ">=8.6",
+                "symfony/config": "^8.2.1",
+                "symfony/dependency-injection": "^8.2.1",
+                "symfony/http-foundation": "^8.2.1",
+                "symfony/http-kernel": "^8.2.1",
+                "symfony/routing": "^8.2.1",
+                "symfony/service-contracts": "^3.8.1",
+                "symfony/uid": "^8.2.1"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^13.5",
+                "psr/log": "^3.0.2",
+                "symfony/framework-bundle": "^8.2.1"
+            },
+            "type": "symfony-bundle",
+            "autoload": {
+                "psr-4": {
+                    "GardenManager\\Platform\\Tenancy\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "GardenManager\\Platform\\Tenancy\\Tests\\": "tests/"
+                }
+            },
+            "license": [
+                "AGPL-3.0-only"
+            ],
+            "description": "The tenant of the current request or message, resolved from the URL of a tenant-scoped route",
             "transport-options": {
                 "relative": true
             }
@@ -11925,7 +11967,8 @@
         "garden-manager/platform-api": 20,
         "garden-manager/platform-cqrs": 20,
         "garden-manager/platform-observability": 20,
-        "garden-manager/platform-security": 20
+        "garden-manager/platform-security": 20,
+        "garden-manager/platform-tenancy": 20
     },
     "prefer-stable": false,
     "prefer-lowest": false,
