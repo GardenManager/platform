@@ -12,7 +12,7 @@ final class Readiness
 {
     public static function waitUntilRouted(int $seconds = 60): void
     {
-        $urls = [Environment::app('/health/live'), Environment::provider('/-/health/live/')];
+        $urls = [Environment::app('/health/live'), Environment::provider(ProviderLogin::HEALTH_PATH)];
         $deadline = time() + $seconds;
         foreach ($urls as $url) {
             while (200 !== ($status = self::status($url))) {

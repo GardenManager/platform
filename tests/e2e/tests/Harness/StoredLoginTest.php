@@ -20,7 +20,7 @@ final class StoredLoginTest extends BrowserTestCase
         self::assertNotNull($response);
         self::assertSame(200, $response->status());
         self::assertNull($response->request()->redirectedFrom(), 'web answered the stored login without a redirect');
-        $this->expect($this->testId($page, 'user-name'))->toHaveText(TestUser::Alice->displayName());
+        $this->expect($this->testId($page, 'user-name'))->toHaveExactText(TestUser::Alice->displayName());
     }
 
     public function testAPageWithoutAUserHasNoLogin(): void

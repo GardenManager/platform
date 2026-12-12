@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The fixture suite that ArtifactsTest runs in a PHP process of its own. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="../../../vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="../../bootstrap.php"
+         recordTestRunHistory="false"
+         colors="false">
+    <testsuites>
+        <testsuite name="artifacts">
+            <directory>.</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

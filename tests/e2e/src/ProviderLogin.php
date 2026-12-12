@@ -12,6 +12,9 @@ use Playwright\Page\PageInterface;
  */
 final class ProviderLogin
 {
+    /** Answers 200 once the provider is up. */
+    public const string HEALTH_PATH = '/-/health/live/';
+
     public static function signIn(PageInterface $page, TestUser $user): void
     {
         $page->waitForURL(Environment::provider('/**'));

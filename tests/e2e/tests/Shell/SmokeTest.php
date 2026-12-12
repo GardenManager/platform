@@ -22,7 +22,7 @@ final class SmokeTest extends BrowserTestCase
         $this->expect($this->testId($page, 'shell-sidebar'))->toBeVisible();
         $this->expect($this->testId($page, 'navigation'))->toBeVisible();
         $this->expect($this->testId($page, 'shell-header'))->toBeVisible();
-        $this->expect($this->testId($page, 'user-name'))->toHaveText(TestUser::Alice->displayName());
+        $this->expect($this->testId($page, 'user-name'))->toHaveExactText(TestUser::Alice->displayName());
 
         $this->testId($page, 'user-menu-trigger')->click();
         $menu = $page->getByRole('menu');

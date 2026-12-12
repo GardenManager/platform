@@ -21,6 +21,7 @@
     <testsuites>
         <testsuite name="e2e">
             <directory>tests</directory>
+            <exclude>tests/Fixture</exclude>
         </testsuite>
     </testsuites>
 
