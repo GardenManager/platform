@@ -1,6 +1,8 @@
 components:
     title: Components
-    intro: 'Every installed component of the design system, in the light and the dark theme.'
+    intro: 'Every component of the design system and every shared pattern, in each state its markup shows, in the light and the dark theme.'
+    live_states: 'Hover and focus are live: point at an element or reach it with the Tab key. The app shell and the error pages are whole pages and open from their entries.'
+    contents: Contents
     errors_link: 'Open the error demo'
     turbo_link: 'Open the Turbo demo'
     theme:
@@ -18,9 +20,13 @@ components:
         small: Small
         medium: Medium
         large: Large
+        icon: 'Add a plant'
         disabled: Disabled
+        loading: Saving
+        states: 'The six variants, the sizes, an icon button with its accessible name, disabled, and loading, marked busy.'
     badge:
         title: Badge
+        states: 'The six variants.'
     field:
         title: 'Input and label'
         email: Email
@@ -29,12 +35,34 @@ components:
         invalid_value: not-an-email
         disabled: Disabled
         disabled_placeholder: 'Not editable'
+        states: 'Empty with a placeholder, invalid and disabled, each with its label.'
+    textarea:
+        title: Textarea
+        states: 'Empty with a placeholder, invalid and disabled.'
+        default: Notes
+        placeholder: 'Water in the morning'
+        invalid: Invalid
+        disabled: Disabled
+    checkbox:
+        title: Checkbox
+        states: 'Unchecked, checked, invalid and disabled.'
+        unchecked: 'Water on weekends'
+        checked: 'Water on weekdays'
+        invalid: 'Accept the watering plan'
+        disabled: 'Water in winter'
+    native_select:
+        title: 'Native select'
+        states: 'With its options, invalid and disabled.'
+        default: Zone
+        invalid: Invalid
+        disabled: Disabled
     card:
         title: Card
         heading: 'Raised bed 3'
         description: 'Tomatoes and basil, watered every morning.'
         badge: Active
         content: 'The next watering starts at 06:00.'
+        states: 'A header with a description and an action, the content, and a footer with two buttons.'
         confirm: Save
         cancel: Cancel
     alert:
@@ -44,15 +72,18 @@ components:
         destructive_title: 'Valve not responding'
         destructive_description: 'The valve of zone 2 did not answer the last command.'
         action: Retry
+        states: 'Default, and destructive with an action.'
     breadcrumb:
         title: Breadcrumb
         garden: Garden
         beds: 'Raised beds'
         bed: 'Raised bed 3'
+        states: 'Links, a collapsed part and the current page.'
     separator:
         title: Separator
         before: Watering
         after: Planting
+        states: 'Vertical between two words, and horizontal.'
     dropdown_menu:
         title: 'Dropdown menu'
         trigger: Actions
@@ -67,6 +98,7 @@ components:
         zone_one: 'Zone 1'
         zone_two: 'Zone 2'
         delete: 'Delete schedule'
+        states: 'Open it to see a label, a shortcut, a disabled item, a checkbox item, radio items, a submenu and a destructive item; the arrow keys move between the items and Escape closes it.'
     dialog:
         title: Dialog
         trigger: 'Open dialog'
@@ -74,18 +106,28 @@ components:
         description: '{minutes, plural, =0 {The valve stays closed.} one {The valve opens for # minute.} other {The valve opens for # minutes.}}'
         confirm: Start
         cancel: Cancel
+        states: 'Open it to move the focus inside; Escape and Cancel close it and return the focus to its trigger.'
     sheet:
         title: Sheet
         trigger: 'Open sheet'
         heading: 'Raised bed 3'
         description: 'Tomatoes and basil, watered every morning.'
         close: Close
+        states: 'Open it to move the focus inside; Escape and Close close it and return the focus to its trigger.'
     toast:
         title: Toast
         trigger: 'Show toast'
         message: 'Watering started'
         description: 'Zone 2 waters for ten minutes.'
         action: Undo
+        states: 'A toast of each type, one with a description and an action, and a loading toast that turns into a success. An error toast is an alert; the others are announced politely.'
+        success: Success
+        info: Info
+        warning: Warning
+        error: Error
+        loading: Loading
+        loading_message: 'Opening valve 3'
+        loaded_message: 'Valve 3 is open'
     sidebar:
         title: Sidebar
         label: '{theme, select, dark {Sample sidebar, dark} other {Sample sidebar, light}}'
@@ -97,8 +139,7 @@ components:
         plants: Plants
         tomatoes: Tomatoes
         basil: Basil
-        description: 'The sidebar, the header with the breadcrumbs and the user menu, and the toasts make up the app shell.'
-        link: 'Open the app shell in this theme'
+        states: 'An active entry with a badge, an entry with an action and a submenu with an active entry, a group action, a search field and a loading entry.'
 shell:
     title: 'App shell'
     intro: 'The frame of every page: a sample of the sidebar, the header, the breadcrumbs, the user menu and the toasts.'
@@ -134,6 +175,7 @@ patterns:
         disabled_value: 'Back garden'
         form_error: 'Zone 3 has no winter watering for perennial plants.'
         link: 'Submit a form to the demo API in this theme'
+        states: 'Required with help, refused with its error, a textarea, a select with a placeholder, a date, a checked checkbox with help, disabled, and the errors of the form.'
     field_set:
         title: 'Field set'
         legend: 'Watering'
@@ -145,15 +187,19 @@ patterns:
         eight: '20:00'
         or: or
         rain: 'Skip when rain is expected'
+        states: 'A legend with its description, a titled select with grouped options, a separator and a checkbox.'
     table:
         title: 'Table with cursor pagination'
+        states: 'Sortable columns, the previous and the next page and an action per row. The table while it loads and without rows has an entry of its own; a failing table is on the error demo.'
     empty:
         title: 'Empty state'
         heading: 'No harvest recorded'
         text: 'Record the first harvest of this season.'
         action: 'Record a harvest'
+        states: 'A list without rows, with a text and an action.'
     skeletons:
         title: 'Loading skeletons'
+        states: 'A table that loads after the page, and the skeleton of a form.'
     kit_table:
         title: 'Table and pagination of the kit'
         caption: 'Water used this week, in litres'
@@ -162,6 +208,15 @@ patterns:
         total: Total
         pages: 'Pages of the water report'
         description: 'The kit components that DesignSystem:DataTable is built from.'
+        states: 'A caption, a header and a footer row; the current page, a gap and the previous and the next page.'
+    shell:
+        title: 'App shell'
+        states: 'The skip link, the sidebar expanded, collapsed to its icons and as a drawer below 768 px, the current page in the navigation, the breadcrumbs, the user menu, and a toast of each type from flash messages and from a Turbo Stream.'
+        link: 'Open the app shell in this theme'
+    error_pages:
+        title: 'Error pages'
+        states: 'Forbidden, not found, an error of the API with its reference, unreachable and no answer in time: in a minimal layout without login, in the app shell when signed in. The error demo adds the errors inside a Turbo Frame, as toasts and in a live table.'
+        link: 'Open the error demo in this theme'
 plant:
     list:
         caption: Plants

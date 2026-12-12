@@ -11,8 +11,11 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Finder;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\RouterInterface;
 
 #[CoversClass(ComponentsController::class)]
@@ -42,10 +45,22 @@ final class ComponentsControllerTest extends WebTestCase
      */
     public static function components(): iterable
     {
-        yield 'button' => ['button', 'button[data-slot="button"]', 10];
+        yield 'button' => ['button', 'button[data-slot="button"]', 12];
+        yield 'icon button with its name' => ['button', 'button[data-slot="button"][data-size="icon"][aria-label] svg[aria-hidden="true"]', 1];
+        yield 'loading button' => ['button', 'button[data-slot="button"][disabled][aria-busy="true"] svg.animate-spin', 1];
         yield 'badge' => ['badge', 'span[data-slot="badge"]', 6];
         yield 'label' => ['field', 'label[data-slot="label"]', 3];
         yield 'input' => ['field', 'input[data-slot="input"]', 3];
+        yield 'textarea of the kit' => ['textarea', 'label[data-slot="label"] + textarea[data-slot="textarea"]', 3];
+        yield 'invalid textarea' => ['textarea', 'textarea[data-slot="textarea"][aria-invalid="true"]', 1];
+        yield 'disabled textarea' => ['textarea', 'textarea[data-slot="textarea"][disabled]', 1];
+        yield 'checkbox of the kit' => ['checkbox', '[data-slot="checkbox"] + label[data-slot="label"]', 4];
+        yield 'checked checkbox' => ['checkbox', '[data-slot="checkbox"] input[type="checkbox"][checked]', 2];
+        yield 'invalid checkbox' => ['checkbox', '[data-slot="checkbox"] input[type="checkbox"][aria-invalid="true"]', 1];
+        yield 'disabled checkbox' => ['checkbox', '[data-slot="checkbox"] input[type="checkbox"][disabled]', 1];
+        yield 'native select' => ['native-select', 'label[data-slot="label"] + [data-slot="native-select-wrapper"] select[data-slot="native-select"] option', 6];
+        yield 'invalid native select' => ['native-select', 'select[data-slot="native-select"][aria-invalid="true"]', 1];
+        yield 'disabled native select' => ['native-select', 'select[data-slot="native-select"][disabled]', 1];
         yield 'card' => ['card', 'div[data-slot="card"] div[data-slot="card-header"] div[data-slot="card-title"]', 1];
         yield 'alert' => ['alert', 'div[data-slot="alert"][role="alert"] div[data-slot="alert-title"]', 2];
         yield 'breadcrumb' => ['breadcrumb', 'nav[data-slot="breadcrumb"] [data-slot="breadcrumb-item"]', 4];
@@ -53,7 +68,9 @@ final class ComponentsControllerTest extends WebTestCase
         yield 'dropdown menu' => ['dropdown-menu', '[data-slot="dropdown-menu"] [role="menu"] [data-slot="dropdown-menu-radio-group"] [role="menuitemradio"]', 2];
         yield 'dialog' => ['dialog', '[data-slot="dialog"] dialog[data-slot="dialog-content"] [data-slot="dialog-title"]', 1];
         yield 'sheet' => ['sheet', '[data-slot="sheet"] dialog[data-slot="sheet-content"] [data-slot="sheet-title"]', 1];
-        yield 'toast' => ['toast', '[data-slot="toaster"] button[data-action="click->toast#add"]', 1];
+        yield 'toast' => ['toast', '[data-slot="toaster"] button[data-action="click->toast#add"]', 5];
+        yield 'toast of each type' => ['toast', '[data-slot="toaster"] button[data-toast-type-param="success"] ~ button[data-toast-type-param="info"] ~ button[data-toast-type-param="warning"] ~ button[data-toast-type-param="error"]', 1];
+        yield 'loading toast' => ['toast', '[data-slot="toaster"] button[data-action="click->toast#promise"]', 1];
         yield 'sidebar' => ['sidebar', 'aside[data-slot="sidebar"] [data-slot="sidebar-menu-sub"] a[data-slot="sidebar-menu-sub-button"]', 2];
         yield 'text fields' => ['form-fields', '[data-slot="field"] label[data-slot="field-label"] + input[data-slot="input"]', 4];
         yield 'field with an error' => ['form-fields', '[data-slot="field"][data-invalid="true"] [data-slot="field-error"][role="alert"]', 1];
@@ -69,6 +86,9 @@ final class ComponentsControllerTest extends WebTestCase
         yield 'skeleton of a form' => ['skeletons', '[data-slot="form-skeleton"][role="status"]', 1];
         yield 'table of the kit' => ['kit-table', 'table tfoot[data-slot="table-footer"]', 1];
         yield 'pagination of the kit' => ['kit-table', 'nav[data-slot="pagination"] [data-slot="pagination-ellipsis"]', 1];
+        yield 'app shell' => ['shell', 'a[data-slot="button"][href^="/_components/shell?theme="]', 1];
+        yield 'error pages' => ['error-pages', 'a[data-slot="button"][href^="/_components/errors/api/"]', 5];
+        yield 'error demo' => ['error-pages', 'a[data-slot="button"][href^="/_components/errors?theme="]', 1];
     }
 
     #[DataProvider('components')]
@@ -147,13 +167,61 @@ final class ComponentsControllerTest extends WebTestCase
         self::assertGreaterThan(0, $components->filter('[data-test="theme-dark"]')->filter($selector)->count() + $darkShell->filter($selector)->count(), 'dark');
     }
 
+    /**
+     * @return iterable<string, array{string}> the tag of every component in the directories of the kit, the design
+     *                                         system and the shell, without its parts, such as ui:Dialog for
+     *                                         ui/Dialog.html.twig and ui/Dialog/
+     */
+    public static function galleryComponents(): iterable
+    {
+        foreach (['ui' => 'ui', 'DesignSystem' => 'DesignSystem', 'Shell' => 'Shell'] as $prefix => $directory) {
+            $names = [];
+            foreach (new Finder()->in(self::TEMPLATES . '/components/' . $directory)->depth(0) as $entry) {
+                $names[] = $entry->isDir() ? $entry->getFilename() : $entry->getBasename('.html.twig');
+            }
+            foreach (array_unique($names) as $name) {
+                yield sprintf('%s:%s', $prefix, $name) => [sprintf('%s:%s', $prefix, $name)];
+            }
+        }
+    }
+
+    #[DataProvider('galleryComponents')]
+    public function testEveryComponentHasAnEntryOfTheGalleryInBothThemes(string $component): void
+    {
+        $page = $this->browser->request('GET', self::PAGE);
+
+        foreach (['light', 'dark'] as $theme) {
+            self::assertCount(1, $page->filter(sprintf('[data-test="theme-%s"] [data-gallery-components~="%s"]', $theme, $component)), sprintf('no entry of %s in the %s theme', $component, $theme));
+        }
+    }
+
+    public function testTheContentsLinkEveryEntryOfTheGallery(): void
+    {
+        $page = $this->browser->request('GET', self::PAGE);
+        $ids = static fn(string $theme): array => $page->filter(sprintf('[data-test="theme-%s"] [data-gallery-components]', $theme))->each(static fn(Crawler $entry): string => (string) $entry->attr('id'));
+
+        $light = $ids('light');
+        self::assertCount(23, $light);
+        self::assertSame(array_map(static fn(string $id): string => '#' . $id, $light), $page->filter('nav[data-test="gallery-contents"] a')->each(static fn(Crawler $link): string => (string) $link->attr('href')));
+        self::assertSame(array_map(static fn(string $id): string => 'dark-' . substr($id, strlen('light-')), $light), $ids('dark'));
+        $headings = $page->filter('[data-gallery-components]')->each(static fn(Crawler $entry): array => [(string) $entry->attr('id'), $entry->filter('h3')->count(), $entry->filter('h3 + p')->count()]);
+        foreach ($headings as [$id, $heading, $states]) {
+            self::assertSame(1, $heading, sprintf('%s has one heading', $id));
+            self::assertSame(1, $states, sprintf('%s names its states after its heading', $id));
+        }
+    }
+
     public function testTheVariantsOfTheKitRenderTheirOwnClasses(): void
     {
         $page = $this->browser->request('GET', self::PAGE);
         $light = $page->filter('[data-test="theme-light"]');
 
         self::assertStringContainsString('bg-primary', (string) $light->filter('button[data-variant="default"]')->attr('class'));
-        self::assertStringContainsString('text-destructive', (string) $light->filter('button[data-variant="destructive"]')->attr('class'));
+        $destructive = (string) $light->filter('button[data-variant="destructive"]')->attr('class');
+        self::assertStringContainsString('text-destructive', $destructive);
+        // The tints of ThemeContrastTest's pair "destructive text on its hovered tint".
+        self::assertStringContainsString('hover:bg-destructive/15', $destructive);
+        self::assertStringContainsString('dark:hover:bg-destructive/25', $destructive);
         self::assertStringContainsString('border-input', (string) $light->filter('input[data-slot="input"]')->first()->attr('class'));
         self::assertSame('true', $light->filter('input[data-slot="input"]')->eq(1)->attr('aria-invalid'));
         self::assertNotNull($light->filter('input[data-slot="input"]')->eq(2)->attr('disabled'));
@@ -181,6 +249,23 @@ final class ComponentsControllerTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertResponseHeaderSame('Content-Type', 'text/css');
         self::assertStringContainsString('--primary:', $this->browser->getInternalResponse()->getContent());
+    }
+
+    public function testTheGalleryIsNotFoundInProduction(): void
+    {
+        $kernel = new Kernel('prod', false);
+        // Production writes its log lines to the standard output; the 404 is a warning.
+        $_SERVER['LOG_LEVEL'] = 'error';
+
+        try {
+            $response = $kernel->handle(Request::create(self::PAGE));
+
+            self::assertSame(Response::HTTP_NOT_FOUND, $response->getStatusCode());
+            self::assertStringNotContainsString('data-gallery-components', (string) $response->getContent());
+        } finally {
+            unset($_SERVER['LOG_LEVEL']);
+            $kernel->shutdown();
+        }
     }
 
     public function testTheDemoDoesNotExistInProduction(): void
