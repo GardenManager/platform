@@ -1,0 +1,23 @@
+{% trans_default_domain 'error' for _self %}
+{% extends layout %}
+
+{#- An error page: the `status`, the translatable `title` and `message`, and the `trace_id` of the request or null, in
+    the `layout` of the app shell or in the minimal one. -#}
+{% set breadcrumbs = [{label: title}] %}
+
+{% block head %}
+    <meta name="turbo-cache-control" content="no-cache">
+{% endblock %}
+
+{% block title %}{{ title|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex max-w-xl flex-col gap-4 p-6" data-test="error-page" data-status="{{ status }}">
+        <h1 class="cn-font-heading text-2xl font-semibold" data-test="error-title">{{ title|trans }}</h1>
+        <p class="text-muted-foreground" data-test="error-message">{{ message|trans }}</p>
+        {%- if trace_id %}
+            <p class="text-sm text-muted-foreground" data-test="error-reference" data-trace-id="{{ trace_id }}">{{ 'page.reference'|trans({trace_id: trace_id}) }}</p>
+        {%- endif %}
+        <p><twig:ui:Button as="a" href="{{ path('home_landing') }}" variant="outline" data-test="error-home">{{ 'page.home'|trans }}</twig:ui:Button></p>
+    </div>
+{% endblock %}

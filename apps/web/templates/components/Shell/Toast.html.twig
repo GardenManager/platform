@@ -2,13 +2,18 @@
     ## 'success'|'info'|'warning'|'error' The type, which selects the icon and the announcement.
     type,
     ## TranslatableInterface The message, translated here.
-    message
+    message,
+    ## TranslatableInterface|null A second line, such as the reference of a failure, translated here.
+    description = null
 -%}
 <twig:ui:Toast :type="type" data-turbo-temporary data-test="toast">
     <twig:ui:Toast:Content>
         <twig:ui:Toast:Icon :type="type" />
         <div class="flex min-w-0 flex-1 flex-col gap-1">
             <twig:ui:Toast:Title>{{ message|trans }}</twig:ui:Toast:Title>
+            {%- if description is not null %}
+                <twig:ui:Toast:Description data-test="toast-description">{{ description|trans }}</twig:ui:Toast:Description>
+            {%- endif %}
         </div>
         <twig:ui:Toast:Close />
     </twig:ui:Toast:Content>

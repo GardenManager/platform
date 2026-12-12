@@ -10,14 +10,17 @@ use Symfony\Component\HttpFoundation\Request;
 
 /**
  * Submits a Symfony form of web to a service API. The API validates the data; its 422 violations become the errors of
- * the fields they name, and of the form when they name no field.
+ * the fields they name, and of the form when they name no field. Any other failure shows as ApiFailures of the Error
+ * module presents it.
  */
 interface FormSubmission
 {
     /**
      * Submits $form with $request and, when it is valid, calls $send with its data. True when $send returned; false
-     * when the form was not submitted or is invalid, or the API answered 422, whose violations are then errors of the
-     * form; a 422 without violations is an error of the form with its detail. Any other failure of the API is thrown.
+     * when the form was not submitted or is invalid, or the call failed and the form shows again: with the violations
+     * of a 422 as its errors, a 422 without violations as an error of the form with the text of its registered type or
+     * its detail, and a failure presented as a toast, such as a 409, as an error toast over it. Any other failure, an
+     * error page, is thrown.
      *
      * @template T
      *

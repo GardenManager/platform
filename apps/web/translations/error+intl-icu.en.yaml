@@ -1,0 +1,14 @@
+forbidden:
+    title: 'Access denied'
+    description: 'You do not have permission to see this.'
+not_found:
+    title: 'Not found'
+    description: 'What you are looking for does not exist or was removed.'
+server_error:
+    title: 'Something went wrong'
+    description: 'Your request could not be completed. Please try again in a moment.'
+toast:
+    failed: 'This could not be done. Please try again.'
+page:
+    reference: 'Reference: {trace_id}'
+    home: 'Go to the start page'

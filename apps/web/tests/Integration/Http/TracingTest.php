@@ -107,7 +107,7 @@ final class TracingTest extends WebTestCase
         $this->browser->catchExceptions(false);
 
         try {
-            $this->browser->request('GET', self::APP . '/no-such-page');
+            $this->browser->request('GET', self::APP . '/_components/no-such-page');
             self::fail('the request did not throw');
         } catch (NotFoundHttpException) {
         }

@@ -14,6 +14,7 @@ use GardenManager\Web\Authentication\Infrastructure\Security\LoginHookFailed;
 use GardenManager\Web\Authentication\Infrastructure\Security\RestartLoginOnRefusedToken;
 use GardenManager\Web\Authentication\Infrastructure\Security\WebUser;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\TokenStore;
+use GardenManager\Web\Error\Infrastructure\Http\PresentedApiFailure;
 use GardenManager\Web\Tests\Fixture\SignsIn;
 use GardenManager\Web\Tests\Fixture\StubIdentityApi;
 use GardenManager\Web\Tests\Fixture\StubOidcProvider;
@@ -105,22 +106,22 @@ final class RestartLoginOnRefusedTokenTest extends WebTestCase
     }
 
     /**
-     * @return iterable<string, array{MockResponse, class-string<Throwable>}>
+     * @return iterable<string, array{MockResponse, int, string, class-string<Throwable>}>
      */
     public static function otherFailures(): iterable
     {
-        yield 'no user record' => [StubIdentityApi::problem(404, ['type' => 'user-not-found', 'title' => 'User not found', 'status' => 404]), ApiNotFound::class];
-        yield 'a 500 problem' => [StubIdentityApi::problem(500, ['type' => 'internal-server-error', 'title' => 'Internal Server Error', 'status' => 500]), ApiServerError::class];
+        yield 'no user record' => [StubIdentityApi::problem(404, ['type' => 'user-not-found', 'title' => 'User not found', 'status' => 404]), Response::HTTP_NOT_FOUND, 'warning', ApiNotFound::class];
+        yield 'a 500 problem' => [StubIdentityApi::problem(500, ['type' => 'internal-server-error', 'title' => 'Internal Server Error', 'status' => 500]), Response::HTTP_BAD_GATEWAY, 'critical', ApiServerError::class];
         yield 'a timeout' => [new MockResponse((static function (): iterable {
             yield '';
-        })()), ApiTransportFailed::class];
+        })()), Response::HTTP_GATEWAY_TIMEOUT, 'critical', ApiTransportFailed::class];
     }
 
     /**
      * @param class-string<Throwable> $class
      */
     #[DataProvider('otherFailures')]
-    public function testAnyOtherFailureIsLeftToTheErrorHandlingAndKeepsTheLogin(MockResponse $answer, string $class): void
+    public function testAnyOtherFailureIsLeftToTheErrorHandlingAndKeepsTheLogin(MockResponse $answer, int $status, string $level, string $class): void
     {
         self::signIn($this->browser);
         $this->browser->disableReboot();
@@ -129,10 +130,17 @@ final class RestartLoginOnRefusedTokenTest extends WebTestCase
 
         $this->browser->request('GET', self::APP . '/');
 
-        self::assertResponseStatusCodeSame(Response::HTTP_INTERNAL_SERVER_ERROR);
+        self::assertResponseStatusCodeSame($status);
         self::assertInstanceOf(WebUser::class, $this->signedInUser());
         self::assertNotNull($this->tokenStore()->load($sessionId));
-        self::assertSame([$class], CapturedLog::exceptionClasses('critical'));
+        $failures = array_values(array_filter(CapturedLog::records(), static fn(array $record): bool => $level === ($record['level'] ?? null)));
+        self::assertCount(1, $failures);
+        $context = $failures[0]['context'] ?? null;
+        self::assertIsArray($context);
+        self::assertIsArray($context['exception'] ?? null);
+        self::assertSame(PresentedApiFailure::class, $context['exception']['class'] ?? null);
+        self::assertIsArray($context['exception']['previous'] ?? null);
+        self::assertSame($class, $context['exception']['previous']['class'] ?? null);
     }
 
     public function testAnotherMethodThanGetGoesToTheLandingPage(): void

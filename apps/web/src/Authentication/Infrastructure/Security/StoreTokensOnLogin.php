@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Authentication\Infrastructure\Security;
 
+use GardenManager\Platform\ApiClient\Attribute\HandlesApiFailures;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\OidcTokens;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\TokenStore;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
@@ -31,6 +32,7 @@ final readonly class StoreTokensOnLogin
         private TokenStorageInterface $tokenStorage,
     ) {}
 
+    #[HandlesApiFailures(reason: 'Undoes the login when the tokens cannot be stored, for any reason, and throws the failure again.')]
     public function __invoke(LoginSuccessEvent $event): void
     {
         $token = $event->getAuthenticatedToken();

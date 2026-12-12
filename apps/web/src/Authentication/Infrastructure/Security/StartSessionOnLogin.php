@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Authentication\Infrastructure\Security;
 
+use GardenManager\Platform\ApiClient\Attribute\HandlesApiFailures;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\TokenStore;
 use GardenManager\Web\Identity\Application\Query\IdentityApi;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
@@ -28,6 +29,7 @@ final readonly class StartSessionOnLogin
         private TokenStorageInterface $tokenStorage,
     ) {}
 
+    #[HandlesApiFailures(reason: 'Undoes the login when the login hook fails, for any reason, and throws LoginHookFailed.')]
     public function __invoke(LoginSuccessEvent $event): void
     {
         try {
