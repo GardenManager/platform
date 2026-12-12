@@ -1,11 +1,14 @@
-{#- The toasts of the shell: the flash messages of the four types, the most severe in front, and every Shell:Toast a
-    Turbo Stream prepends to the viewport, as shell/_toast.stream.html.twig does. -#}
-<twig:ui:Toaster id="shell-toaster" position="bottom-right" data-test="toaster">
-    <twig:block name="toasts">
-        {%- for type, messages in app.flashes(['error', 'warning', 'info', 'success']) %}
+{#- The toasts of the shell. The toaster, with its live region, stays across the visits of Turbo Drive. The toasts of
+    the flash messages, the most severe in front, wait in a template until the page has loaded and then enter the empty
+    region, as every Shell:Toast that a Turbo Stream prepends to it does (shell/_toast.stream.html.twig). -#}
+<twig:ui:Toaster id="shell-toaster" position="bottom-right" data-turbo-permanent data-test="toaster" />
+{%- set shell_flashes = app.flashes(['error', 'warning', 'info', 'success'])|filter(messages => messages is not empty) %}
+{%- if shell_flashes is not empty %}
+    <template data-controller="flash-toasts" data-flash-toasts-region-value="#shell-toaster [data-slot=toast-viewport]" data-turbo-temporary data-test="flash-toasts">
+        {%- for type, messages in shell_flashes %}
             {%- for message in messages %}
                 <twig:Shell:Toast :type="type" :message="message" />
             {%- endfor %}
         {%- endfor %}
-    </twig:block>
-</twig:ui:Toaster>
+    </template>
+{%- endif %}
