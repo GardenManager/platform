@@ -164,7 +164,7 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
   - A module with another directory or file in it, or a package with a `Domain` directory, stops `make deptrac` with an error.
   - Deptrac does not see calls to functions defined outside the project, such as `Symfony\Component\String\u()`.
 - Changing the allowlists or the rules in `deptrac.base.php` is an architecture decision: raise it with the owner first.
-- Symfony writes `config/reference.php` and `config/schema.json` of an app in debug mode. Both are git-ignored, and PHP-CS-Fixer, Rector and PHPStan skip `config/reference.php`.
+- Symfony writes `config/reference.php` and `config/schema.json` of an app and of the template in debug mode. Both are git-ignored, and PHP-CS-Fixer, Rector and PHPStan skip `config/reference.php`.
 - A change to a base configuration, `tools/qa`, the `qa` image or `tests/qa` runs `make test-qa`. The failing fixtures in `tests/qa/fixtures` fail on purpose; the repository-wide runs skip `tests/qa/fixtures`.
 
 ## Continuous integration
