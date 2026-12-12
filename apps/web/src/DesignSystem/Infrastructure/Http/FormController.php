@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Web\DesignSystem\Infrastructure\Http;
 
 use GardenManager\Platform\ApiClient\ApiClient;
+use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use GardenManager\Web\DesignSystem\Application\Query\FormSubmission;
 use GardenManager\Web\DesignSystem\Infrastructure\Demo\DemoPlantType;
 use Symfony\Component\DependencyInjection\Attribute\Target;
@@ -29,6 +30,7 @@ use Twig\Environment;
 #[When(env: 'dev')]
 #[When(env: 'test')]
 #[Route('/_components/form', name: 'design_system_form', methods: ['GET', 'POST'], env: ['dev', 'test'])]
+#[TenantLess(reason: 'The component gallery of the dev and test environments belongs to no tenant.')]
 final readonly class FormController
 {
     public function __construct(

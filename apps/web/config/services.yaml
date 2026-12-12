@@ -82,5 +82,8 @@ when@test:
         GardenManager\Web\Tests\Fixture\StubOidcProvider: ~
         GardenManager\Web\Tests\Fixture\StubIdentityApi: ~
         GardenManager\Web\Tests\Fixture\RecordingDemoApi: ~
+        GardenManager\Web\Tests\Fixture\Tenancy\TenancyProbeController:
+            autowire: true
+            tags: [controller.service_arguments]
         GardenManager\Web\Tests\Fixture\ExtraNavigation:
             autoconfigure: true

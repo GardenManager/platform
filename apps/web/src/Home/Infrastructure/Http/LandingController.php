@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Home\Infrastructure\Http;
 
+use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use GardenManager\Web\Identity\Application\Query\IdentityApi;
 use GardenManager\Web\Shell\Application\View\Breadcrumb;
 use Symfony\Component\HttpFoundation\Response;
@@ -17,6 +18,7 @@ use Twig\Environment;
  */
 #[AsController]
 #[Route('/', name: 'home_landing', methods: ['GET'])]
+#[TenantLess(reason: 'The landing page comes before a tenant is chosen.')]
 final readonly class LandingController
 {
     public function __construct(

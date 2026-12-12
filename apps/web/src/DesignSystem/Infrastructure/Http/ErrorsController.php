@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Web\DesignSystem\Infrastructure\Http;
 
 use GardenManager\Platform\ApiClient\ApiClient;
+use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use LogicException;
 use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Component\DependencyInjection\Attribute\When;
@@ -23,6 +24,7 @@ use Twig\Environment;
 #[AsController]
 #[When(env: 'dev')]
 #[When(env: 'test')]
+#[TenantLess(reason: 'The component gallery of the dev and test environments belongs to no tenant.')]
 final readonly class ErrorsController
 {
     public function __construct(

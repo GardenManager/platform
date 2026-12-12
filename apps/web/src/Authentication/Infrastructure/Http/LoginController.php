@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Authentication\Infrastructure\Http;
 
+use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use GardenManager\Web\Authentication\Infrastructure\Security\LoginEntryPoint;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -22,6 +23,7 @@ use Symfony\Component\Security\Http\Util\TargetPathTrait;
  */
 #[AsController]
 #[Route('/login', name: 'authentication_login', methods: ['GET'])]
+#[TenantLess(reason: 'Signing in comes before a tenant is chosen.')]
 final readonly class LoginController
 {
     use TargetPathTrait;

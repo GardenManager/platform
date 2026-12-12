@@ -25,7 +25,14 @@ when@dev: &design_system_live
         defaults:
             _live_action: get
 
-when@test: *design_system_live
+# The Live Components of the demo and a tenant-scoped and a tenant-less probe of the TenantContext.
+when@test:
+    <<: *design_system_live
+    tenancy_probe:
+        resource:
+            path: ../tests/Fixture/Tenancy/
+            namespace: GardenManager\Web\Tests\Fixture\Tenancy
+        type: attribute
 
 # The last route: an unknown URL is a 404 that the firewall precedes, so a signed-in user sees it in the app shell.
 error_not_found:
