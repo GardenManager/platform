@@ -45,6 +45,28 @@ final class PlatformApiBundleTest extends TestCase
         $this->prepend($container);
 
         self::assertSame([], $container->getExtensionConfig('platform_tenancy'));
+        self::assertSame([], $container->getExtensionConfig('platform_persistence'));
+    }
+
+    public function testTheHealthRoutesGetNoRequestTransactionWhenThePersistenceBundleIsLoaded(): void
+    {
+        $container = new ContainerBuilder();
+        $container->registerExtension(new class extends Extension {
+            public function load(array $configs, ContainerBuilder $container): void {}
+
+            public function getAlias(): string
+            {
+                return 'platform_persistence';
+            }
+        });
+
+        $this->prepend($container);
+
+        self::assertSame([['routes_without_transaction' => PlatformApiBundle::ROUTES_WITHOUT_TRANSACTION]], $container->getExtensionConfig('platform_persistence'));
+        self::assertSame(
+            array_keys(PlatformApiBundle::ROUTES_WITHOUT_TRANSACTION),
+            array_keys(new HealthRouteLoader()->load('.', HealthRouteLoader::TYPE)->all()),
+        );
     }
 
     private function prepend(ContainerBuilder $container): void

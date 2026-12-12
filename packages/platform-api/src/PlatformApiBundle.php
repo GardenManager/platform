@@ -26,7 +26,8 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_it
 /**
  * Renders every exception as an RFC 9457 problem and serves /health/live and /health/ready.
  * A service imports the health routes with the type "platform_api_health" and registers its ReadinessCheck services.
- * With PlatformTenancyBundle, the health routes and the routes and error resources of API Platform are tenant-less.
+ * With PlatformTenancyBundle, the health routes and the routes and error resources of API Platform are tenant-less;
+ * with PlatformPersistenceBundle, the health routes get no request transaction.
  */
 final class PlatformApiBundle extends AbstractBundle
 {
@@ -50,6 +51,14 @@ final class PlatformApiBundle extends AbstractBundle
         'api_doc' => 'The documentation of API Platform describes the API.',
         'api_genid' => 'The generated identifiers of API Platform are not resources.',
         'api_validation_errors' => 'The validation errors of API Platform describe a failed request.',
+    ];
+
+    /**
+     * The health routes, which reach their dependencies themselves.
+     */
+    public const array ROUTES_WITHOUT_TRANSACTION = [
+        'platform_api_liveness' => 'The liveness check depends on the process alone.',
+        'platform_api_readiness' => 'The database check opens a transaction of its own.',
     ];
 
     /**
@@ -91,6 +100,9 @@ final class PlatformApiBundle extends AbstractBundle
                 'tenant_less_routes' => self::TENANT_LESS_ROUTES,
                 'tenant_less_resources' => self::TENANT_LESS_RESOURCES,
             ]);
+        }
+        if ($builder->hasExtension('platform_persistence')) {
+            $builder->prependExtensionConfig('platform_persistence', ['routes_without_transaction' => self::ROUTES_WITHOUT_TRANSACTION]);
         }
     }
 
