@@ -6,10 +6,10 @@ namespace GardenManager\Skeleton\Example\Infrastructure\Http\Api;
 
 use ApiPlatform\Metadata\Operation;
 use ApiPlatform\State\ProcessorInterface;
-use GardenManager\Platform\Api\Http\UriVariables;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Cqrs\Messenger\QueryBus;
+use GardenManager\Platform\Tenancy\TenantContext;
 use GardenManager\Skeleton\Example\Application\Command\CreateExampleCommand;
 use GardenManager\Skeleton\Example\Application\Dto\CreateExampleInput;
 use GardenManager\Skeleton\Example\Application\Query\GetExampleQuery;
@@ -24,12 +24,13 @@ final readonly class CreateExampleProcessor implements ProcessorInterface
         private CommandBus $commands,
         private QueryBus $queries,
         private CurrentPrincipal $principal,
+        private TenantContext $tenant,
     ) {}
 
     public function process(mixed $data, Operation $operation, array $uriVariables = [], array $context = []): ExampleResource
     {
         $principal = $this->principal->get();
-        $tenantId = UriVariables::ulid($uriVariables, 'tenantId');
+        $tenantId = $this->tenant->tenantId();
         $exampleId = Example::newId();
 
         $this->commands->dispatch(new CreateExampleCommand($principal, $tenantId, $exampleId, $data->name));
