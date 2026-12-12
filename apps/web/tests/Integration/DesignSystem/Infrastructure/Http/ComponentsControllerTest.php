@@ -217,7 +217,11 @@ final class ComponentsControllerTest extends WebTestCase
         $light = $page->filter('[data-test="theme-light"]');
 
         self::assertStringContainsString('bg-primary', (string) $light->filter('button[data-variant="default"]')->attr('class'));
-        self::assertStringContainsString('text-destructive', (string) $light->filter('button[data-variant="destructive"]')->attr('class'));
+        $destructive = (string) $light->filter('button[data-variant="destructive"]')->attr('class');
+        self::assertStringContainsString('text-destructive', $destructive);
+        // The tints of ThemeContrastTest's pair "destructive text on its hovered tint".
+        self::assertStringContainsString('hover:bg-destructive/15', $destructive);
+        self::assertStringContainsString('dark:hover:bg-destructive/25', $destructive);
         self::assertStringContainsString('border-input', (string) $light->filter('input[data-slot="input"]')->first()->attr('class'));
         self::assertSame('true', $light->filter('input[data-slot="input"]')->eq(1)->attr('aria-invalid'));
         self::assertNotNull($light->filter('input[data-slot="input"]')->eq(2)->attr('disabled'));
