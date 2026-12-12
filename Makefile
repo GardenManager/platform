@@ -19,6 +19,7 @@ EDGE_COMPOSE := $(COMPOSE) --file compose.yaml --file docker/traefik/compose.che
 INFRA_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/frankenphp/compose.check.yaml --profile core
 AUTHENTIK_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/authentik/compose.check.yaml --profile core
 LOGIN_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file tests/login/compose.yaml --profile core
+E2E_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file tests/e2e/compose.yaml --profile core
 # The provider profiles of make test-conformance, in tests/conformance/profiles; the first is the one of .env.dist.
 CONFORMANCE_PROFILES := authentik hydra
 # make test-authentik marks this built-in blueprint as failed before it recreates authentik-init.
@@ -53,6 +54,7 @@ head ?= HEAD
 branch ?=
 tokens ?=
 provider ?=
+grep ?=
 
 ##@ Environment
 
@@ -239,6 +241,20 @@ test-login: .env $(ROOT_CA) ## Start web and identity, then sign in to web as al
 	if $(COMPOSE) --profile core up --detach --wait web identity \
 		&& $(COMPOSE) --profile core run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then \
 		$(LOGIN_COMPOSE) run --rm --no-deps --build --quiet-build -T login-check php /tests/login/check-login.php || status=1; \
+	else \
+		sh docker/init-logs.sh postgres-init authentik-init; \
+		status=1; \
+	fi; \
+	exit $$status
+
+.PHONY: test-e2e
+test-e2e: .env $(ROOT_CA) ## Start web and identity, then run the browser end-to-end suite of tests/e2e in its container; grep=<pattern> runs the matching tests; failed tests leave their artifacts in var/e2e
+	@$(QA_RUN) tools/qa install apps/web apps/identity tests/e2e
+	@mkdir -p var/e2e
+	@status=0; \
+	if $(COMPOSE) --profile core up --detach --wait web identity \
+		&& $(COMPOSE) --profile core run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then \
+		$(E2E_COMPOSE) run --rm --no-deps --build --quiet-build -T e2e php vendor/bin/phpunit $(if $(grep),--filter '$(grep)') || status=$$?; \
 	else \
 		sh docker/init-logs.sh postgres-init authentik-init; \
 		status=1; \
