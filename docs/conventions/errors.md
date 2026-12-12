@@ -79,8 +79,8 @@ The presentation meets the request that the failure ends:
 - A page carries `turbo-cache-control: no-cache`, so Turbo never shows it again from its cache.
 - A form inside a Turbo Frame shows its toast when the answer to the frame includes `shell/_flashes.stream.html.twig`,
   as [Turbo](turbo.md#forms) asks.
-- A request of a Turbo Frame or a Live Component without a login is the 401 of [Turbo](turbo.md#an-expired-session),
-  not an error page.
+- A request of a Turbo Frame, a submission of Turbo that takes a Turbo Stream or a request of a Live Component without
+  a login is the 401 of [Turbo](turbo.md#an-expired-session), not an error page.
 
 ## The errors of web itself
 

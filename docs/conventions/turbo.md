@@ -3,7 +3,7 @@
 How a screen of `web` updates the page: which of Turbo Drive, Turbo Frames, Turbo Streams and Live Components it
 uses, how frames and the targets of streams are named, how a form behaves in each, and what a request of a part of the
 page does once the session expired. `/_components/turbo`, in the dev and test environments only and without login,
-has one working example of each.
+has one working example of each, and a frame and a Live table behind the login, `/_components/turbo/table`.
 
 ## Which mechanism
 
@@ -79,7 +79,9 @@ request with a marker instead, and the page signs in again as a whole.
   after the login; Turbo Drive loads such a URL as a full page itself.
 - The Stimulus controller `session-expiry` on the `<html>` of `base.html.twig`, which Turbo Drive keeps, sees the 401
   with the marker of a Turbo request (`turbo:before-fetch-response`) and of a Live Component (`response:error`), and
-  sends the whole page to `/login?target=<path and query of the page>`.
+  sends the whole page to `/login?target=<path and query of the page>`. It leaves alone the answer to a prefetch or a
+  preload of a link, which Turbo sends when the pointer rests on a link, since the user did not ask for it yet; a click
+  on the link takes the same answer and signs in.
 - `/login` (`authentication_login`) keeps `target` as the page to return to when it is a path of `web`: one slash
   first, no backslash, control character or fragment. Then it starts the login at the provider. A signed-in user goes
   to the target at once.
