@@ -7,6 +7,7 @@ namespace GardenManager\Web\DesignSystem\Infrastructure\Form;
 use GardenManager\Platform\ApiClient\Attribute\HandlesApiFailures;
 use GardenManager\Platform\ApiClient\Exception\ApiException;
 use GardenManager\Platform\ApiClient\Exception\ApiProblemException;
+use GardenManager\Platform\ApiClient\Exception\ApiUnauthenticated;
 use GardenManager\Web\DesignSystem\Application\Query\FormSubmission;
 use GardenManager\Web\Error\Application\Query\ApiFailures;
 use GardenManager\Web\Error\Application\View\ApiFailure;
@@ -20,7 +21,7 @@ use Symfony\Component\Translation\TranslatableMessage;
 use Symfony\Contracts\Translation\TranslatableInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
-#[HandlesApiFailures(reason: 'Shows the failure of a submitted form as ApiFailures presents it: as errors of the form or as a toast over it; it throws every other failure.')]
+#[HandlesApiFailures(reason: 'Shows the failure of a submitted form as ApiFailures presents it: as errors of the form or as a toast over it; it throws a refused token and every other failure.')]
 final readonly class ApiFormSubmission implements FormSubmission
 {
     public function __construct(
@@ -38,6 +39,9 @@ final readonly class ApiFormSubmission implements FormSubmission
         try {
             $send($form->getData());
         } catch (ApiException $failure) {
+            if ($failure instanceof ApiUnauthenticated) {
+                throw $failure;
+            }
             $presented = $this->failures->of($failure);
             match ($presented->presentation) {
                 Presentation::FormErrors => $this->formErrors($form, $failure, $presented),

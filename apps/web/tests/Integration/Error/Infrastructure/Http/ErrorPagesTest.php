@@ -291,6 +291,19 @@ final class ErrorPagesTest extends WebTestCase
         self::assertCount(0, $frame->filter('[data-test="error-page"], [data-test="shell-header"]'));
     }
 
+    public function testAnErrorOfTheApiInATurboFrameNamesTheReferenceOfItsTrace(): void
+    {
+        $this->spans = RecordedSpans::start();
+
+        $frame = $this->browser->request('GET', self::ERRORS . '/api/server-error', server: ['HTTP_TURBO_FRAME' => 'errors-demo-frame']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_BAD_GATEWAY);
+        $reference = $frame->filter('turbo-frame#errors-demo-frame [data-test="error-reference"]');
+        $traceId = (string) $reference->attr('data-trace-id');
+        self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $traceId);
+        self::assertSame('Reference: ' . $traceId, $reference->text());
+    }
+
     public function testAConflictOfATurboFrameShowsAsAnErrorInsideTheFrame(): void
     {
         $frame = $this->browser->request('GET', self::ERRORS . '/api/busy', server: ['HTTP_TURBO_FRAME' => 'errors-demo-frame']);

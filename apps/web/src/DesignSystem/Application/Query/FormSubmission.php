@@ -19,8 +19,8 @@ interface FormSubmission
      * Submits $form with $request and, when it is valid, calls $send with its data. True when $send returned; false
      * when the form was not submitted or is invalid, or the call failed and the form shows again: with the violations
      * of a 422 as its errors, a 422 without violations as an error of the form with the text of its registered type or
-     * its detail, and a failure presented as a toast, such as a 409, as an error toast over it. Any other failure, an
-     * error page, is thrown.
+     * its detail, and a failure presented as a toast, such as a 409, as an error toast over it. A refused token, for a
+     * new login, and any other failure, an error page, are thrown.
      *
      * @template T
      *

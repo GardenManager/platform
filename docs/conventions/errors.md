@@ -6,7 +6,8 @@ only and without login, shows every case over the in-memory demo API.
 
 ## The decision
 
-`ApiClient` of `platform-api-client` throws an exception for every failed call (see the API conventions).
+`ApiClient` of `platform-api-client` throws an exception for every failed call, as the page API Conventions in
+Confluence describes.
 `ApiFailures` of `Error/Application/Query` decides how `web` presents it: by the problem type when a module
 registered it, else by the status.
 
@@ -74,6 +75,8 @@ The presentation meets the request that the failure ends:
 - `assets/live_errors.js` renders the Turbo Stream that answers a failed Live Component request, in place of the error
   dialog of Live Components. Every error of a Live Component request is such a toast, also one of `web` itself.
 - A page carries `turbo-cache-control: no-cache`, so Turbo never shows it again from its cache.
+- A form inside a Turbo Frame would lose its toast, which is a flash message of the page outside the frame; no form of
+  `web` is inside a frame yet.
 
 ## The errors of web itself
 
