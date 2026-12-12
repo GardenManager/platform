@@ -1,3 +1,5 @@
 twig_component:
     anonymous_template_directory: components/
     defaults: {}
+    # On by default in debug mode, it keeps every rendered component until a profiler resets it; web has no profiler.
+    profiler: false
