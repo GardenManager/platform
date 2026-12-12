@@ -14,4 +14,12 @@ final readonly class Violation
         public string $message,
         public ?string $code = null,
     ) {}
+
+    /**
+     * The Symfony Validator constraint of the code, or null for any other code.
+     */
+    public function constraintCode(): ?ConstraintCode
+    {
+        return null === $this->code ? null : ConstraintCode::tryFrom($this->code);
+    }
 }

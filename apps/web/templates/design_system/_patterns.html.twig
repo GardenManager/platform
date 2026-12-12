@@ -1,0 +1,141 @@
+{%- trans_default_domain 'design_system' for _self -%}
+{#- The patterns of forms and lists in one theme: the fields, the table of a list API with its pages, the empty state
+    and the skeletons, and the kit components they are built from. -#}
+<div class="flex flex-col gap-3" data-test="form-fields">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.fields.title'|trans }}</h3>
+    <twig:ui:Field:Group>
+        <twig:DesignSystem:Field:Text
+            id="{{ theme }}-name"
+            name="name"
+            :label="'plant.name.label'|trans"
+            :help="'plant.name.help'|trans"
+            :placeholder="'plant.name.placeholder'|trans"
+            required
+        />
+        <twig:DesignSystem:Field:Text
+            id="{{ theme }}-name-taken"
+            name="name_taken"
+            :label="'plant.name.label'|trans"
+            :value="'patterns.fields.taken_value'|trans"
+            :errors="['patterns.fields.taken_error'|trans]"
+            required
+        />
+        <twig:DesignSystem:Field:Textarea id="{{ theme }}-notes" name="notes" :label="'plant.notes.label'|trans" rows="3" />
+        <twig:DesignSystem:Field:Select
+            id="{{ theme }}-zone"
+            name="zone"
+            :label="'plant.zone.label'|trans"
+            :placeholder="'plant.zone.placeholder'|trans"
+            :options="[
+                {value: '1', label: 'plant.zone.option'|trans({number: 1})},
+                {value: '2', label: 'plant.zone.option'|trans({number: 2})},
+            ]"
+            required
+        />
+        <twig:DesignSystem:Field:Date id="{{ theme }}-planted-on" name="planted_on" :label="'plant.planted_on.label'|trans" value="2026-04-02" />
+        <twig:DesignSystem:Field:Checkbox
+            id="{{ theme }}-perennial"
+            name="perennial"
+            :label="'plant.perennial.label'|trans"
+            :help="'plant.perennial.help'|trans"
+            checked
+        />
+        <twig:DesignSystem:Field:Text id="{{ theme }}-disabled" name="disabled" :label="'patterns.fields.disabled'|trans" :value="'patterns.fields.disabled_value'|trans" disabled />
+    </twig:ui:Field:Group>
+    <twig:DesignSystem:FormErrors :errors="['patterns.fields.form_error'|trans]" />
+    <twig:ui:Button as="a" href="{{ path('design_system_form', {theme: theme}) }}" variant="outline" class="self-start">{{ 'patterns.fields.link'|trans }}</twig:ui:Button>
+</div>
+
+<div class="flex flex-col gap-3" data-test="field-set">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.field_set.title'|trans }}</h3>
+    <twig:ui:Field:Set>
+        <twig:ui:Field:Legend>{{ 'patterns.field_set.legend'|trans }}</twig:ui:Field:Legend>
+        <twig:ui:Field:Description>{{ 'patterns.field_set.description'|trans }}</twig:ui:Field:Description>
+        <twig:ui:Field:Group>
+            <twig:ui:Field>
+                <twig:ui:Field:Title>{{ 'patterns.field_set.start'|trans }}</twig:ui:Field:Title>
+                <twig:ui:NativeSelect aria-label="{{ 'patterns.field_set.start'|trans }}" class="w-full">
+                    <twig:ui:NativeSelect:OptGroup label="{{ 'patterns.field_set.morning'|trans }}">
+                        <twig:ui:NativeSelect:Option value="06:00">{{ 'patterns.field_set.six'|trans }}</twig:ui:NativeSelect:Option>
+                    </twig:ui:NativeSelect:OptGroup>
+                    <twig:ui:NativeSelect:OptGroup label="{{ 'patterns.field_set.evening'|trans }}">
+                        <twig:ui:NativeSelect:Option value="20:00">{{ 'patterns.field_set.eight'|trans }}</twig:ui:NativeSelect:Option>
+                    </twig:ui:NativeSelect:OptGroup>
+                </twig:ui:NativeSelect>
+            </twig:ui:Field>
+            <twig:ui:Field:Separator>{{ 'patterns.field_set.or'|trans }}</twig:ui:Field:Separator>
+            <twig:DesignSystem:Field:Checkbox id="{{ theme }}-rain" name="rain" :label="'patterns.field_set.rain'|trans" />
+        </twig:ui:Field:Group>
+    </twig:ui:Field:Set>
+</div>
+
+<div class="flex flex-col gap-3" data-test="data-table">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.table.title'|trans }}</h3>
+    <twig:DesignSystem:DemoDataTable source="design_system.demo_plants">
+        <twig:block name="cell">
+            {%- if column.name == 'name' -%}
+                <span class="font-medium">{{ row.name }}</span>
+            {%- else -%}
+                {{ row[column.name] }}
+            {%- endif -%}
+        </twig:block>
+        <twig:block name="row_actions">
+            <twig:ui:Button size="xs" variant="ghost" aria-label="{{ 'plant.edit.label'|trans({name: row.name}) }}">{{ 'plant.edit.button'|trans }}</twig:ui:Button>
+        </twig:block>
+    </twig:DesignSystem:DemoDataTable>
+</div>
+
+<div class="flex flex-col gap-3" data-test="empty-state">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.empty.title'|trans }}</h3>
+    <twig:DesignSystem:DemoDataTable source="design_system.demo_harvests">
+        <twig:block name="empty">
+            <twig:DesignSystem:EmptyState :title="'patterns.empty.heading'|trans" :text="'patterns.empty.text'|trans" icon="lucide:sprout">
+                <twig:ui:Button size="sm">{{ 'patterns.empty.action'|trans }}</twig:ui:Button>
+            </twig:DesignSystem:EmptyState>
+        </twig:block>
+    </twig:DesignSystem:DemoDataTable>
+</div>
+
+<div class="flex flex-col gap-3" data-test="skeletons">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.skeletons.title'|trans }}</h3>
+    <twig:DesignSystem:DemoDataTable source="design_system.demo_plants" loading="defer" data-test="deferred-table" />
+    <twig:DesignSystem:FormSkeleton />
+</div>
+
+<div class="flex flex-col gap-3" data-test="kit-table">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.kit_table.title'|trans }}</h3>
+    <twig:ui:Table>
+        <twig:ui:Table:Caption>{{ 'patterns.kit_table.caption'|trans }}</twig:ui:Table:Caption>
+        <twig:ui:Table:Header>
+            <twig:ui:Table:Row>
+                <twig:ui:Table:Head>{{ 'patterns.kit_table.zone'|trans }}</twig:ui:Table:Head>
+                <twig:ui:Table:Head class="text-end">{{ 'patterns.kit_table.litres'|trans }}</twig:ui:Table:Head>
+            </twig:ui:Table:Row>
+        </twig:ui:Table:Header>
+        <twig:ui:Table:Body>
+            <twig:ui:Table:Row>
+                <twig:ui:Table:Cell>{{ 'plant.zone.option'|trans({number: 1}) }}</twig:ui:Table:Cell>
+                <twig:ui:Table:Cell class="text-end">120</twig:ui:Table:Cell>
+            </twig:ui:Table:Row>
+            <twig:ui:Table:Row>
+                <twig:ui:Table:Cell>{{ 'plant.zone.option'|trans({number: 2}) }}</twig:ui:Table:Cell>
+                <twig:ui:Table:Cell class="text-end">85</twig:ui:Table:Cell>
+            </twig:ui:Table:Row>
+        </twig:ui:Table:Body>
+        <twig:ui:Table:Footer>
+            <twig:ui:Table:Row>
+                <twig:ui:Table:Cell>{{ 'patterns.kit_table.total'|trans }}</twig:ui:Table:Cell>
+                <twig:ui:Table:Cell class="text-end">205</twig:ui:Table:Cell>
+            </twig:ui:Table:Row>
+        </twig:ui:Table:Footer>
+    </twig:ui:Table>
+    <twig:ui:Pagination aria-label="{{ 'patterns.kit_table.pages'|trans }}">
+        <twig:ui:Pagination:Content>
+            <twig:ui:Pagination:Item><twig:ui:Pagination:Previous href="#" /></twig:ui:Pagination:Item>
+            <twig:ui:Pagination:Item><twig:ui:Pagination:Link href="#" active>1</twig:ui:Pagination:Link></twig:ui:Pagination:Item>
+            <twig:ui:Pagination:Item><twig:ui:Pagination:Ellipsis /></twig:ui:Pagination:Item>
+            <twig:ui:Pagination:Item><twig:ui:Pagination:Next href="#" /></twig:ui:Pagination:Item>
+        </twig:ui:Pagination:Content>
+    </twig:ui:Pagination>
+    <p class="text-sm text-muted-foreground">{{ 'patterns.kit_table.description'|trans }}</p>
+</div>

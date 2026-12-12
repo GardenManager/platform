@@ -17,6 +17,12 @@ framework:
         cookie_samesite: lax
         cookie_lifetime: 0
         gc_maxlifetime: '%web.session_lifetime%'
+    # Forms pass the CSRF check when the request comes from the origin of web, without a token in the session.
+    csrf_protection:
+        stateless_token_ids: [submit]
+    form:
+        csrf_protection:
+            token_id: submit
     cache:
         app: cache.adapter.redis
         default_redis_provider: '%env(REDIS_URL)%'
@@ -42,3 +48,15 @@ when@test:
             scoped_clients:
                 identity.client:
                     mock_response_factory: GardenManager\Web\Tests\Fixture\StubIdentityApi
+                design_system.demo.client:
+                    base_uri: https://demo.invalid/
+                    mock_response_factory: GardenManager\Web\Tests\Fixture\RecordingDemoApi
+
+# The list API of the component demo, answered in memory by DemoApi.
+when@dev:
+    framework:
+        http_client:
+            scoped_clients:
+                design_system.demo.client:
+                    base_uri: https://demo.invalid/
+                    mock_response_factory: GardenManager\Web\DesignSystem\Infrastructure\Demo\DemoApi

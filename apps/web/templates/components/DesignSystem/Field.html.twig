@@ -1,0 +1,50 @@
+{%- props
+    ## string The id of the control, which the label names; its help is <id>_help and its errors <id>_error.
+    id,
+    ## string|false|null The translated label; false or null renders none.
+    label = null,
+    ## string|null The translated help text below the control.
+    help = null,
+    ## list<string> The translated errors of the field.
+    errors = [],
+    ## bool Marks the label as required.
+    required = false,
+    ## bool Dims the field.
+    disabled = false,
+    ## 'vertical'|'horizontal' Horizontal puts the control before its label, as for a checkbox.
+    orientation = 'vertical'
+-%}
+{#- The frame of a form field: the label, the control of the content block, the help and the errors. The control
+    carries aria-describedby with <id>_help and <id>_error, and aria-invalid when there are errors. -#}
+{%- set field_label -%}
+    {%- if label is not same as(false) and label is not null -%}
+        <twig:ui:Field:Label for="{{ id }}">
+            {{- label -}}
+            {%- if required %}<span aria-hidden="true" class="text-destructive">*</span>{% endif -%}
+        </twig:ui:Field:Label>
+    {%- endif -%}
+{%- endset -%}
+{%- set field_details -%}
+    {%- if help -%}
+        <twig:ui:Field:Description id="{{ id }}_help">{{ help }}</twig:ui:Field:Description>
+    {%- endif -%}
+    <twig:ui:Field:Error id="{{ id }}_error" :errors="errors" />
+{%- endset -%}
+<twig:ui:Field
+    :orientation="orientation"
+    data-invalid="{{ errors is empty ? 'false' : 'true' }}"
+    data-disabled="{{ disabled ? 'true' : 'false' }}"
+    {{ ...attributes }}
+>
+    {%- if orientation == 'horizontal' -%}
+        {{- block(outerBlocks.content) -}}
+        <twig:ui:Field:Content>
+            {{- field_label -}}
+            {{- field_details -}}
+        </twig:ui:Field:Content>
+    {%- else -%}
+        {{- field_label -}}
+        {{- block(outerBlocks.content) -}}
+        {{- field_details -}}
+    {%- endif -%}
+</twig:ui:Field>

@@ -1,0 +1,24 @@
+{%- props
+    ## string The translated title.
+    title,
+    ## string|null The translated text below the title.
+    text = null,
+    ## string A UX Icons name.
+    icon = 'lucide:inbox'
+-%}
+{#- What a list shows when it has nothing to show. The content block holds an optional primary action. -#}
+{%- set empty_state_action %}{% block content %}{% endblock %}{% endset -%}
+<twig:ui:Empty class="border" data-test="empty-state" {{ ...attributes }}>
+    <twig:ui:Empty:Header>
+        <twig:ui:Empty:Media variant="icon">
+            <twig:ux:icon :name="icon" aria-hidden="true" />
+        </twig:ui:Empty:Media>
+        <twig:ui:Empty:Title>{{ title }}</twig:ui:Empty:Title>
+        {%- if text -%}
+            <twig:ui:Empty:Description>{{ text }}</twig:ui:Empty:Description>
+        {%- endif -%}
+    </twig:ui:Empty:Header>
+    {%- if empty_state_action|trim is not empty -%}
+        <twig:ui:Empty:Content>{{ empty_state_action }}</twig:ui:Empty:Content>
+    {%- endif -%}
+</twig:ui:Empty>

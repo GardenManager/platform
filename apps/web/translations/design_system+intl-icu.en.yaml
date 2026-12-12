@@ -113,3 +113,85 @@ shell:
     stream:
         submit: 'Show a toast through a Turbo Stream'
         message: 'This toast came through a Turbo Stream'
+form:
+    errors:
+        title: 'The form could not be saved'
+    loading: 'Loading the form'
+table:
+    loading: 'Loading the rows'
+    actions: Actions
+    empty:
+        title: 'Nothing here yet'
+        text: 'This list has no entries.'
+patterns:
+    fields:
+        title: 'Form fields'
+        taken_value: Basil
+        taken_error: 'A plant with this name already grows in this garden.'
+        disabled: 'Garden'
+        disabled_value: 'Back garden'
+        form_error: 'Zone 3 has no winter watering for perennial plants.'
+        link: 'Submit a form to the demo API in this theme'
+    field_set:
+        title: 'Field set'
+        legend: 'Watering'
+        description: 'When the valves of the zone open.'
+        start: Start
+        morning: Morning
+        evening: Evening
+        six: '6:00'
+        eight: '20:00'
+        or: or
+        rain: 'Skip when rain is expected'
+    table:
+        title: 'Table with cursor pagination'
+    empty:
+        title: 'Empty state'
+        heading: 'No harvest recorded'
+        text: 'Record the first harvest of this season.'
+        action: 'Record a harvest'
+    skeletons:
+        title: 'Loading skeletons'
+    kit_table:
+        title: 'Table and pagination of the kit'
+        caption: 'Water used this week, in litres'
+        zone: Zone
+        litres: Litres
+        total: Total
+        pages: 'Pages of the water report'
+        description: 'The kit components that DesignSystem:DataTable is built from.'
+plant:
+    list:
+        caption: Plants
+    name:
+        label: Name
+        help: 'The name the plant is known by in this garden.'
+        placeholder: Tomato
+    notes:
+        label: Notes
+    zone:
+        label: Zone
+        placeholder: 'Choose a zone'
+        option: 'Zone {number}'
+    planted_on:
+        label: 'Planted on'
+    perennial:
+        label: Perennial
+        help: 'The plant stays in the bed over winter.'
+    edit:
+        button: Edit
+        label: 'Edit {name}'
+    create:
+        submit: 'Add the plant'
+        success: 'Plant added'
+harvest:
+    list:
+        caption: Harvests
+    plant:
+        label: Plant
+    harvested_on:
+        label: 'Harvested on'
+form_demo:
+    title: 'Form submitted to an API'
+    intro: 'The demo API validates the plant: an empty, long or known name, a future date, or a perennial plant in zone 3 is refused, and each refusal shows at its field or at the form.'
+    breadcrumb: Form

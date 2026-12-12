@@ -51,8 +51,10 @@ The full name of a text is `<domain>.<object>.<element>[.<variant>]`, such as `c
 | Validation message that `web` shows | `validation.<rule>` in `common`, or `<field>.<rule>` in the module | `common.validation.required`, `member.email.taken` |
 | Empty state | `<list>.empty` | `member.list.empty` |
 
-Symfony Validator translates the messages of its constraints in one domain of its own, `validators` by default, which
-the check does not accept yet: the forms that first bring constraints decide how their messages reach these keys.
+`web` has no Symfony Validator and no domain `validators`: the service APIs validate. The violation of a known
+constraint of an API shows a key `validation.<rule>` of `common`, and any other violation the English message of the
+API, the one text `web` shows without a key of its own. The errors that Symfony Form makes itself, a failed CSRF check
+and a value it cannot read, are keys of `common` too. [Forms and tables](forms-and-tables.md) describes both.
 
 ## Messages
 

@@ -12,3 +12,17 @@ security:
 platform_api_health:
     resource: .
     type: platform_api_health
+
+# The re-renders and actions of the Live Components, behind the login like every page.
+live_component:
+    resource: '@LiveComponentBundle/config/routes.php'
+    prefix: /_live
+
+# The Live Components of the component demo, which needs no login.
+when@dev: &design_system_live
+    design_system_live:
+        path: /_components/live/{_live_component}/{_live_action}
+        defaults:
+            _live_action: get
+
+when@test: *design_system_live

@@ -1,0 +1,20 @@
+{%- trans_default_domain 'design_system' for _self -%}
+{%- props
+    ## list<string> The translated errors of the whole form, which name no field.
+    errors = []
+-%}
+{%- if errors is not empty -%}
+    <twig:ui:Alert variant="destructive" data-test="form-errors" {{ ...attributes }}>
+        <twig:ux:icon name="lucide:triangle-alert" aria-hidden="true" />
+        <twig:ui:Alert:Title>{{ 'form.errors.title'|trans }}</twig:ui:Alert:Title>
+        <twig:ui:Alert:Description>
+            {%- if errors|length == 1 -%}
+                {{ errors|first }}
+            {%- else -%}
+                <ul class="ms-4 list-disc">
+                    {%- for error in errors %}<li>{{ error }}</li>{% endfor -%}
+                </ul>
+            {%- endif -%}
+        </twig:ui:Alert:Description>
+    </twig:ui:Alert>
+{%- endif -%}

@@ -1,0 +1,33 @@
+{%- props
+    ## string The id of the textarea.
+    id,
+    ## string The name of the textarea in the submitted form.
+    name,
+    ## string|false|null The translated label.
+    label = null,
+    ## string|null The value.
+    value = null,
+    ## string|null The translated help text.
+    help = null,
+    ## list<string> The translated errors.
+    errors = [],
+    ## bool
+    required = false,
+    ## bool
+    disabled = false
+-%}
+{#- A multi-line text field without Symfony Form; other attributes, such as rows or maxlength, go to the textarea. -#}
+{%- set described = (help ? [id ~ '_help'] : [])|merge(errors is empty ? [] : [id ~ '_error']) -%}
+{%- set control_aria = (described is empty ? {} : {'aria-describedby': described|join(' ')})|merge(errors is empty ? {} : {'aria-invalid': 'true'}) -%}
+{#- Inside a component tag, attributes are those of that component. -#}
+{%- set control_attributes = attributes.all -%}
+<twig:DesignSystem:Field :id="id" :label="label" :help="help" :errors="errors" :required="required" :disabled="disabled">
+    <twig:ui:Textarea
+        id="{{ id }}"
+        name="{{ name }}"
+        :required="required"
+        :disabled="disabled"
+        {{ ...control_aria }}
+        {{ ...control_attributes }}
+    >{{ value }}</twig:ui:Textarea>
+</twig:DesignSystem:Field>

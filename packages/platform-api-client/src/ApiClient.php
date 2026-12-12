@@ -7,6 +7,7 @@ namespace GardenManager\Platform\ApiClient;
 use GardenManager\Platform\ApiClient\Exception\ApiException;
 use GardenManager\Platform\ApiClient\Exception\ApiProblemException;
 use GardenManager\Platform\ApiClient\Exception\ApiTransportFailed;
+use GardenManager\Platform\ApiClient\Pagination\CursorPage;
 use GardenManager\Platform\ApiClient\Problem\Problem;
 use JsonException;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
@@ -14,7 +15,7 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
  * Calls a service API through its HTTP client, usually a scoped client with the API's base URI, and returns the JSON
- * object of a successful answer. A problem answer becomes the ApiProblemException of its status; a failed request, a
+ * object of a successful answer, or the page of a list. A problem answer becomes the ApiProblemException of its status; a failed request, a
  * timeout, an error without a problem document and a success without a JSON object become ApiTransportFailed.
  */
 final readonly class ApiClient
@@ -34,6 +35,34 @@ final readonly class ApiClient
      * @throws ApiException
      */
     public function request(string $method, string $url, array $options = []): array
+    {
+        return $this->exchange($method, $url, $options)[2];
+    }
+
+    /**
+     * GETs one page of a list: the answer is a JSON object {items, next, previous} as CursorPage reads it. A success
+     * with any other body is an ApiTransportFailed.
+     *
+     * @param string       $url     relative to the base URI of the client, without a leading slash to keep its path
+     * @param array<mixed> $options the options of the HTTP client, such as the query with the cursor and the sort
+     *
+     * @throws ApiException
+     */
+    public function page(string $url, array $options = []): CursorPage
+    {
+        [$url, $status, $object] = $this->exchange('GET', $url, $options);
+
+        return CursorPage::fromMembers($object) ?? throw ApiTransportFailed::unexpectedResponse('GET', $url, $status, 'with a body that is not a page of a list');
+    }
+
+    /**
+     * @param array<mixed> $options
+     *
+     * @return array{string, int, array<string, mixed>} the effective URL, the status and the JSON object of a success
+     *
+     * @throws ApiException
+     */
+    private function exchange(string $method, string $url, array $options): array
     {
         $headers = is_array($options['headers'] ?? null) ? $options['headers'] : [];
         $headers = array_filter($headers, static fn(mixed $value, int|string $name): bool => 'accept' !== strtolower(trim(
@@ -55,7 +84,7 @@ final readonly class ApiClient
         if ($status >= 200 && $status < 300) {
             $object = '' === $content ? [] : self::object($content);
 
-            return $object ?? throw ApiTransportFailed::unexpectedResponse($method, $url, $status, 'with a body that is not a JSON object');
+            return [$url, $status, $object ?? throw ApiTransportFailed::unexpectedResponse($method, $url, $status, 'with a body that is not a JSON object')];
         }
         $members = $status >= 400 && self::isProblem($contentType) ? self::object($content) : null;
         if (null === $members) {

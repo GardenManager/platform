@@ -13,3 +13,10 @@ toaster:
     label: Notifications
 toast:
     close: 'Close notification'
+pagination:
+    label: Pagination
+    more: 'More pages'
+    next: Next
+    next_label: 'Go to the next page'
+    previous: Previous
+    previous_label: 'Go to the previous page'

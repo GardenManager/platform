@@ -1,0 +1,45 @@
+{%- props
+    ## string The id of the select.
+    id,
+    ## string The name of the select in the submitted form.
+    name,
+    ## list<{value: string, label: string}> The options, with translated labels or data shown as it is.
+    options = [],
+    ## string|false|null The translated label.
+    label = null,
+    ## string|null The value of the selected option.
+    value = null,
+    ## string|null The translated text of an empty first option; null renders none.
+    placeholder = null,
+    ## string|null The translated help text.
+    help = null,
+    ## list<string> The translated errors.
+    errors = [],
+    ## bool
+    required = false,
+    ## bool
+    disabled = false
+-%}
+{#- A choice of one option without Symfony Form, a native select. -#}
+{%- set described = (help ? [id ~ '_help'] : [])|merge(errors is empty ? [] : [id ~ '_error']) -%}
+{%- set control_aria = (described is empty ? {} : {'aria-describedby': described|join(' ')})|merge(errors is empty ? {} : {'aria-invalid': 'true'}) -%}
+{#- Inside a component tag, attributes are those of that component. -#}
+{%- set control_attributes = attributes.all -%}
+<twig:DesignSystem:Field :id="id" :label="label" :help="help" :errors="errors" :required="required" :disabled="disabled">
+    <twig:ui:NativeSelect
+        id="{{ id }}"
+        name="{{ name }}"
+        class="w-full"
+        :required="required"
+        :disabled="disabled"
+        {{ ...control_aria }}
+        {{ ...control_attributes }}
+    >
+        {%- if placeholder is not null -%}
+            <twig:ui:NativeSelect:Option value="" :selected="value is empty">{{ placeholder }}</twig:ui:NativeSelect:Option>
+        {%- endif -%}
+        {%- for option in options -%}
+            <twig:ui:NativeSelect:Option value="{{ option.value }}" :selected="option.value is same as(value)">{{ option.label }}</twig:ui:NativeSelect:Option>
+        {%- endfor -%}
+    </twig:ui:NativeSelect>
+</twig:DesignSystem:Field>

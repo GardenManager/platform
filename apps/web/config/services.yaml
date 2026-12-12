@@ -1,6 +1,8 @@
 parameters:
     # Seconds a session and its tokens live without a request.
     web.session_lifetime: 3600
+    # The domain in which Symfony Form translates its CSRF error.
+    validator.translation_domain: common
 
 services:
     _defaults:
@@ -16,6 +18,7 @@ services:
             - '../src/Authentication/Infrastructure/TokenStore/OidcTokens.php'
             - '../src/Identity/Application/View/'
             - '../src/Shell/Application/View/'
+            - '../src/DesignSystem/Application/View/'
             - '../src/Translation/Infrastructure/Lint/'
 
     Redis:
@@ -44,6 +47,10 @@ services:
         decorates: identity.client
         arguments: ['@.inner']
 
+    # TransformationFailureMessages translates the errors of values a form cannot read in the domain common.
+    form.type_extension.form.transformation_failure_handling:
+        alias: GardenManager\Web\DesignSystem\Infrastructure\Form\TransformationFailureMessages
+
     # The health endpoints of platform-api, without PlatformApiBundle.
     GardenManager\Platform\Api\Health\HealthRouteLoader:
         tags: [routing.loader]
@@ -61,5 +68,6 @@ when@test:
     services:
         GardenManager\Web\Tests\Fixture\StubOidcProvider: ~
         GardenManager\Web\Tests\Fixture\StubIdentityApi: ~
+        GardenManager\Web\Tests\Fixture\RecordingDemoApi: ~
         GardenManager\Web\Tests\Fixture\ExtraNavigation:
             autoconfigure: true

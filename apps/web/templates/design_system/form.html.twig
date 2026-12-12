@@ -1,0 +1,30 @@
+{% trans_default_domain 'design_system' for _self %}
+{% extends 'shell/layout.html.twig' %}
+
+{% set html_class = 'dark' == app.request.query.get('theme') ? 'dark' : null %}
+{% set shell_user_name = 'shell.sample_user'|trans %}
+{% set breadcrumbs = [
+    {label: t('shell.breadcrumb.components', domain: 'design_system'), url: path('design_system_components')},
+    {label: t('form_demo.breadcrumb', domain: 'design_system')},
+] %}
+
+{% block title %}{{ 'form_demo.title'|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex max-w-xl flex-col gap-6 p-6">
+        <header class="flex flex-col gap-2">
+            <h1 class="cn-font-heading text-2xl font-semibold">{{ 'form_demo.title'|trans }}</h1>
+            <p class="text-muted-foreground">{{ 'form_demo.intro'|trans }}</p>
+        </header>
+        {{ form_start(form, {attr: {novalidate: true, class: 'flex flex-col gap-6', 'data-test': 'plant-form'}}) }}
+            {{ form_errors(form) }}
+            {{ form_row(form.name) }}
+            {{ form_row(form.notes) }}
+            {{ form_row(form.zone) }}
+            {{ form_row(form.plantedOn) }}
+            {{ form_row(form.perennial) }}
+            {{ form_rest(form) }}
+            <twig:ui:Button type="submit" class="self-start">{{ 'plant.create.submit'|trans }}</twig:ui:Button>
+        {{ form_end(form) }}
+    </div>
+{% endblock %}
