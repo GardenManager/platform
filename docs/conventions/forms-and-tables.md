@@ -78,8 +78,8 @@ A violation of the API has a property path, a code and an English message.
 - The form keeps every value the user entered.
 
 The errors that Symfony Form makes itself are keys of `common` too: `validation.csrf` when the CSRF check fails, and
-`validation.date`, `validation.number`, `validation.choice` or `validation.invalid` for a value the form cannot read,
-chosen by the type of the field; the option `invalid_message` of a field is not used.
+`validation.date`, `validation.time`, `validation.number`, `validation.choice` or `validation.invalid` for a value the
+form cannot read, chosen by the type of the field; the option `invalid_message` of a field is not used.
 
 ### CSRF
 
