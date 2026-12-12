@@ -258,7 +258,7 @@ Decided by the owner on 2026-12-11: the generic client code lives in two package
 
 Verified on 2026-12-12 by `GM-95` with the lockfile of `apps/web`: Symfony 8.2.1 (ErrorHandler, TwigBundle), Turbo 8.0.23 and Symfony UX LiveComponent 3.9.0, checked by the tests of `web`; [docs/conventions/errors.md](conventions/errors.md) is the guide.
 
-Decided by the owner on 2026-12-12: one `Error` module decides how a failed call of an API shows, modules register problem types as tagged services, Symfony's error controller renders through an own renderer, an error of the API or a response without a problem is a 502, a timeout a 504 and an unreachable API a 503, an unknown URL passes the firewall before its 404, and a PHPStan rule finds the code that catches the failure of a call.
+Decided by the owner on 2026-12-12: one `Error` module decides how a failed call of an API shows, modules register problem types as tagged services, Symfony's error controller renders through an own renderer, an error of the API or a response without a problem is a 502, a timeout a 504 and an unreachable API a 503, an unknown URL passes the firewall before its 404, and a PHPStan rule finds the code that catches the failure of a call. After the first review the owner kept Symfony's level `warning` for a 4xx, and Symfony's exception page in development for an exception that is no HTTP exception only.
 
 ### Surprises
 

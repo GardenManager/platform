@@ -73,7 +73,8 @@ The presentation meets the request that the failure ends:
 - Inside a Turbo Frame, `error/frame.html.twig` answers with the requested `<turbo-frame>` only, so the rest of the
   page stays.
 - `assets/live_errors.js` renders the Turbo Stream that answers a failed Live Component request, in place of the error
-  dialog of Live Components. Every error of a Live Component request is such a toast, also one of `web` itself.
+  dialog of Live Components. Every error of a Live Component request is such a toast, also one of `web` itself; in
+  development, an exception that is no HTTP exception shows Symfony's exception page in that dialog instead.
 - A page carries `turbo-cache-control: no-cache`, so Turbo never shows it again from its cache.
 - A form inside a Turbo Frame would lose its toast, which is a flash message of the page outside the frame; no form of
   `web` is inside a frame yet.
