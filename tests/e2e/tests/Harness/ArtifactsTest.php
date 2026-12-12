@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\E2e\Tests\Harness;
 
+use GardenManager\E2e\Tests\Fixture\Artifacts\FailingPagesTest;
 use PHPUnit\Framework\TestCase;
 
 final class ArtifactsTest extends TestCase
@@ -29,7 +30,7 @@ final class ArtifactsTest extends TestCase
             self::assertSame(['console.log', 'page.html', 'screenshot.png', 'trace.zip', 'video.webm'], self::entries($directory), $test);
             self::assertStringStartsWith("\x89PNG", self::read($directory . '/screenshot.png'));
             self::assertStringContainsString('</html>', self::read($directory . '/page.html'));
-            self::assertStringContainsString('[', self::read($directory . '/console.log'));
+            self::assertStringContainsString('[log] ' . FailingPagesTest::CONSOLE_LINE, self::read($directory . '/console.log'));
             self::assertStringStartsWith("\x1A\x45\xDF\xA3", self::read($directory . '/video.webm'), 'a WebM video');
             $trace = self::read($directory . '/trace.zip');
             self::assertStringStartsWith("PK\x03\x04", $trace, 'a ZIP archive');

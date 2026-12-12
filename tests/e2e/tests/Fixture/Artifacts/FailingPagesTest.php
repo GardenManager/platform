@@ -12,10 +12,13 @@ use GardenManager\E2e\Environment;
  */
 final class FailingPagesTest extends BrowserTestCase
 {
+    public const string CONSOLE_LINE = 'a line of the fixture';
+
     public function testAnExpectationOfPlaywrightFails(): void
     {
         $page = $this->newPage();
         $page->goto(Environment::app());
+        $page->evaluate(sprintf('console.log(%s)', json_encode(self::CONSOLE_LINE, JSON_THROW_ON_ERROR)));
 
         $this->expect($this->testId($page, 'no-such-element'))->withTimeout(500)->toBeVisible();
     }
@@ -24,6 +27,7 @@ final class FailingPagesTest extends BrowserTestCase
     {
         $page = $this->newPage();
         $page->goto(Environment::app());
+        $page->evaluate(sprintf('console.log(%s)', json_encode(self::CONSOLE_LINE, JSON_THROW_ON_ERROR)));
 
         self::fail('the fixture fails');
     }
@@ -32,6 +36,7 @@ final class FailingPagesTest extends BrowserTestCase
     {
         $page = $this->newPage();
         $page->goto(Environment::app());
+        $page->evaluate(sprintf('console.log(%s)', json_encode(self::CONSOLE_LINE, JSON_THROW_ON_ERROR)));
 
         throw new \RuntimeException('the fixture throws');
     }
