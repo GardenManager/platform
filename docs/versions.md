@@ -256,14 +256,16 @@ Decided by the owner on 2026-12-11: the generic client code lives in two package
 
 ## Web assets and design system
 
-Verified on 2026-12-11 by `GM-83` with the lockfile and the import map of `apps/web`, on linux/amd64 in the FrankenPHP 1.14.1 images (Debian 13, glibc 2.41). `make test-assets` checks the stylesheet of development, the theme tokens and the compiled assets of the prod image; arm64 was not built. `GM-85` added Symfony UX Icons, the Lucide icons and the recipes of the app shell on the same day, checked by the tests of `web` and by hand in Chrome.
+Verified on 2026-12-11 by `GM-83` with the lockfile and the import map of `apps/web`, on linux/amd64 in the FrankenPHP 1.14.1 images (Debian 13, glibc 2.41). `make test-assets` checks the stylesheet of development, the theme tokens and the compiled assets of the prod image; arm64 was not built. `GM-85` added Symfony UX Icons, the Lucide icons and the recipes of the app shell on the same day, checked by the tests of `web` and by hand in Chrome. `GM-92` added Symfony Form, the Live Components and the recipes of forms and tables on 2026-12-12, checked by the tests of `web`.
 
 | Component | Version | Notes |
 |---|---|---|
 | Symfony AssetMapper | 8.2.1 | Import maps without a build step; `symfony/asset` 8.2.0 is the latest release of the Asset component |
 | Symfony UX StimulusBundle, Turbo, TwigComponent | 3.9.0 | Released 2026-11-27 to 2026-12-11 |
+| Symfony UX LiveComponent | 3.9.0 | `DesignSystem:DataTable`; its controller and `live.min.css` come from `vendor/` through `controllers.json` |
+| Symfony Form | 8.2.1 | Without Symfony Validator; the form theme is `templates/form/theme.html.twig`. Symfony Validator 8.2.1 is a development dependency of `platform-api-client` only |
 | Symfony UX Toolkit | 3.9.0 | Development only; `ux:install <recipe> --kit=shadcn` copies a recipe into `templates/components/ui` |
-| shadcn kit | UX Toolkit 3.9.0 | `button`, `input`, `label`, `card`, `badge`, `alert`, copied unchanged; `sidebar` with `sheet` and `dialog`, `dropdown-menu`, `breadcrumb`, `toast` and `separator` since GM-85, with their texts as keys of the translation domain `ui` and the backdrop as the token `--overlay` |
+| shadcn kit | UX Toolkit 3.9.0 | `button`, `input`, `label`, `card`, `badge`, `alert`, copied unchanged; `sidebar` with `sheet` and `dialog`, `dropdown-menu`, `breadcrumb`, `toast` and `separator` since GM-85, with their texts as keys of the translation domain `ui` and the backdrop as the token `--overlay`; `field`, `textarea`, `native-select`, `checkbox`, `table`, `pagination`, `empty` and `skeleton` since GM-92, the texts of `pagination` as keys of `ui` |
 | Symfony UX Icons | 3.9.0 | `iconify.on_demand: false`: the icons are files in `assets/icons`, which `ux:icons:import` takes from the Iconify API |
 | Lucide icons | ISC (Feather icons MIT) | Through the Iconify API on 2026-12-11; the licence is `assets/icons/lucide/LICENSE` |
 | symfonycasts/tailwind-bundle | 1.0.0 | `binary: /usr/local/bin/tailwindcss`, so it never downloads one |
@@ -278,6 +280,8 @@ Verified on 2026-12-11 by `GM-83` with the lockfile and the import map of `apps/
 Decided by the owner on 2026-12-11: the Tailwind watcher of development is the Compose service `web-assets`, not a second process in `web`; the component demo `/_components` exists in the dev and test environments only and needs no login; the kit components live in `templates/components/ui` as `<twig:ui:…>`; the files of the import map are committed in `apps/web/assets/vendor` instead of downloaded by `importmap:install`.
 
 Decided by the owner on 2026-12-11 for the app shell (`GM-85`): modules contribute sidebar entries as tagged services, so an entry can later depend on the tenant and the permissions; a page passes its breadcrumbs as a Twig variable; the shell is built from the kit recipes, with Symfony UX Icons and committed Lucide icons; the user menu shows the name of the session rather than of `GET /v1/me`, so the shell renders when `identity` does not answer; the behaviour in the browser (the drawer at 375 px, Escape, the timeout and the dismissal of a toast) is checked by hand for this story and automated by the end-to-end harness.
+
+Decided by the owner on 2026-12-11 for forms and tables (`GM-92`): a list API answers `{items, next, previous}` with opaque cursors in both directions, and `web` keeps only `sort` and `cursor` in the URL; the text of a violation of a known Symfony Validator constraint is a key of `common`, of any other the message of the API; `web` has no Symfony Validator, the APIs validate; forms use the stateless same-origin CSRF check of Symfony, without the double-submit controller; the patterns are shown on `/_components` over an in-memory demo API as well as tested against stubbed responses.
 
 ### Setup
 
@@ -322,6 +326,17 @@ Decided by the owner on 2026-12-11 for the app shell (`GM-85`): modules contribu
 - The `Toaster` of the kit shows at most `limit` toasts, 3 by default, and runs the timeout of the hidden ones too, so a toast beyond the limit could expire unseen. Our copy pauses the timeout of a toast while it is beyond the limit; the shell renders the flash messages the most severe first.
 - The menu button of the kit's sidebar marks an active entry with `aria-current="page"`. Our copy takes the value of an `aria-current` attribute instead, which the shell sets to `true` for an entry that is active through a prefix of its route.
 - Chrome on Linux does not make a window narrower than about 520 px; the drawer was checked at 375 px in a 375 px wide iframe of the same origin.
+- Symfony 8.2 registers the `ValidationBundle` of Symfony Validator whenever its class exists (`#[RequiredBundle(..., ignoreOnInvalid: true)]` on `FrameworkBundle`), so a development dependency would enable validation in dev and test only. The test that checks the codes of `ConstraintCode` runs in `platform-api-client`, a library without a kernel.
+- Symfony Form translates its own errors outside the domains of `web`: the listener of a value it cannot read translates `invalid_message` in the default domain, the CSRF listener `csrf_message` in the domain of the parameter `validator.translation_domain`, which exists without Symfony Validator, and a multiple `ChoiceType` its unknown values in `validators`.
+- A type extension of `FormType` runs before the CSRF extension unless it is placed after it: `#[AsTaggedItem(priority: -1)]` did not move it, `#[AsTaggedItem(after: 'form.type_extension.csrf')]` did.
+- Symfony 8.1 deprecates the `defaultIndexMethod` of a tagged locator; `#[AsTaggedItem('<index>')]` on the service names it instead.
+- The pre-lexer of TwigComponent 3.9 keeps the body of a `{% block %}` inside a component tag as Twig, so a `<twig:…>` tag in it reaches the page as it is; `<twig:block name="…">` is lexed.
+- Inside the content of a component tag, `this` is that component, not the one whose template it is; the template of `DesignSystem:DataTable` takes its values into variables first.
+- TwigComponent renders the value `false` of an `aria-*` attribute as `"false"`; an attribute that should be absent is left out of the hash.
+- The kit's `Alert` and `Empty` write their `data-slot` before the attributes they are given, so a `data-slot` passed to them is a second one, which the HTML parser drops.
+- A Live Component answers only on the route of its `#[AsLiveComponent(route: …)]`; the response of a re-render carries the URL of its URL-bound props in `X-Live-Url`, built on the server from the `X-Live-Url` of the request. `live.min.css` hides `[data-loading=show]` and the controller shows it with `display: revert`, so such an element must not carry `hidden`.
+- The stateless CSRF check accepts a request whose `Referer` is of the same origin even when its `Origin` is another.
+- `ux:install` without interaction keeps an existing file of a recipe; the recipes of GM-92 left `Button`, `Label` and `Separator` as they were.
 
 ## Translations
 
