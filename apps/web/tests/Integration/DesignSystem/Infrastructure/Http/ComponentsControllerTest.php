@@ -64,7 +64,7 @@ final class ComponentsControllerTest extends WebTestCase
         yield 'field set' => ['field-set', 'fieldset[data-slot="field-set"] legend[data-slot="field-legend"]', 1];
         yield 'table of a list API' => ['data-table', '[data-slot="data-table"] table tbody tr', 5];
         yield 'pagination of the table' => ['data-table', '[data-slot="data-table"] nav[data-slot="pagination"] a[rel="next"]', 1];
-        yield 'empty state' => ['empty-state', '[data-test="empty-state"] [data-slot="empty-title"]', 2];
+        yield 'empty state' => ['empty-state', '[data-slot="data-table"] [data-test="empty-state"] [data-slot="empty-content"] button', 1];
         yield 'skeleton of a table' => ['skeletons', '[data-slot="table-skeleton"][role="status"]', 1];
         yield 'skeleton of a form' => ['skeletons', '[data-slot="form-skeleton"][role="status"]', 1];
         yield 'table of the kit' => ['kit-table', 'table tfoot[data-slot="table-footer"]', 1];

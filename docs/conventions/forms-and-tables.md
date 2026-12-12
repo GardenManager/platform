@@ -17,7 +17,8 @@ and submitted through `FormSubmission` of `DesignSystem/Application/Query`.
 - The data of the form is an array or an object without constructor arguments, which the controller sends to the API.
 - Every text is a `TranslatableMessage`: `label`, `help`, the `placeholder` and `title` attributes and the
   `placeholder` of a choice. A field without a label sets `label` to `false`. A field with another label, or with a
-  string where a text belongs, fails to render. A choice label is a `TranslatableMessage` when it is a text of `web`,
+  string where a text belongs, fails to render; so does the entry of a collection, unless its `entry_options` give it
+  a label or `false`. A choice label is a `TranslatableMessage` when it is a text of `web`,
   and a string when it is data of the API, such as the name of a zone, which is shown as it is.
 - The form validates nothing itself: `web` has no Symfony Validator, and the API is the only place a rule lives. A field
   may carry the hints of the browser, `required` and attributes such as `maxlength`.

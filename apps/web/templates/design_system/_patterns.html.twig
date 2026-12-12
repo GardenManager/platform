@@ -72,6 +72,13 @@
 <div class="flex flex-col gap-3" data-test="data-table">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.table.title'|trans }}</h3>
     <twig:DesignSystem:DemoDataTable source="design_system.demo_plants">
+        <twig:block name="cell">
+            {%- if column.name == 'name' -%}
+                <span class="font-medium">{{ row.name }}</span>
+            {%- else -%}
+                {{ row[column.name] }}
+            {%- endif -%}
+        </twig:block>
         <twig:block name="row_actions">
             <twig:ui:Button size="xs" variant="ghost" aria-label="{{ 'plant.edit.label'|trans({name: row.name}) }}">{{ 'plant.edit.button'|trans }}</twig:ui:Button>
         </twig:block>
@@ -80,10 +87,13 @@
 
 <div class="flex flex-col gap-3" data-test="empty-state">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.empty.title'|trans }}</h3>
-    <twig:DesignSystem:DemoDataTable source="design_system.demo_harvests" />
-    <twig:DesignSystem:EmptyState :title="'patterns.empty.heading'|trans" :text="'patterns.empty.text'|trans" icon="lucide:sprout">
-        <twig:ui:Button size="sm">{{ 'patterns.empty.action'|trans }}</twig:ui:Button>
-    </twig:DesignSystem:EmptyState>
+    <twig:DesignSystem:DemoDataTable source="design_system.demo_harvests">
+        <twig:block name="empty">
+            <twig:DesignSystem:EmptyState :title="'patterns.empty.heading'|trans" :text="'patterns.empty.text'|trans" icon="lucide:sprout">
+                <twig:ui:Button size="sm">{{ 'patterns.empty.action'|trans }}</twig:ui:Button>
+            </twig:DesignSystem:EmptyState>
+        </twig:block>
+    </twig:DesignSystem:DemoDataTable>
 </div>
 
 <div class="flex flex-col gap-3" data-test="skeletons">

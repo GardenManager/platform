@@ -158,11 +158,12 @@ final class DataTableTest extends WebTestCase
     {
         foreach (['zone', '-zone', 'colour', '-', ''] as $sort) {
             RecordingDemoApi::start();
-            $this->browser->request('GET', self::COMPONENTS . '?' . http_build_query(['sort' => $sort]));
+            $page = $this->browser->request('GET', self::COMPONENTS . '?' . http_build_query(['sort' => $sort]));
 
             self::assertResponseIsSuccessful();
             $plants = array_filter(RecordingDemoApi::requests(), static fn(array $request): bool => '/v1/plants' === $request['path']);
             self::assertSame([['sort' => 'name']], array_values(array_unique(array_column($plants, 'query'), SORT_REGULAR)), $sort);
+            self::assertStringStartsWith('?cursor=', (string) $page->filter('[data-test="theme-light"] [data-test="data-table"] a[rel="next"]')->attr('href'), $sort);
         }
     }
 
@@ -193,15 +194,21 @@ final class DataTableTest extends WebTestCase
         self::assertCount(1, $table->filter('[data-slot="table-skeleton"][data-loading="show"]'));
     }
 
-    public function testTheRowActionsOfThePageAreShownForEveryRow(): void
+    public function testThePageFillsTheCellsTheRowActionsAndTheEmptyStateOfItsTables(): void
     {
-        $table = $this->browser->request('GET', self::COMPONENTS)->filter('[data-test="theme-light"] [data-test="data-table"]');
+        $page = $this->browser->request('GET', self::COMPONENTS)->filter('[data-test="theme-light"]');
+        $table = $page->filter('[data-test="data-table"]');
 
+        self::assertSame(self::FIRST_PAGE, $table->filter('tbody tr td:first-child > span.font-medium')->each(static fn(Crawler $name): string => $name->text()));
+        self::assertSame(['Zone 1', '2026-04-02'], $table->filter('tbody tr')->first()->filter('td')->slice(1, 2)->each(static fn(Crawler $cell): string => $cell->text()));
         self::assertSame('Actions', $table->filter('thead th')->last()->text());
         self::assertSame(
             array_map(static fn(string $name): string => 'Edit ' . $name, self::FIRST_PAGE),
             $table->filter('tbody tr td:last-child button')->each(static fn(Crawler $button): string => (string) $button->attr('aria-label')),
         );
+        $empty = $page->filter('[data-test="empty-state"] [data-slot="data-table"] [data-slot="empty"]');
+        self::assertSame('No harvest recorded', $empty->filter('[data-slot="empty-title"]')->text());
+        self::assertSame('Record a harvest', $empty->filter('[data-slot="empty-content"] button')->text());
     }
 
     public function testTheTableOfTheAppAnswersOnlyAfterALogin(): void
