@@ -19,8 +19,9 @@ use Symfony\Component\DependencyInjection\ServiceLocator;
 /**
  * Refuses to build a container in which a request handler reaches the system connection: a controller, an argument
  * of a controller action, an API Platform provider or processor, or a handler of the command or query bus. It follows
- * the arguments, method calls, properties, factories and configurators of the services, but not a lazy reference such
- * as a service locator or a tagged iterator, except the locators of the controller arguments.
+ * every reference of a request handler, lazy ones included, every service of a service locator on the way, and the
+ * eager references of any other service: its arguments, method calls, properties, factory and configurator, but not
+ * a service closure or a tagged iterator.
  */
 final class SystemConnectionPass implements CompilerPassInterface
 {
@@ -100,7 +101,11 @@ final class SystemConnectionPass implements CompilerPassInterface
             if ('service_container' === $id || !$container->hasDefinition($id)) {
                 continue;
             }
-            foreach ($this->references($container->getDefinition($id)) as $reference) {
+            $definition = $container->getDefinition($id);
+            $references = $id === $from || is_a((string) $definition->getClass(), ServiceLocator::class, true)
+                ? $this->lazyReferences($definition)
+                : $this->references($definition);
+            foreach ($references as $reference) {
                 $next = $this->resolve($container, $reference);
                 if (!array_key_exists($next, $parents)) {
                     $parents[$next] = $id;
@@ -175,7 +180,7 @@ final class SystemConnectionPass implements CompilerPassInterface
     }
 
     /**
-     * The services a value refers to, lazily or not; for a definition, through its arguments and its factory.
+     * The services a value refers to, lazily or not.
      *
      * @return list<string>
      */
@@ -189,8 +194,15 @@ final class SystemConnectionPass implements CompilerPassInterface
         }
         if ($value instanceof Definition) {
             $factory = $value->getFactory();
+            $configurator = $value->getConfigurator();
 
-            return $this->lazyReferences([$value->getArguments(), is_array($factory) ? $factory : []]);
+            return $this->lazyReferences([
+                $value->getArguments(),
+                array_map(static fn(mixed $call): mixed => is_array($call) ? $call[1] ?? [] : [], $value->getMethodCalls()),
+                $value->getProperties(),
+                is_array($factory) ? $factory : [],
+                is_array($configurator) ? $configurator : [],
+            ]);
         }
         if (is_array($value)) {
             return array_merge(...array_values(array_map($this->lazyReferences(...), $value)));

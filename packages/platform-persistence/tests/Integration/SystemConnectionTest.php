@@ -13,9 +13,14 @@ use GardenManager\Platform\Persistence\System\SystemConnectionFactory;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Persistence\Tests\Fixture\System\ActionWithSystemConnection;
 use GardenManager\Platform\Persistence\Tests\Fixture\System\CommandHandlerWithSystemRepository;
+use GardenManager\Platform\Persistence\Tests\Fixture\System\ControllerWithSystemClosure;
 use GardenManager\Platform\Persistence\Tests\Fixture\System\ControllerWithSystemConnection;
 use GardenManager\Platform\Persistence\Tests\Fixture\System\CrossTenantCommand;
+use GardenManager\Platform\Persistence\Tests\Fixture\System\CrossTenantListener;
+use GardenManager\Platform\Persistence\Tests\Fixture\System\HandlerWithEventDispatcher;
+use GardenManager\Platform\Persistence\Tests\Fixture\System\ProcessorSubscribingToSystemConnection;
 use GardenManager\Platform\Persistence\Tests\Fixture\System\ProcessorWithSystemConnection;
+use GardenManager\Platform\Persistence\Tests\Fixture\System\ProviderWithSystemLocator;
 use GardenManager\Platform\Persistence\Tests\Fixture\System\SystemRepository;
 use GardenManager\Platform\Persistence\Tests\Fixture\TestKernel;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -97,6 +102,39 @@ final class SystemConnectionTest extends TestCase
             ],
             sprintf('The request handler "%s" reaches the system connection', ProcessorWithSystemConnection::class),
         ];
+        yield 'an API Platform provider through a repository' => [
+            [
+                SystemRepository::class => [],
+                ProcessorWithSystemConnection::class => ['api_platform.state_provider' => []],
+            ],
+            sprintf('The request handler "%s" reaches the system connection', ProcessorWithSystemConnection::class),
+        ];
+        yield 'a query handler through a repository' => [
+            [
+                SystemRepository::class => [],
+                CommandHandlerWithSystemRepository::class => ['messenger.message_handler' => ['bus' => 'query.bus']],
+            ],
+            sprintf('The request handler "%s" reaches the system connection', CommandHandlerWithSystemRepository::class),
+        ];
+        yield 'a message handler on every bus through a repository' => [
+            [
+                SystemRepository::class => [],
+                CommandHandlerWithSystemRepository::class => ['messenger.message_handler' => []],
+            ],
+            sprintf('The request handler "%s" reaches the system connection', CommandHandlerWithSystemRepository::class),
+        ];
+        yield 'a controller through a service closure' => [
+            [ControllerWithSystemClosure::class => ['controller.service_arguments' => []]],
+            sprintf('The request handler "%s" reaches the system connection', ControllerWithSystemClosure::class),
+        ];
+        yield 'an API Platform provider through a service locator' => [
+            [ProviderWithSystemLocator::class => ['api_platform.state_provider' => []]],
+            sprintf('The request handler "%s" reaches the system connection', ProviderWithSystemLocator::class),
+        ];
+        yield 'an API Platform processor through the locator of a service subscriber' => [
+            [ProcessorSubscribingToSystemConnection::class => ['api_platform.state_processor' => [], 'container.service_subscriber' => []]],
+            sprintf('The request handler "%s" reaches the system connection', ProcessorSubscribingToSystemConnection::class),
+        ];
     }
 
     /**
@@ -109,6 +147,16 @@ final class SystemConnectionTest extends TestCase
         $this->expectExceptionMessageIsOrContains($message);
 
         $this->boot(new TestKernel($services, system: true));
+    }
+
+    public function testAHandlerThatDispatchesEventsToACrossTenantListenerBuilds(): void
+    {
+        $container = $this->boot(new TestKernel([
+            CrossTenantListener::class => ['kernel.event_listener' => ['event' => 'console.command']],
+            HandlerWithEventDispatcher::class => ['messenger.message_handler' => ['bus' => 'command.bus']],
+        ], system: true));
+
+        self::assertTrue($container->has(SystemConnection::class));
     }
 
     public function testAHandlerOfAnotherBusMayUseTheSystemConnection(): void
