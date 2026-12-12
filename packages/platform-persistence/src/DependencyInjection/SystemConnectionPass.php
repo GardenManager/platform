@@ -19,9 +19,9 @@ use Symfony\Component\DependencyInjection\ServiceLocator;
 /**
  * Refuses to build a container in which a request handler reaches the system connection: a controller, an argument
  * of a controller action, an API Platform provider or processor, or a handler of the command or query bus. It follows
- * every reference of a request handler, lazy ones included, every service of a service locator on the way, and the
- * eager references of any other service: its arguments, method calls, properties, factory and configurator, but not
- * a service closure or a tagged iterator.
+ * every reference of a tagged request handler, lazy ones included, every service of a service locator on the way, and
+ * the eager references of any other service, an argument of a controller action included: its arguments, method
+ * calls, properties, factory and configurator, but not a service closure or a tagged iterator.
  */
 final class SystemConnectionPass implements CompilerPassInterface
 {
@@ -39,8 +39,8 @@ final class SystemConnectionPass implements CompilerPassInterface
             return;
         }
         $target = $this->resolve($container, SystemConnection::class);
-        foreach ($this->handlers($container) as $handler => $description) {
-            $path = $this->path($container, $handler, $target);
+        foreach ($this->handlers($container) as $handler => [$description, $lazy]) {
+            $path = $this->path($container, $handler, $target, $lazy);
             if (null !== $path) {
                 throw SystemConnectionInRequestHandler::reachedFrom($description, $path);
             }
@@ -48,21 +48,21 @@ final class SystemConnectionPass implements CompilerPassInterface
     }
 
     /**
-     * @return array<string, string> descriptions by service id
+     * @return array<string, array{string, bool}> by service id, its description and whether its lazy references count
      */
     private function handlers(ContainerBuilder $container): array
     {
         $handlers = [];
         foreach (self::HANDLER_TAGS as $tag) {
             foreach (array_keys($container->findTaggedServiceIds($tag)) as $id) {
-                $handlers[$id] = sprintf('The request handler "%s"', $id);
+                $handlers[$id] = [sprintf('The request handler "%s"', $id), true];
             }
         }
         foreach ($container->findTaggedServiceIds(self::MESSAGE_HANDLER_TAG) as $id => $tags) {
             foreach ($tags as $attributes) {
                 $bus = is_array($attributes) ? $attributes['bus'] ?? null : null;
                 if (null === $bus || in_array($bus, self::REQUEST_BUSES, true)) {
-                    $handlers[$id] = sprintf('The request handler "%s"', $id);
+                    $handlers[$id] = [sprintf('The request handler "%s"', $id), true];
                 }
             }
         }
@@ -70,7 +70,7 @@ final class SystemConnectionPass implements CompilerPassInterface
             $actions = $container->findDefinition(self::CONTROLLER_LOCATOR)->getArguments()[0] ?? [];
             foreach (is_array($actions) ? $actions : [] as $action => $locator) {
                 foreach ($this->locatedServices($container, $locator) as $argument) {
-                    $handlers[$argument] ??= sprintf('An argument of the controller action "%s"', $action);
+                    $handlers[$argument] ??= [sprintf('An argument of the controller action "%s"', $action), false];
                 }
             }
         }
@@ -79,11 +79,12 @@ final class SystemConnectionPass implements CompilerPassInterface
     }
 
     /**
-     * The services from $from to $target, or null when $target is out of reach.
+     * The services from $from to $target, or null when $target is out of reach; $lazy follows the lazy references of
+     * $from too.
      *
      * @return list<string>|null
      */
-    private function path(ContainerBuilder $container, string $from, string $target): ?array
+    private function path(ContainerBuilder $container, string $from, string $target, bool $lazy): ?array
     {
         $from = $this->resolve($container, $from);
         $parents = [$from => null];
@@ -102,7 +103,7 @@ final class SystemConnectionPass implements CompilerPassInterface
                 continue;
             }
             $definition = $container->getDefinition($id);
-            $references = $id === $from || is_a((string) $definition->getClass(), ServiceLocator::class, true)
+            $references = ($lazy && $id === $from) || is_a((string) $definition->getClass(), ServiceLocator::class, true)
                 ? $this->lazyReferences($definition)
                 : $this->references($definition);
             foreach ($references as $reference) {

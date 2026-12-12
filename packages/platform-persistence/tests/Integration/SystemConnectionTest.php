@@ -11,6 +11,7 @@ use GardenManager\Platform\Persistence\Exception\SystemConnectionInRequestHandle
 use GardenManager\Platform\Persistence\System\SystemConnection;
 use GardenManager\Platform\Persistence\System\SystemConnectionFactory;
 use GardenManager\Platform\Persistence\TenantTransaction;
+use GardenManager\Platform\Persistence\Tests\Fixture\System\ActionWithEventDispatcher;
 use GardenManager\Platform\Persistence\Tests\Fixture\System\ActionWithSystemConnection;
 use GardenManager\Platform\Persistence\Tests\Fixture\System\CommandHandlerWithSystemRepository;
 use GardenManager\Platform\Persistence\Tests\Fixture\System\ControllerWithSystemClosure;
@@ -149,12 +150,25 @@ final class SystemConnectionTest extends TestCase
         $this->boot(new TestKernel($services, system: true));
     }
 
-    public function testAHandlerThatDispatchesEventsToACrossTenantListenerBuilds(): void
+    /**
+     * @return iterable<string, array{array<class-string, array<string, array<string, mixed>>>}>
+     */
+    public static function handlersThatDispatchEvents(): iterable
     {
-        $container = $this->boot(new TestKernel([
-            CrossTenantListener::class => ['kernel.event_listener' => ['event' => 'console.command']],
-            HandlerWithEventDispatcher::class => ['messenger.message_handler' => ['bus' => 'command.bus']],
-        ], system: true));
+        yield 'a command handler' => [[HandlerWithEventDispatcher::class => ['messenger.message_handler' => ['bus' => 'command.bus']]]];
+        yield 'a controller action' => [[ActionWithEventDispatcher::class => ['controller.service_arguments' => []]]];
+    }
+
+    /**
+     * @param array<class-string, array<string, array<string, mixed>>> $handler
+     */
+    #[DataProvider('handlersThatDispatchEvents')]
+    public function testAHandlerThatDispatchesEventsToACrossTenantListenerBuilds(array $handler): void
+    {
+        $container = $this->boot(new TestKernel(
+            [CrossTenantListener::class => ['kernel.event_listener' => ['event' => 'console.command']]] + $handler,
+            system: true,
+        ));
 
         self::assertTrue($container->has(SystemConnection::class));
     }
