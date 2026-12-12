@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tests\Fixture\Persistence;
 
 use Doctrine\DBAL\Connection;
 use GardenManager\Platform\Persistence\TenantTransaction;
+use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -33,6 +34,13 @@ final readonly class TransactionProbeController
         $settings = $this->connection->fetchAssociative(self::SETTINGS);
 
         return new JsonResponse(['open' => $this->transaction->isOpen()] + (false === $settings ? [] : $settings));
+    }
+
+    #[Route('/v1/transaction-probe', name: 'test_transaction_probe_tenant_less', methods: ['GET', 'POST'])]
+    #[TenantLess(reason: 'The transaction probe of a tenant-less route.')]
+    public function tenantLessSettings(): JsonResponse
+    {
+        return $this->settings();
     }
 
     /**

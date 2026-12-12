@@ -56,14 +56,14 @@ final class TenantTransactionTest extends WebTestCase
         self::assertSame('off', self::call($this->client, 'POST', '/v1/tenants/' . new Ulid() . '/transaction-probe', $this->token)['read_only'] ?? null);
     }
 
-    public function testATenantLessRouteRunsInATransactionWithoutATenant(): void
+    public function testATenantLessRouteRunsInATransactionWithoutTheTenantOfTheRequestBefore(): void
     {
         self::call($this->client, 'GET', '/v1/tenants/' . new Ulid() . '/transaction-probe', $this->token);
 
-        self::call($this->client, 'POST', '/v1/me/session', $this->token);
+        $probe = self::call($this->client, 'POST', '/v1/transaction-probe', $this->token);
 
         self::assertResponseStatusCodeSame(200);
-        self::assertSame('', $this->native("SELECT current_setting('app.tenant_id', true)"));
+        self::assertSame(['open' => true, 'tenant' => '', 'read_only' => 'off'], array_intersect_key($probe, ['open' => true, 'tenant' => true, 'read_only' => true]));
     }
 
     public function testAWriteInAGetRequestFailsWithTheReadOnlyErrorOfPostgresql(): void
