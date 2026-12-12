@@ -31,9 +31,10 @@ final class ApiTransportFailed extends ApiException
     public static function transport(string $method, string $url, TransportExceptionInterface $exception): self
     {
         // Symfony's HttpClient throws a TimeoutException for an idle timeout only; a maximum duration and the timeouts
-        // of cURL are plain transport exceptions that name the timeout.
+        // of cURL are plain transport exceptions that name the timeout before the ` for "<url>"` that ends them.
+        $error = explode(' for "', $exception->getMessage(), 2)[0];
         $timedOut = $exception instanceof TimeoutExceptionInterface
-            || 1 === preg_match('/\btime(d)? ?out\b|\bmax duration\b/i', $exception->getMessage());
+            || 1 === preg_match('/\btime(d)? ?out\b|\bmax duration\b/i', $error);
 
         return new self(sprintf('%s %s failed: %s', $method, $url, $exception->getMessage()), $method, $url, null, $timedOut, $exception);
     }
