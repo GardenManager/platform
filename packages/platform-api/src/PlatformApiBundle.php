@@ -26,6 +26,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_it
 /**
  * Renders every exception as an RFC 9457 problem and serves /health/live and /health/ready.
  * A service imports the health routes with the type "platform_api_health" and registers its ReadinessCheck services.
+ * With PlatformTenancyBundle, the health routes and the routes and error resources of API Platform are tenant-less.
  */
 final class PlatformApiBundle extends AbstractBundle
 {
@@ -38,6 +39,25 @@ final class PlatformApiBundle extends AbstractBundle
     public const array DEFAULT_EXCEPTION_STATUS = [
         SerializerException::class => 400,
         ApiPlatformInvalidArgument::class => 400,
+    ];
+
+    /**
+     * The routes of the health endpoints and of API Platform itself, which belong to no tenant.
+     */
+    public const array TENANT_LESS_ROUTES = [
+        'platform_api_liveness' => 'The liveness check answers for the service.',
+        'platform_api_readiness' => 'The readiness check answers for the service.',
+        'api_doc' => 'The documentation of API Platform describes the API.',
+        'api_genid' => 'The generated identifiers of API Platform are not resources.',
+        'api_validation_errors' => 'The validation errors of API Platform describe a failed request.',
+    ];
+
+    /**
+     * The error resources of API Platform, whose routes belong to no tenant.
+     */
+    public const array TENANT_LESS_RESOURCES = [
+        \ApiPlatform\State\ApiResource\Error::class => 'The errors of API Platform describe a failed request.',
+        \ApiPlatform\Validator\Exception\ValidationException::class => 'The validation errors of API Platform describe a failed request.',
     ];
 
     public function configure(DefinitionConfigurator $definition): void
@@ -66,6 +86,12 @@ final class PlatformApiBundle extends AbstractBundle
             }
         }
         $builder->prependExtensionConfig('framework', ['exceptions' => array_fill_keys($clientErrors, ['log_level' => LogLevel::WARNING])]);
+        if ($builder->hasExtension('platform_tenancy')) {
+            $builder->prependExtensionConfig('platform_tenancy', [
+                'tenant_less_routes' => self::TENANT_LESS_ROUTES,
+                'tenant_less_resources' => self::TENANT_LESS_RESOURCES,
+            ]);
+        }
     }
 
     /**
