@@ -626,6 +626,42 @@ The profile `hydra` against the profile `authentik`, as `make test-conformance` 
 
 `make test-conformance` on a running stack: 62 s for both profiles, the restore and the cross-provider check; 42 s for `provider=hydra` alone.
 
+## End-to-end tests
+
+Verified on 2026-12-12 by `GM-104` on linux/amd64 with Docker Engine 29.10.1, against a stack started by `make test-e2e`. The suite is the Composer project [tests/e2e](../tests/e2e); its runner is the `e2e` service of [tests/e2e/compose.yaml](../tests/e2e/compose.yaml), built from [tests/e2e/docker/Dockerfile](../tests/e2e/docker/Dockerfile) on the `dev` base image. arm64 was not built.
+
+| Component | Version | Notes |
+|---|---|---|
+| Playwright PHP | 1.6.0 | `playwright-php/playwright`, a community project (MIT, not Microsoft's). PHP talks JSON-RPC over standard input and output to its Node.js bridge, `vendor/playwright-php/playwright/bin/playwright-server.js`, which requires the `playwright` npm package. Runs on PHP 8.6.0, which upstream does not list |
+| PHPUnit | 13.5.2 | As in the other projects |
+| Playwright | 1.66.0 | The npm package `playwright`, installed globally in the image at this exact version; the bridge finds it through `NODE_PATH`. Its own `package.json` asks for `^1.62.0` and comes without a lockfile, so `vendor/bin/playwright-install` is not used |
+| Chromium | Chrome for Testing 160.0.8195.19 | Playwright's headless shell, revision 1259, with ffmpeg revision 1013 for the videos; `playwright install --with-deps --only-shell chromium` installs both and their Debian 13 packages into `/ms-playwright`, which follows the Playwright version |
+| Node.js | 26.15.0 | Active LTS; the binary of `node:26.15.0-trixie-slim`, pinned by digest `sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818`. Playwright 1.66 needs Node.js 20 or later |
+| libnss3-tools | 3.110 | Debian 13 package; `certutil` adds the root CA to Chromium's NSS database |
+
+Decided by the owner on 2026-12-12: the browser runs through Playwright PHP and PHPUnit, so that tests are PHP like the rest of the repository; Node.js inside the test image is acceptable, because the "no Node" rule is that of the asset pipeline of `web`, and the repository still has no `package.json`, lockfile or `node_modules`, which `make test-assets` checks. The runner is a service of `tests/e2e/compose.yaml`, used by `make test-e2e` only, on the default network, so it reaches `app.gm.localtest.me` and `auth.gm.localtest.me` through the aliases of Traefik whatever ports Traefik publishes on the host. The test user is `alice` of the blueprints, signed in through Authentik's sign-in page once per run, whose cookies the later pages of the run reuse; the cookies stay in the runner's `/tmp`, and each run starts with a new login. A failed test leaves its screenshot, HTML, console log, trace and video in `var/e2e`, which the CI job uploads only when the suite fails, for 14 days. The CI job runs on the paths of `make test-login` and on `tests/e2e/`. The acceptance criterion "after `make init`" reads "on a fresh clone": there is no `make init`, and `make test-e2e` sets up what it needs, as `make up` does.
+
+### Measured
+
+| | |
+|---|---|
+| `gm-e2e` | 2,162 MB as `docker image inspect` reports it, the `dev` base image 1,020 MB: Node.js 153 MB, `playwright` 20 MB, the browser with its packages and fonts 653 MB |
+| Cold build of the `e2e` stage | 74 s with the base image cached, most of it downloading the browser and the Debian packages |
+| The suite | 6 s for three tests, one login through Authentik included |
+| `make test-e2e` with the stack running | 18 s |
+| A trace | 10 MB for a test that signs in, most of it screenshots of the sign-in page; 46 KB for a page with a stored login |
+
+### Surprises
+
+- Chromium on Linux trusts the certificates of the NSS database in `$HOME/.pki/nssdb`, not those of the system trust store, to which the dev entrypoint adds the root CA for PHP and curl. Without the entrypoint of the image, the first `goto()` fails with `net::ERR_CERT_AUTHORITY_INVALID`.
+- `getByTestId()` of Playwright PHP 1.6.0 always builds `[data-testid="…"]` and ignores `selectors()->setTestIdAttribute()`; `BrowserTestCase::testId()` finds the `data-test` marks of `web`.
+- A failed expectation of Playwright PHP is an `AssertionException`, a `RuntimeException`, which PHPUnit counts as an error; `BrowserTestCase` registers it as a failure type. The expectations poll from PHP: one on a missing element waits for the 30 s timeout of the action it polls with.
+- Enter in the password field of Authentik's flow did not submit the stage, though it did in the username field; `ProviderLogin` clicks the submit button of each stage.
+- PHPUnit 13 marks every method that names the running test and `status()` as internal. `BrowserTestCase` tells a passed test by a `#[PostCondition]` method, which runs only after a test method that passed, and names the artifact directory through `nameWithDataSet()` with an inline ignore.
+- `docker compose up --wait` returns once the containers are healthy, which can be before Traefik routes to them; the bootstrap of the suite waits until `web` and Authentik answer through Traefik.
+- A video is complete only once its page is closed, and `video()->saveAs()` waits for that; `Recording` reads the path first, closes the context, then copies the file.
+- A trace holds what a page typed, the password of the test user included, which is the development default of `.env.dist` in CI.
+
 ## Continuous integration
 
 Verified on 2026-12-10 by `GM-51` on GitHub-hosted runners, in the run of the pull request that added the workflow and in a rerun of it. [.github/workflows/ci.yaml](../.github/workflows/ci.yaml) is the workflow; [.github/actions/setup](../.github/actions/setup/action.yaml) prepares Docker in every job that needs it.
@@ -641,6 +677,7 @@ Verified on 2026-12-10 by `GM-51` on GitHub-hosted runners, in the run of the pu
 | `docker/setup-compose-action` | 2.4.0 | |
 | `docker/setup-buildx-action` | 4.4.1 | |
 | `crazy-max/ghaction-github-runtime` | 4.1.0 | Exposes `ACTIONS_RUNTIME_TOKEN` and the cache URLs, which BuildKit's `type=gha` cache needs, to `run` steps |
+| `actions/upload-artifact` | 7.0.2 | The artifacts of a failed run of `make test-e2e`, `var/e2e`, kept 14 days |
 
 ### Run time
 
