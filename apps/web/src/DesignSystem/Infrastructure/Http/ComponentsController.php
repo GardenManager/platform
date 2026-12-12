@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\DesignSystem\Infrastructure\Http;
 
+use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use Symfony\Component\DependencyInjection\Attribute\When;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\AsController;
@@ -19,6 +20,7 @@ use Twig\Environment;
 #[When(env: 'dev')]
 #[When(env: 'test')]
 #[Route('/_components', name: 'design_system_components', methods: ['GET'], env: ['dev', 'test'])]
+#[TenantLess(reason: 'The component gallery of the dev and test environments belongs to no tenant.')]
 final readonly class ComponentsController
 {
     public function __construct(

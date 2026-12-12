@@ -8,10 +8,12 @@ use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\Post;
 use GardenManager\Identity\User\Application\View\UserView;
+use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 
 /**
- * The user the access token authenticates. Both routes are tenant-less.
+ * The user the access token authenticates.
  */
+#[TenantLess(reason: 'A user exists outside any tenant.')]
 #[ApiResource(
     shortName: 'Me',
     operations: [

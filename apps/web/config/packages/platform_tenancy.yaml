@@ -1,0 +1,16 @@
+# The pages of a tenant are under /t/{tenant}; these routes of other bundles act in no tenant.
+platform_tenancy:
+    route_prefix: '/t/{tenant}'
+    tenant_less_routes:
+        platform_api_liveness: 'The liveness check answers for the service.'
+        platform_api_readiness: 'The readiness check answers for the service.'
+        _oidc_login_start_main: 'Signing in comes before a tenant is chosen.'
+        _oidc_login_callback_main: 'Signing in comes before a tenant is chosen.'
+        ux_live_component: 'The Live Components on this route act in no tenant.'
+
+when@dev: &design_system_live
+    platform_tenancy:
+        tenant_less_routes:
+            design_system_live: 'The component gallery of the dev and test environments belongs to no tenant.'
+
+when@test: *design_system_live

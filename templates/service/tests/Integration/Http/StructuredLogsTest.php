@@ -45,7 +45,8 @@ final class StructuredLogsTest extends WebTestCase
 
     public function testEveryLineOfARequestIsJsonWithTheFourFieldsAndEveryRecordReachesOtlpInItsTrace(): void
     {
-        $this->client->request('POST', '/v1/tenants/' . new Ulid() . '/examples', server: [
+        $tenant = (string) new Ulid();
+        $this->client->request('POST', '/v1/tenants/' . $tenant . '/examples', server: [
             'CONTENT_TYPE' => 'application/json',
             'HTTP_ACCEPT' => 'application/json',
             'HTTP_TRACEPARENT' => '00-' . self::TRACE_ID . '-00f067aa0ba902b7-01',
@@ -60,9 +61,11 @@ final class StructuredLogsTest extends WebTestCase
             }
             self::assertSame(self::TRACE_ID, $record['trace_id']);
             self::assertIsString($record['span_id']);
-            self::assertNull($record['tenant_id']);
+            self::assertContains($record['tenant_id'], [null, $tenant]);
             self::assertNull($record['principal_id'], 'the service authenticates no request');
         }
+        self::assertNull($records[0]['tenant_id'], 'the tenant is resolved after routing');
+        self::assertContains($tenant, array_column($records, 'tenant_id'));
         $exported = $this->logs->records();
         self::assertSame(array_column($records, 'message'), array_map(static fn($record): mixed => $record->getBody(), $exported));
         foreach ($exported as $record) {

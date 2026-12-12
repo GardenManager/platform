@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Authentication\Infrastructure\Http;
 
+use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -18,6 +19,7 @@ use Twig\Environment;
  */
 #[AsController]
 #[Route('/login/failed', name: 'authentication_login_failed', methods: ['GET'])]
+#[TenantLess(reason: 'Signing in comes before a tenant is chosen.')]
 final readonly class LoginFailedController
 {
     public function __construct(

@@ -450,6 +450,26 @@ Decided by the owner on 2026-12-11: every service and `web` write JSON lines to 
 - `StreamHandler::close()` forgets a stream it was given; Doctrine's logging connection logs `Disconnecting` from its destructor at shutdown, after the handlers were closed, and the write failed with `Missing stream url`. `JsonLinesHandler` keeps a given stream open.
 - The logging middleware of DBAL, active in debug mode, logs `Connecting with parameters` at info with the password masked; the key `password` is redacted as well.
 
+## Tenancy
+
+Verified on 2026-12-12 by `GM-12` with the lockfiles of `apps/web`, `apps/identity` and `templates/service`, on PHP 8.6.0. `RouteTenancyTest` of each app and of the template checks every route, and the tenancy probes of `web` and `identity` the context of a request.
+
+| Component | Version | Notes |
+|---|---|---|
+| symfony/http-kernel | 8.2.1 | `services_resetter` empties the `kernel.reset` services when the next main request begins, not after the response |
+| symfony/routing | 8.2.1 | The matched route reaches a listener as `_route` and `_route_params`, without its path; the request of a trailing-slash redirect carries the name of the route and the controller of the redirect, so the resolver reads the tenancy of a route by name from a table classified from the route collection |
+| symfony/uid | 8.2.1 | `Ulid::isValid()` accepts lowercase and the nil ULID, `Requirement::ULID` only uppercase |
+| api-platform/symfony | 5.0.13 | Registers routes of its own, also with the documentation off: `api_doc`, `api_genid`, `api_validation_errors` and one per error format of its `Error` and `ValidationException` resources |
+
+Decided by the owner on 2026-12-12 for `GM-12`: the tenant context lives in a new package `platform-tenancy`, which `web`, the services and the template load, and it names the tenant of the log lines. The tenant is a ULID in both URLs, `/t/{tenant}/…` in `web` and `/v1/tenants/{tenantId}/…` in the APIs, and a malformed one is a 404, as a malformed ULID of any other resource is. The context is a `kernel.reset` service, and the resolver also resets and fills it on every main request; a Messenger middleware that enters the tenant of a consumed message comes with the first consumer. A PHPUnit test in each app classifies every route with the classifier that the resolver uses, and an unclassified route fails at runtime too. The implementing session chose to run the resolver after the firewall, at priority 7, so that a request without a login gets a 401 or the login before a 404 about its tenant; to accept only the canonical uppercase form of a ULID; to list the tenant-less routes of other bundles by name, or by API Platform resource class, with a reason in `tenant_less_routes` and `tenant_less_resources`, where `PlatformApiBundle` adds its own and those of API Platform; and to give the providers and processors of the template the tenant of the context.
+
+### Surprises
+
+- For a GET or HEAD request that differs from a route only by a trailing slash, the redirectable matcher returns the name of that route with `RedirectController::urlRedirectAction` as its `_controller`. The first resolver classified the request's controller and kept the result by route name, so one such request turned the route into a 500 for the life of the worker; the first review round found it, and the tenancy of a route now comes from the route as declared.
+- `KernelBrowser::disableReboot()` keeps one kernel across the requests of a test, as a worker of FrankenPHP does, and the `services_resetter` runs between them, so a kernel test shows what a worker keeps from one request to the next.
+- The routes of the error resources of API Platform are named after their formats, and one of them contains a word that `make neutrality` reserves for a provider, so `PlatformApiBundle` declares those resources tenant-less by class in `tenant_less_resources`, which also covers a format a later release adds. A new route of another kind fails `RouteTenancyTest` of every service until `PlatformApiBundle::TENANT_LESS_ROUTES` lists it.
+- A Live Component re-renders on `/_live/{component}/{action}`, outside `/t/{tenant}`, so the Live Components of a tenant page need a route of their own under the prefix; `ux_live_component` is tenant-less until then.
+
 ## Data services
 
 Verified on 2026-12-10 by `GM-36` on linux/amd64 with Docker Engine 29.10.1 and Compose 5.1.3. `make test-infra` checks the role model and the clients.

@@ -12,7 +12,8 @@
                     "garden-manager/platform-api": "dev-main",
                     "garden-manager/platform-api-client": "dev-main",
                     "garden-manager/platform-observability": "dev-main",
-                    "garden-manager/platform-security": "dev-main"
+                    "garden-manager/platform-security": "dev-main",
+                    "garden-manager/platform-tenancy": "dev-main"
                 }
             }
         }
@@ -26,6 +27,7 @@
         "garden-manager/platform-api-client": "dev-main",
         "garden-manager/platform-observability": "dev-main",
         "garden-manager/platform-security": "dev-main",
+        "garden-manager/platform-tenancy": "dev-main",
         "symfony/asset": "^8.2",
         "symfony/asset-mapper": "^8.2.1",
         "symfony/cache": "^8.2.1",

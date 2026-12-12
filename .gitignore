@@ -21,6 +21,8 @@ var/
 # Written by Symfony in debug mode
 /apps/*/config/reference.php
 /apps/*/config/schema.json
+/templates/service/config/reference.php
+/templates/service/config/schema.json
 
 # Tooling caches
 .phpunit.cache/

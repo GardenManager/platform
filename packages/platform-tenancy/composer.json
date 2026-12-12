@@ -1,0 +1,47 @@
+{
+    "name": "garden-manager/platform-tenancy",
+    "description": "The tenant of the current request or message, resolved from the URL of a tenant-scoped route",
+    "license": "AGPL-3.0-only",
+    "type": "symfony-bundle",
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../platform-observability",
+            "options": {
+                "reference": "none",
+                "versions": {
+                    "garden-manager/platform-observability": "dev-main"
+                }
+            }
+        }
+    ],
+    "require": {
+        "php": ">=8.6",
+        "garden-manager/platform-observability": "dev-main",
+        "symfony/config": "^8.2.1",
+        "symfony/dependency-injection": "^8.2.1",
+        "symfony/http-foundation": "^8.2.1",
+        "symfony/http-kernel": "^8.2.1",
+        "symfony/routing": "^8.2.1",
+        "symfony/service-contracts": "^3.8.1",
+        "symfony/uid": "^8.2.1"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^13.5",
+        "psr/log": "^3.0.2",
+        "symfony/framework-bundle": "^8.2.1"
+    },
+    "autoload": {
+        "psr-4": {
+            "GardenManager\\Platform\\Tenancy\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "GardenManager\\Platform\\Tenancy\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

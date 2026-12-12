@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Error\Infrastructure\Http;
 
+use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -14,6 +15,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * visitor signs in first, as on every page that is not public.
  */
 #[AsController]
+#[TenantLess(reason: 'A URL that no route matches names no tenant.')]
 final readonly class NotFoundController
 {
     public function __invoke(Request $request): never
