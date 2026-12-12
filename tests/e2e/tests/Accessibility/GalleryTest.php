@@ -84,8 +84,9 @@ final class GalleryTest extends BrowserTestCase
 
     /**
      * Presses Tab until the focus leaves $scope and compares the look of each element it reached, with and without
-     * the focus: outline, shadow, border, background, colour and decoration. Tab moves through the parts of a date
-     * input without leaving it.
+     * the focus: its visible outline, shadows and border, its background, colour and decoration. A shadow without a
+     * length or with a transparent colour, such as a ring of 0 px, is not visible. Tab moves through the parts of a
+     * date input without leaving it.
      *
      * @return array{unreached: list<string>, unmarked: list<string>}
      */
@@ -94,10 +95,18 @@ final class GalleryTest extends BrowserTestCase
         $page->evaluate(
             <<<'JS'
                 () => {
+                    const transparent = (colour) => colour === 'transparent' || /(?:,\s*0|\/\s*0)\)$/.test(colour);
+                    const shadows = (value) => value === 'none' ? [] : value.split(/,(?![^(]*\))/).map((shadow) => shadow.trim()).filter((shadow) => {
+                        const colour = shadow.match(/^[a-z]+\([^)]*\)|^[a-z]+/)?.[0] ?? '';
+
+                        return !transparent(colour) && (shadow.slice(colour.length).match(/-?[\d.]+px/g) ?? []).some((length) => parseFloat(length) !== 0);
+                    });
                     const look = (element) => {
                         const style = getComputedStyle(element);
+                        const outline = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 ? `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor}` : 'none';
+                        const border = parseFloat(style.borderTopWidth) > 0 && !transparent(style.borderTopColor) ? style.borderTopColor : 'none';
 
-                        return [style.outlineStyle, style.outlineWidth, style.outlineColor, style.boxShadow, style.borderTopColor, style.backgroundColor, style.color, style.textDecorationLine].join('|');
+                        return [outline, shadows(style.boxShadow).join(', '), border, style.backgroundColor, style.color, style.textDecorationLine].join('|');
                     };
                     const settle = (element) => Promise.all(element.getAnimations()
                         .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime))
