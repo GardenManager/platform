@@ -1,0 +1,6 @@
+{% trans_default_domain 'design_system' for _self %}
+{#- The answer to the Turbo Frame behind the login of the Turbo demo. -#}
+<turbo-frame id="design-system-turbo-session" data-test="turbo-session">
+    <p data-test="session-loaded">{{ 'turbo_demo.session.loaded'|trans({name: app.user.displayName}) }}</p>
+    <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_turbo_session') }}" data-test="session-load">{{ 'turbo_demo.session.reload'|trans }}</twig:ui:Button>
+</turbo-frame>

@@ -1,0 +1,7 @@
+{#- The flash messages as Turbo Streams of toasts, for the answer to a Turbo Frame, of which Turbo keeps only the frame:
+    include it inside the `<turbo-frame>`. -#}
+{%- for type, messages in app.flashes(['error', 'warning', 'info', 'success']) %}
+    {%- for message in messages %}
+        {{ include('shell/_toast.stream.html.twig', {type: type, message: message}) }}
+    {%- endfor %}
+{%- endfor %}
