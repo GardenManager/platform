@@ -30,6 +30,9 @@ when@test:
         GardenManager\Identity\Tests\Fixture\Tenancy\TenancyProbeController:
             autowire: true
             tags: [controller.service_arguments]
+        GardenManager\Identity\Tests\Fixture\Persistence\TransactionProbeController:
+            autowire: true
+            tags: [controller.service_arguments]
 
 # Until the OpenFGA checker exists, prod denies every permission that a message requires.
 when@prod:

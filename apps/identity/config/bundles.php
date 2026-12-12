@@ -8,6 +8,7 @@ use Doctrine\Bundle\MigrationsBundle\DoctrineMigrationsBundle;
 use GardenManager\Platform\Api\PlatformApiBundle;
 use GardenManager\Platform\Cqrs\PlatformCqrsBundle;
 use GardenManager\Platform\Observability\PlatformObservabilityBundle;
+use GardenManager\Platform\Persistence\PlatformPersistenceBundle;
 use GardenManager\Platform\Security\PlatformSecurityBundle;
 use GardenManager\Platform\Tenancy\PlatformTenancyBundle;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
@@ -26,4 +27,5 @@ return [
     PlatformObservabilityBundle::class => ['all' => true],
     PlatformSecurityBundle::class => ['all' => true],
     PlatformTenancyBundle::class => ['all' => true],
+    PlatformPersistenceBundle::class => ['all' => true],
 ];

@@ -11,6 +11,7 @@ use GardenManager\Identity\User\Infrastructure\Http\Api\MeProvider;
 use GardenManager\Identity\User\Infrastructure\Http\Api\StartSessionProcessor;
 use GardenManager\Identity\User\Infrastructure\Persistence\DoctrineUserRepository;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
+use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -43,13 +44,24 @@ final class MeReadOnlyTest extends WebTestCase
         $this->token = StubOidcProvider::accessToken($this->subject, ['name' => 'Grace Example']);
         self::call($this->client, 'POST', '/v1/me/session', $this->token);
         self::assertResponseStatusCodeSame(200);
-        $this->connection->executeStatement('SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY');
+        $this->native()->exec('SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY');
     }
 
     protected function tearDown(): void
     {
-        $this->connection->executeStatement('SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE');
+        $this->native()->exec('SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE');
         parent::tearDown();
+    }
+
+    /**
+     * The session below the tenant connection, which refuses a statement outside a transaction.
+     */
+    private function native(): PDO
+    {
+        $native = $this->connection->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $native);
+
+        return $native;
     }
 
     public function testMeReadsTheRecordWithoutWriting(): void

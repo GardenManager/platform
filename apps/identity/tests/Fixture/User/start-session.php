@@ -41,8 +41,10 @@ $request = Request::create('/v1/me/session', 'POST', server: [
     'HTTP_AUTHORIZATION' => 'Bearer ' . StubOidcProvider::accessToken($subject),
 ]);
 
-$connection->executeQuery('SELECT pg_advisory_lock_shared(CAST(? AS BIGINT))', [$lock]);
-$connection->executeQuery('SELECT pg_advisory_unlock_shared(CAST(? AS BIGINT))', [$lock]);
+$connection->transactional(static function (Doctrine\DBAL\Connection $connection) use ($lock): void {
+    $connection->executeQuery('SELECT pg_advisory_lock_shared(CAST(? AS BIGINT))', [$lock]);
+    $connection->executeQuery('SELECT pg_advisory_unlock_shared(CAST(? AS BIGINT))', [$lock]);
+});
 
 $response = $kernel->handle($request);
 echo json_encode(['status' => $response->getStatusCode(), 'body' => $response->getContent()], JSON_THROW_ON_ERROR);

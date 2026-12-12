@@ -8,10 +8,15 @@ platform_api_health:
     resource: .
     type: platform_api_health
 
-# A tenant-scoped and a tenant-less probe of the TenantContext.
+# A tenant-scoped and a tenant-less probe of the TenantContext, and a probe of the tenant transaction.
 when@test:
     tenancy_probe:
         resource:
             path: ../tests/Fixture/Tenancy/
             namespace: GardenManager\Identity\Tests\Fixture\Tenancy
+        type: attribute
+    transaction_probe:
+        resource:
+            path: ../tests/Fixture/Persistence/
+            namespace: GardenManager\Identity\Tests\Fixture\Persistence
         type: attribute

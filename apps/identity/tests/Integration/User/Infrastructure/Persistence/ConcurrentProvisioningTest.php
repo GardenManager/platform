@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tests\Integration\User\Infrastructure\Persisten
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\User\Infrastructure\Persistence\DoctrineUserRepository;
+use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Security\PrincipalIdFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use RuntimeException;
@@ -17,7 +18,8 @@ use Symfony\Component\Uid\Uuid;
 /**
  * Ten first calls of the login hook for one subject, each in a process and a database session of its own. An advisory
  * lock that this test holds releases them at the same moment. The record this test inserts in a transaction it keeps
- * open stops each of them at its own insert, and its rollback lets them race for the record.
+ * open stops each of them at its own insert, and its rollback lets them race for the record. The session-level lock
+ * outlives that rollback, so a transaction of its own releases it when the test fails early.
  */
 #[CoversClass(DoctrineUserRepository::class)]
 final class ConcurrentProvisioningTest extends KernelTestCase
@@ -39,9 +41,10 @@ final class ConcurrentProvisioningTest extends KernelTestCase
         $subject = Uuid::v4()->toRfc4122();
         $principalId = $this->principalIds()->fromSubject($subject);
         $lock = random_int(1, 2 ** 31 - 1);
+        $transaction = $this->transaction();
+        $transaction->begin();
         $connection->executeQuery('SELECT pg_advisory_lock(CAST(? AS BIGINT))', [$lock]);
         $locked = true;
-        $connection->beginTransaction();
         $callers = [];
         $atTheInsert = 0;
         try {
@@ -56,9 +59,9 @@ final class ConcurrentProvisioningTest extends KernelTestCase
                 $atTheInsert = $this->waiting($connection, self::AT_THE_INSERT, []);
             }
         } finally {
-            $connection->rollBack();
+            $transaction->rollBack();
             if ($locked) {
-                $connection->executeQuery('SELECT pg_advisory_unlock(CAST(? AS BIGINT))', [$lock]);
+                $transaction->run(static fn(): mixed => $connection->executeQuery('SELECT pg_advisory_unlock(CAST(? AS BIGINT))', [$lock]));
             }
         }
         if (self::CALLERS !== $atTheInsert) {
@@ -71,7 +74,7 @@ final class ConcurrentProvisioningTest extends KernelTestCase
             self::assertSame(200, $answer['status'], $answer['output']);
             self::assertSame($principalId->toRfc4122(), $answer['principalId']);
         }
-        self::assertSame(1, $connection->fetchOne('SELECT count(*) FROM app_user WHERE principal_id = ?', [$principalId->toRfc4122()]));
+        self::assertSame(1, $transaction->run(static fn(): mixed => $connection->fetchOne('SELECT count(*) FROM app_user WHERE principal_id = ?', [$principalId->toRfc4122()])));
     }
 
     /**
@@ -136,6 +139,14 @@ final class ConcurrentProvisioningTest extends KernelTestCase
     private function connection(): Connection
     {
         return $this->entityManager()->getConnection();
+    }
+
+    private function transaction(): TenantTransaction
+    {
+        $transaction = self::getContainer()->get(TenantTransaction::class);
+        self::assertInstanceOf(TenantTransaction::class, $transaction);
+
+        return $transaction;
     }
 
     private function entityManager(): EntityManagerInterface
