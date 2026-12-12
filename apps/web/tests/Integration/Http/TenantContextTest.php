@@ -96,6 +96,16 @@ final class TenantContextTest extends WebTestCase
         self::assertSame(TenantNotAvailable::class, $this->probe('/tenancy-probe')['exception'] ?? null);
     }
 
+    public function testTheRedirectOfATrailingSlashLeavesTheRouteOfATenantLessPageWorking(): void
+    {
+        $this->browser->disableReboot();
+
+        $this->browser->request('GET', self::APP . '/_components/');
+        self::assertResponseRedirects(self::APP . '/_components', Response::HTTP_MOVED_PERMANENTLY);
+        $this->browser->request('GET', self::APP . '/_components');
+        self::assertResponseIsSuccessful();
+    }
+
     /**
      * @return array<array-key, mixed>
      */

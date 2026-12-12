@@ -32,7 +32,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
 
     public function getCacheDir(): string
     {
-        return $this->getProjectDir() . '/var/qa/kernel/test-' . hash_file('xxh128', __FILE__);
+        return $this->getProjectDir() . '/var/qa/kernel/test';
     }
 
     public function getLogDir(): string

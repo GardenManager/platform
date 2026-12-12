@@ -34,7 +34,9 @@ final class RouteClassifierTest extends TestCase
         ]);
 
         self::assertSame([], self::classifier()->violations($routes));
-        self::assertSame('Errors describe a failed request.', self::classifier()->classifyMatch('listed_resource', $routes->get('listed_resource')?->getDefaults() ?? [])->reason);
+        $resource = $routes->get('listed_resource');
+        self::assertNotNull($resource);
+        self::assertSame('Errors describe a failed request.', self::classifier()->classify('listed_resource', $resource)->reason);
     }
 
     public function testARouteThatIsNeitherFailsTheCheck(): void
@@ -82,24 +84,23 @@ final class RouteClassifierTest extends TestCase
 
     public function testTheMethodDeclarationComesBeforeTheClassOne(): void
     {
-        $tenancy = self::classifier()->classifyMatch('m', ['_controller' => TenantLessController::class . '::method']);
+        $tenancy = self::classifier()->classify('m', new Route('/m', ['_controller' => TenantLessController::class . '::method']));
 
         self::assertSame(RouteKind::TenantLess, $tenancy->kind);
         self::assertSame('The probe of a tenant-less method of a tenant-less class.', $tenancy->reason);
     }
 
-    public function testAMatchIsClassifiedByItsParametersAndKeptByRouteName(): void
+    public function testClassifiesARouteAsDeclared(): void
     {
         $classifier = self::classifier();
 
-        $scoped = $classifier->classifyMatch('tenant', ['tenantId' => 'x', '_controller' => ProbeController::class . '::tenant']);
-        $listed = $classifier->classifyMatch('listed', ['_controller' => null]);
-        $unclassified = $classifier->classifyMatch('other', ['_controller' => ProbeController::class . '::tenant']);
+        $scoped = $classifier->classify('tenant', new Route('/v1/tenants/{tenantId}/probe', ['_controller' => ProbeController::class . '::tenant']));
+        $listed = $classifier->classify('listed', new Route('/health/live'));
+        $unclassified = $classifier->classify('other', new Route('/v1/other', ['_controller' => ProbeController::class . '::tenant']));
 
         self::assertSame(RouteKind::TenantScoped, $scoped->kind);
         self::assertSame([RouteKind::TenantLess, 'Health checks answer for the service.'], [$listed->kind, $listed->reason]);
-        self::assertSame(RouteKind::Unclassified, $unclassified->kind);
-        self::assertSame($scoped, $classifier->classifyMatch('tenant', []));
+        self::assertSame([RouteKind::Unclassified, 'is neither under the tenant prefix /v1/tenants/{tenantId} nor declared #[TenantLess].'], [$unclassified->kind, $unclassified->reason]);
     }
 
     private static function classifier(): RouteClassifier

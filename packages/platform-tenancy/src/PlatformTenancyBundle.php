@@ -8,6 +8,7 @@ use GardenManager\Platform\Tenancy\DependencyInjection\LogTenantPass;
 use GardenManager\Platform\Tenancy\Http\TenantResolver;
 use GardenManager\Platform\Tenancy\Log\ContextTenantId;
 use GardenManager\Platform\Tenancy\Routing\RouteClassifier;
+use GardenManager\Platform\Tenancy\Routing\RouteTenancyTable;
 use GardenManager\Platform\Tenancy\Routing\TenantRoutePrefix;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -42,15 +43,24 @@ final class PlatformTenancyBundle extends AbstractBundle
                     ->info('Reasons by route name of the tenant-less routes that no #[TenantLess] marks, such as those of other bundles')
                     ->useAttributeAsKey('route')
                     ->normalizeKeys(false)
-                    ->scalarPrototype()->cannotBeEmpty()->end()
+                    ->scalarPrototype()
+                        ->validate()->ifTrue(self::isBlank(...))->thenInvalid('A tenant-less route needs a reason, not %s.')->end()
+                    ->end()
                 ->end()
                 ->arrayNode('tenant_less_resources')
                     ->info('Reasons by class of the tenant-less API Platform resources that no #[TenantLess] marks, such as those of API Platform itself')
                     ->useAttributeAsKey('class')
                     ->normalizeKeys(false)
-                    ->scalarPrototype()->cannotBeEmpty()->end()
+                    ->scalarPrototype()
+                        ->validate()->ifTrue(self::isBlank(...))->thenInvalid('A tenant-less resource needs a reason, not %s.')->end()
+                    ->end()
                 ->end()
             ->end();
+    }
+
+    private static function isBlank(mixed $reason): bool
+    {
+        return !is_string($reason) || '' === trim($reason);
     }
 
     public function build(ContainerBuilder $container): void
@@ -71,8 +81,11 @@ final class PlatformTenancyBundle extends AbstractBundle
             $config['tenant_less_routes'] ?? [],
             $config['tenant_less_resources'] ?? [],
         ]);
+        $services->set(RouteTenancyTable::class)
+            ->args([service('router'), service(RouteClassifier::class), service('config_cache_factory'), '%kernel.cache_dir%'])
+            ->tag('kernel.cache_warmer');
         $services->set(TenantResolver::class)
-            ->args([service(TenantContext::class), service(RouteClassifier::class)])
+            ->args([service(TenantContext::class), service(RouteTenancyTable::class), service(TenantRoutePrefix::class)])
             ->tag('kernel.event_listener', ['event' => 'kernel.request', 'priority' => TenantResolver::PRIORITY]);
         $services->set(ContextTenantId::class)->args([service(TenantContext::class)]);
     }

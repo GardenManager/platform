@@ -10,7 +10,7 @@ namespace GardenManager\Platform\Tenancy\Routing;
  */
 final readonly class RouteTenancy
 {
-    private function __construct(
+    public function __construct(
         public RouteKind $kind,
         public string $reason,
     ) {}

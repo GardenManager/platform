@@ -11,9 +11,11 @@ use GardenManager\Platform\Tenancy\Http\TenantResolver;
 use GardenManager\Platform\Tenancy\Log\ContextTenantId;
 use GardenManager\Platform\Tenancy\PlatformTenancyBundle;
 use GardenManager\Platform\Tenancy\Routing\RouteClassifier;
+use GardenManager\Platform\Tenancy\Routing\RouteTenancyTable;
 use GardenManager\Platform\Tenancy\Routing\TenantRoutePrefix;
 use GardenManager\Platform\Tenancy\TenantContext;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -33,7 +35,18 @@ final class PlatformTenancyBundleTest extends TestCase
         $resolver = $this->load()->getDefinition(TenantResolver::class);
 
         self::assertSame([['event' => 'kernel.request', 'priority' => 7]], $resolver->getTag('kernel.event_listener'));
-        self::assertEquals([new Reference(TenantContext::class), new Reference(RouteClassifier::class)], $resolver->getArguments());
+        self::assertEquals([new Reference(TenantContext::class), new Reference(RouteTenancyTable::class), new Reference(TenantRoutePrefix::class)], $resolver->getArguments());
+    }
+
+    public function testTheTableOfTheRoutesIsKeptInTheCacheDirectoryAndWarmedUp(): void
+    {
+        $table = $this->load()->getDefinition(RouteTenancyTable::class);
+
+        self::assertEquals(
+            [new Reference('router'), new Reference(RouteClassifier::class), new Reference('config_cache_factory'), '%kernel.cache_dir%'],
+            $table->getArguments(),
+        );
+        self::assertTrue($table->hasTag('kernel.cache_warmer'));
     }
 
     public function testTheTenantRoutesAreThoseOfTheApisByDefault(): void
@@ -67,18 +80,24 @@ final class PlatformTenancyBundleTest extends TestCase
         $this->load(['route_prefix' => '/v1/tenants']);
     }
 
-    public function testRefusesATenantLessRouteWithoutAReason(): void
+    #[TestWith([''])]
+    #[TestWith([" \t"])]
+    public function testRefusesATenantLessRouteWithoutAReason(string $reason): void
     {
         $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessageIsOrContains('A tenant-less route needs a reason');
 
-        $this->load(['tenant_less_routes' => ['platform_api_liveness' => '']]);
+        $this->load(['tenant_less_routes' => ['platform_api_liveness' => $reason]]);
     }
 
-    public function testRefusesATenantLessResourceWithoutAReason(): void
+    #[TestWith([''])]
+    #[TestWith([" \t"])]
+    public function testRefusesATenantLessResourceWithoutAReason(string $reason): void
     {
         $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessageIsOrContains('A tenant-less resource needs a reason');
 
-        $this->load(['tenant_less_resources' => ['Vendor\\Error' => '']]);
+        $this->load(['tenant_less_resources' => ['Vendor\\Error' => $reason]]);
     }
 
     public function testTheLogLinesNameTheTenantOfTheContext(): void

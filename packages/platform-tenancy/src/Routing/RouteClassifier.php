@@ -7,6 +7,7 @@ namespace GardenManager\Platform\Tenancy\Routing;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use ReflectionAttribute;
 use ReflectionClass;
+use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 /**
@@ -15,25 +16,21 @@ use Symfony\Component\Routing\RouteCollection;
  * A route is tenant-scoped when it is under the tenant prefix and has its variable. It is tenant-less when
  * #[TenantLess] marks its controller method or class or its API Platform resource class, or when tenant_less_routes
  * gives a reason for its name or tenant_less_resources for its resource class, as for the routes of other bundles.
- * A route that is both, or neither, is unclassified.
+ * A route that is both, or neither, is unclassified. It classifies a route as declared, never a request: the matcher
+ * gives the request of a trailing-slash redirect the controller of the redirect and the name of the route.
  */
-final class RouteClassifier
+final readonly class RouteClassifier
 {
     public const string API_RESOURCE_CLASS = '_api_resource_class';
-
-    /**
-     * @var array<string, RouteTenancy>
-     */
-    private array $matched = [];
 
     /**
      * @param array<string, string> $tenantLessRoutes    reasons by route name
      * @param array<string, string> $tenantLessResources reasons by API Platform resource class
      */
     public function __construct(
-        private readonly TenantRoutePrefix $prefix,
-        private readonly array $tenantLessRoutes = [],
-        private readonly array $tenantLessResources = [],
+        private TenantRoutePrefix $prefix,
+        private array $tenantLessRoutes = [],
+        private array $tenantLessResources = [],
     ) {}
 
     public function prefix(): TenantRoutePrefix
@@ -41,14 +38,25 @@ final class RouteClassifier
         return $this->prefix;
     }
 
-    /**
-     * The tenancy of a route the router matched, from its parameters with the controller; kept for the next request.
-     *
-     * @param array<array-key, mixed> $parameters
-     */
-    public function classifyMatch(string $route, array $parameters): RouteTenancy
+    public function classify(string $name, Route $route): RouteTenancy
     {
-        return $this->matched[$route] ??= $this->classify($route, array_key_exists($this->prefix->variable, $parameters), $parameters);
+        $scoped = $this->prefix->covers($route->getPath());
+        if ($scoped !== in_array($this->prefix->variable, $route->compile()->getPathVariables(), true)) {
+            return RouteTenancy::unclassified(sprintf('has the tenant variable {%s} outside the prefix %s.', $this->prefix->variable, $this->prefix->path));
+        }
+        $defaults = $route->getDefaults();
+        $resource = $defaults[self::API_RESOURCE_CLASS] ?? null;
+        $reason = $this->tenantLessRoutes[$name]
+            ?? (is_string($resource) ? $this->tenantLessResources[$resource] ?? null : null)
+            ?? self::declaredReason($defaults['_controller'] ?? null)
+            ?? self::declaredReason($resource);
+
+        return match (true) {
+            $scoped && null !== $reason => RouteTenancy::unclassified(sprintf('is under the tenant prefix %s and declared tenant-less.', $this->prefix->path)),
+            $scoped => RouteTenancy::tenantScoped(),
+            null !== $reason => RouteTenancy::tenantLess($reason),
+            default => RouteTenancy::unclassified(sprintf('is neither under the tenant prefix %s nor declared #[TenantLess].', $this->prefix->path)),
+        };
     }
 
     /**
@@ -60,12 +68,7 @@ final class RouteClassifier
     {
         $violations = [];
         foreach ($routes->all() as $name => $route) {
-            $covered = $this->prefix->covers($route->getPath());
-            if ($covered !== in_array($this->prefix->variable, $route->compile()->getPathVariables(), true)) {
-                $violations[$name] = sprintf('%s has the tenant variable {%s} outside the prefix %s.', $route->getPath(), $this->prefix->variable, $this->prefix->path);
-                continue;
-            }
-            $tenancy = $this->classify($name, $covered, $route->getDefaults());
+            $tenancy = $this->classify($name, $route);
             if (RouteKind::Unclassified === $tenancy->kind) {
                 $violations[$name] = sprintf('%s %s', $route->getPath(), $tenancy->reason);
             }
@@ -73,25 +76,6 @@ final class RouteClassifier
         ksort($violations);
 
         return $violations;
-    }
-
-    /**
-     * @param array<array-key, mixed> $defaults
-     */
-    private function classify(string $route, bool $scoped, array $defaults): RouteTenancy
-    {
-        $resource = $defaults[self::API_RESOURCE_CLASS] ?? null;
-        $reason = $this->tenantLessRoutes[$route]
-            ?? (is_string($resource) ? $this->tenantLessResources[$resource] ?? null : null)
-            ?? self::declaredReason($defaults['_controller'] ?? null)
-            ?? self::declaredReason($resource);
-
-        return match (true) {
-            $scoped && null !== $reason => RouteTenancy::unclassified(sprintf('is under the tenant prefix %s and declared tenant-less.', $this->prefix->path)),
-            $scoped => RouteTenancy::tenantScoped(),
-            null !== $reason => RouteTenancy::tenantLess($reason),
-            default => RouteTenancy::unclassified(sprintf('is neither under the tenant prefix %s nor declared #[TenantLess].', $this->prefix->path)),
-        };
     }
 
     /**

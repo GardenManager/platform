@@ -90,6 +90,17 @@ final class TenantResolutionTest extends TestCase
         self::assertSame('tenant-less', $this->content('/v1/tenant-less'));
     }
 
+    public function testTheRedirectOfATrailingSlashLeavesTheTenancyOfItsRouteAlone(): void
+    {
+        $tenant = new Ulid();
+
+        self::assertSame(Response::HTTP_MOVED_PERMANENTLY, $this->handle('/v1/tenant-less/')->getStatusCode());
+        self::assertSame('tenant-less', $this->content('/v1/tenant-less'));
+        self::assertSame(Response::HTTP_MOVED_PERMANENTLY, $this->handle('/v1/tenants/' . $tenant . '/probe/')->getStatusCode());
+        self::assertEquals($tenant, $this->context()->current());
+        self::assertSame(Response::HTTP_NOT_FOUND, $this->handle('/v1/tenants/garden/probe/')->getStatusCode());
+    }
+
     public function testAnUnclassifiedRouteFails(): void
     {
         $failure = $this->failure('/v1/unclassified');

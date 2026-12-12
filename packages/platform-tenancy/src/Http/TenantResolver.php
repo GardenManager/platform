@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Tenancy\Http;
 
-use GardenManager\Platform\Tenancy\Routing\RouteClassifier;
 use GardenManager\Platform\Tenancy\Routing\RouteKind;
+use GardenManager\Platform\Tenancy\Routing\RouteTenancyTable;
+use GardenManager\Platform\Tenancy\Routing\TenantRoutePrefix;
 use GardenManager\Platform\Tenancy\TenantContext;
 use LogicException;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
@@ -13,8 +14,9 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Resolves the tenant of every main request from its route: the tenant in the URL of a tenant-scoped route, none on
- * a tenant-less one. It resets the context first, so no tenant of an earlier request of the worker survives.
+ * Resolves the tenant of every main request from the name of its route, which keeps the tenancy the route declares:
+ * the tenant in the URL of a tenant-scoped route, none on a tenant-less one. It resets the context first, so no
+ * tenant of an earlier request of the worker survives.
  *
  * A tenant that is no ULID in its canonical form is a 404. An unclassified route fails.
  */
@@ -27,7 +29,8 @@ final readonly class TenantResolver
 
     public function __construct(
         private TenantContext $context,
-        private RouteClassifier $routes,
+        private RouteTenancyTable $routes,
+        private TenantRoutePrefix $prefix,
     ) {}
 
     public function __invoke(RequestEvent $event): void
@@ -41,9 +44,7 @@ final readonly class TenantResolver
         if (!is_string($route)) {
             return;
         }
-        $parameters = $attributes->get('_route_params');
-        $parameters = is_array($parameters) ? $parameters : [];
-        $tenancy = $this->routes->classifyMatch($route, [...$parameters, '_controller' => $attributes->get('_controller')]);
+        $tenancy = $this->routes->tenancy($route);
 
         if (RouteKind::Unclassified === $tenancy->kind) {
             throw new LogicException(sprintf('The route "%s" %s', $route, $tenancy->reason));
@@ -53,7 +54,8 @@ final readonly class TenantResolver
 
             return;
         }
-        $this->context->enter(self::tenantId($parameters[$this->routes->prefix()->variable] ?? null));
+        $parameters = $attributes->get('_route_params');
+        $this->context->enter(self::tenantId(is_array($parameters) ? $parameters[$this->prefix->variable] ?? null : null));
     }
 
     private static function tenantId(mixed $value): Ulid
