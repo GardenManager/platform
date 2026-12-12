@@ -15,6 +15,7 @@
         <header class="flex flex-col gap-2">
             <h1 class="cn-font-heading text-2xl font-semibold">{{ 'form_demo.title'|trans }}</h1>
             <p class="text-muted-foreground">{{ 'form_demo.intro'|trans }}</p>
+            <p class="text-muted-foreground">{{ 'form_demo.conflict_hint'|trans }}</p>
         </header>
         {{ form_start(form, {attr: {novalidate: true, class: 'flex flex-col gap-6', 'data-test': 'plant-form'}}) }}
             {{ form_errors(form) }}

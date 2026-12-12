@@ -8,6 +8,7 @@
         <header class="flex flex-col gap-2">
             <h1 class="cn-font-heading text-2xl font-semibold">{{ 'components.title'|trans }}</h1>
             <p class="text-muted-foreground">{{ 'components.intro'|trans }}</p>
+            <twig:ui:Button as="a" href="{{ path('design_system_errors') }}" variant="outline" class="self-start">{{ 'components.errors_link'|trans }}</twig:ui:Button>
         </header>
         <div class="grid gap-6 lg:grid-cols-2">
             {% for theme, name in {light: 'components.theme.light'|trans, dark: 'components.theme.dark'|trans} %}

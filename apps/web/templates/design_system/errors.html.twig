@@ -1,0 +1,62 @@
+{% trans_default_domain 'design_system' for _self %}
+{% extends 'shell/layout.html.twig' %}
+
+{% set html_class = 'dark' == app.request.query.get('theme') ? 'dark' : null %}
+{% set shell_user_name = 'shell.sample_user'|trans %}
+{% set breadcrumbs = [
+    {label: t('shell.breadcrumb.components', domain: 'design_system'), url: path('design_system_components')},
+    {label: t('errors_demo.breadcrumb', domain: 'design_system')},
+] %}
+
+{% block title %}{{ 'errors_demo.title'|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex max-w-3xl flex-col gap-8 p-6">
+        <header class="flex flex-col gap-2">
+            <h1 class="cn-font-heading text-2xl font-semibold">{{ 'errors_demo.title'|trans }}</h1>
+            <p class="text-muted-foreground">{{ 'errors_demo.intro'|trans }}</p>
+        </header>
+        <section class="flex flex-col gap-3" data-test="error-pages">
+            <h2 class="cn-font-heading text-lg font-semibold">{{ 'errors_demo.pages.title'|trans }}</h2>
+            <p class="text-sm text-muted-foreground">{{ 'errors_demo.pages.description'|trans }}</p>
+            <div class="flex flex-wrap gap-2">
+                <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'forbidden'}) }}">{{ 'errors_demo.pages.forbidden'|trans }}</twig:ui:Button>
+                <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'not-found'}) }}">{{ 'errors_demo.pages.not_found'|trans }}</twig:ui:Button>
+                <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'plant-gone'}) }}">{{ 'errors_demo.pages.plant_gone'|trans }}</twig:ui:Button>
+                <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'server-error'}) }}">{{ 'errors_demo.pages.server_error'|trans }}</twig:ui:Button>
+                <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'bad-gateway'}) }}">{{ 'errors_demo.pages.bad_gateway'|trans }}</twig:ui:Button>
+                <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'timeout'}) }}">{{ 'errors_demo.pages.timeout'|trans }}</twig:ui:Button>
+                <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'unreachable'}) }}">{{ 'errors_demo.pages.unreachable'|trans }}</twig:ui:Button>
+                <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_unexpected') }}">{{ 'errors_demo.pages.unexpected'|trans }}</twig:ui:Button>
+                <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_denied') }}">{{ 'errors_demo.pages.denied'|trans }}</twig:ui:Button>
+                <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors') }}/no-such-page">{{ 'errors_demo.pages.unknown'|trans }}</twig:ui:Button>
+            </div>
+        </section>
+        <section class="flex flex-col gap-3" data-test="error-toasts">
+            <h2 class="cn-font-heading text-lg font-semibold">{{ 'errors_demo.toasts.title'|trans }}</h2>
+            <p class="text-sm text-muted-foreground">{{ 'errors_demo.toasts.description'|trans }}</p>
+            <div class="flex flex-wrap gap-2">
+                <form method="post" action="{{ path('design_system_errors_api', {failure: 'busy'}) }}">
+                    <twig:ui:Button type="submit" variant="outline">{{ 'errors_demo.toasts.busy'|trans }}</twig:ui:Button>
+                </form>
+                <form method="post" action="{{ path('design_system_errors_api', {failure: 'resting'}) }}">
+                    <twig:ui:Button type="submit" variant="outline">{{ 'errors_demo.toasts.resting'|trans }}</twig:ui:Button>
+                </form>
+                <twig:ui:Button as="a" variant="link" href="{{ path('design_system_form') }}">{{ 'errors_demo.toasts.form'|trans }}</twig:ui:Button>
+            </div>
+        </section>
+        <section class="flex flex-col gap-3" data-test="error-frame">
+            <h2 class="cn-font-heading text-lg font-semibold">{{ 'errors_demo.frame.title'|trans }}</h2>
+            <p class="text-sm text-muted-foreground">{{ 'errors_demo.frame.description'|trans }}</p>
+            <turbo-frame id="errors-demo-frame" class="flex flex-wrap gap-2">
+                <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'not-found'}) }}">{{ 'errors_demo.frame.not_found'|trans }}</twig:ui:Button>
+                <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'server-error'}) }}">{{ 'errors_demo.frame.server_error'|trans }}</twig:ui:Button>
+            </turbo-frame>
+        </section>
+        <section class="flex flex-col gap-3" data-test="error-table">
+            <h2 class="cn-font-heading text-lg font-semibold">{{ 'errors_demo.table.title'|trans }}</h2>
+            <p class="text-sm text-muted-foreground">{{ 'errors_demo.table.description'|trans }}</p>
+            <twig:DesignSystem:DemoDataTable source="design_system.demo_failing_plants" />
+        </section>
+    </div>
+{% endblock %}

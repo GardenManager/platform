@@ -1,6 +1,7 @@
 components:
     title: Components
     intro: 'Every installed component of the design system, in the light and the dark theme.'
+    errors_link: 'Open the error demo'
     theme:
         light: Light
         dark: Dark
@@ -194,4 +195,39 @@ harvest:
 form_demo:
     title: 'Form submitted to an API'
     intro: 'The demo API validates the plant: an empty, long or known name, a future date, or a perennial plant in zone 3 is refused, and each refusal shows at its field or at the form.'
+    conflict_hint: 'The names Busy and Resting are refused with a conflict, which shows as a toast over the form.'
     breadcrumb: Form
+problem:
+    bed_resting: 'This bed rests this season. Choose another one.'
+    plant_gone: 'This plant was removed from the garden.'
+errors_demo:
+    title: Errors
+    intro: 'How web shows the failed calls of the demo API and its own failures: as an error page, as a toast, inside a Turbo Frame and in a live table.'
+    breadcrumb: Errors
+    pages:
+        title: 'Error pages'
+        description: 'Each link opens a page whose call of the API fails, or that fails in web itself.'
+        forbidden: 'Access refused by the API'
+        not_found: 'Unknown to the API'
+        plant_gone: 'Unknown, of a registered type'
+        server_error: 'Error of the API'
+        bad_gateway: 'Error of a proxy'
+        timeout: 'No answer in time'
+        unreachable: 'API not reachable'
+        unexpected: 'Error of web'
+        denied: 'Access denied by web'
+        unknown: 'Unknown page'
+    toasts:
+        title: Toasts
+        description: 'Each button sends a request that the API refuses with a conflict, and the page stays.'
+        busy: 'Conflict of an unknown type'
+        resting: 'Conflict of a registered type'
+        form: 'Conflict of a form'
+    frame:
+        title: 'Turbo Frame'
+        description: 'Each link loads into this frame, which shows the error in place.'
+        not_found: 'Load an unknown item'
+        server_error: 'Load an error of the API'
+    table:
+        title: 'Live table'
+        description: 'The first page loads; the next one fails with an error of the API, and the table keeps its rows.'

@@ -12,7 +12,9 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 /**
  * A list API in memory for the component demo, as the mock response factory of design_system.demo.client: the plants
  * of a garden page by page, an empty list of harvests, and the creation of a plant, validated as a service API
- * validates, without storing it. The cursors encode an offset; a real API uses keyset cursors.
+ * validates, without storing it; the name Busy or Resting is refused with a conflict. The cursors encode an offset; a
+ * real API uses keyset cursors. For the error demo, v1/failures/<failure> fails: forbidden, not-found, plant-gone (a
+ * registered type), server-error, bad-gateway (no problem), timeout, unreachable, busy and resting (conflicts).
  */
 #[When(env: 'dev')]
 #[When(env: 'test')]
@@ -21,6 +23,9 @@ final class DemoApi
     public const string BASE_URI = 'https://demo.invalid/';
     public const int PAGE_SIZE = 5;
     public const string NAME_TAKEN = 'b5d2a0c4-6f5e-4f6b-9a43-1d6f2c8e7a31';
+    /** The problem types that DemoProblemTypes registers. */
+    public const string BED_RESTING = 'demo-bed-resting';
+    public const string PLANT_GONE = 'demo-plant-gone';
 
     private const array PLANTS = [
         ['Basil', 1, '2026-04-02'], ['Beetroot', 2, '2026-03-18'], ['Borage', 3, '2026-05-01'],
@@ -41,12 +46,39 @@ final class DemoApi
         $path = (string) parse_url($url, PHP_URL_PATH);
         parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
 
+        if (1 === preg_match('#^/v1/failures/([a-z-]+)$#', $path, $failure)) {
+            return self::failure($failure[1]);
+        }
+
         return match ($method . ' ' . $path) {
             'GET /v1/plants' => self::json(self::page(self::plants($query['sort'] ?? null), $query['cursor'] ?? null)),
             'GET /v1/harvests' => self::json(['items' => [], 'next' => null, 'previous' => null]),
             'POST /v1/plants' => self::create($options['body'] ?? null),
             default => self::problem(404, ['type' => 'not-found', 'title' => 'Not Found', 'status' => 404]),
         };
+    }
+
+    private static function failure(string $failure): MockResponse
+    {
+        return match ($failure) {
+            'forbidden' => self::problem(403, ['type' => 'forbidden', 'title' => 'Forbidden', 'status' => 403]),
+            'plant-gone' => self::problem(404, ['type' => self::PLANT_GONE, 'title' => 'Plant gone', 'status' => 404, 'detail' => 'The plant was removed.']),
+            'server-error' => self::problem(500, ['type' => 'internal-server-error', 'title' => 'Internal Server Error', 'status' => 500]),
+            'bad-gateway' => new MockResponse('<html>Bad Gateway</html>', ['http_code' => 502, 'response_headers' => ['Content-Type' => 'text/html']]),
+            // A body that yields an empty chunk is an idle timeout at once.
+            'timeout' => new MockResponse((static function (): iterable {
+                yield '';
+            })()),
+            'unreachable' => new MockResponse('', ['error' => 'Could not resolve host: demo.invalid']),
+            'busy' => self::conflict('demo-garden-busy'),
+            'resting' => self::conflict(self::BED_RESTING),
+            default => self::problem(404, ['type' => 'not-found', 'title' => 'Not Found', 'status' => 404]),
+        };
+    }
+
+    private static function conflict(string $type): MockResponse
+    {
+        return self::problem(409, ['type' => $type, 'title' => 'Conflict', 'status' => 409]);
     }
 
     /**
@@ -87,6 +119,9 @@ final class DemoApi
         $plant = is_array($plant) ? $plant : [];
         $name = is_string($plant['name'] ?? null) ? trim($plant['name']) : '';
         $plantedOn = is_string($plant['plantedOn'] ?? null) ? $plant['plantedOn'] : null;
+        if (in_array(strtolower($name), ['busy', 'resting'], true)) {
+            return self::failure(strtolower($name));
+        }
         $violations = [];
         if ('' === $name) {
             $violations[] = self::violation('name', ConstraintCode::IsBlank, 'This value should not be blank.');
