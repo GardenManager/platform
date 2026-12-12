@@ -54,6 +54,7 @@
             <turbo-frame id="design-system-turbo-session" data-test="turbo-session">
                 <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_turbo_session') }}" data-test="session-load">{{ 'turbo_demo.session.load'|trans }}</twig:ui:Button>
             </turbo-frame>
+            <twig:ui:Button as="a" variant="link" class="self-start" href="{{ path('design_system_turbo_table') }}" data-test="session-table">{{ 'turbo_demo.session.table'|trans }}</twig:ui:Button>
         </section>
     </div>
 {% endblock %}

@@ -52,7 +52,7 @@ final readonly class LoginController
      */
     private static function target(mixed $value): ?string
     {
-        if (!is_string($value) || 1 !== preg_match('#^/(?![/\\\\])[^\\\\\x00-\x1F\x7F]*$#', $value) || str_contains($value, '#')) {
+        if (!is_string($value) || 1 !== preg_match('#^/(?![/\\\\])[^\\\\\x00-\x1F\x7F]*$#D', $value) || str_contains($value, '#')) {
             return null;
         }
 

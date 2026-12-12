@@ -1,0 +1,24 @@
+{% trans_default_domain 'design_system' for _self %}
+{% extends 'shell/layout.html.twig' %}
+
+{% set html_class = 'dark' == app.request.query.get('theme') ? 'dark' : null %}
+{% set shell_user_name = 'shell.sample_user'|trans %}
+{% set breadcrumbs = [
+    {label: t('shell.breadcrumb.components', domain: 'design_system'), url: path('design_system_components')},
+    {label: t('turbo_demo.breadcrumb', domain: 'design_system'), url: path('design_system_turbo')},
+    {label: t('turbo_demo.table.breadcrumb', domain: 'design_system')},
+] %}
+
+{% block title %}{{ 'turbo_demo.table.title'|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex max-w-3xl flex-col gap-6 p-6">
+        <header class="flex flex-col gap-2">
+            <h1 class="cn-font-heading text-2xl font-semibold">{{ 'turbo_demo.table.title'|trans }}</h1>
+            <p class="text-muted-foreground">{{ 'turbo_demo.table.description'|trans }}</p>
+        </header>
+        <section data-test="turbo-table">
+            <twig:DesignSystem:DataTable source="design_system.demo_plants" />
+        </section>
+    </div>
+{% endblock %}

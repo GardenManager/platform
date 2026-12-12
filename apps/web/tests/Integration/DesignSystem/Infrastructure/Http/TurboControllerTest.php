@@ -203,6 +203,19 @@ final class TurboControllerTest extends WebTestCase
         self::assertSame('Loaded for Alice Example', $frame->filter('turbo-frame#design-system-turbo-session [data-test="session-loaded"]')->text());
     }
 
+    public function testTheTableBehindTheLoginRendersOnAPageWithoutLoginAndAnswersBehindIt(): void
+    {
+        $page = $this->browser->request('GET', self::PAGE);
+        self::assertSame('/_components/turbo/table', $page->filter('[data-test="turbo-session-expiry"] a[data-test="session-table"]')->attr('href'));
+
+        $page = $this->browser->request('GET', self::PAGE . '/table');
+
+        self::assertResponseIsSuccessful();
+        $table = $page->filter('[data-test="turbo-table"] [data-controller~="live"]');
+        self::assertStringStartsWith('/_live/DesignSystem:DataTable', (string) $table->attr('data-live-url-value'));
+        self::assertSame('Basil', $table->filter('tbody tr td:first-child')->first()->text());
+    }
+
     public function testTheDemoDoesNotExistInProduction(): void
     {
         $kernel = new Kernel('prod', false);
@@ -211,7 +224,7 @@ final class TurboControllerTest extends WebTestCase
         try {
             $router = $kernel->getContainer()->get('router');
             self::assertInstanceOf(RouterInterface::class, $router);
-            foreach (['design_system_turbo', 'design_system_turbo_plant', 'design_system_turbo_plant_edit', 'design_system_turbo_water', 'design_system_turbo_session'] as $route) {
+            foreach (['design_system_turbo', 'design_system_turbo_plant', 'design_system_turbo_plant_edit', 'design_system_turbo_water', 'design_system_turbo_table', 'design_system_turbo_session'] as $route) {
                 self::assertNull($router->getRouteCollection()->get($route), $route);
             }
             self::assertNotNull($router->getRouteCollection()->get('authentication_login'));

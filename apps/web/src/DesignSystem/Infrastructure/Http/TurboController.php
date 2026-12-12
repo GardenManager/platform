@@ -28,8 +28,8 @@ use Twig\Environment;
 
 /**
  * The Turbo demo: one example of Turbo Drive, a Turbo Frame, a Turbo Stream and a Live Component each, and a Turbo
- * Frame behind the login for an expired session. The demo keeps the name of its plant and its waterings in the
- * session. Development and tests only; only the frame behind the login needs a login.
+ * Frame and a Live table behind the login for an expired session. The demo keeps the name of its plant and its waterings in the
+ * session. Development and tests only; only the frame and the re-renders of the table behind the login need a login.
  */
 #[AsController]
 #[When(env: 'dev')]
@@ -91,7 +91,7 @@ final readonly class TurboController
         if ($this->submission->accepted($form, $request, $send)) {
             $session->set(self::PLANT_KEY, is_string($renamed) ? $renamed : $current);
             if ($session instanceof FlashBagAwareSessionInterface) {
-                $session->getFlashBag()->add('success', new TranslatableMessage('turbo_demo.frame.renamed', ['name' => $session->get(self::PLANT_KEY)], 'design_system'));
+                $session->getFlashBag()->add('success', new TranslatableMessage('turbo_demo.rename.success', ['name' => $session->get(self::PLANT_KEY)], 'design_system'));
             }
 
             return new RedirectResponse($this->urls->generate('design_system_turbo_plant'), Response::HTTP_SEE_OTHER);
@@ -128,6 +128,15 @@ final readonly class TurboController
             $this->twig->render('design_system/turbo_water.stream.html.twig', ['zone' => $zone, 'watered' => $watered, 'log' => $log]),
             headers: ['Content-Type' => TurboBundle::STREAM_MEDIA_TYPE],
         );
+    }
+
+    /**
+     * The Live table of web, whose re-renders and actions answer behind the login, on a page without login.
+     */
+    #[Route('/_components/turbo/table', name: 'design_system_turbo_table', methods: ['GET'], env: ['dev', 'test'])]
+    public function table(): Response
+    {
+        return new Response($this->twig->render('design_system/turbo_table.html.twig'));
     }
 
     /**

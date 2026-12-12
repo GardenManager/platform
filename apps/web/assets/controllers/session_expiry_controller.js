@@ -26,6 +26,10 @@ export default class extends Controller {
     }
 
     inspectTurboResponse(event) {
+        // A prefetch or preload of a link, which Turbo dispatches on the link; a click on it dispatches on its frame.
+        if (event.target instanceof HTMLAnchorElement) {
+            return;
+        }
         if (loginRequired(event.detail.fetchResponse.response)) {
             event.preventDefault();
             this.signIn();

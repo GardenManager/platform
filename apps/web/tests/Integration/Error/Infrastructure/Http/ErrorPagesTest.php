@@ -281,10 +281,10 @@ final class ErrorPagesTest extends WebTestCase
 
     public function testAFailureInATurboFrameShowsInsideTheFrame(): void
     {
-        $frame = $this->browser->request('GET', self::ERRORS . '/api/not-found', server: ['HTTP_TURBO_FRAME' => 'errors-demo-frame']);
+        $frame = $this->browser->request('GET', self::ERRORS . '/api/not-found', server: ['HTTP_TURBO_FRAME' => 'design-system-errors-frame']);
 
         self::assertResponseStatusCodeSame(Response::HTTP_NOT_FOUND);
-        $error = $frame->filter('turbo-frame#errors-demo-frame [data-test="error-frame"][role="alert"]');
+        $error = $frame->filter('turbo-frame#design-system-errors-frame [data-test="error-frame"][role="alert"]');
         self::assertSame('404', $error->attr('data-status'));
         self::assertSame('Not found', $error->filter('[data-slot="alert-title"]')->text());
         self::assertSame(self::NOT_FOUND, $error->filter('[data-test="error-message"]')->text());
@@ -295,10 +295,10 @@ final class ErrorPagesTest extends WebTestCase
     {
         $this->spans = RecordedSpans::start();
 
-        $frame = $this->browser->request('GET', self::ERRORS . '/api/server-error', server: ['HTTP_TURBO_FRAME' => 'errors-demo-frame']);
+        $frame = $this->browser->request('GET', self::ERRORS . '/api/server-error', server: ['HTTP_TURBO_FRAME' => 'design-system-errors-frame']);
 
         self::assertResponseStatusCodeSame(Response::HTTP_BAD_GATEWAY);
-        $reference = $frame->filter('turbo-frame#errors-demo-frame [data-test="error-reference"]');
+        $reference = $frame->filter('turbo-frame#design-system-errors-frame [data-test="error-reference"]');
         $traceId = (string) $reference->attr('data-trace-id');
         self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $traceId);
         self::assertSame('Reference: ' . $traceId, $reference->text());
@@ -306,10 +306,10 @@ final class ErrorPagesTest extends WebTestCase
 
     public function testAConflictOfATurboFrameShowsAsAnErrorInsideTheFrame(): void
     {
-        $frame = $this->browser->request('GET', self::ERRORS . '/api/busy', server: ['HTTP_TURBO_FRAME' => 'errors-demo-frame']);
+        $frame = $this->browser->request('GET', self::ERRORS . '/api/busy', server: ['HTTP_TURBO_FRAME' => 'design-system-errors-frame']);
 
         self::assertResponseStatusCodeSame(Response::HTTP_INTERNAL_SERVER_ERROR);
-        self::assertSame(self::SERVER_ERROR, $frame->filter('turbo-frame#errors-demo-frame [data-test="error-message"]')->text());
+        self::assertSame(self::SERVER_ERROR, $frame->filter('turbo-frame#design-system-errors-frame [data-test="error-message"]')->text());
     }
 
     /**

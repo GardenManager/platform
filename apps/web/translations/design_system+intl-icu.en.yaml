@@ -248,7 +248,6 @@ turbo_demo:
         save: Save
         cancel: Cancel
         all_plants: 'All plants'
-        renamed: 'Renamed to {name}'
     stream:
         title: 'Turbo Stream'
         description: 'Each button waters a zone: one Turbo Stream updates the count and the log, and shows a toast.'
@@ -256,7 +255,10 @@ turbo_demo:
         watered: '{count, plural, =0 {No zone watered yet} one {# watering} other {# waterings}}'
         log_line: 'Zone {zone} watered'
         log_empty: 'No watering yet'
-        toast: 'Zone {zone} is watered'
+    rename:
+        success: 'Renamed to {name}'
+    water:
+        success: 'Zone {zone} is watered'
     live:
         title: 'Live Component'
         description: 'The table sorts and pages through the demo API without leaving the page, and keeps its order and page in the URL.'
@@ -266,3 +268,8 @@ turbo_demo:
         load: 'Load the part behind the login'
         reload: 'Load it again'
         loaded: 'Loaded for {name}'
+        table: 'Open a Live table behind the login'
+    table:
+        title: 'Live table behind the login'
+        description: 'The page needs no login, but the table sorts and pages behind it. Without a login, a sort is the 401 with the header Login-Required, and the whole page goes to the login, which returns here.'
+        breadcrumb: 'Live table'

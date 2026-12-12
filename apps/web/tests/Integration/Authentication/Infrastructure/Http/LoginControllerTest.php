@@ -54,6 +54,7 @@ final class LoginControllerTest extends WebTestCase
         yield 'a backslash later' => ['/a\b'];
         yield 'a relative path' => ['plants'];
         yield 'a control character' => ["/\tevil"];
+        yield 'a line feed at the end' => ["/plants\n"];
         yield 'a fragment' => ['/plants#top'];
         yield 'nothing' => [''];
     }
