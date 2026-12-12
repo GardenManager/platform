@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Finder\Finder;
 
 /**
  * The colour pairs the components draw from the tokens of assets/styles/app.css meet WCAG 2.2 AA in the light and the
@@ -23,6 +24,8 @@ final class ThemeContrastTest extends TestCase
     private const float CONTROL = 3.0;
 
     private const string STYLES = __DIR__ . '/../../../assets/styles/app.css';
+
+    private const string TEMPLATES = __DIR__ . '/../../../templates';
 
     /**
      * @return iterable<string, array{string, list<string>, list<string>, float}>
@@ -51,6 +54,7 @@ final class ThemeContrastTest extends TestCase
                 'destructive text' => [['destructive'], ['background']],
                 'destructive text on a card' => [['destructive'], ['card']],
                 'destructive text on its tint' => [['destructive'], [$dark ? 'destructive/20' : 'destructive/10', 'background']],
+                'destructive text on its hovered tint' => [['destructive'], [$dark ? 'destructive/25' : 'destructive/15', 'background']],
                 'destructive text on a focused menu item' => [['destructive'], [$dark ? 'destructive/20' : 'destructive/10', 'popover']],
                 'text of the sidebar' => [['sidebar-foreground'], ['sidebar']],
                 'label of a sidebar group' => [['sidebar-foreground/70'], ['sidebar']],
@@ -91,7 +95,30 @@ final class ThemeContrastTest extends TestCase
 
         $ratio = self::contrast($colour, $surface);
 
-        self::assertGreaterThanOrEqual($minimum, round($ratio, 2), sprintf('%s over %s: %.2f:1', implode(' over ', $foreground), implode(' over ', $background), $ratio));
+        self::assertGreaterThanOrEqual($minimum, $ratio, sprintf('%s over %s: %.2f:1', implode(' over ', $foreground), implode(' over ', $background), $ratio));
+    }
+
+    /**
+     * A ring, border or outline that shows the focus of a component draws a colour whose contrast a pair of this test
+     * checks.
+     */
+    public function testEveryColourOfAFocusIsChecked(): void
+    {
+        $checked = [];
+        foreach (self::pairs() as [, $foreground, , $minimum]) {
+            if (self::CONTROL === $minimum) {
+                $checked = [...$checked, ...$foreground];
+            }
+        }
+        $templates = new Finder()->files()->in([self::TEMPLATES . '/components', self::TEMPLATES . '/shell'])->name('*.html.twig');
+
+        self::assertTrue($templates->hasResults());
+        foreach ($templates as $template) {
+            preg_match_all('/focus(?:-visible)?:(?:ring|border|outline)-([a-z][a-z-]*(?:\/\d+)?)(?=[\s"\'])/', $template->getContents(), $colours);
+            foreach (array_unique($colours[1]) as $colour) {
+                self::assertContains($colour, $checked, sprintf('%s draws the focus in %s', $template->getRelativePathname(), $colour));
+            }
+        }
     }
 
     public function testTheConversionMatchesKnownColours(): void
