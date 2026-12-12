@@ -11,6 +11,7 @@ use GardenManager\Web\DesignSystem\Application\View\Sort;
 use LogicException;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutowireLocator;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\UX\LiveComponent\Attribute\LiveAction;
 use Symfony\UX\LiveComponent\Attribute\LiveArg;
 use Symfony\UX\LiveComponent\Attribute\LiveProp;
@@ -44,6 +45,7 @@ abstract class CursorTable
     public function __construct(
         #[AutowireLocator(TableSource::class)]
         private readonly ContainerInterface $sources,
+        private readonly RequestStack $requests,
     ) {}
 
     /**
@@ -112,11 +114,21 @@ abstract class CursorTable
     }
 
     /**
-     * The query string of a link to this view in another order or on another page, for a browser without JavaScript.
+     * The query string of a link to this view in another order or on another page, for a browser without JavaScript:
+     * the query of the page with another sort and cursor. A re-render reads the URL of the page from the header
+     * X-Live-Url that the browser of LiveComponent sends.
      */
     public function query(?string $sort, ?string $cursor): string
     {
-        return '?' . http_build_query(['sort' => $sort, 'cursor' => $cursor]);
+        $request = $this->requests->getMainRequest();
+        $page = match (true) {
+            null === $request => '',
+            $request->attributes->has('_live_component') => $request->headers->get('X-Live-Url') ?? '',
+            default => $request->getRequestUri(),
+        };
+        parse_str((string) parse_url($page, PHP_URL_QUERY), $query);
+
+        return '?' . http_build_query([...$query, 'sort' => $sort, 'cursor' => $cursor]);
     }
 
     private function sortable(string $column): bool

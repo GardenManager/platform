@@ -131,6 +131,24 @@ final class FormControllerTest extends WebTestCase
         self::assertSame('Rosemary', $page->filter('input#plant_name')->attr('value'));
     }
 
+    public function testA422WithoutViolationsIsAnErrorOfTheFormWithItsDetail(): void
+    {
+        RecordingDemoApi::answer(
+            'POST',
+            '/v1/plants',
+            RecordingDemoApi::problem(422, ['type' => 'garden-full', 'title' => 'Garden full', 'status' => 422, 'detail' => 'This garden has no room for another plant.']),
+            RecordingDemoApi::problem(422, ['type' => 'about:blank', 'title' => 'Unprocessable Content', 'status' => 422]),
+        );
+
+        foreach (['This garden has no room for another plant.', 'The service refused these values.'] as $message) {
+            $page = $this->submit(['plant[name]' => 'Rosemary', 'plant[zone]' => '1']);
+
+            self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+            self::assertSame($message, $page->filter('[data-test="form-errors"] [data-slot="alert-description"]')->text());
+            self::assertSame('Rosemary', $page->filter('input#plant_name')->attr('value'));
+        }
+    }
+
     public function testAnAcceptedPlantRedirectsToTheFormWithAToast(): void
     {
         $this->submit(['plant[name]' => 'Rosemary', 'plant[zone]' => '1', 'plant[plantedOn]' => '2026-04-01']);

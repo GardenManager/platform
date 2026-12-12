@@ -17,7 +17,7 @@ interface FormSubmission
     /**
      * Submits $form with $request and, when it is valid, calls $send with its data. True when $send returned; false
      * when the form was not submitted or is invalid, or the API answered 422, whose violations are then errors of the
-     * form. Any other failure of the API is thrown.
+     * form; a 422 without violations is an error of the form with its detail. Any other failure of the API is thrown.
      *
      * @template T
      *

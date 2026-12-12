@@ -81,20 +81,29 @@
     {%- if multiple -%}
         {{- block('base_choice_widget_collapsed') -}}
     {%- else -%}
+        {#- The preferred choices come first, before the separator; they are selected there only when the list does not
+            repeat them. -#}
+        {%- set select_sections = preferred_choices is empty ? [{options: choices, preferred: false}] : [{options: preferred_choices, preferred: true}, {options: choices, preferred: false}] -%}
         <twig:ui:NativeSelect class="w-full" {{ ...{id: id, name: full_name, required: required and (placeholder is not none or placeholder_in_choices), disabled: disabled}|merge(attr) }}>
             {%- if placeholder is not none -%}
                 <twig:ui:NativeSelect:Option value="" :selected="value is empty">{{ placeholder }}</twig:ui:NativeSelect:Option>
             {%- endif -%}
-            {%- for choice in choices -%}
-                {%- if choice is iterable -%}
-                    <twig:ui:NativeSelect:OptGroup :label="choice.label">
-                        {%- for option in choice -%}
-                            <twig:ui:NativeSelect:Option value="{{ option.value }}" :selected="option is selectedchoice(value)" {{ ...option.attr }}>{{ option.label }}</twig:ui:NativeSelect:Option>
-                        {%- endfor -%}
-                    </twig:ui:NativeSelect:OptGroup>
-                {%- else -%}
-                    <twig:ui:NativeSelect:Option value="{{ choice.value }}" :selected="choice is selectedchoice(value)" {{ ...choice.attr }}>{{ choice.label }}</twig:ui:NativeSelect:Option>
+            {%- for select_section in select_sections -%}
+                {%- if not select_section.preferred and select_sections|length > 1 and choices is not empty and separator is not none -%}
+                    <twig:ui:NativeSelect:Option disabled>{{ separator }}</twig:ui:NativeSelect:Option>
                 {%- endif -%}
+                {%- set select_marks = not select_section.preferred or not duplicate_preferred_choices -%}
+                {%- for choice in select_section.options -%}
+                    {%- if choice is iterable -%}
+                        <twig:ui:NativeSelect:OptGroup :label="choice.label">
+                            {%- for option in choice -%}
+                                <twig:ui:NativeSelect:Option value="{{ option.value }}" :selected="select_marks and option is selectedchoice(value)" {{ ...option.attr }}>{{ option.label }}</twig:ui:NativeSelect:Option>
+                            {%- endfor -%}
+                        </twig:ui:NativeSelect:OptGroup>
+                    {%- else -%}
+                        <twig:ui:NativeSelect:Option value="{{ choice.value }}" :selected="select_marks and choice is selectedchoice(value)" {{ ...choice.attr }}>{{ choice.label }}</twig:ui:NativeSelect:Option>
+                    {%- endif -%}
+                {%- endfor -%}
             {%- endfor -%}
         </twig:ui:NativeSelect>
     {%- endif -%}

@@ -19,11 +19,12 @@ and submitted through `FormSubmission` of `DesignSystem/Application/Query`.
   `placeholder` of a choice. A field without a label sets `label` to `false`. A field with another label, or with a
   string where a text belongs, fails to render; so does the entry of a collection, unless its `entry_options` give it
   a label or `false`. A choice label is a `TranslatableMessage` when it is a text of `web`,
-  and a string when it is data of the API, such as the name of a zone, which is shown as it is.
+  and a string when it is data of the API, such as the name of a zone, which is shown as it is; so is the label of an
+  option of an expanded choice.
 - The form validates nothing itself: `web` has no Symfony Validator, and the API is the only place a rule lives. A field
   may carry the hints of the browser, `required` and attributes such as `maxlength`.
 - A date is a `DateType` with the native date input (the default widget, `single_text`). A choice of one option is a
-  native select; `ChoiceType` with `multiple` or `expanded` falls back to the plain layout of Symfony, and a multiple
+  native select, with the preferred choices first; `ChoiceType` with `multiple` or `expanded` falls back to the plain layout of Symfony, and a multiple
   choice reports an unknown value in the domain `validators`, which `web` does not have.
 
 ```php
@@ -72,10 +73,13 @@ A violation of the API has a property path, a code and an English message.
   `platform-api-client`, is a key `validation.<rule>` of the domain `common`; it names the rule and no number, such
   as the limit of a length. Any other code, such as one of an own constraint of a service, shows the message of the
   API, which is English.
+- A 422 without violations, such as the refusal of a domain rule of the service, is an error of the form with the
+  `detail` of the problem, which is English, or `validation.refused` of `common` when it has none.
 - The form keeps every value the user entered.
 
 The errors that Symfony Form makes itself are keys of `common` too: `validation.csrf` when the CSRF check fails, and
-`validation.date`, `validation.number`, `validation.choice` or `validation.invalid` for a value the form cannot read.
+`validation.date`, `validation.number`, `validation.choice` or `validation.invalid` for a value the form cannot read,
+chosen by the type of the field; the option `invalid_message` of a field is not used.
 
 ### CSRF
 
@@ -174,9 +178,11 @@ final readonly class Plants implements TableSource
   order starts at the first page. Previous and next go to the cursors of the API, never to page numbers.
 - The order and the cursor are the query parameters `sort` and `cursor` of the page, so a reload or a link shows the
   same view. A page has one table with this state; two tables on one page would share it.
-- The headers and the pager are links too, which work without JavaScript; with it, they re-render the table only.
+- The headers and the pager are links too, which work without JavaScript and keep the other parameters of the query of
+  the page; with JavaScript, they re-render the table only.
 - A page may override three blocks, written as `<twig:block name="…">`: `cell`, the content of a cell (with `row` and
-  `column`; by default the member of the row as text), `row_actions`, the actions of a row (with `row`), and `empty`,
+  `column`; by default the member of the row as text, so a column names a string or a number, and a page overrides
+  `cell` for any other member, such as a boolean or a list), `row_actions`, the actions of a row (with `row`), and `empty`,
   what an empty list shows (by default a generic empty state). In such a block, as in every block of a Live Component,
   the variables of the page are not available when the table renders again: only `row`, `column` and what the block
   sets itself. A `{% block %}` written inside a component tag keeps its body as it is, so a `<twig:…>` tag in it is not

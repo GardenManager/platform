@@ -19,6 +19,8 @@
 {#- A date field without Symfony Form: a native date input; other attributes, such as min and max, go to the input. -#}
 {%- set described = (help ? [id ~ '_help'] : [])|merge(errors is empty ? [] : [id ~ '_error']) -%}
 {%- set control_aria = (described is empty ? {} : {'aria-describedby': described|join(' ')})|merge(errors is empty ? {} : {'aria-invalid': 'true'}) -%}
+{#- Inside a component tag, attributes are those of that component. -#}
+{%- set control_attributes = attributes.all -%}
 <twig:DesignSystem:Field :id="id" :label="label" :help="help" :errors="errors" :required="required" :disabled="disabled">
     <twig:ui:Input
         id="{{ id }}"
@@ -28,6 +30,6 @@
         :required="required"
         :disabled="disabled"
         {{ ...control_aria }}
-        {{ ...attributes }}
+        {{ ...control_attributes }}
     />
 </twig:DesignSystem:Field>

@@ -21,7 +21,8 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * Every text a form of web shows is a translatable object, which this extension translates into the view, so that
  * the form theme prints texts and never a key: the label of a field, unless it is false, its help, its placeholder and
  * title attributes, and the placeholder of a choice. A field with another label, or with a string where a text
- * belongs, fails to render. A choice label may be a string: it is data, such as the name of a zone, shown as it is.
+ * belongs, fails to render. A choice label may be a string: it is data, such as the name of a zone, shown as it is;
+ * so may the label of an option of an expanded choice, which is a choice label.
  *
  * It runs after the CSRF extension of Symfony Form, whose default message it replaces.
  */
@@ -49,7 +50,9 @@ final class TranslatableTexts extends AbstractTypeExtension
         if (null === $view->parent || in_array('hidden', self::blockPrefixes($view), true)) {
             return;
         }
-        $view->vars['label'] = $this->text($view, 'label', allowed: [false]);
+        $view->vars['label'] = self::isOptionOfExpandedChoice($view) && is_string($view->vars['label'] ?? null)
+            ? $view->vars['label']
+            : $this->text($view, 'label', allowed: [false]);
         $view->vars['help'] = $this->text($view, 'help', allowed: [null]);
         if (array_key_exists('placeholder', $view->vars)) {
             $view->vars['placeholder'] = $this->text($view, 'placeholder', allowed: [null, false, '']);
@@ -141,6 +144,13 @@ final class TranslatableTexts extends AbstractTypeExtension
         }
 
         return $views;
+    }
+
+    private static function isOptionOfExpandedChoice(FormView $view): bool
+    {
+        return null !== $view->parent
+            && true === ($view->parent->vars['expanded'] ?? null)
+            && in_array('choice', self::blockPrefixes($view->parent), true);
     }
 
     /**

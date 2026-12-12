@@ -154,6 +154,21 @@ final class DataTableTest extends WebTestCase
         self::assertSame(['Tomato', 'Spinach', 'Rhubarb', 'Radish', 'Pumpkin'], self::names($page->filter('[data-test="theme-light"] [data-test="data-table"]')));
     }
 
+    public function testTheLinksOfTheTableKeepTheOtherParametersOfThePage(): void
+    {
+        $table = $this->browser->request('GET', self::COMPONENTS . '?view=compact&sort=-name')->filter('[data-test="theme-light"] [data-test="data-table"]');
+        $next = (string) $table->filter('a[rel="next"]')->attr('data-live-cursor-param');
+
+        self::assertSame('?view=compact&sort=-name&cursor=' . rawurlencode($next), $table->filter('a[rel="next"]')->attr('href'));
+        self::assertSame('?view=compact&sort=name', $table->filter('thead th')->eq(0)->filter('a')->attr('href'));
+
+        $this->browser->setServerParameter('HTTP_X_LIVE_URL', '/_components?view=compact');
+        $sorted = $this->createLiveComponent('DesignSystem:DemoDataTable', ['source' => 'design_system.demo_plants'], $this->browser)->call('sortBy', ['column' => 'plantedOn'])->render()->crawler();
+
+        self::assertSame('?view=compact&sort=-plantedOn', $sorted->filter('thead th')->eq(2)->filter('a')->attr('href'));
+        self::assertStringStartsWith('?view=compact&sort=plantedOn&cursor=', (string) $sorted->filter('a[rel="next"]')->attr('href'));
+    }
+
     public function testASortOfTheUrlThatIsNoSortableColumnIsTheDefaultOrder(): void
     {
         foreach (['zone', '-zone', 'colour', '-', ''] as $sort) {
