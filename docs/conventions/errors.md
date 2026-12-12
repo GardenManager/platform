@@ -22,8 +22,9 @@ registered it, else by the status.
 | nothing, the API was not reached | an error page | 503 |
 | 401 | a new login, see below; when the login cannot start again, an error page | 500 |
 
-`RestartLoginOnRefusedToken` handles a 401 before anything else: it ends the session and starts a new login. A 401
-that reaches `ApiFailures` is one the restart left alone, a second refusal within a minute.
+`RestartLoginOnRefusedToken` handles a 401 before anything else: it ends the session and starts a new login, also
+from a Turbo Frame or a Live Component, as [Turbo](turbo.md#an-expired-session) describes. A 401 that reaches
+`ApiFailures` is one the restart left alone, a second refusal within a minute.
 
 The text is the one the module registered for the problem type; an unknown type has the generic text of its
 presentation: `validation.refused` of `common` for form errors, `toast.failed` of `error` for a toast, and the text
@@ -76,8 +77,10 @@ The presentation meets the request that the failure ends:
   dialog of Live Components. Every error of a Live Component request is such a toast, also one of `web` itself; in
   development, an exception that is no HTTP exception shows Symfony's exception page in that dialog instead.
 - A page carries `turbo-cache-control: no-cache`, so Turbo never shows it again from its cache.
-- A form inside a Turbo Frame would lose its toast, which is a flash message of the page outside the frame; no form of
-  `web` is inside a frame yet.
+- A form inside a Turbo Frame shows its toast when the answer to the frame includes `shell/_flashes.stream.html.twig`,
+  as [Turbo](turbo.md#forms) asks.
+- A request of a Turbo Frame, a submission of Turbo that takes a Turbo Stream or a request of a Live Component without
+  a login is the 401 of [Turbo](turbo.md#an-expired-session), not an error page.
 
 ## The errors of web itself
 

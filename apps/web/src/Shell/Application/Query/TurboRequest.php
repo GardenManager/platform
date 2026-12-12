@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Web\Error\Infrastructure\Http;
+namespace GardenManager\Web\Shell\Application\Query;
 
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\UX\Turbo\TurboBundle;
 
 /**
- * What a request of Turbo or of a Live Component can show of a failure.
+ * What a request of Turbo or of a Live Component asks for, and what its answer can show.
  */
 final class TurboRequest
 {
@@ -29,6 +29,23 @@ final class TurboRequest
         $frame = trim((string) $request->headers->get('Turbo-Frame'));
 
         return '' === $frame ? null : $frame;
+    }
+
+    /**
+     * Whether Turbo takes a Turbo Stream as the answer, as it does for a form it submits.
+     */
+    public static function takesStream(Request $request): bool
+    {
+        return str_contains((string) $request->headers->get('Accept'), TurboBundle::STREAM_MEDIA_TYPE);
+    }
+
+    /**
+     * Whether the answer changes a part of the page and leaves its URL: a Turbo Frame, a request that takes a Turbo
+     * Stream, or a Live Component.
+     */
+    public static function isPartial(Request $request): bool
+    {
+        return null !== self::frame($request) || self::takesStream($request) || self::isLive($request);
     }
 
     /**

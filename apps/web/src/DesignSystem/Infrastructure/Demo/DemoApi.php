@@ -11,10 +11,11 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 
 /**
  * A list API in memory for the component demo, as the mock response factory of design_system.demo.client: the plants
- * of a garden page by page, an empty list of harvests, and the creation of a plant, validated as a service API
- * validates, without storing it; the name Busy or Resting is refused with a conflict. The cursors encode an offset; a
- * real API uses keyset cursors. For the error demo, v1/failures/<failure> fails: forbidden, not-found, plant-gone (a
- * registered type), server-error, bad-gateway (no problem), timeout, unreachable, busy and resting (conflicts).
+ * of a garden page by page, an empty list of harvests, and the creation and the renaming of a plant, validated as a
+ * service API validates, without storing it; the name Busy or Resting is refused with a conflict. The cursors encode an
+ * offset; a real API uses keyset cursors. For the error demo, v1/failures/<failure> fails: forbidden, not-found,
+ * plant-gone (a registered type), server-error, bad-gateway (no problem), timeout, unreachable, busy and resting
+ * (conflicts).
  */
 #[When(env: 'dev')]
 #[When(env: 'test')]
@@ -48,6 +49,10 @@ final class DemoApi
 
         if (1 === preg_match('#^/v1/failures/([a-z-]+)$#', $path, $failure)) {
             return self::failure($failure[1]);
+        }
+
+        if ('PATCH' === $method && 1 === preg_match('#^/v1/plants/([^/]+)$#', $path, $plant)) {
+            return self::rename(rawurldecode($plant[1]), $options['body'] ?? null);
         }
 
         return match ($method . ' ' . $path) {
@@ -122,14 +127,7 @@ final class DemoApi
         if (in_array(strtolower($name), ['busy', 'resting'], true)) {
             return self::failure(strtolower($name));
         }
-        $violations = [];
-        if ('' === $name) {
-            $violations[] = self::violation('name', ConstraintCode::IsBlank, 'This value should not be blank.');
-        } elseif (mb_strlen($name) > 40) {
-            $violations[] = self::violation('name', ConstraintCode::TooLong, 'This value is too long. It should have 40 characters or less.');
-        } elseif (array_any(self::PLANTS, static fn(array $known): bool => 0 === strcasecmp($known[0], $name))) {
-            $violations[] = ['propertyPath' => 'name', 'code' => self::NAME_TAKEN, 'message' => 'A plant with this name already grows in this garden.'];
-        }
+        $violations = self::nameViolations($name, null);
         if (null !== $plantedOn && $plantedOn > new DateTimeImmutable('today')->format('Y-m-d')) {
             $violations[] = self::violation('plantedOn', ConstraintCode::NotLessThanOrEqual, 'This value should be less than or equal to today.');
         }
@@ -141,6 +139,42 @@ final class DemoApi
         }
 
         return self::json(['name' => $name, 'zone' => 'Zone ' . (is_string($plant['zone'] ?? null) ? $plant['zone'] : '?'), 'plantedOn' => $plantedOn], 201);
+    }
+
+    private static function rename(string $current, mixed $body): MockResponse
+    {
+        $plant = is_string($body) ? json_decode($body, true) : null;
+        $name = is_array($plant) && is_string($plant['name'] ?? null) ? trim($plant['name']) : '';
+        if (in_array(strtolower($name), ['busy', 'resting'], true)) {
+            return self::failure(strtolower($name));
+        }
+        $violations = self::nameViolations($name, $current);
+        if ([] !== $violations) {
+            return self::problem(422, ['type' => 'validation-failed', 'title' => 'Validation failed', 'status' => 422, 'violations' => $violations]);
+        }
+
+        return self::json(['name' => $name]);
+    }
+
+    /**
+     * The violations of the name of a plant: blank, too long, or the name of another known plant than $current.
+     *
+     * @return list<array{propertyPath: string, code: string, message: string}>
+     */
+    private static function nameViolations(string $name, ?string $current): array
+    {
+        if ('' === $name) {
+            return [self::violation('name', ConstraintCode::IsBlank, 'This value should not be blank.')];
+        }
+        if (mb_strlen($name) > 40) {
+            return [self::violation('name', ConstraintCode::TooLong, 'This value is too long. It should have 40 characters or less.')];
+        }
+        $taken = null === $current || 0 !== strcasecmp($current, $name);
+        if ($taken && array_any(self::PLANTS, static fn(array $known): bool => 0 === strcasecmp($known[0], $name))) {
+            return [['propertyPath' => 'name', 'code' => self::NAME_TAKEN, 'message' => 'A plant with this name already grows in this garden.']];
+        }
+
+        return [];
     }
 
     /**

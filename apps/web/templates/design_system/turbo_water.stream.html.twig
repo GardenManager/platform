@@ -1,0 +1,5 @@
+{% trans_default_domain 'design_system' for _self %}
+{#- The answer to a watering of the Turbo demo: the count, the log and a toast, three regions of one action. -#}
+<twig:Turbo:Stream:Update target="#design-system-turbo-watered">{{ 'turbo_demo.stream.watered'|trans({count: watered}) }}</twig:Turbo:Stream:Update>
+<twig:Turbo:Stream:Update target="#design-system-turbo-log">{{ include('design_system/_turbo_log.html.twig') }}</twig:Turbo:Stream:Update>
+{{ include('shell/_toast.stream.html.twig', {type: 'success', message: t('turbo_demo.water.success', {zone: zone}, 'design_system')}) }}

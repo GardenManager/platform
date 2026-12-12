@@ -1,0 +1,25 @@
+{% trans_default_domain 'design_system' for _self %}
+{#- The Turbo Frame of the plant of the Turbo demo: the `plant` with a link that loads its form into the frame, or the
+    `form` when it is set. `flashes` adds the flash messages as toasts, for the answer to the frame. -#}
+<turbo-frame id="design-system-turbo-plant" class="flex flex-col gap-4" data-test="turbo-plant">
+    {%- if flashes ?? false %}
+        {{ include('shell/_flashes.stream.html.twig') }}
+    {%- endif %}
+    {%- if form ?? null %}
+        {{ form_start(form, {action: path('design_system_turbo_plant_edit'), attr: {novalidate: true, class: 'flex flex-col gap-4', 'data-test': 'plant-name-form'}}) }}
+            {{ form_errors(form) }}
+            {{ form_row(form.name) }}
+            {{ form_rest(form) }}
+            <div class="flex gap-2">
+                <twig:ui:Button type="submit">{{ 'turbo_demo.frame.save'|trans }}</twig:ui:Button>
+                <twig:ui:Button as="a" variant="ghost" href="{{ path('design_system_turbo_plant') }}" data-test="cancel">{{ 'turbo_demo.frame.cancel'|trans }}</twig:ui:Button>
+            </div>
+        {{ form_end(form) }}
+    {%- else %}
+        <p class="text-lg font-medium" data-test="plant-name">{{ plant }}</p>
+        <div class="flex flex-wrap gap-2">
+            <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_turbo_plant_edit') }}" data-test="rename">{{ 'turbo_demo.frame.rename'|trans }}</twig:ui:Button>
+            <twig:ui:Button as="a" variant="link" href="{{ path('design_system_components') }}" data-turbo-frame="_top" data-test="all-plants">{{ 'turbo_demo.frame.all_plants'|trans }}</twig:ui:Button>
+        </div>
+    {%- endif %}
+</turbo-frame>

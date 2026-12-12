@@ -48,7 +48,7 @@
         <section class="flex flex-col gap-3" data-test="error-frame">
             <h2 class="cn-font-heading text-lg font-semibold">{{ 'errors_demo.frame.title'|trans }}</h2>
             <p class="text-sm text-muted-foreground">{{ 'errors_demo.frame.description'|trans }}</p>
-            <turbo-frame id="errors-demo-frame" class="flex flex-wrap gap-2">
+            <turbo-frame id="design-system-errors-frame" class="flex flex-wrap gap-2">
                 <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'not-found'}) }}">{{ 'errors_demo.frame.not_found'|trans }}</twig:ui:Button>
                 <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'server-error'}) }}">{{ 'errors_demo.frame.server_error'|trans }}</twig:ui:Button>
             </turbo-frame>

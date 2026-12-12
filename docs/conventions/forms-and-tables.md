@@ -50,7 +50,7 @@ returns false. A failure that `web` presents as a toast, such as a 409, is an er
 again with the entered values, and it returns false too. Any other failure of the API is thrown, for the error handling
 of `web`: [Errors](errors.md) describes both. After an accepted form the controller redirects with `303 See Other`;
 otherwise it renders the form with the status of `FormSubmission::status()`, 422 once the form was submitted, as Turbo
-expects of a form shown again.
+expects of a form shown again. A form inside a Turbo Frame follows [Turbo](turbo.md#forms).
 
 ```php
 $form = $this->forms->create(PlantType::class);

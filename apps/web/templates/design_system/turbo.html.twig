@@ -1,0 +1,60 @@
+{% trans_default_domain 'design_system' for _self %}
+{% extends 'shell/layout.html.twig' %}
+
+{% set html_class = 'dark' == app.request.query.get('theme') ? 'dark' : null %}
+{% set shell_user_name = 'shell.sample_user'|trans %}
+{% set breadcrumbs = [
+    {label: t('shell.breadcrumb.components', domain: 'design_system'), url: path('design_system_components')},
+    {label: t('turbo_demo.breadcrumb', domain: 'design_system')},
+] %}
+
+{% block title %}{{ 'turbo_demo.title'|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex max-w-3xl flex-col gap-8 p-6">
+        <header class="flex flex-col gap-2">
+            <h1 class="cn-font-heading text-2xl font-semibold">{{ 'turbo_demo.title'|trans }}</h1>
+            <p class="text-muted-foreground">{{ 'turbo_demo.intro'|trans }}</p>
+        </header>
+        <section class="flex flex-col gap-3" data-test="turbo-drive">
+            <h2 class="cn-font-heading text-lg font-semibold">{{ 'turbo_demo.drive.title'|trans }}</h2>
+            <p class="text-sm text-muted-foreground">{{ 'turbo_demo.drive.description'|trans }}</p>
+            <div class="flex flex-wrap gap-2">
+                <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_form') }}" data-test="drive-form">{{ 'turbo_demo.drive.form'|trans }}</twig:ui:Button>
+                <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors') }}">{{ 'turbo_demo.drive.errors'|trans }}</twig:ui:Button>
+            </div>
+        </section>
+        <section class="flex flex-col gap-3" data-test="turbo-frame">
+            <h2 class="cn-font-heading text-lg font-semibold">{{ 'turbo_demo.frame.title'|trans }}</h2>
+            <p class="text-sm text-muted-foreground">{{ 'turbo_demo.frame.description'|trans }}</p>
+            {{ include('design_system/_turbo_plant.html.twig') }}
+        </section>
+        <section class="flex flex-col gap-3" data-test="turbo-stream">
+            <h2 class="cn-font-heading text-lg font-semibold">{{ 'turbo_demo.stream.title'|trans }}</h2>
+            <p class="text-sm text-muted-foreground">{{ 'turbo_demo.stream.description'|trans }}</p>
+            <form method="post" action="{{ path('design_system_turbo_water') }}" class="flex flex-wrap gap-2" data-test="water">
+                <input type="hidden" name="_token" value="{{ csrf_token('submit') }}">
+                {%- for zone in 1..3 %}
+                    <twig:ui:Button type="submit" variant="outline" name="zone" value="{{ zone }}">{{ 'turbo_demo.stream.water'|trans({zone: zone}) }}</twig:ui:Button>
+                {%- endfor %}
+            </form>
+            <p id="design-system-turbo-watered" class="text-sm font-medium" data-test="watered">{{ 'turbo_demo.stream.watered'|trans({count: watered}) }}</p>
+            <ul id="design-system-turbo-log" class="flex flex-col gap-1 text-sm" data-test="watering-log">
+                {{- include('design_system/_turbo_log.html.twig') -}}
+            </ul>
+        </section>
+        <section class="flex flex-col gap-3" data-test="turbo-live">
+            <h2 class="cn-font-heading text-lg font-semibold">{{ 'turbo_demo.live.title'|trans }}</h2>
+            <p class="text-sm text-muted-foreground">{{ 'turbo_demo.live.description'|trans }}</p>
+            <twig:DesignSystem:DemoDataTable source="design_system.demo_plants" />
+        </section>
+        <section class="flex flex-col gap-3" data-test="turbo-session-expiry">
+            <h2 class="cn-font-heading text-lg font-semibold">{{ 'turbo_demo.session.title'|trans }}</h2>
+            <p class="text-sm text-muted-foreground">{{ 'turbo_demo.session.description'|trans }}</p>
+            <turbo-frame id="design-system-turbo-session" data-test="turbo-session">
+                <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_turbo_session') }}" data-test="session-load">{{ 'turbo_demo.session.load'|trans }}</twig:ui:Button>
+            </turbo-frame>
+            <twig:ui:Button as="a" variant="link" class="self-start" href="{{ path('design_system_turbo_table') }}" data-test="session-table">{{ 'turbo_demo.session.table'|trans }}</twig:ui:Button>
+        </section>
+    </div>
+{% endblock %}

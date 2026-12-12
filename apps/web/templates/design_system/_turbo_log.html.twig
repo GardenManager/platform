@@ -1,0 +1,7 @@
+{% trans_default_domain 'design_system' for _self %}
+{#- The lines of the watering log of the Turbo demo: the zones of `log`, the latest first. -#}
+{%- for zone in log %}
+    <li>{{ 'turbo_demo.stream.log_line'|trans({zone: zone}) }}</li>
+{%- else %}
+    <li class="text-muted-foreground">{{ 'turbo_demo.stream.log_empty'|trans }}</li>
+{%- endfor %}
