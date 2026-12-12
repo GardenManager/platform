@@ -45,6 +45,7 @@ final class SessionExpiryTest extends BrowserTestCase
         $page = $this->newPage();
         $page->goto(Environment::app(self::PAGE));
         PageMark::set($page);
+        self::recordInSession($page, 'gmE2eLeaving', 'addEventListener("beforeunload", record)');
 
         // Turbo prefetches a link 100 ms after the pointer enters it.
         $prefetch = $page->waitForResponse('**' . self::PAGE . '/session', [
@@ -54,7 +55,8 @@ final class SessionExpiryTest extends BrowserTestCase
         self::assertSame('1', $prefetch->headerValue('Login-Required'));
         $page->waitForFunction('() => new Promise((resolve) => setTimeout(() => resolve(true), 500))');
 
-        self::assertTrue(PageMark::isSet($page), 'a prefetch does not leave the page');
+        self::assertNull(self::recorded($page, 'gmE2eLeaving'), 'a prefetch does not start a navigation');
+        self::assertTrue(PageMark::isSet($page));
         self::assertSame(Environment::app(self::PAGE), $page->url());
 
         $page->locator(self::SESSION_LINK)->click();
@@ -70,6 +72,7 @@ final class SessionExpiryTest extends BrowserTestCase
         $this->expect($table->locator('tbody tr')->first())->toContainText('Tomato');
         $page->waitForURL(Environment::app(self::TABLE . '?sort=-name'));
         PageMark::set($page);
+        self::recordInSession($page, 'gmE2eLiveError', 'new MutationObserver(() => document.getElementById("live-component-error") && record()).observe(document.body, {childList: true})');
         $this->expireSession($page);
 
         $response = $page->waitForResponse('**/_live/**', ['action' => self::click('[data-test="turbo-table"] a[data-live-column-param="plantedOn"]')]);
@@ -77,7 +80,7 @@ final class SessionExpiryTest extends BrowserTestCase
         self::assertSame(401, $response->status());
         self::assertSame('1', $response->headerValue('Login-Required'));
         PageMark::waitForFullLoad($page, self::TABLE . '?sort=-name');
-        $this->expect($page->locator('#live-component-error'))->toHaveCount(0);
+        self::assertNull(self::recorded($page, 'gmE2eLiveError'), 'Live showed no error dialog before the page left');
         $table = $this->testId($page, 'turbo-table');
         $this->expect($table->locator('tbody tr')->first())->toContainText('Tomato');
         $table->getByRole('link', ['name' => 'Planted on', 'exact' => true])->click();
@@ -105,6 +108,22 @@ final class SessionExpiryTest extends BrowserTestCase
         }
 
         return null;
+    }
+
+    /**
+     * Runs $listen in the page with a function `record` that writes $key to the session storage of the tab, which
+     * outlasts the navigations of a login.
+     */
+    private static function recordInSession(PageInterface $page, string $key, string $listen): void
+    {
+        $page->evaluate(sprintf('() => { const record = () => sessionStorage.setItem(%s, "1"); %s; }', json_encode($key, JSON_THROW_ON_ERROR), $listen));
+    }
+
+    private static function recorded(PageInterface $page, string $key): ?string
+    {
+        $value = $page->evaluate(sprintf('() => sessionStorage.getItem(%s)', json_encode($key, JSON_THROW_ON_ERROR)));
+
+        return is_string($value) ? $value : null;
     }
 
     /**
