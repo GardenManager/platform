@@ -10,7 +10,8 @@ security:
         main:
             lazy: true
             provider: oidc
-            # Starts at /oidc/start, returns to /oidc/callback; the tokens move to the token store at login.
+            entry_point: GardenManager\Web\Authentication\Infrastructure\Security\LoginEntryPoint
+            # Starts at /oidc/start or /login, returns to /oidc/callback; the tokens move to the token store at login.
             oidc_login:
                 provider_uri: '%env(OIDC_ISSUER)%'
                 discovery_uri: '%env(OIDC_DISCOVERY_URL)%'
@@ -23,7 +24,7 @@ security:
 
     access_control:
         - { path: ^/oidc/, roles: PUBLIC_ACCESS }
-        - { path: ^/login/failed$, roles: PUBLIC_ACCESS }
+        - { path: ^/login(/failed)?$, roles: PUBLIC_ACCESS }
         # The component demo, which exists in dev and test only.
         - { path: ^/_components(/|$), roles: PUBLIC_ACCESS }
         - { path: ^/, roles: ROLE_USER }

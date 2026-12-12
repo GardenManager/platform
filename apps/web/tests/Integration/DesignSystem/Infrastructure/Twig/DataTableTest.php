@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Web\Tests\Integration\DesignSystem\Infrastructure\Twig;
 
 use GardenManager\Platform\Observability\Testing\CapturedLog;
+use GardenManager\Web\Authentication\Infrastructure\Security\LoginEntryPoint;
 use GardenManager\Web\DesignSystem\Application\View\Sort;
 use GardenManager\Web\DesignSystem\Infrastructure\Demo\DemoDataTable;
 use GardenManager\Web\DesignSystem\Infrastructure\Demo\DemoPlants;
@@ -229,8 +230,9 @@ final class DataTableTest extends WebTestCase
     public function testTheTableOfTheAppAnswersOnlyAfterALogin(): void
     {
         $this->browser->request('POST', self::APP . '/_live/DesignSystem:DataTable', ['data' => json_encode(['props' => []])]);
-        self::assertSame(Response::HTTP_FOUND, $this->browser->getResponse()->getStatusCode());
-        self::assertStringStartsWith(StubOidcProvider::AUTHORIZE . '?', (string) $this->browser->getResponse()->headers->get('Location'));
+        self::assertSame(Response::HTTP_UNAUTHORIZED, $this->browser->getResponse()->getStatusCode());
+        self::assertSame('1', $this->browser->getResponse()->headers->get(LoginEntryPoint::MARKER));
+        self::assertFalse($this->browser->getResponse()->headers->has('Location'));
         self::assertSame([], RecordingDemoApi::requests());
 
         StubOidcProvider::start('3f8e5d2c-7b1a-4c9e-a6d4-0b2e1f9c8a77', 'Alice Example');

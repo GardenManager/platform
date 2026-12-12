@@ -1,0 +1,61 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Web\Authentication\Infrastructure\Http;
+
+use GardenManager\Web\Authentication\Infrastructure\Security\LoginEntryPoint;
+use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Attribute\AsController;
+use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Symfony\Component\Security\Http\EntryPoint\AuthenticationEntryPointInterface;
+use Symfony\Component\Security\Http\Util\TargetPathTrait;
+
+/**
+ * Starts the login at the provider and returns to `target`, a path of web, after it; a signed-in user goes there at
+ * once. A `target` that is not a path of web is ignored.
+ */
+#[AsController]
+#[Route('/login', name: 'authentication_login', methods: ['GET'])]
+final readonly class LoginController
+{
+    use TargetPathTrait;
+
+    public function __construct(
+        #[Autowire(service: 'security.authenticator.oidc_login.' . LoginEntryPoint::FIREWALL)]
+        private AuthenticationEntryPointInterface $login,
+        private Security $security,
+        private UrlGeneratorInterface $urls,
+    ) {}
+
+    public function __invoke(Request $request): Response
+    {
+        $target = self::target($request->query->get('target'));
+        if ($this->security->isGranted('IS_AUTHENTICATED')) {
+            return new RedirectResponse($target ?? $this->urls->generate('home_landing'));
+        }
+        if (null !== $target) {
+            $this->saveTargetPath($request->getSession(), LoginEntryPoint::FIREWALL, $target);
+        }
+
+        return $this->login->start($request);
+    }
+
+    /**
+     * $value when it is a path of web with an optional query: it starts with one slash and has no backslash or control
+     * character, which a browser could read as another host.
+     */
+    private static function target(mixed $value): ?string
+    {
+        if (!is_string($value) || 1 !== preg_match('#^/(?![/\\\\])[^\\\\\x00-\x1F\x7F]*$#', $value) || str_contains($value, '#')) {
+            return null;
+        }
+
+        return $value;
+    }
+}
