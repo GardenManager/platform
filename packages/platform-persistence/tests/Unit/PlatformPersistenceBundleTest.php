@@ -6,6 +6,7 @@ namespace GardenManager\Platform\Persistence\Tests\Unit;
 
 use GardenManager\Platform\Persistence\Console\CommandsOutsideTransaction;
 use GardenManager\Platform\Persistence\Dbal\TenantTransactionMiddleware;
+use GardenManager\Platform\Persistence\Dbal\TransactionGuard;
 use GardenManager\Platform\Persistence\Http\RequestTransaction;
 use GardenManager\Platform\Persistence\PlatformPersistenceBundle;
 use GardenManager\Platform\Persistence\System\SystemConnection;
@@ -45,6 +46,14 @@ final class PlatformPersistenceBundleTest extends TestCase
             ['event' => 'kernel.exception', 'method' => 'rollBack', 'priority' => 2048],
             ['event' => 'kernel.terminate', 'method' => 'end'],
         ], $listeners);
+    }
+
+    public function testNoServiceGetsTheGuardByAutowiring(): void
+    {
+        $container = $this->load();
+
+        self::assertSame(TransactionGuard::class, $container->getDefinition(PlatformPersistenceBundle::TRANSACTION_GUARD)->getClass());
+        self::assertFalse($container->has(TransactionGuard::class));
     }
 
     public function testTheTenantIsATransactionSetting(): void

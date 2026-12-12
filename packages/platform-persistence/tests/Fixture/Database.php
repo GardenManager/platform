@@ -12,11 +12,16 @@ use LogicException;
 use PDO;
 
 /**
- * platform_test as its owner, who creates the probe table, and the native connection below a DBAL connection, which
+ * platform_test as its owner, who creates the probe tables, and the native connection below a DBAL connection, which
  * no middleware guards.
  */
 final class Database
 {
+    /**
+     * A table whose unique constraint fails at COMMIT.
+     */
+    public const string DEFERRED_TABLE = 'persistence_deferred';
+
     public static function owner(): Connection
     {
         $url = getenv('PLATFORM_TEST_OWNER_DATABASE_URL');
@@ -25,7 +30,11 @@ final class Database
         }
         $owner = DriverManager::getConnection(new DsnParser(['postgresql' => 'pdo_pgsql'])->parse($url));
         $owner->executeStatement(sprintf('CREATE TABLE IF NOT EXISTS %s (id text PRIMARY KEY, note text NOT NULL)', Probe::TABLE));
-        $owner->executeStatement('TRUNCATE ' . Probe::TABLE);
+        $owner->executeStatement(sprintf(
+            'CREATE TABLE IF NOT EXISTS %s (id text NOT NULL, CONSTRAINT %1$s_id UNIQUE (id) DEFERRABLE INITIALLY DEFERRED)',
+            self::DEFERRED_TABLE,
+        ));
+        $owner->executeStatement(sprintf('TRUNCATE %s, %s', Probe::TABLE, self::DEFERRED_TABLE));
 
         return $owner;
     }

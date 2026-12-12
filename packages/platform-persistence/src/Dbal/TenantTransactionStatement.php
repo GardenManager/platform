@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Persistence\Dbal;
 
+use Doctrine\DBAL\Driver\Exception as DriverException;
 use Doctrine\DBAL\Driver\Result;
 use Doctrine\DBAL\Driver\Statement;
 use Doctrine\DBAL\ParameterType;
@@ -28,7 +29,12 @@ final readonly class TenantTransactionStatement implements Statement
     public function execute(): Result
     {
         $this->connection->assertInTransaction($this->sql);
+        try {
+            return $this->wrappedStatement->execute();
+        } catch (DriverException $exception) {
+            $this->connection->statementFailed();
 
-        return $this->wrappedStatement->execute();
+            throw $exception;
+        }
     }
 }

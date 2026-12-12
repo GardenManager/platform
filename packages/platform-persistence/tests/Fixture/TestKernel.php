@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Persistence\Tests\Fixture;
 
-use GardenManager\Platform\Persistence\Dbal\TransactionGuard;
+use GardenManager\Platform\Persistence\PlatformPersistenceBundle;
 use GardenManager\Platform\Persistence\System\SystemConnection;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
@@ -28,7 +28,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
     public const string GUARDED_COMMAND = 'probe:guarded';
 
     private const array PUBLIC = [
-        TenantTransaction::class, TenantContext::class, TransactionGuard::class, SystemConnection::class,
+        TenantTransaction::class, TenantContext::class, PlatformPersistenceBundle::TRANSACTION_GUARD, SystemConnection::class,
         RecordingLogger::class, ExceptionRecorder::class,
     ];
 
@@ -104,6 +104,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
         $services->set(RecordingLogger::class);
         $services->alias('logger', RecordingLogger::class);
         $services->set(ExceptionRecorder::class)->tag('kernel.event_listener', ['event' => 'kernel.exception', 'priority' => 4096]);
+        $services->set(BeginAfterResponse::class)->tag('kernel.event_listener', ['event' => 'kernel.response', 'priority' => BeginAfterResponse::PRIORITY]);
         $services->set(ProbeController::class)->public()->tag('controller.service_arguments');
         $services->set('probe.outside', ProbeCommand::class)->tag('console.command', ['command' => self::OUTSIDE_COMMAND]);
         $services->set('probe.guarded', ProbeCommand::class)->tag('console.command', ['command' => self::GUARDED_COMMAND]);
@@ -124,6 +125,10 @@ final class TestKernel extends Kernel implements CompilerPassInterface
         $routes->add('fail', $tenant . '/fail')->controller([ProbeController::class, 'writeThenFail']);
         $routes->add('leave_open', $tenant . '/leave-open')->controller([ProbeController::class, 'writeAndLeaveOpen']);
         $routes->add('persist', $tenant . '/persist')->controller([ProbeController::class, 'persist']);
+        $routes->add('swallow', $tenant . '/swallow')->controller([ProbeController::class, 'swallowFailure']);
+        $routes->add('swallow_in_savepoint', $tenant . '/swallow-in-savepoint')->controller([ProbeController::class, 'swallowFailureInSavepoint']);
+        $routes->add('fail_at_commit', $tenant . '/fail-at-commit')->controller([ProbeController::class, 'failAtCommit']);
+        $routes->add(BeginAfterResponse::ROUTE, $tenant . '/begin-after-response')->controller([ProbeController::class, 'live']);
         $routes->add('entity_manager', $tenant . '/entity-manager')->controller([ProbeController::class, 'entityManager']);
         $routes->add('live', '/live')->controller([ProbeController::class, 'live']);
         $routes->add('live_settings', '/live/settings')->controller([ProbeController::class, 'settings']);

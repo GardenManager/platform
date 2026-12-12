@@ -5,15 +5,19 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Persistence\Dbal;
 
 use Doctrine\DBAL\Driver\Connection;
+use Doctrine\DBAL\Driver\Exception as DriverException;
 use Doctrine\DBAL\Driver\Result;
 use Doctrine\DBAL\Driver\Statement;
 use Doctrine\DBAL\ParameterType;
+use GardenManager\Platform\Persistence\Exception\AbortedTransaction;
 use GardenManager\Platform\Persistence\Exception\StatementOutsideTransaction;
 use GardenManager\Platform\Persistence\TransactionSetting;
 
 /**
  * Makes the transaction-local settings in one SELECT right after BEGIN, and refuses a statement while no transaction
  * is open. DBAL turns nested transactions into savepoints, so BEGIN, COMMIT and ROLLBACK here are the outermost ones.
+ * A statement that fails aborts the transaction until a ROLLBACK TO SAVEPOINT, and the commit of an aborted
+ * transaction rolls back and throws.
  *
  * It implements the interface instead of extending AbstractConnectionMiddleware: the Doctrine instrumentation of
  * OpenTelemetry records a span for every method of a Driver\Connection on the call stack, the parent's included.
@@ -21,6 +25,7 @@ use GardenManager\Platform\Persistence\TransactionSetting;
 final class TenantTransactionConnection implements Connection
 {
     private bool $inTransaction = false;
+    private bool $aborted = false;
 
     /**
      * @param iterable<TransactionSetting> $settings
@@ -38,6 +43,7 @@ final class TenantTransactionConnection implements Connection
     {
         $this->wrappedConnection->beginTransaction();
         $this->inTransaction = true;
+        $this->aborted = false;
 
         $calls = [];
         $values = [];
@@ -55,12 +61,21 @@ final class TenantTransactionConnection implements Connection
         $statement->execute()->free();
     }
 
+    /**
+     * @throws AbortedTransaction
+     */
     public function commit(): void
     {
         try {
+            if ($this->aborted) {
+                $this->wrappedConnection->rollBack();
+
+                throw AbortedTransaction::atCommit();
+            }
             $this->wrappedConnection->commit();
         } finally {
             $this->inTransaction = false;
+            $this->aborted = false;
         }
     }
 
@@ -70,6 +85,7 @@ final class TenantTransactionConnection implements Connection
             $this->wrappedConnection->rollBack();
         } finally {
             $this->inTransaction = false;
+            $this->aborted = false;
         }
     }
 
@@ -83,15 +99,30 @@ final class TenantTransactionConnection implements Connection
     public function query(string $sql): Result
     {
         $this->assertInTransaction($sql);
+        try {
+            return $this->wrappedConnection->query($sql);
+        } catch (DriverException $exception) {
+            $this->statementFailed();
 
-        return $this->wrappedConnection->query($sql);
+            throw $exception;
+        }
     }
 
     public function exec(string $sql): int|string
     {
         $this->assertInTransaction($sql);
+        try {
+            $affected = $this->wrappedConnection->exec($sql);
+        } catch (DriverException $exception) {
+            $this->statementFailed();
 
-        return $this->wrappedConnection->exec($sql);
+            throw $exception;
+        }
+        if (1 === preg_match('/^\s*ROLLBACK\s+TO\b/i', $sql)) {
+            $this->aborted = false;
+        }
+
+        return $affected;
     }
 
     public function lastInsertId(): int|string
@@ -114,6 +145,11 @@ final class TenantTransactionConnection implements Connection
     public function getNativeConnection(): mixed
     {
         return $this->wrappedConnection->getNativeConnection();
+    }
+
+    public function statementFailed(): void
+    {
+        $this->aborted = $this->inTransaction;
     }
 
     /**

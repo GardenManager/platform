@@ -6,7 +6,9 @@ namespace GardenManager\Platform\Persistence\Tests\Integration;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use GardenManager\Platform\Persistence\Dbal\TenantTransactionConnection;
+use GardenManager\Platform\Persistence\Exception\AbortedTransaction;
 use GardenManager\Platform\Persistence\Exception\StatementOutsideTransaction;
 use GardenManager\Platform\Persistence\Http\RequestTransaction;
 use GardenManager\Platform\Persistence\TenantIdSetting;
@@ -142,6 +144,44 @@ final class RequestTransactionTest extends TestCase
         $tenant = new Ulid();
         self::assertSame($tenant->toRfc4122(), $this->settings('GET', '/v1/tenants/' . $tenant . '/settings')['tenant']);
         self::assertContains('A transaction was left open on the tenant connection; it was rolled back.', $this->logger()->messages('warning'));
+    }
+
+    public function testATransactionBegunAfterTheCommitIsRolledBackWhenTheRequestTerminates(): void
+    {
+        $response = $this->handle('GET', '/v1/tenants/' . new Ulid() . '/begin-after-response');
+
+        self::assertSame('live', $response->getContent());
+        self::assertFalse($this->connection()->isTransactionActive());
+        self::assertFalse(Database::native($this->connection())->inTransaction());
+        self::assertSame(['A transaction was left open on the tenant connection after the response; it was rolled back.'], $this->logger()->messages('warning'));
+    }
+
+    public function testACaughtFailureOutsideASavepointFailsTheRequestInsteadOfLosingItsWritesSilently(): void
+    {
+        $response = $this->handle('POST', '/v1/tenants/' . new Ulid() . '/swallow?id=swallowed');
+
+        self::assertSame(Response::HTTP_INTERNAL_SERVER_ERROR, $response->getStatusCode());
+        self::assertInstanceOf(AbortedTransaction::class, $this->failure());
+        self::assertFalse(Database::native($this->connection())->inTransaction());
+        self::assertSame(0, $this->owner->fetchOne('SELECT count(*) FROM ' . Probe::TABLE));
+    }
+
+    public function testAFailureCaughtInASavepointKeepsTheRestOfTheRequest(): void
+    {
+        $response = $this->handle('POST', '/v1/tenants/' . new Ulid() . '/swallow-in-savepoint?id=kept');
+
+        self::assertSame('swallowed in a savepoint', $response->getContent());
+        self::assertSame(['written before the failure'], $this->owner->fetchFirstColumn('SELECT note FROM ' . Probe::TABLE));
+    }
+
+    public function testACommitThatFailsTurnsTheResponseIntoAnError(): void
+    {
+        $response = $this->handle('POST', '/v1/tenants/' . new Ulid() . '/fail-at-commit?id=twice');
+
+        self::assertSame(Response::HTTP_INTERNAL_SERVER_ERROR, $response->getStatusCode());
+        self::assertInstanceOf(UniqueConstraintViolationException::class, $this->failure());
+        self::assertFalse(Database::native($this->connection())->inTransaction());
+        self::assertSame(0, $this->owner->fetchOne('SELECT count(*) FROM ' . Database::DEFERRED_TABLE));
     }
 
     public function testARouteWithoutATransactionNeverConnects(): void

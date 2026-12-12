@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Persistence\Tests\Fixture;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Platform\Persistence\Tests\Fixture\Entity\Probe;
 use RuntimeException;
@@ -54,6 +55,47 @@ final readonly class ProbeController
         $this->connection->insert(Probe::TABLE, ['id' => self::id($request), 'note' => 'written in a transaction left open']);
 
         return new Response('left open');
+    }
+
+    /**
+     * Catches the failure of a statement outside a savepoint and answers as if nothing happened.
+     */
+    public function swallowFailure(Request $request): Response
+    {
+        $this->connection->insert(Probe::TABLE, ['id' => self::id($request), 'note' => 'written before the failure']);
+        try {
+            $this->connection->insert(Probe::TABLE, ['id' => self::id($request), 'note' => 'a duplicate']);
+        } catch (UniqueConstraintViolationException) {
+            return new Response('swallowed');
+        }
+
+        return new Response('no failure');
+    }
+
+    /**
+     * Catches the failure of a statement inside a savepoint.
+     */
+    public function swallowFailureInSavepoint(Request $request): Response
+    {
+        $this->connection->insert(Probe::TABLE, ['id' => self::id($request), 'note' => 'written before the failure']);
+        try {
+            $this->connection->transactional(static fn(Connection $connection): int|string => $connection->insert(Probe::TABLE, ['id' => self::id($request), 'note' => 'a duplicate']));
+        } catch (UniqueConstraintViolationException) {
+            return new Response('swallowed in a savepoint');
+        }
+
+        return new Response('no failure');
+    }
+
+    /**
+     * Writes what violates a deferred constraint, which fails at COMMIT.
+     */
+    public function failAtCommit(Request $request): Response
+    {
+        $this->connection->insert(Database::DEFERRED_TABLE, ['id' => self::id($request)]);
+        $this->connection->insert(Database::DEFERRED_TABLE, ['id' => self::id($request)]);
+
+        return new Response('written twice');
     }
 
     public function persist(Request $request): Response

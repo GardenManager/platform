@@ -31,6 +31,10 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_it
 final class PlatformPersistenceBundle extends AbstractBundle
 {
     public const string TRANSACTION_SETTING_TAG = 'platform_persistence.transaction_setting';
+    /**
+     * The id of the TransactionGuard, which is not its class, so that no service gets it by autowiring.
+     */
+    public const string TRANSACTION_GUARD = 'platform_persistence.transaction_guard';
 
     /**
      * The schema tools, which run as the owner role and manage their transactions themselves.
@@ -97,9 +101,9 @@ final class PlatformPersistenceBundle extends AbstractBundle
 
         $services = $container->services();
         $services->set(TenantIdSetting::class)->args([service(TenantContext::class)])->tag(self::TRANSACTION_SETTING_TAG);
-        $services->set(TransactionGuard::class);
+        $services->set(self::TRANSACTION_GUARD, TransactionGuard::class);
         $services->set(TenantTransactionMiddleware::class)
-            ->args([tagged_iterator(self::TRANSACTION_SETTING_TAG), service(TransactionGuard::class)])
+            ->args([tagged_iterator(self::TRANSACTION_SETTING_TAG), service(self::TRANSACTION_GUARD)])
             ->tag('doctrine.middleware', ['connection' => $connection]);
         $services->set(TenantTransaction::class)
             ->args([service(sprintf('doctrine.dbal.%s_connection', $connection)), service('logger')])
@@ -111,7 +115,7 @@ final class PlatformPersistenceBundle extends AbstractBundle
             ->tag('kernel.event_listener', ['event' => 'kernel.exception', 'method' => 'rollBack', 'priority' => RequestTransaction::ROLLBACK_PRIORITY])
             ->tag('kernel.event_listener', ['event' => 'kernel.terminate', 'method' => 'end']);
         $services->set(CommandsOutsideTransaction::class)
-            ->args([service(TransactionGuard::class), self::SCHEMA_COMMANDS + $commands])
+            ->args([service(self::TRANSACTION_GUARD), self::SCHEMA_COMMANDS + $commands])
             ->tag('kernel.event_listener', ['event' => 'console.command']);
 
         $system = $config['system_connection'] ?? [];

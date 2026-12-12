@@ -4,14 +4,24 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Persistence\Tests\Integration;
 
+use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\DriverException;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Tools\DsnParser;
 use GardenManager\Platform\Persistence\Dbal\TenantTransactionConnection;
 use GardenManager\Platform\Persistence\Dbal\TenantTransactionStatement;
+use GardenManager\Platform\Persistence\Exception\AbortedTransaction;
 use GardenManager\Platform\Persistence\Exception\StatementOutsideTransaction;
 use GardenManager\Platform\Persistence\Exception\TransactionAlreadyOpen;
+use GardenManager\Platform\Persistence\PlatformPersistenceBundle;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Persistence\Tests\Fixture\Database;
+use GardenManager\Platform\Persistence\Tests\Fixture\Dbal\FailingRollBackMiddleware;
 use GardenManager\Platform\Persistence\Tests\Fixture\Entity\Probe;
+use GardenManager\Platform\Persistence\Tests\Fixture\InvalidSetting;
+use GardenManager\Platform\Persistence\Tests\Fixture\RecordingLogger;
 use GardenManager\Platform\Persistence\Tests\Fixture\TestKernel;
 use GardenManager\Platform\Tenancy\TenantContext;
 use LogicException;
@@ -90,6 +100,60 @@ final class TenantTransactionTest extends TestCase
 
         self::assertSame(0, $this->owner->fetchOne('SELECT count(*) FROM ' . Probe::TABLE));
         self::assertFalse($this->transaction()->isOpen());
+    }
+
+    public function testRunFailsWhenItsWorkCaughtTheFailureOfAStatementOutsideASavepoint(): void
+    {
+        $failure = self::failureOf(function (): void {
+            $this->transaction()->run(function (): bool {
+                $this->connection()->insert(Probe::TABLE, ['id' => 'run', 'note' => 'written before the failure']);
+                try {
+                    $this->connection()->insert(Probe::TABLE, ['id' => 'run', 'note' => 'a duplicate']);
+                } catch (UniqueConstraintViolationException) {
+                    return false;
+                }
+
+                return true;
+            });
+        });
+
+        self::assertInstanceOf(AbortedTransaction::class, $failure);
+        self::assertFalse($this->transaction()->isOpen());
+        self::assertFalse(Database::native($this->connection())->inTransaction());
+        self::assertSame(0, $this->owner->fetchOne('SELECT count(*) FROM ' . Probe::TABLE));
+    }
+
+    public function testASettingThatFailsLeavesNoTransactionOpen(): void
+    {
+        $this->kernel->shutdown();
+        $this->kernel = new TestKernel([InvalidSetting::class => [PlatformPersistenceBundle::TRANSACTION_SETTING_TAG => []]]);
+        $this->kernel->boot();
+
+        $failure = self::failureOf(function (): void {
+            $this->transaction()->begin();
+        });
+
+        self::assertInstanceOf(DriverException::class, $failure);
+        self::assertStringContainsString('probe_without_prefix', $failure->getMessage());
+        self::assertFalse($this->transaction()->isOpen());
+        self::assertFalse(Database::native($this->connection())->inTransaction());
+    }
+
+    public function testARollbackThatFailsClosesTheConnection(): void
+    {
+        $url = getenv('PLATFORM_TEST_DATABASE_URL');
+        self::assertIsString($url);
+        $configuration = new Configuration();
+        $configuration->setMiddlewares([new FailingRollBackMiddleware()]);
+        $connection = DriverManager::getConnection(new DsnParser(['postgresql' => 'pdo_pgsql'])->parse($url), $configuration);
+        $logger = new RecordingLogger();
+        $transaction = new TenantTransaction($connection, $logger);
+        $transaction->begin();
+
+        self::assertTrue($transaction->rollBack());
+        self::assertFalse($connection->isTransactionActive());
+        self::assertFalse($connection->isConnected());
+        self::assertSame(['The rollback on the tenant connection failed; the connection is closed.'], $logger->messages('warning'));
     }
 
     public function testRunTakesTheTenantAConsumerEntered(): void
