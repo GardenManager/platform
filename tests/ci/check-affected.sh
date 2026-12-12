@@ -99,18 +99,21 @@ check_shared() {
     expect 'the Makefile runs everything' \
         'Makefile' \
         "$ALL_PROJECTS" "$CHECKS"
-    expect 'a base configuration runs every project and the QA toolchain check' \
+    expect 'a base configuration runs every project, the QA toolchain check and the end-to-end suite, which checks tests/e2e' \
         'deptrac.base.php' \
-        "$ALL_PROJECTS" 'cross-cutting test-qa'
-    expect 'tools/qa runs every project, the QA toolchain and the template' \
+        "$ALL_PROJECTS" 'cross-cutting test-qa test-e2e'
+    expect 'the ShellCheck settings run every project, the QA toolchain check and the end-to-end suite' \
+        '.shellcheckrc' \
+        "$ALL_PROJECTS" 'cross-cutting test-qa test-e2e'
+    expect 'tools/qa runs every project, the QA toolchain, the template and the end-to-end suite' \
         'tools/qa' \
-        "$ALL_PROJECTS" 'cross-cutting test-qa test-new-service'
-    expect 'a QA tool runs every project and the QA toolchain check' \
+        "$ALL_PROJECTS" 'cross-cutting test-qa test-new-service test-e2e'
+    expect 'a QA tool runs every project, the QA toolchain check and the end-to-end suite' \
         'tools/phpstan/composer.lock' \
-        "$ALL_PROJECTS" 'cross-cutting test-qa'
-    expect 'the qa image runs every project and the QA toolchain check' \
+        "$ALL_PROJECTS" 'cross-cutting test-qa test-e2e'
+    expect 'the qa image runs every project, the QA toolchain check and the end-to-end suite' \
         'docker/qa/Dockerfile' \
-        "$ALL_PROJECTS" 'cross-cutting test-qa'
+        "$ALL_PROJECTS" 'cross-cutting test-qa test-e2e'
     expect 'tools/build runs the tools, every app and the image checks' \
         'tools/build' \
         'apps/audit apps/identity apps/web tools' 'cross-cutting test-images test-new-service test-login test-obs test-conformance test-e2e test-assets'
