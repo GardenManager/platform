@@ -35,6 +35,7 @@ jobs:
       test-obs: ${{ steps.affected.outputs.test-obs }}
       test-conformance: ${{ steps.affected.outputs.test-conformance }}
       test-assets: ${{ steps.affected.outputs.test-assets }}
+      test-e2e: ${{ steps.affected.outputs.test-e2e }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -241,6 +242,37 @@ jobs:
       - run: make build service="frankenphp-dev frankenphp-prod qa web web-assets" cache=gha
       - run: make test-assets cache=gha
 
+  test-e2e:
+    name: test-e2e
+    needs: plan
+    if: needs.plan.outputs.test-e2e == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          job: test-e2e
+      # The runner of the suite is a service of tests/e2e/compose.yaml.
+      - run: make build service="frankenphp-dev qa web web-assets identity e2e" cache=gha
+        env:
+          COMPOSE_FILE: compose.yaml:tests/e2e/compose.yaml
+      - run: make lint path=tests/e2e
+      - if: ${{ !cancelled() }}
+        run: make stan path=tests/e2e
+      - id: suite
+        if: ${{ !cancelled() }}
+        run: make test-e2e
+      - if: ${{ failure() && steps.suite.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-artifacts
+          path: var/e2e/
+          retention-days: 14
+          if-no-files-found: warn
+
   # Runs on every change; plan runs the tools/affected of the change itself.
   test-ci:
     name: test-ci
@@ -269,7 +301,7 @@ jobs:
   # The required check. A skipped job counts as passed; a failed or cancelled one fails it.
   ci:
     name: ci
-    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-login, test-obs, test-conformance, test-assets, test-ci, conventions]
+    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-login, test-obs, test-conformance, test-assets, test-e2e, test-ci, conventions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

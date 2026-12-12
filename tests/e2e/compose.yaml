@@ -1,0 +1,32 @@
+# The browser runner of the end-to-end suite, run by `make test-e2e` only.
+services:
+  e2e:
+    build:
+      context: tests/e2e/docker
+      additional_contexts:
+        base: service:frankenphp-dev
+    profiles: [core]
+    user: "${HOST_UID:?copy HOST_UID from .env.dist to .env}:${HOST_GID:?copy HOST_GID from .env.dist to .env}"
+    init: true
+    working_dir: /srv/e2e
+    environment:
+      # Chromium keeps its NSS database, with the root CA, in $HOME.
+      HOME: /tmp/e2e
+      NODE_EXTRA_CA_CERTS: /usr/local/share/mkcert/rootCA.pem
+      APP_URL: https://app.gm.localtest.me
+      AUTH_URL: https://auth.gm.localtest.me
+      DEV_USER_PASSWORD: ${DEV_USER_PASSWORD}
+      E2E_ARTIFACTS: /artifacts
+    volumes:
+      - ./tests/e2e:/srv/e2e:ro
+      - type: bind
+        source: ./var/e2e
+        target: /artifacts
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false

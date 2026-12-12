@@ -1,0 +1,138 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\E2e;
+
+use PHPUnit\Framework\Attributes\After;
+use PHPUnit\Framework\Attributes\Before;
+use PHPUnit\Framework\Attributes\PostCondition;
+use PHPUnit\Framework\TestCase;
+use Playwright\Assertions\Failure\AssertionException;
+use Playwright\Locator\LocatorInterface;
+use Playwright\Page\PageInterface;
+use Playwright\Testing\Expect;
+use Playwright\Testing\ExpectDecorator;
+use Playwright\Testing\ExpectInterface;
+
+/**
+ * A test in a real browser at the stack. Every page is a browser context of its own, traced and recorded; when the
+ * test does not pass, each page leaves its screenshot, HTML, console log, trace and video in
+ * E2E_ARTIFACTS/<class>/<test>[-<page>].
+ *
+ * A test user signs in once per run, through the provider's sign-in page; later pages of that user start with the
+ * cookies of that login.
+ */
+abstract class BrowserTestCase extends TestCase
+{
+    /** @var array<string, string> the storage state files of this run's logins, by username */
+    private static array $logins = [];
+
+    /** @var list<Recording> */
+    private array $recordings = [];
+
+    private bool $passed = false;
+
+    #[Before]
+    final protected function startBrowserTest(): void
+    {
+        $this->passed = false;
+        $this->registerFailureType(AssertionException::class);
+    }
+
+    /**
+     * Runs only when the test method returned without a failure.
+     */
+    #[PostCondition]
+    final protected function markBrowserTestPassed(): void
+    {
+        $this->passed = true;
+    }
+
+    #[After]
+    final protected function finishBrowserTest(): void
+    {
+        $recordings = $this->recordings;
+        $this->recordings = [];
+        foreach ($recordings as $index => $recording) {
+            $recording->finish($this->passed ? null : $this->artifacts($index));
+        }
+    }
+
+    /**
+     * A page in a new browser context: signed in as $user with this run's login, signing in first if the run has
+     * none yet, or without any cookie.
+     */
+    protected function newPage(?TestUser $user = null): PageInterface
+    {
+        if (null === $user) {
+            return $this->record();
+        }
+        $login = self::$logins[$user->username()] ?? null;
+        if (null !== $login) {
+            return $this->record(['storageState' => $login]);
+        }
+        $page = $this->record();
+        $page->goto(Environment::app());
+        $this->signIn($page, $user);
+
+        return $page;
+    }
+
+    /**
+     * Signs $user in on the provider's sign-in page that $page was sent to, waits for web, and keeps the cookies of
+     * the login for the next newPage() of $user.
+     */
+    protected function signIn(PageInterface $page, TestUser $user): void
+    {
+        ProviderLogin::signIn($page, $user);
+        $page->waitForURL(Environment::app('/**'));
+        $file = sprintf('%s/e2e/logins/%s.json', sys_get_temp_dir(), $user->username());
+        if (!is_dir(dirname($file)) && !mkdir(dirname($file), 0o700, true) && !is_dir(dirname($file))) {
+            throw new \RuntimeException(sprintf('cannot create %s', dirname($file)));
+        }
+        $page->context()->storageState($file);
+        self::$logins[$user->username()] = $file;
+    }
+
+    /**
+     * The elements below $scope that the templates of web mark with data-test="$id". Playwright PHP's getByTestId()
+     * always reads data-testid.
+     */
+    protected function testId(LocatorInterface|PageInterface $scope, string $id): LocatorInterface
+    {
+        return $scope->locator(sprintf('[data-test="%s"]', $id));
+    }
+
+    /**
+     * Web-first assertions on a locator or a page, which retry until they hold or time out.
+     */
+    protected function expect(LocatorInterface|PageInterface $subject): ExpectInterface
+    {
+        return new ExpectDecorator(new Expect($subject), $this);
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    private function record(array $options = []): PageInterface
+    {
+        $recording = Recording::start(sprintf('%s::%s', static::class, $this->testName()), $options);
+        $this->recordings[] = $recording;
+
+        return $recording->page;
+    }
+
+    private function artifacts(int $page): string
+    {
+        $name = preg_replace('/[^A-Za-z0-9._-]+/', '_', $this->testName()) ?? 'test';
+        $class = new \ReflectionClass($this)->getShortName();
+
+        return sprintf('%s/%s/%s%s', Environment::artifacts(), $class, trim($name, '_'), 0 === $page ? '' : '-' . ($page + 1));
+    }
+
+    private function testName(): string
+    {
+        return $this->nameWithDataSet(); // @phpstan-ignore method.internal (PHPUnit names the running test only internally)
+    }
+}

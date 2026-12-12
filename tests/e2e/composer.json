@@ -1,0 +1,24 @@
+{
+    "name": "garden-manager/e2e",
+    "description": "The browser end-to-end suite of the stack",
+    "license": "AGPL-3.0-only",
+    "type": "project",
+    "require": {
+        "php": ">=8.6",
+        "phpunit/phpunit": "^13.5",
+        "playwright-php/playwright": "^1.6"
+    },
+    "autoload": {
+        "psr-4": {
+            "GardenManager\\E2e\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "GardenManager\\E2e\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
