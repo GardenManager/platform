@@ -60,7 +60,7 @@ entry names it in both themes. The gallery answers 200 in development, which `Ga
 - **Contrast**: `ThemeContrastTest`, a unit test of `web` that `make qa` runs, reads the tokens of `:root` and `.dark`
   in `assets/styles/app.css`, converts them from OKLCH to sRGB, draws a translucent colour over the layers below it as
   the browser does, and checks each pair: 4.5:1 for text, 3:1 for the focus ring as the kit draws it, the border of an
-  input and the other boundaries of controls. A component that draws a new pair of tokens adds it to the list. The
+  input and the other boundaries of controls. A component that draws a new pair of tokens adds it to the list; a ring, border or outline of the focus in a template whose colour no pair checks fails the test. The
   colours of disabled controls, the decorative `border`, the chart colours and `overlay` are not checked.
 - **Toasts**: `ToastsTest` records from the start of each document every toast that enters the live region: the toasts
   of four flash messages after a full page load and after a visit of Turbo Drive, and the toast of a Turbo Stream, all
