@@ -1,0 +1,100 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\E2e\Tests\Accessibility;
+
+use GardenManager\E2e\Accessibility;
+use GardenManager\E2e\BrowserTestCase;
+use GardenManager\E2e\Environment;
+use GardenManager\E2e\TestUser;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+/**
+ * The app shell, the error pages and the demos of web, in the light and the dark theme where a page has both.
+ */
+final class PagesTest extends BrowserTestCase
+{
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function themes(): iterable
+    {
+        yield 'light' => [''];
+        yield 'dark' => ['?theme=dark'];
+    }
+
+    #[DataProvider('themes')]
+    public function testTheAppShellWithItsToastsAndItsDrawerHasNoViolations(string $theme): void
+    {
+        $page = $this->newPage();
+        $page->setViewportSize(1280, 800);
+        $page->goto(Environment::app('/_components/shell' . $theme));
+        $found = ['shell' => Accessibility::violations($page)];
+
+        $this->testId($page, 'flash')->getByRole('button')->click();
+        $this->expect($this->testId($page, 'toaster')->locator('[data-slot="toast"]'))->toHaveCount(4);
+        $found['flash toasts'] = Accessibility::violations($page);
+
+        $page->setViewportSize(375, 800);
+        $page->goto(Environment::app('/_components/shell' . $theme));
+        $this->testId($page, 'sidebar-trigger')->click();
+        $this->expect($page->locator('dialog[open]:has([data-test="navigation"])'))->toBeVisible();
+        $found['drawer'] = Accessibility::violations($page);
+
+        self::assertSame([], array_filter($found));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function demos(): iterable
+    {
+        yield 'errors' => ['/_components/errors'];
+        yield 'errors, dark' => ['/_components/errors?theme=dark'];
+        yield 'form' => ['/_components/form'];
+        yield 'turbo' => ['/_components/turbo'];
+        yield 'error page without login' => ['/_components/errors/api/server-error'];
+    }
+
+    #[DataProvider('demos')]
+    public function testADemoHasNoViolations(string $path): void
+    {
+        $page = $this->newPage();
+        $page->goto(Environment::app($path));
+
+        self::assertSame([], Accessibility::violations($page));
+    }
+
+    public function testARefusedFormHasNoViolations(): void
+    {
+        $page = $this->newPage();
+        $page->goto(Environment::app('/_components/form'));
+
+        $this->testId($page, 'plant-form')->locator('button[type="submit"]')->click();
+        $this->expect($page->locator('#plant_name_error'))->toBeVisible();
+
+        self::assertSame([], Accessibility::violations($page));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function signedInPages(): iterable
+    {
+        yield 'landing page' => ['/'];
+        yield 'access denied' => ['/_components/errors/denied'];
+        yield 'unknown page' => ['/no-such-page'];
+        yield 'error of the API' => ['/_components/errors/api/server-error'];
+    }
+
+    #[DataProvider('signedInPages')]
+    public function testAPageInsideTheShellOfASignedInUserHasNoViolations(string $path): void
+    {
+        $page = $this->newPage(TestUser::Alice);
+        $page->goto(Environment::app($path));
+        $this->expect($this->testId($page, 'shell-header'))->toBeVisible();
+
+        self::assertSame([], Accessibility::violations($page));
+    }
+}

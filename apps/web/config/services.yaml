@@ -25,6 +25,13 @@ services:
             - '../src/Error/Infrastructure/Http/PresentedApiFailure.php'
             - '../src/Translation/Infrastructure/Lint/'
 
+    # In debug mode Twig records every rendered template here, which only a profiler would reset; web has none.
+    twig.profile:
+        class: Twig\Profiler\Profile
+        autowire: false
+        autoconfigure: false
+        tags: [{ name: kernel.reset, method: reset }]
+
     Redis:
         class: Redis
         factory: ['Symfony\Component\Cache\Adapter\RedisAdapter', 'createConnection']

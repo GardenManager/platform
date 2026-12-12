@@ -1,6 +1,34 @@
 {% trans_default_domain 'design_system' for _self %}
 {% extends 'base.html.twig' %}
 
+{#- The gallery: an entry for every kit component and every shared pattern, each with the states its markup shows, in
+    the light and the dark theme. An entry names the components it shows in data-gallery-components. -#}
+{% set entries = {
+    button: 'components.button.title'|trans,
+    badge: 'components.badge.title'|trans,
+    field: 'components.field.title'|trans,
+    textarea: 'components.textarea.title'|trans,
+    checkbox: 'components.checkbox.title'|trans,
+    'native-select': 'components.native_select.title'|trans,
+    card: 'components.card.title'|trans,
+    alert: 'components.alert.title'|trans,
+    breadcrumb: 'components.breadcrumb.title'|trans,
+    separator: 'components.separator.title'|trans,
+    'dropdown-menu': 'components.dropdown_menu.title'|trans,
+    dialog: 'components.dialog.title'|trans,
+    sheet: 'components.sheet.title'|trans,
+    toast: 'components.toast.title'|trans,
+    sidebar: 'components.sidebar.title'|trans,
+    'form-fields': 'patterns.fields.title'|trans,
+    'field-set': 'patterns.field_set.title'|trans,
+    'data-table': 'patterns.table.title'|trans,
+    'empty-state': 'patterns.empty.title'|trans,
+    skeletons: 'patterns.skeletons.title'|trans,
+    'kit-table': 'patterns.kit_table.title'|trans,
+    shell: 'patterns.shell.title'|trans,
+    'error-pages': 'patterns.error_pages.title'|trans,
+} %}
+
 {% block title %}{{ 'components.title'|trans }}{% endblock %}
 
 {% block body %}
@@ -8,15 +36,24 @@
         <header class="flex flex-col gap-2">
             <h1 class="cn-font-heading text-2xl font-semibold">{{ 'components.title'|trans }}</h1>
             <p class="text-muted-foreground">{{ 'components.intro'|trans }}</p>
+            <p class="text-muted-foreground">{{ 'components.live_states'|trans }}</p>
             <div class="flex flex-wrap gap-2">
                 <twig:ui:Button as="a" href="{{ path('design_system_errors') }}" variant="outline">{{ 'components.errors_link'|trans }}</twig:ui:Button>
                 <twig:ui:Button as="a" href="{{ path('design_system_turbo') }}" variant="outline">{{ 'components.turbo_link'|trans }}</twig:ui:Button>
             </div>
         </header>
+        <nav aria-labelledby="gallery-contents-title" class="flex flex-col gap-2" data-test="gallery-contents">
+            <h2 id="gallery-contents-title" class="cn-font-heading text-lg font-semibold">{{ 'components.contents'|trans }}</h2>
+            <ul class="columns-2 gap-6 text-sm sm:columns-3 lg:columns-4">
+                {%- for id, title in entries %}
+                    <li class="py-0.5"><a href="#light-{{ id }}" class="rounded-sm underline-offset-4 hover:underline">{{ title }}</a></li>
+                {%- endfor %}
+            </ul>
+        </nav>
         <div class="grid gap-6 lg:grid-cols-2">
             {% for theme, name in {light: 'components.theme.light'|trans, dark: 'components.theme.dark'|trans} %}
-                <section class="{{ html_classes('flex flex-col gap-8 rounded-xl border bg-background p-6 text-foreground', {dark: theme == 'dark'}) }}" data-test="theme-{{ theme }}">
-                    <h2 class="cn-font-heading text-lg font-semibold">{{ name }}</h2>
+                <section class="{{ html_classes('flex flex-col gap-8 rounded-xl border bg-background p-6 text-foreground', {dark: theme == 'dark'}) }}" aria-labelledby="theme-{{ theme }}-title" data-test="theme-{{ theme }}">
+                    <h2 id="theme-{{ theme }}-title" class="cn-font-heading text-lg font-semibold">{{ name }}</h2>
                     {{ include('design_system/_showcase.html.twig', {theme: theme}) }}
                     {{ include('design_system/_patterns.html.twig', {theme: theme}) }}
                 </section>

@@ -1,4 +1,5 @@
 {%- trans_default_domain 'design_system' for _self -%}
+{#- The kit components in one theme, an entry each, with the states their markup shows. -#}
 {% set variants = {
     default: 'components.variant.default'|trans,
     secondary: 'components.variant.secondary'|trans,
@@ -8,8 +9,9 @@
     link: 'components.variant.link'|trans,
 } %}
 
-<div class="flex flex-col gap-3" data-test="button">
+<div id="{{ theme }}-button" class="flex scroll-mt-6 flex-col gap-3" data-test="button" data-gallery-components="ui:Button">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.button.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'components.button.states'|trans }}</p>
     <div class="flex flex-wrap items-center gap-2">
         {% for variant, label in variants %}
             <twig:ui:Button :variant="variant">{{ label }}</twig:ui:Button>
@@ -19,12 +21,20 @@
         <twig:ui:Button size="sm">{{ 'components.button.small'|trans }}</twig:ui:Button>
         <twig:ui:Button>{{ 'components.button.medium'|trans }}</twig:ui:Button>
         <twig:ui:Button size="lg">{{ 'components.button.large'|trans }}</twig:ui:Button>
+        <twig:ui:Button size="icon" variant="outline" aria-label="{{ 'components.button.icon'|trans }}">
+            <twig:ux:icon name="lucide:sprout" aria-hidden="true" />
+        </twig:ui:Button>
         <twig:ui:Button disabled>{{ 'components.button.disabled'|trans }}</twig:ui:Button>
+        <twig:ui:Button disabled aria-busy="true" data-test="loading-button">
+            <twig:ux:icon name="lucide:loader-2" class="animate-spin" aria-hidden="true" />
+            {{ 'components.button.loading'|trans }}
+        </twig:ui:Button>
     </div>
 </div>
 
-<div class="flex flex-col gap-3" data-test="badge">
+<div id="{{ theme }}-badge" class="flex scroll-mt-6 flex-col gap-3" data-test="badge" data-gallery-components="ui:Badge">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.badge.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'components.badge.states'|trans }}</p>
     <div class="flex flex-wrap items-center gap-2">
         {% for variant, label in variants %}
             <twig:ui:Badge :variant="variant">{{ label }}</twig:ui:Badge>
@@ -32,8 +42,9 @@
     </div>
 </div>
 
-<div class="flex flex-col gap-3" data-test="field">
+<div id="{{ theme }}-field" class="flex scroll-mt-6 flex-col gap-3" data-test="field" data-gallery-components="ui:Input ui:Label">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.field.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'components.field.states'|trans }}</p>
     <div class="flex flex-col gap-2">
         <twig:ui:Label for="email-{{ theme }}">{{ 'components.field.email'|trans }}</twig:ui:Label>
         <twig:ui:Input id="email-{{ theme }}" type="email" placeholder="{{ 'components.field.email_placeholder'|trans }}" />
@@ -48,8 +59,71 @@
     </div>
 </div>
 
-<div class="flex flex-col gap-3" data-test="card">
+<div id="{{ theme }}-textarea" class="flex scroll-mt-6 flex-col gap-3" data-test="textarea" data-gallery-components="ui:Textarea">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.textarea.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'components.textarea.states'|trans }}</p>
+    <div class="flex flex-col gap-2">
+        <twig:ui:Label for="textarea-{{ theme }}">{{ 'components.textarea.default'|trans }}</twig:ui:Label>
+        <twig:ui:Textarea id="textarea-{{ theme }}" rows="2" placeholder="{{ 'components.textarea.placeholder'|trans }}" />
+    </div>
+    <div class="flex flex-col gap-2">
+        <twig:ui:Label for="textarea-invalid-{{ theme }}">{{ 'components.textarea.invalid'|trans }}</twig:ui:Label>
+        <twig:ui:Textarea id="textarea-invalid-{{ theme }}" rows="2" aria-invalid="true" />
+    </div>
+    <div class="flex flex-col gap-2">
+        <twig:ui:Label for="textarea-disabled-{{ theme }}">{{ 'components.textarea.disabled'|trans }}</twig:ui:Label>
+        <twig:ui:Textarea id="textarea-disabled-{{ theme }}" rows="2" disabled placeholder="{{ 'components.field.disabled_placeholder'|trans }}" />
+    </div>
+</div>
+
+<div id="{{ theme }}-checkbox" class="flex scroll-mt-6 flex-col gap-3" data-test="checkbox" data-gallery-components="ui:Checkbox">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.checkbox.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'components.checkbox.states'|trans }}</p>
+    {% for state, label in {
+        unchecked: 'components.checkbox.unchecked'|trans,
+        checked: 'components.checkbox.checked'|trans,
+        invalid: 'components.checkbox.invalid'|trans,
+        disabled: 'components.checkbox.disabled'|trans,
+    } %}
+        {% set invalid = state == 'invalid' ? {'aria-invalid': 'true'} : {} %}
+        <div class="flex items-center gap-2">
+            <twig:ui:Checkbox
+                id="checkbox-{{ state }}-{{ theme }}"
+                :checked="state in ['checked', 'disabled']"
+                :disabled="state == 'disabled'"
+                {{ ...invalid }}
+            />
+            <twig:ui:Label for="checkbox-{{ state }}-{{ theme }}">{{ label }}</twig:ui:Label>
+        </div>
+    {% endfor %}
+</div>
+
+<div id="{{ theme }}-native-select" class="flex scroll-mt-6 flex-col gap-3" data-test="native-select" data-gallery-components="ui:NativeSelect">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.native_select.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'components.native_select.states'|trans }}</p>
+    {% for state, label in {
+        default: 'components.native_select.default'|trans,
+        invalid: 'components.native_select.invalid'|trans,
+        disabled: 'components.native_select.disabled'|trans,
+    } %}
+        {% set invalid = state == 'invalid' ? {'aria-invalid': 'true'} : {} %}
+        <div class="flex flex-col gap-2">
+            <twig:ui:Label for="select-{{ state }}-{{ theme }}">{{ label }}</twig:ui:Label>
+            <twig:ui:NativeSelect
+                id="select-{{ state }}-{{ theme }}"
+                :disabled="state == 'disabled'"
+                {{ ...invalid }}
+            >
+                <twig:ui:NativeSelect:Option value="1">{{ 'plant.zone.option'|trans({number: 1}) }}</twig:ui:NativeSelect:Option>
+                <twig:ui:NativeSelect:Option value="2">{{ 'plant.zone.option'|trans({number: 2}) }}</twig:ui:NativeSelect:Option>
+            </twig:ui:NativeSelect>
+        </div>
+    {% endfor %}
+</div>
+
+<div id="{{ theme }}-card" class="flex scroll-mt-6 flex-col gap-3" data-test="card" data-gallery-components="ui:Card">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.card.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'components.card.states'|trans }}</p>
     <twig:ui:Card>
         <twig:ui:Card:Header>
             <twig:ui:Card:Title>{{ 'components.card.heading'|trans }}</twig:ui:Card:Title>
@@ -68,8 +142,9 @@
     </twig:ui:Card>
 </div>
 
-<div class="flex flex-col gap-3" data-test="alert">
+<div id="{{ theme }}-alert" class="flex scroll-mt-6 flex-col gap-3" data-test="alert" data-gallery-components="ui:Alert">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.alert.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'components.alert.states'|trans }}</p>
     <twig:ui:Alert>
         <twig:ui:Alert:Title>{{ 'components.alert.default_title'|trans }}</twig:ui:Alert:Title>
         <twig:ui:Alert:Description>{{ 'components.alert.default_description'|trans }}</twig:ui:Alert:Description>
@@ -83,8 +158,9 @@
     </twig:ui:Alert>
 </div>
 
-<div class="flex flex-col gap-3" data-test="breadcrumb">
+<div id="{{ theme }}-breadcrumb" class="flex scroll-mt-6 flex-col gap-3" data-test="breadcrumb" data-gallery-components="ui:Breadcrumb">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.breadcrumb.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'components.breadcrumb.states'|trans }}</p>
     <twig:ui:Breadcrumb>
         <twig:ui:Breadcrumb:List>
             <twig:ui:Breadcrumb:Item>
@@ -106,8 +182,9 @@
     </twig:ui:Breadcrumb>
 </div>
 
-<div class="flex flex-col gap-3" data-test="separator">
+<div id="{{ theme }}-separator" class="flex scroll-mt-6 flex-col gap-3" data-test="separator" data-gallery-components="ui:Separator">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.separator.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'components.separator.states'|trans }}</p>
     <div class="flex h-5 items-center gap-4 text-sm">
         <span>{{ 'components.separator.before'|trans }}</span>
         <twig:ui:Separator orientation="vertical" />
@@ -116,8 +193,9 @@
     <twig:ui:Separator />
 </div>
 
-<div class="flex flex-col gap-3" data-test="dropdown-menu">
+<div id="{{ theme }}-dropdown-menu" class="flex scroll-mt-6 flex-col gap-3" data-test="dropdown-menu" data-gallery-components="ui:DropdownMenu">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.dropdown_menu.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'components.dropdown_menu.states'|trans }}</p>
     <div>
         <twig:ui:DropdownMenu id="demo-{{ theme }}">
             <twig:ui:DropdownMenu:Trigger>
@@ -154,11 +232,12 @@
     </div>
 </div>
 
-<div class="flex flex-col gap-3" data-test="dialog">
+<div id="{{ theme }}-dialog" class="flex scroll-mt-6 flex-col gap-3" data-test="dialog" data-gallery-components="ui:Dialog">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.dialog.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'components.dialog.states'|trans }}</p>
     <twig:ui:Dialog id="demo-{{ theme }}">
         <twig:ui:Dialog:Trigger>
-            <twig:ui:Button variant="outline" class="self-start" {{ ...dialog_trigger_attrs }}>{{ 'components.dialog.trigger'|trans }}</twig:ui:Button>
+            <twig:ui:Button variant="outline" class="self-start" {{ ...dialog_trigger_attrs }} data-test="dialog-trigger">{{ 'components.dialog.trigger'|trans }}</twig:ui:Button>
         </twig:ui:Dialog:Trigger>
         <twig:ui:Dialog:Content>
             <twig:ui:Dialog:Header>
@@ -167,7 +246,7 @@
             </twig:ui:Dialog:Header>
             <twig:ui:Dialog:Footer>
                 <twig:ui:Dialog:Close>
-                    <twig:ui:Button variant="outline" {{ ...dialog_close_attrs }}>{{ 'components.dialog.cancel'|trans }}</twig:ui:Button>
+                    <twig:ui:Button variant="outline" {{ ...dialog_close_attrs }} data-test="dialog-cancel">{{ 'components.dialog.cancel'|trans }}</twig:ui:Button>
                 </twig:ui:Dialog:Close>
                 <twig:ui:Button>{{ 'components.dialog.confirm'|trans }}</twig:ui:Button>
             </twig:ui:Dialog:Footer>
@@ -175,11 +254,12 @@
     </twig:ui:Dialog>
 </div>
 
-<div class="flex flex-col gap-3" data-test="sheet">
+<div id="{{ theme }}-sheet" class="flex scroll-mt-6 flex-col gap-3" data-test="sheet" data-gallery-components="ui:Sheet">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.sheet.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'components.sheet.states'|trans }}</p>
     <twig:ui:Sheet id="demo-{{ theme }}">
         <twig:ui:Sheet:Trigger>
-            <twig:ui:Button variant="outline" class="self-start" {{ ...sheet_trigger_attrs }}>{{ 'components.sheet.trigger'|trans }}</twig:ui:Button>
+            <twig:ui:Button variant="outline" class="self-start" {{ ...sheet_trigger_attrs }} data-test="sheet-trigger">{{ 'components.sheet.trigger'|trans }}</twig:ui:Button>
         </twig:ui:Sheet:Trigger>
         <twig:ui:Sheet:Content>
             <twig:ui:Sheet:Header>
@@ -195,23 +275,46 @@
     </twig:ui:Sheet>
 </div>
 
-<div class="flex flex-col gap-3" data-test="toast">
+<div id="{{ theme }}-toast" class="flex scroll-mt-6 flex-col gap-3" data-test="toast" data-gallery-components="ui:Toast ui:Toaster">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.toast.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'components.toast.states'|trans }}</p>
     <twig:ui:Toaster :position="'dark' == theme ? 'bottom-right' : 'bottom-left'">
-        <twig:ui:Button
-            variant="outline"
-            class="self-start"
-            data-action="click->toast#add"
-            data-toast-type-param="success"
-            data-toast-title-param="{{ 'components.toast.message'|trans }}"
-            data-toast-description-param="{{ 'components.toast.description'|trans }}"
-            data-toast-action-label-param="{{ 'components.toast.action'|trans }}"
-        >{{ 'components.toast.trigger'|trans }}</twig:ui:Button>
+        <div class="flex flex-wrap gap-2">
+            {% for type, toast in {
+                success: {label: 'components.toast.success'|trans, message: 'shell.flash.success'|trans},
+                info: {label: 'components.toast.info'|trans, message: 'shell.flash.info'|trans},
+                warning: {label: 'components.toast.warning'|trans, message: 'shell.flash.warning'|trans},
+                error: {label: 'components.toast.error'|trans, message: 'shell.flash.error'|trans},
+            } %}
+                <twig:ui:Button
+                    variant="outline"
+                    data-action="click->toast#add"
+                    data-toast-type-param="{{ type }}"
+                    data-toast-title-param="{{ toast.message }}"
+                    data-test="toast-{{ type }}"
+                >{{ toast.label }}</twig:ui:Button>
+            {% endfor %}
+            <twig:ui:Button
+                variant="outline"
+                data-action="click->toast#add"
+                data-toast-type-param="success"
+                data-toast-title-param="{{ 'components.toast.message'|trans }}"
+                data-toast-description-param="{{ 'components.toast.description'|trans }}"
+                data-toast-action-label-param="{{ 'components.toast.action'|trans }}"
+            >{{ 'components.toast.trigger'|trans }}</twig:ui:Button>
+            <twig:ui:Button
+                variant="outline"
+                data-action="click->toast#promise"
+                data-toast-loading-param="{{ 'components.toast.loading_message'|trans }}"
+                data-toast-success-param="{{ 'components.toast.loaded_message'|trans }}"
+            >{{ 'components.toast.loading'|trans }}</twig:ui:Button>
+        </div>
     </twig:ui:Toaster>
 </div>
 
-<div class="flex flex-col gap-3" data-test="sidebar">
+<div id="{{ theme }}-sidebar" class="flex scroll-mt-6 flex-col gap-3" data-test="sidebar" data-gallery-components="ui:Sidebar">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.sidebar.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'components.sidebar.states'|trans }}</p>
     <div class="flex h-96 overflow-hidden rounded-lg border" style="--sidebar-width: 16rem;">
         <twig:ui:Sidebar collapsible="none" label="{{ 'components.sidebar.label'|trans({theme: theme}) }}">
             <twig:ui:Sidebar:Header>
@@ -269,6 +372,4 @@
             </twig:ui:Sidebar:Footer>
         </twig:ui:Sidebar>
     </div>
-    <p class="text-sm text-muted-foreground">{{ 'components.sidebar.description'|trans }}</p>
-    <twig:ui:Button as="a" href="{{ path('design_system_shell', {theme: theme}) }}" variant="outline" class="self-start">{{ 'components.sidebar.link'|trans }}</twig:ui:Button>
 </div>

@@ -7,6 +7,7 @@ namespace GardenManager\Web\Tests\Integration\DesignSystem\Infrastructure\Http;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Web\DesignSystem\Infrastructure\Http\ShellController;
 use GardenManager\Web\Kernel;
+use GardenManager\Web\Tests\Fixture\FlashToasts;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -65,13 +66,18 @@ final class ShellControllerTest extends WebTestCase
 
         self::assertResponseRedirects('/_components/shell', Response::HTTP_SEE_OTHER);
         $page = $this->browser->followRedirect();
-        $toasts = $page->filter('#shell-toaster [data-slot="toast-viewport"] [data-slot="toast"]');
+        self::assertCount(0, $page->filter('#shell-toaster [data-slot="toast-viewport"] *'), 'the live region is empty until the page has loaded');
+        $template = $page->filter('template[data-test="flash-toasts"]');
+        self::assertSame('flash-toasts', $template->attr('data-controller'));
+        self::assertSame('#shell-toaster [data-slot=toast-viewport]', $template->attr('data-flash-toasts-region-value'));
+        self::assertNotNull($template->attr('data-turbo-temporary'));
+        $toasts = FlashToasts::of($page);
         self::assertSame([
             ['error', 'Valve 3 did not respond'],
             ['warning', 'Soil moisture sensor 2 is offline'],
             ['info', 'Rain is expected tomorrow'],
             ['success', 'Watering schedule saved'],
-        ], $toasts->each(static fn(Crawler $toast): array => [(string) $toast->attr('data-type'), $toast->filter('[data-slot="toast-title"]')->text()]));
+        ], FlashToasts::typesAndTitles($page));
         foreach ($toasts as $toast) {
             $toast = new Crawler($toast);
             self::assertSame('5000', $toast->attr('data-toast-duration'));
@@ -84,8 +90,10 @@ final class ShellControllerTest extends WebTestCase
         self::assertSame('alert', $toasts->eq(0)->attr('role'));
         self::assertSame('5000', $page->filter('#shell-toaster')->attr('data-toast-duration-value'));
         self::assertSame('toast', $page->filter('#shell-toaster')->attr('data-controller'));
+        self::assertNotNull($page->filter('#shell-toaster')->attr('data-turbo-permanent'));
 
         $again = $this->browser->request('GET', self::APP . '/_components/shell');
+        self::assertCount(0, $again->filter('template[data-test="flash-toasts"]'));
         self::assertCount(0, $again->filter('[data-slot="toast-viewport"] [data-slot="toast"]'));
     }
 
@@ -126,7 +134,7 @@ final class ShellControllerTest extends WebTestCase
         self::assertResponseRedirects('/_components/shell?theme=dark', Response::HTTP_SEE_OTHER);
         $page = $this->browser->followRedirect();
         self::assertSame('dark', $page->filter('html')->attr('class'));
-        self::assertCount(4, $page->filter('html.dark [data-slot="toast-viewport"] [data-slot="toast"]'));
+        self::assertCount(4, FlashToasts::of($page));
 
         $this->browser->request('POST', self::APP . '/_components/shell/stream?theme=dark');
         self::assertResponseRedirects('/_components/shell?theme=dark', Response::HTTP_SEE_OTHER);

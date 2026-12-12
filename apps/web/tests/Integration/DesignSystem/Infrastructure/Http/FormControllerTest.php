@@ -12,6 +12,7 @@ use GardenManager\Web\DesignSystem\Infrastructure\Form\ApiViolationMapper;
 use GardenManager\Web\DesignSystem\Infrastructure\Form\TransformationFailureMessages;
 use GardenManager\Web\DesignSystem\Infrastructure\Form\TranslatableTexts;
 use GardenManager\Web\DesignSystem\Infrastructure\Http\FormController;
+use GardenManager\Web\Tests\Fixture\FlashToasts;
 use GardenManager\Web\Tests\Fixture\RecordingDemoApi;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -160,7 +161,7 @@ final class FormControllerTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
         self::assertSame('This bed rests this season. Choose another one.', $page->filter('[data-test="form-errors"] [data-slot="alert-description"]')->text());
-        self::assertCount(0, $page->filter('[data-slot="toast-viewport"] [data-slot="toast"]'));
+        self::assertCount(0, FlashToasts::of($page));
     }
 
     /**
@@ -181,8 +182,7 @@ final class FormControllerTest extends WebTestCase
         $page = $this->submit(['plant[name]' => 'Rosemary', 'plant[notes]' => 'By the gate.', 'plant[zone]' => '2', 'plant[plantedOn]' => '2026-04-01', 'plant[perennial]' => true]);
 
         self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
-        $toasts = $page->filter('#shell-toaster [data-slot="toast-viewport"] [data-slot="toast"]');
-        self::assertSame([['error', $message]], $toasts->each(static fn(Crawler $toast): array => [(string) $toast->attr('data-type'), $toast->filter('[data-slot="toast-title"]')->text()]));
+        self::assertSame([['error', $message]], FlashToasts::typesAndTitles($page));
         self::assertSame('Rosemary', $page->filter('input#plant_name')->attr('value'));
         self::assertSame('By the gate.', $page->filter('textarea#plant_notes')->text());
         self::assertSame('2', $page->filter('select#plant_zone option[selected]')->attr('value'));
@@ -198,7 +198,7 @@ final class FormControllerTest extends WebTestCase
             $page = $this->submit(['plant[name]' => $name, 'plant[zone]' => '1']);
 
             self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
-            self::assertSame([$message], $page->filter('[data-slot="toast-viewport"] [data-slot="toast"] [data-slot="toast-title"]')->each(static fn(Crawler $title): string => $title->text()));
+            self::assertSame([['error', $message]], FlashToasts::typesAndTitles($page));
             self::assertSame($name, $page->filter('input#plant_name')->attr('value'));
         }
     }
@@ -232,7 +232,7 @@ final class FormControllerTest extends WebTestCase
 
         self::assertResponseRedirects('/_components/form', Response::HTTP_SEE_OTHER);
         $page = $this->browser->followRedirect();
-        self::assertSame(['Plant added'], $page->filter('[data-slot="toast-viewport"] [data-slot="toast-title"]')->each(static fn(Crawler $title): string => $title->text()));
+        self::assertSame([['success', 'Plant added']], FlashToasts::typesAndTitles($page));
         self::assertSame([['name' => 'Rosemary', 'notes' => null, 'zone' => '1', 'plantedOn' => '2026-04-01', 'perennial' => false]], self::sentPlants());
     }
 
