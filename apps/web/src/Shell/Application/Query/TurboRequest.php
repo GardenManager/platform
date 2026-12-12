@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Web\Error\Infrastructure\Http;
+namespace GardenManager\Web\Shell\Application\Query;
 
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\UX\Turbo\TurboBundle;

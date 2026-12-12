@@ -7,6 +7,7 @@ namespace GardenManager\Web\Error\Infrastructure\Http;
 use GardenManager\Platform\ApiClient\Attribute\HandlesApiFailures;
 use GardenManager\Platform\Observability\Trace\TraceContext;
 use GardenManager\Web\Error\Infrastructure\Presentation\ErrorTexts;
+use GardenManager\Web\Shell\Application\Query\TurboRequest;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsDecorator;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;

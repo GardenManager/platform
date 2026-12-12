@@ -8,6 +8,7 @@ use GardenManager\Platform\ApiClient\Exception\ApiException;
 use GardenManager\Platform\ApiClient\Exception\ApiProblemException;
 use GardenManager\Web\Error\Application\Query\ApiFailures;
 use GardenManager\Web\Error\Application\View\Presentation;
+use GardenManager\Web\Shell\Application\Query\TurboRequest;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Throwable;
