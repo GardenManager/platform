@@ -1,8 +1,9 @@
 {%- trans_default_domain 'design_system' for _self -%}
-{#- The patterns of forms and lists in one theme: the fields, the table of a list API with its pages, the empty state
-    and the skeletons, and the kit components they are built from. -#}
-<div class="flex flex-col gap-3" data-test="form-fields">
+{#- The shared patterns in one theme, an entry each: the fields, the table of a list API with its pages, the empty state,
+    the skeletons, the kit components they are built from, the app shell and the error pages. -#}
+<div id="{{ theme }}-form-fields" class="flex scroll-mt-6 flex-col gap-3" data-test="form-fields" data-gallery-components="DesignSystem:Field DesignSystem:FormErrors">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.fields.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'patterns.fields.states'|trans }}</p>
     <twig:ui:Field:Group>
         <twig:DesignSystem:Field:Text
             id="{{ theme }}-name"
@@ -46,7 +47,7 @@
     <twig:ui:Button as="a" href="{{ path('design_system_form', {theme: theme}) }}" variant="outline" class="self-start">{{ 'patterns.fields.link'|trans }}</twig:ui:Button>
 </div>
 
-<div class="flex flex-col gap-3" data-test="field-set">
+<div id="{{ theme }}-field-set" class="flex scroll-mt-6 flex-col gap-3" data-test="field-set" data-gallery-components="ui:Field">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.field_set.title'|trans }}</h3>
     <twig:ui:Field:Set>
         <twig:ui:Field:Legend>{{ 'patterns.field_set.legend'|trans }}</twig:ui:Field:Legend>
@@ -69,8 +70,9 @@
     </twig:ui:Field:Set>
 </div>
 
-<div class="flex flex-col gap-3" data-test="data-table">
+<div id="{{ theme }}-data-table" class="flex scroll-mt-6 flex-col gap-3" data-test="data-table" data-gallery-components="DesignSystem:DataTable">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.table.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'patterns.table.states'|trans }}</p>
     <twig:DesignSystem:DemoDataTable source="design_system.demo_plants">
         <twig:block name="cell">
             {%- if column.name == 'name' -%}
@@ -85,7 +87,7 @@
     </twig:DesignSystem:DemoDataTable>
 </div>
 
-<div class="flex flex-col gap-3" data-test="empty-state">
+<div id="{{ theme }}-empty-state" class="flex scroll-mt-6 flex-col gap-3" data-test="empty-state" data-gallery-components="DesignSystem:EmptyState ui:Empty">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.empty.title'|trans }}</h3>
     <twig:DesignSystem:DemoDataTable source="design_system.demo_harvests">
         <twig:block name="empty">
@@ -96,13 +98,14 @@
     </twig:DesignSystem:DemoDataTable>
 </div>
 
-<div class="flex flex-col gap-3" data-test="skeletons">
+<div id="{{ theme }}-skeletons" class="flex scroll-mt-6 flex-col gap-3" data-test="skeletons" data-gallery-components="DesignSystem:TableSkeleton DesignSystem:FormSkeleton ui:Skeleton">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.skeletons.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'patterns.skeletons.states'|trans }}</p>
     <twig:DesignSystem:DemoDataTable source="design_system.demo_plants" loading="defer" data-test="deferred-table" />
     <twig:DesignSystem:FormSkeleton />
 </div>
 
-<div class="flex flex-col gap-3" data-test="kit-table">
+<div id="{{ theme }}-kit-table" class="flex scroll-mt-6 flex-col gap-3" data-test="kit-table" data-gallery-components="ui:Table ui:Pagination">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.kit_table.title'|trans }}</h3>
     <twig:ui:Table>
         <twig:ui:Table:Caption>{{ 'patterns.kit_table.caption'|trans }}</twig:ui:Table:Caption>
@@ -138,4 +141,23 @@
         </twig:ui:Pagination:Content>
     </twig:ui:Pagination>
     <p class="text-sm text-muted-foreground">{{ 'patterns.kit_table.description'|trans }}</p>
+</div>
+
+<div id="{{ theme }}-shell" class="flex scroll-mt-6 flex-col gap-3" data-test="shell" data-gallery-components="Shell:Sidebar Shell:Breadcrumbs Shell:UserMenu Shell:Toaster Shell:Toast">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.shell.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'patterns.shell.states'|trans }}</p>
+    <twig:ui:Button as="a" href="{{ path('design_system_shell', {theme: theme}) }}" variant="outline" class="self-start">{{ 'patterns.shell.link'|trans }}</twig:ui:Button>
+</div>
+
+<div id="{{ theme }}-error-pages" class="flex scroll-mt-6 flex-col gap-3" data-test="error-pages" data-gallery-components="">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.error_pages.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'patterns.error_pages.states'|trans }}</p>
+    <div class="flex flex-wrap gap-2">
+        <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'forbidden'}) }}">{{ 'errors_demo.pages.forbidden'|trans }}</twig:ui:Button>
+        <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'not-found'}) }}">{{ 'errors_demo.pages.not_found'|trans }}</twig:ui:Button>
+        <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'server-error'}) }}">{{ 'errors_demo.pages.server_error'|trans }}</twig:ui:Button>
+        <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'unreachable'}) }}">{{ 'errors_demo.pages.unreachable'|trans }}</twig:ui:Button>
+        <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'timeout'}) }}">{{ 'errors_demo.pages.timeout'|trans }}</twig:ui:Button>
+    </div>
+    <twig:ui:Button as="a" href="{{ path('design_system_errors', {theme: theme}) }}" variant="outline" class="self-start">{{ 'patterns.error_pages.link'|trans }}</twig:ui:Button>
 </div>
