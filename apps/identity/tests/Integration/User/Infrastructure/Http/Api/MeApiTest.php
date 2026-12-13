@@ -9,6 +9,7 @@ use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\User\Infrastructure\Http\Api\MeProvider;
 use GardenManager\Identity\User\Infrastructure\Http\Api\MeResource;
 use GardenManager\Identity\User\Infrastructure\Http\Api\StartSessionProcessor;
+use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -147,7 +148,9 @@ final class MeApiTest extends WebTestCase
         $entityManager = self::getContainer()->get(EntityManagerInterface::class);
         self::assertInstanceOf(EntityManagerInterface::class, $entityManager);
         $connection = $entityManager->getConnection();
-        $count = $connection->fetchOne('SELECT count(*) FROM app_user WHERE principal_id = ?', [$principalId]);
+        $transaction = self::getContainer()->get(TenantTransaction::class);
+        self::assertInstanceOf(TenantTransaction::class, $transaction);
+        $count = $transaction->run(static fn(): mixed => $connection->fetchOne('SELECT count(*) FROM app_user WHERE principal_id = ?', [$principalId]));
         self::assertIsInt($count);
 
         return $count;

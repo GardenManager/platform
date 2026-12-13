@@ -22,6 +22,7 @@ final class DatabaseCheckTest extends TestCase
         new DatabaseCheck($connection)->check();
 
         self::assertTrue($connection->isConnected());
+        self::assertFalse($connection->isTransactionActive());
     }
 
     public function testFailsWhenTheDatabaseRefusesTheConnection(): void

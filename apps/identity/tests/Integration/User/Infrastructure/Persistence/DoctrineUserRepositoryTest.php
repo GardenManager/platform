@@ -8,11 +8,15 @@ use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\User\Domain\Enum\Provisioning;
 use GardenManager\Identity\User\Domain\Exception\UserNotFound;
 use GardenManager\Identity\User\Infrastructure\Persistence\DoctrineUserRepository;
+use GardenManager\Platform\Persistence\TenantTransaction;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Uid\Uuid;
 
+/**
+ * Each test runs in a tenant transaction that it rolls back.
+ */
 #[CoversClass(DoctrineUserRepository::class)]
 final class DoctrineUserRepositoryTest extends KernelTestCase
 {
@@ -21,6 +25,13 @@ final class DoctrineUserRepositoryTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-12-11 09:00:00+00:00');
+        $this->transaction()->begin();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->transaction()->rollBack();
+        parent::tearDown();
     }
 
     public function testTheFirstProvisioningCreatesTheRecord(): void
@@ -79,6 +90,14 @@ final class DoctrineUserRepositoryTest extends KernelTestCase
     private function repository(): DoctrineUserRepository
     {
         return new DoctrineUserRepository($this->entityManager(), $this->clock);
+    }
+
+    private function transaction(): TenantTransaction
+    {
+        $transaction = self::getContainer()->get(TenantTransaction::class);
+        self::assertInstanceOf(TenantTransaction::class, $transaction);
+
+        return $transaction;
     }
 
     private function entityManager(): EntityManagerInterface

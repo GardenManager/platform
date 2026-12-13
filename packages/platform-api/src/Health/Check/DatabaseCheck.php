@@ -7,6 +7,9 @@ namespace GardenManager\Platform\Api\Health\Check;
 use Doctrine\DBAL\Connection;
 use GardenManager\Platform\Api\Health\ReadinessCheck;
 
+/**
+ * A query in a transaction of its own, which the tenant connection of platform-persistence requires.
+ */
 final readonly class DatabaseCheck implements ReadinessCheck
 {
     public function __construct(
@@ -21,6 +24,6 @@ final readonly class DatabaseCheck implements ReadinessCheck
 
     public function check(): void
     {
-        $this->connection->executeQuery('SELECT 1')->free();
+        $this->connection->transactional(static fn(Connection $connection) => $connection->executeQuery('SELECT 1')->free());
     }
 }

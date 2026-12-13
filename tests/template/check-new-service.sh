@@ -12,7 +12,8 @@ root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 cd "$root" || exit 1
 work="$root/var/test-new-service"
 config=$(docker compose config) || exit 1
-prod_image="$(printf '%s\n' "$config" | sed -n '1s/^name: //p')-$name-prod"
+project=$(printf '%s\n' "$config" | sed -n '1s/^name: //p')
+prod_image="$project-$name-prod"
 api="https://api.$domain/$name"
 failures=0
 
@@ -191,7 +192,10 @@ fi
 step 'Prod image'
 if output=$(make build service="$name" target=prod 2>&1); then
     ok "make build service=$name target=prod builds $prod_image from the repository root, with the cache warmed up"
-    docker run --detach --name "$name-prod-check" --env APP_SECRET=check "$prod_image" >/dev/null
+    # The database of the running service as its app role: every request but the health checks begins a transaction.
+    database=$(compose exec -T "$name" printenv DATABASE_URL)
+    docker run --detach --name "$name-prod-check" --network "${project}_default" \
+        --env APP_SECRET=check --env DATABASE_URL="$database" "$prod_image" >/dev/null
     tries=0
     until docker exec "$name-prod-check" curl -fsS -o /dev/null http://localhost:8080/health/live 2>/dev/null; do
         tries=$((tries + 1))
