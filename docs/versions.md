@@ -553,6 +553,26 @@ The pooled path passed the same load with each combination of DBAL's default or 
 - A service that `extends` one of another Compose file keeps its labels, so `isolation-direct` and `isolation-pooled` replace them with `!override`, or they would take over the Traefik routers of `identity`.
 - The Collector of the stack answers 503 once its queue is full while the `obs` profile is not running, and every traced request then waits for the exporter's retries.
 
+## Organizations, sign-up and idempotency keys
+
+Verified on 2026-12-13 by `GM-31` with the lockfiles of `apps/identity` and `packages/platform-api`, on PHP 8.6.0 and PostgreSQL 19.0. The API tests of the `Tenancy` module of `identity`, `ConcurrentSignUpTest` and `ConcurrentIdempotencyKeyTest`, ten callers each in processes of their own, `TenantRowLevelSecurityTest`, `IdempotencyKeyRowLevelSecurityTest`, `OpenApiContractTest`, and `IdempotencyKeysTest` of `platform-api` pin the behaviour.
+
+| Component | Version | Notes |
+|---|---|---|
+| api-platform/symfony | 5.0.13 | `api:openapi:export` works with `enable_docs: false` and writes OpenAPI 3.2.0, pretty-printed and without a final newline. An operation without a name has the operation id `api_<path>_<method>`, one with a name that name. `defaults` of an operation become defaults of its route, and a `HeaderParameter` in `parameters` documents a header |
+| doctrine/doctrine-bundle | 3.4.2 | `doctrine:schema:drop --full-database` respects `schema_filter`, so a table the filter leaves out survives the rebuild of a test database |
+| doctrine/dbal | 4.6.0 | The schema editors express neither a `UNIQUE NULLS NOT DISTINCT` constraint nor a default that is an expression, so both are SQL in the migration. `Table::edit()` copies a table into an editor, and the comparator of the schema manager turns the change into `ALTER TABLE` |
+| PostgreSQL | 19.0 | Permissive policies of one table are combined with OR, also a `FOR INSERT` policy with one `FOR ALL`. An INSERT without `RETURNING` needs no policy that shows the new row. An INSERT whose unique key an open transaction already inserted waits for it, and fails with a unique violation after its commit or goes on after its rollback |
+| symfony/clock | 8.2.0 | No 8.2.1 exists; `platform-api` requires `^8.2` for its tests |
+| authentik | 2026.11.0 | The built-in scope mapping `email` sets `email_verified` to `False` for every user, so the test users of the blueprints cannot sign up until a scope mapping of our own asserts it |
+
+Decided by the owner on 2026-12-13 for `GM-31`: the idempotency keys are the core of `GM-48`, in `platform-api`: bound to the principal, with a fingerprint of the request and the recorded answer, in a table of the service written in the request transaction, 24 hours, opt-in per route, for the two creating endpoints of `identity` now. The OpenAPI document of an app is exported to `contracts/openapi` by `make openapi` and compared by a test of the app, which `make test` and so CI run. Self sign-up is the tenant-less `POST /v1/me/sign-up`, which `web` calls after a login; the login hook stays as it was, so a user whose email is not verified can still sign in. A new tenant is active at once until the provisioning workflow exists, and the `tenant` table gets an INSERT-only policy for rows inserted outside any tenant; the request that creates a tenant cannot read it back. `SELF_SIGNUP` is a setting of the cell in the root `.env`, `true` in development. The implementing session chose: `CreateOrganizationCommand` and `SignUpCommand` without a permission, because the sign-up policy of the cell decides, and `CreateTenantCommand` with `can_create_tenant` on the organization; `email_verified` only as the JSON `true` and with an `email` claim, so that a sign-up always has a name; the personal organization marked by `personal_principal_id`, unique, and stored in a savepoint, so that concurrent sign-ups leave one; personal organization and tenant named after `name`, else `preferred_username`, else `email`; the key, its fingerprint over method, path, query and body, `Content-Type`, `Content-Location` and `Location` as the recorded headers, `Idempotency-Replayed: true` on a replay, a 400 for a key that is not 1 to 255 visible ASCII characters; the tenant of a key as the default of its column, so that `platform-api` needs no tenancy; `symfony/security-core` and `psr/clock` as requirements of `platform-api`, already in every lockfile.
+
+### Surprises
+
+- A personal organization that a concurrent sign-up inserted first stops the next insert of the same principal until that sign-up commits. The repository inserts it in a savepoint, as the login hook inserts the user record, and the loser answers the winner's organization.
+- The table of the idempotency keys is not mapped by an entity, so `make migrate-diff` would drop it; `schema_filter` leaves it out in `dev` only, because the test bootstrap drops the full database before it migrates and kept the table with the filter set in every environment.
+
 ## Data services
 
 Verified on 2026-12-10 by `GM-36` on linux/amd64 with Docker Engine 29.10.1 and Compose 5.1.3. `make test-infra` checks the role model and the clients.
