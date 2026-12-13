@@ -140,6 +140,12 @@ if [ "$owner" = "${name}_owner" ]; then
 else
     fail "make up did not apply the migration of the template; the example table belongs to: ${owner:-nobody}"
 fi
+security=$(admin --dbname="$name" -c "SELECT c.relrowsecurity AND c.relforcerowsecurity AND count(p.polname) = 1 AND bool_and(p.polname = 'tenant_isolation' AND p.polqual IS NOT NULL AND p.polwithcheck IS NOT NULL) FROM pg_class c LEFT JOIN pg_policy p ON p.polrelid = c.oid WHERE c.relname = 'example' GROUP BY c.oid")
+if [ "$security" = t ]; then
+    ok "  the example table forces its tenant_isolation policy"
+else
+    fail "  the example table does not force one tenant_isolation policy with USING and WITH CHECK: ${security:-no table}"
+fi
 if output=$(compose run --rm --no-deps "$name-migrate" doctrine:migrations:migrate first --no-interaction 2>&1); then
     ok "the migration of the template reverts"
 else

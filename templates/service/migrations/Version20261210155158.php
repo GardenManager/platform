@@ -16,7 +16,7 @@ final class Version20261210155158 extends AbstractMigration
 {
     public function getDescription(): string
     {
-        return 'Create the example table';
+        return 'Create the example table under row-level security';
     }
 
     public function up(Schema $schema): void
@@ -28,12 +28,20 @@ final class Version20261210155158 extends AbstractMigration
                 Column::editor()->setUnquotedName('tenant_id')->setTypeName(UlidType::NAME)->create(),
                 Column::editor()->setUnquotedName('name')->setTypeName(Types::STRING)->setLength(255)->create(),
             )
-            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create())
+            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('tenant_id', 'id')->create())
             ->create();
 
         foreach ($this->platform->getCreateTableSQL($table) as $sql) {
             $this->addSql($sql);
         }
+
+        $this->addSql('ALTER TABLE example ENABLE ROW LEVEL SECURITY');
+        $this->addSql('ALTER TABLE example FORCE ROW LEVEL SECURITY');
+        $this->addSql(<<<'SQL'
+            CREATE POLICY tenant_isolation ON example
+                USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+                WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+            SQL);
     }
 
     public function down(Schema $schema): void

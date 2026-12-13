@@ -17,6 +17,6 @@ final readonly class CreateExampleCommandHandler
 
     public function __invoke(CreateExampleCommand $command): void
     {
-        $this->examples->add(new Example($command->exampleId, $command->tenantId, $command->name));
+        $this->examples->add(new Example($command->tenantId, $command->exampleId, $command->name));
     }
 }

@@ -6,6 +6,7 @@ namespace GardenManager\Skeleton\Tests\Integration\Example\Infrastructure\Persis
 
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Platform\Persistence\TenantTransaction;
+use GardenManager\Platform\Tenancy\TenantContext;
 use GardenManager\Skeleton\Example\Domain\Entity\Example;
 use GardenManager\Skeleton\Example\Domain\Exception\ExampleNotFound;
 use GardenManager\Skeleton\Example\Infrastructure\Persistence\DoctrineExampleRepository;
@@ -14,25 +15,30 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Each test runs in a tenant transaction that it rolls back.
+ * Each test runs in a transaction of a new tenant that it rolls back.
  */
 #[CoversClass(DoctrineExampleRepository::class)]
 final class DoctrineExampleRepositoryTest extends KernelTestCase
 {
+    private Ulid $tenantId;
+
     protected function setUp(): void
     {
+        $this->tenantId = new Ulid();
+        $this->context()->enter($this->tenantId);
         $this->transaction()->begin();
     }
 
     protected function tearDown(): void
     {
         $this->transaction()->rollBack();
+        $this->context()->reset();
         parent::tearDown();
     }
 
     public function testStoresAnExampleAndFindsItInItsTenant(): void
     {
-        $example = new Example(new Ulid(), new Ulid(), 'Rose bed');
+        $example = new Example($this->tenantId, new Ulid(), 'Rose bed');
         $this->repository()->add($example);
         $this->entityManager()->flush();
         $this->entityManager()->clear();
@@ -45,7 +51,7 @@ final class DoctrineExampleRepositoryTest extends KernelTestCase
 
     public function testDoesNotFindTheExampleInAnotherTenant(): void
     {
-        $example = new Example(new Ulid(), new Ulid(), 'Rose bed');
+        $example = new Example($this->tenantId, new Ulid(), 'Rose bed');
         $this->repository()->add($example);
         $this->entityManager()->flush();
 
@@ -56,6 +62,22 @@ final class DoctrineExampleRepositoryTest extends KernelTestCase
     private function repository(): DoctrineExampleRepository
     {
         return new DoctrineExampleRepository($this->entityManager());
+    }
+
+    public function testRefusesAnExampleOfAnotherTenant(): void
+    {
+        $this->repository()->add(new Example(new Ulid(), new Ulid(), 'Rose bed'));
+
+        $this->expectExceptionMessageIsOrContains('new row violates row-level security policy for table "example"');
+        $this->entityManager()->flush();
+    }
+
+    private function context(): TenantContext
+    {
+        $context = self::getContainer()->get(TenantContext::class);
+        self::assertInstanceOf(TenantContext::class, $context);
+
+        return $context;
     }
 
     private function transaction(): TenantTransaction
