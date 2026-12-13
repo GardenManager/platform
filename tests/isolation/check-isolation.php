@@ -1,0 +1,203 @@
+<?php
+
+declare(strict_types=1);
+
+// The client side of `make test-isolation` that is no load, from a container of the dev base image:
+//   php check-isolation.php setup <file>   stores an active tenant for alice and one for bob, each of its own
+//                                          organization, signs both in at authentik and writes the tenants, their
+//                                          access tokens and principals to <file> for the load
+//   php check-isolation.php tokens <file>  signs both in again and writes their new access tokens to <file>
+//   php check-isolation.php verify <file>  checks that each tenant's row holds only what its own requests wrote and
+//                                          that the other tenant's request wrote nothing into it
+//   php check-isolation.php remove <file>  deletes both tenants and their organizations
+// with AUTHENTIK_URL, DEV_USER_PASSWORD, WEB_OIDC_CLIENT_SECRET, CELL_NAMESPACE and IDENTITY_DATABASE_URL, the PDO
+// DSN of the app role of identity, set. tests/isolation/check-isolation.sh runs it.
+
+require '/docker/authentik/api.php';
+require '/tests/login/web.php';
+
+const USERS = ['alice', 'bob'];
+const CLIENT = 'web';
+const REDIRECT_URI = 'https://app.gm.localtest.me/oidc/callback';
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+/**
+ * A new ULID, in its canonical form and in the RFC 4122 form a column of identity holds.
+ *
+ * @return array{string, string}
+ */
+function newUlid(): array
+{
+    $bytes = substr(pack('J', (int) (microtime(true) * 1000)), 2) . random_bytes(10);
+    $bits = '00';
+    foreach (str_split($bytes) as $byte) {
+        $bits .= str_pad(decbin(ord($byte)), 8, '0', STR_PAD_LEFT);
+    }
+    $ulid = implode('', array_map(static fn(string $five): string => CROCKFORD[bindec($five)], str_split($bits, 5)));
+    $hex = bin2hex($bytes);
+
+    return [$ulid, sprintf('%s-%s-%s-%s-%s', substr($hex, 0, 8), substr($hex, 8, 4), substr($hex, 12, 4), substr($hex, 16, 4), substr($hex, 20))];
+}
+
+function base64url(string $bytes): string
+{
+    return rtrim(strtr(base64_encode($bytes), '+/', '-_'), '=');
+}
+
+/**
+ * Signs a user in and runs the authorization code flow with PKCE of web, without web.
+ */
+function accessToken(string $user): string
+{
+    $base = env('AUTHENTIK_URL');
+    $browser = new Client($base);
+    signIn($browser, $user, env('DEV_USER_PASSWORD'));
+    $verifier = base64url(random_bytes(32));
+    $state = base64url(random_bytes(16));
+    $response = $browser->request('GET', '/application/o/authorize/?' . http_build_query([
+        'client_id' => CLIENT,
+        'response_type' => 'code',
+        'redirect_uri' => REDIRECT_URI,
+        'scope' => 'openid email profile',
+        'state' => $state,
+        'code_challenge' => base64url(hash('sha256', $verifier, true)),
+        'code_challenge_method' => 'S256',
+    ]), follow: false);
+    $callback = query($response['location'] ?? '');
+    expect(($callback['state'] ?? null) === $state && isset($callback['code']), sprintf('the authorization of %s answered %d to %s', $user, $response['status'], $response['location'] ?? 'nowhere'));
+    $tokens = new Client($base)->form('/application/o/token/', [
+        'grant_type' => 'authorization_code',
+        'code' => $callback['code'],
+        'redirect_uri' => REDIRECT_URI,
+        'code_verifier' => $verifier,
+    ], ['Authorization: Basic ' . base64_encode(CLIENT . ':' . env('WEB_OIDC_CLIENT_SECRET'))]);
+
+    return text($tokens, 'access_token');
+}
+
+function database(): PDO
+{
+    return new PDO(env('IDENTITY_DATABASE_URL'), options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+}
+
+/**
+ * Runs $work in a transaction of the tenant, as the tenant transaction of identity does.
+ *
+ * @template T
+ *
+ * @param callable(PDO): T $work
+ *
+ * @return T
+ */
+function inTenant(PDO $database, string $uuid, callable $work): mixed
+{
+    $database->beginTransaction();
+    try {
+        $database->prepare("SELECT set_config('app.tenant_id', ?, true)")->execute([$uuid]);
+        $result = $work($database);
+        $database->commit();
+    } catch (Throwable $exception) {
+        $database->rollBack();
+
+        throw $exception;
+    }
+
+    return $result;
+}
+
+/**
+ * @return array{tenants: list<array{user: string, id: string, uuid: string, organization: string, principal: string, token: string}>}
+ */
+function load(string $file): array
+{
+    $run = json_decode((string) file_get_contents($file), true);
+    expect(is_array($run) && is_array($run['tenants'] ?? null), sprintf('%s holds no run of the isolation suite', $file));
+
+    // @phpstan-ignore return.type
+    return $run;
+}
+
+/**
+ * @param array<mixed> $run
+ */
+function save(string $file, array $run): void
+{
+    expect(file_put_contents($file, json_encode($run, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)) !== false, sprintf('%s cannot be written', $file));
+}
+
+/**
+ * @param array<string, mixed> $tenant
+ *
+ * @return array<string, mixed>
+ */
+function signedIn(array $tenant): array
+{
+    $token = accessToken((string) $tenant['user']);
+    $subject = claims($token)['sub'] ?? null;
+    expect(is_string($subject), sprintf('the access token of %s has no subject', (string) $tenant['user']));
+
+    return ['token' => $token, 'principal' => uuid5(env('CELL_NAMESPACE'), $subject)] + $tenant;
+}
+
+function setup(string $file): void
+{
+    $database = database();
+    $now = gmdate(DATE_ATOM);
+    $tenants = [];
+    foreach (USERS as $user) {
+        [$organization, $organizationUuid] = newUlid();
+        [$id, $uuid] = newUlid();
+        $database->prepare('INSERT INTO organization (id, name, created_at) VALUES (?, ?, ?)')->execute([$organizationUuid, sprintf('Isolation of %s', $user), $now]);
+        inTenant($database, $uuid, static fn(PDO $database): bool => $database->prepare('INSERT INTO tenant (tenant_id, organization_id, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+            ->execute([$uuid, $organizationUuid, sprintf('%s initial', $id), 'active', $now, $now]));
+        $tenants[] = signedIn(['user' => $user, 'id' => $id, 'uuid' => $uuid, 'organization' => $organization, 'organizationUuid' => $organizationUuid]);
+    }
+    save($file, ['tenants' => $tenants]);
+    printf("stored the tenants %s of alice and %s of bob\n", $tenants[0]['id'], $tenants[1]['id']);
+}
+
+function tokens(string $file): void
+{
+    $run = load($file);
+    $run['tenants'] = array_map(signedIn(...), $run['tenants']);
+    save($file, $run);
+}
+
+function verify(string $file): bool
+{
+    $database = database();
+    $whole = true;
+    foreach (load($file)['tenants'] as $tenant) {
+        $rows = inTenant($database, $tenant['uuid'], static function (PDO $database): array {
+            $rows = $database->query('SELECT tenant_id, name FROM tenant ORDER BY tenant_id');
+            expect($rows !== false, 'the rows of the tenant cannot be read');
+
+            return $rows->fetchAll(PDO::FETCH_ASSOC);
+        });
+        $name = (string) ($rows[0]['name'] ?? '');
+        $own = count($rows) === 1 && $rows[0]['tenant_id'] === $tenant['uuid'] && preg_match(sprintf('/^%s (initial|[0-9a-f]{16} \d+)$/', $tenant['id']), $name) === 1;
+        printf("%s the row of the tenant of %s holds only what its own requests committed: %s\n", $own ? 'ok' : 'FAIL', $tenant['user'], json_encode($rows, JSON_THROW_ON_ERROR));
+        $whole = $whole && $own;
+    }
+
+    return $whole;
+}
+
+function remove(string $file): void
+{
+    $database = database();
+    foreach (load($file)['tenants'] as $tenant) {
+        inTenant($database, $tenant['uuid'], static fn(PDO $database): int|false => $database->exec('DELETE FROM tenant'));
+        $database->prepare('DELETE FROM organization WHERE id = ?')->execute([$tenant['organizationUuid'] ?? '']);
+    }
+}
+
+[, $command, $file] = $argv + [null, null, null];
+expect(is_string($file), 'usage: php check-isolation.php setup|tokens|verify|remove <file>');
+match ($command) {
+    'setup' => setup($file),
+    'tokens' => tokens($file),
+    'verify' => exit(verify($file) ? 0 : 1),
+    'remove' => remove($file),
+    default => throw new RuntimeException(sprintf('Unknown command "%s"', (string) $command)),
+};

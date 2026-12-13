@@ -1,0 +1,112 @@
+# The pooler, the two identity services under load and the clients of the isolation suite, started by
+# `make test-isolation` only.
+services:
+  # PgBouncer in transaction mode in front of the identity database.
+  pgbouncer:
+    image: ghcr.io/cloudnative-pg/pgbouncer:1.26.1@sha256:9f648625e11f67f5171f1edd31648c7d02a1a4a5e1b8adf7d4a9db30dce8c22b
+    profiles: [core]
+    entrypoint:
+      - sh
+      - -c
+      - printf '"identity_app" "%s"\n' "$$POSTGRES_PASSWORD" > /tmp/userlist.txt && exec pgbouncer /etc/pgbouncer/isolation.ini
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy POSTGRES_PASSWORD from .env.dist to .env}
+    volumes:
+      - ./tests/isolation/pgbouncer.ini:/etc/pgbouncer/isolation.ini:ro
+    depends_on:
+      postgres-init:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--port=6432", "--dbname=identity"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+      start_interval: 1s
+
+  # identity with two worker threads and no file watcher, connected to PostgreSQL directly.
+  isolation-direct:
+    extends:
+      file: apps/identity/compose.yaml
+      service: identity
+    environment:
+      # Without the obs profile the Collector refuses spans once its queue is full, and every request waits for the retries.
+      OTEL_SDK_DISABLED: "true"
+      FRANKENPHP_CONFIG: |
+        worker {
+            file ./public/index.php
+            num 2
+        }
+    depends_on: !override
+      postgres-init:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      authentik-init:
+        condition: service_healthy
+    # A kernel cache of its own, or the mutants and identity would rebuild each other's container in var/cache.
+    tmpfs:
+      - /srv/gm/apps/identity/var
+    labels: !override
+      traefik.enable: "false"
+
+  # identity with four worker threads, connected through the pooler, which shares two server connections among them.
+  isolation-pooled:
+    extends:
+      file: apps/identity/compose.yaml
+      service: identity
+    environment:
+      DATABASE_URL: postgresql://identity_app:${POSTGRES_PASSWORD}@pgbouncer:6432/identity?serverVersion=19.0&charset=utf8
+      OTEL_SDK_DISABLED: "true"
+      FRANKENPHP_CONFIG: |
+        worker {
+            file ./public/index.php
+            num 4
+        }
+    depends_on: !override
+      pgbouncer:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      authentik-init:
+        condition: service_healthy
+    # A kernel cache of its own, or the mutants and identity would rebuild each other's container in var/cache.
+    tmpfs:
+      - /srv/gm/apps/identity/var
+    labels: !override
+      traefik.enable: "false"
+
+  # Signs alice and bob in, stores their tenants, checks the rows after the load and writes the mutants.
+  isolation-check:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [core]
+    user: "10000:10000"
+    environment:
+      AUTHENTIK_URL: https://auth.gm.localtest.me
+      DEV_USER_PASSWORD: ${DEV_USER_PASSWORD}
+      WEB_OIDC_CLIENT_SECRET: ${WEB_OIDC_CLIENT_SECRET}
+      CELL_NAMESPACE: ${CELL_NAMESPACE}
+      IDENTITY_DATABASE_URL: pgsql:host=postgres;port=5432;dbname=identity;user=identity_app;password=${POSTGRES_PASSWORD}
+    volumes:
+      - ./tests/isolation:/tests/isolation:ro
+      - ./tests/login:/tests/login:ro
+      - ./docker/authentik:/docker/authentik:ro
+      # Where the identity services see them, for the mutants.
+      - ./packages:/srv/gm/packages:ro
+      - ./apps/identity:/srv/gm/apps/identity:ro
+      - type: bind
+        source: ./docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false
+
+  # The load: both tenants at once on the workers of both identity services.
+  isolation-load:
+    image: grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
+    profiles: [core]
+    command: [run, --quiet, /tests/isolation/k6/isolation.js]
+    volumes:
+      - ./tests/isolation/k6:/tests/isolation/k6:ro

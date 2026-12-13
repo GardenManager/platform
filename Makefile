@@ -272,6 +272,11 @@ test-conformance: .env $(ROOT_CA) ## Start web, identity and the mock OIDC provi
 	@$(QA_RUN) tools/qa install apps/web apps/identity
 	@sh tests/conformance/check-conformance.sh $(or $(provider),$(CONFORMANCE_PROFILES))
 
+.PHONY: test-isolation
+test-isolation: .env $(ROOT_CA) ## Start identity, PgBouncer in transaction mode and two identity services of few workers, one connected directly and one through the pooler, then let k6 send the requests of two tenants to both at once and check that neither reads or writes the rows of the other, also when requests die mid-transaction, and that each mutant of the tenant reset, the setting and the entity manager fails the check
+	@$(QA_RUN) tools/qa install apps/identity
+	@sh tests/isolation/check-isolation.sh
+
 .PHONY: test-assets
 test-assets: .env $(ROOT_CA) ## Check that no Node.js project exists, start web-assets and web, then check the stylesheet of the demo page, a new utility in a template reaching it without a command, two theme tokens and every rule that reads them, and the compiled, versioned assets of the prod image of web without the Tailwind binary
 	@$(QA_RUN) tools/qa install apps/web
