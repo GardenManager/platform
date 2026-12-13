@@ -7,6 +7,7 @@ namespace GardenManager\Web\Tests\Integration\Http;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Platform\Tenancy\Exception\TenantNotAvailable;
 use GardenManager\Platform\Tenancy\Http\TenantResolver;
+use GardenManager\Platform\Tenancy\Http\TenantStatusGate;
 use GardenManager\Web\Tests\Fixture\SignsIn;
 use GardenManager\Web\Tests\Fixture\StubIdentityApi;
 use GardenManager\Web\Tests\Fixture\StubOidcProvider;
@@ -51,6 +52,11 @@ final class TenantContextTest extends WebTestCase
         $tenant = (string) new Ulid();
 
         self::assertSame(['tenantId' => $tenant], $this->probe('/t/' . $tenant . '/tenancy-probe'));
+    }
+
+    public function testTheStatusOfTheTenantIsLeftToTheApisWebCalls(): void
+    {
+        self::assertFalse(self::getContainer()->has(TenantStatusGate::class));
     }
 
     #[TestWith(['garden'])]
