@@ -160,6 +160,8 @@ Lift the workaround or add the set when:
 | PostgreSQL | 19.0 | Image `postgres:19.0-trixie`, pinned by digest; see [Data services](#data-services). Native `uuidv7()`. PostGIS 3.7 compatibility with 19 is unconfirmed |
 | Valkey | 9.2.2 | Image `valkey/valkey:9.2.2-trixie`, pinned by digest. Development stand-in for the Redis cluster that runs on the Kubernetes cluster |
 | Mailpit | 1.34.1 | Image `axllent/mailpit:v1.34.1`, pinned by digest. Development only |
+| PgBouncer | 1.26.1 | Image `ghcr.io/cloudnative-pg/pgbouncer:1.26.1`, pinned by digest, the image of the CloudNativePG Pooler. Transaction mode, in the isolation suite only; see [Tenant isolation](#tenant-isolation) |
+| k6 | 2.4.0 | Image `grafana/k6:2.4.0`, pinned by digest. The load of the isolation suite; see [Tenant isolation](#tenant-isolation) |
 | Apache Kafka | 4.3.x | KRaft only. Strimzi 1.3 does not support 4.4 |
 | Strimzi | 1.3 | Needs Kubernetes 1.32+; v1 CRDs only |
 | Temporal server / Helm chart | 1.32 / 1.9 | PostgreSQL is sufficient for visibility. Schema setup uses Helm hooks |
@@ -510,6 +512,46 @@ Decided by the owner on 2026-12-13 for `GM-28`: the tenant resolver learns the s
 - Composer applies `dev-main` to the requirements of the root project only, so `platform-persistence` requires `platform-api` too, now that `platform-tenancy` does, and names its path repository.
 - PHPStan visits the body of a class, not the methods it inherits, and analyses a trait only within the classes that use it. The first repository rule read only the class body, so a repository that extended Doctrine's `ServiceEntityRepository` exposed `findAll()` and `findBy()` unreported, and a blank `#[CrossTenant]` reason on a trait method went unnoticed; the two review rounds found them. The rule now checks every public method of the class, and the reason of an inherited or trait method's attribute, on the class line.
 - The tests of `identity` that requested a tenant-scoped probe with a random tenant now need a stored, active one; `StoredTenants` commits it in the tenant's own transaction, after resetting the context that the last request of a test with `disableReboot()` left resolved.
+
+## Tenant isolation
+
+Verified on 2026-12-13 by `GM-23` on linux/amd64 with Docker Engine 29.10.1, with the lockfile of `apps/identity` on PHP 8.6.0 in FrankenPHP 1.14.1 worker mode and PostgreSQL 19.0. `make test-isolation` pins the behaviour: k6 sends the requests of two tenants at once to `identity` connected directly and through PgBouncer in transaction mode, checks every answer of its isolation probe, and requires each mutant of `tests/isolation/mutants.php` to fail a check.
+
+| Component | Version | Notes |
+|---|---|---|
+| PgBouncer | 1.26.1 | Image `ghcr.io/cloudnative-pg/pgbouncer:1.26.1`, pinned by digest `sha256:9f648625e11f67f5171f1edd31648c7d02a1a4a5e1b8adf7d4a9db30dce8c22b`, the image of the CloudNativePG Pooler: Debian 13, user `pgbouncer`, with `pg_isready` and `psql`. `max_prepared_statements` is 200 by default since 1.24; protocol-level prepared statements in transaction mode exist since 1.21 |
+| k6 | 2.4.0 | Image `grafana/k6:2.4.0`, pinned by digest `sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276`. A failed threshold exits with 99; `handleSummary()` replaces the summary at the end and writes files |
+| doctrine/dbal | 4.6.0 | The `pdo_pgsql` driver sets `Pdo\Pgsql::ATTR_DISABLE_PREPARES` unless the driver options set it to false, so a statement with parameters runs as an unnamed one and no named statement stays on the session. It runs `SET NAMES` right after connecting, outside a transaction and below the middleware; PgBouncer tracks `client_encoding` per client |
+| pdo_pgsql | 8.6.0 | With named statements turned on, PHP prepares one per statement and closes it right after use, inside the transaction that ran it |
+| symfony/runtime | 8.2.1 | The FrankenPHP runner ends the worker script after 500 requests (`worker_loop_max`, else `FRANKENPHP_LOOP_MAX`), and FrankenPHP starts it again with a new kernel |
+| FrankenPHP | 1.14.1 | `max_execution_time` holds per request in worker mode: the fatal error ends the worker script, which closes its database connection, and FrankenPHP starts it again. `exit()` in a request ends the worker script as well, and the client gets a 200 with what was sent so far |
+| PostgreSQL | 19.0 | `current_setting()` in a policy is evaluated at execution, so a generic plan that a named statement reuses across clients and tenants, through PgBouncer's prepared statements, still sees the setting of its own transaction. A session-level setting stays on the server connection that PgBouncer hands to the next client |
+
+Decided by the owner on 2026-12-13 for `GM-23`: PgBouncer runs only in the isolation suite, from the image of the CloudNativePG Pooler, and the services of the stack connect to PostgreSQL directly as before, so the connection contract does not change; k6 drives the load, so that later load tests can use it; the suite runs every mutant on every run, in CI too, and runs on every change but documentation. PgBouncer in transaction mode is supported. The prepared-statement setting is DBAL's default for `pdo_pgsql`, without named statements, behind a PgBouncer of 1.21 or later with `max_prepared_statements` at its default of 200 as a safety net; the suite fails when a session holds a named statement. The implementing session chose: the isolation probe in the tests of `identity`, loaded in the dev and test environments, against the `tenant` table of `GM-28`; `isolation-direct` with two worker threads and `isolation-pooled` with four, which share the two server connections of the pooler; two new active tenants per run, for `alice` and `bob`, stored as the `app` role in the development database and removed at the end, and their access tokens from the code flow of `web` at Authentik, taken again before every load because they last five minutes; 2000 requests per service from 8 virtual users each, 3 % of them dying mid-transaction in one of five ways and 10 % on the tenant-less probe; at least one switch of tenant per 20 requests on the workers and on the server connections, and through the pooler on the server connections between workers, so that a run that proves nothing fails; four mutants, the three the owner named and the reset of the entity manager, 400 requests each; a mutant as a copy of one file with one exact piece replaced, made in a container and mounted read-only over the original; `OTEL_SDK_DISABLED` for the two services, because the Collector refuses spans once its queue is full while `obs` is not running; a `var` in a tmpfs of their own for both, so that neither they nor their mutants share the kernel cache of `identity`.
+
+### Measured
+
+Locally, with the stack running, the whole target took 2 min 54 s: about 35 s for the clean load and 20 to 30 s per mutant, most of it the restart of the two services.
+
+| | `isolation-direct` | `isolation-pooled` |
+|---|---|---|
+| Checks of one clean run of 2000 requests | 19,438, none failed | 19,839, none failed |
+| Requests whose worker served the other tenant before | 855 | 906 |
+| Requests whose database session served the other tenant before | 850 | 916 |
+| Requests whose database session served another worker before | | 1,682 |
+
+The pooled path passed the same load with each combination of DBAL's default or named statements and `max_prepared_statements` of 0 or 200. With named statements and 200, PgBouncer kept seven statements prepared on a server connection across its clients, and PostgreSQL ran them with generic plans after their fifth execution.
+
+### Surprises
+
+- DBAL 4.6 turns off the named statements of `pdo_pgsql` unless told otherwise, so the question whether PgBouncer copes with them did not arise for the code as it is.
+- Named statements worked through PgBouncer even with `max_prepared_statements = 0`, because the guard of `platform-persistence` runs every statement in a transaction and PHP closes each one inside it, on the same server connection. A statement kept beyond its transaction would not survive that.
+- `exit()` in a request of a FrankenPHP worker rolls the transaction back, by closing the connection, but answers 200 with an empty body.
+- Only a tenant-less request showed the mutant that never resets the tenant context and lets a request enter over the tenant before it: a tenant-scoped request sets its own tenant over the stale one.
+- Without the reset of the entity manager, `find()` of the other tenant's identifier returned its entity from the identity map of an earlier request, without a query, which row-level security would have refused.
+- Containers that mount the same app share its `var/cache`. In debug mode a kernel rebuilds its container when a resource is newer than the cache, so a configuration file mounted over the original in one container rebuilt the cache that `identity` used, and the original, older again, did not rebuild it back: a configuration of an experiment stayed in force for the next run, which the check of the named statements caught. The two services of the suite keep `var` in a tmpfs of their own.
+- A service that `extends` one of another Compose file keeps its labels, so `isolation-direct` and `isolation-pooled` replace them with `!override`, or they would take over the Traefik routers of `identity`.
+- The Collector of the stack answers 503 once its queue is full while the `obs` profile is not running, and every traced request then waits for the exporter's retries.
 
 ## Data services
 
