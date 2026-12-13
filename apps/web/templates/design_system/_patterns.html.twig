@@ -146,7 +146,7 @@
     <p class="text-sm text-muted-foreground">{{ 'patterns.kit_table.description'|trans }}</p>
 </div>
 
-<div id="{{ theme }}-shell" class="flex scroll-mt-6 flex-col gap-3" data-test="shell" data-gallery-components="Shell:Sidebar Shell:Breadcrumbs Shell:UserMenu Shell:Toaster Shell:Toast">
+<div id="{{ theme }}-shell" class="flex scroll-mt-6 flex-col gap-3" data-test="shell" data-gallery-components="Shell:Sidebar Shell:Breadcrumbs Shell:TenantSwitcher Shell:UserMenu Shell:Toaster Shell:Toast">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.shell.title'|trans }}</h3>
     <p class="text-sm text-muted-foreground">{{ 'patterns.shell.states'|trans }}</p>
     <twig:ui:Button as="a" href="{{ path('design_system_shell', {theme: theme}) }}" variant="outline" class="self-start">{{ 'patterns.shell.link'|trans }}</twig:ui:Button>

@@ -5,6 +5,8 @@ parameters:
     validator.translation_domain: common
     # Whether an exception that is no HTTP exception shows Symfony's exception page instead of the error page of web.
     error.exception_page: '%kernel.debug%'
+    # Whether the cell lets a user without a tenant sign up, as identity decides by the same variable.
+    tenancy.self_signup: '%env(bool:SELF_SIGNUP)%'
 
 services:
     _defaults:
@@ -22,6 +24,7 @@ services:
             - '../src/Shell/Application/View/'
             - '../src/DesignSystem/Application/View/'
             - '../src/Error/Application/View/'
+            - '../src/Tenancy/Application/View/'
             - '../src/Error/Infrastructure/Http/PresentedApiFailure.php'
             - '../src/Translation/Infrastructure/Lint/'
 

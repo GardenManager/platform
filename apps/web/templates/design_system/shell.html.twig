@@ -10,6 +10,18 @@
 
 {% block title %}{{ 'shell.title'|trans }}{% endblock %}
 
+{% block tenant_switcher %}
+    <twig:Shell:TenantSwitcher
+        :current="'shell.sample_tenant'|trans"
+        :items="[
+            {label: 'shell.sample_tenant'|trans, url: path('design_system_shell'), current: true},
+            {label: 'shell.sample_tenant_other'|trans, url: path('design_system_shell'), current: false},
+        ]"
+        :allUrl="path('design_system_shell')"
+        :createUrl="path('design_system_shell')"
+    />
+{% endblock %}
+
 {% block main %}
     <div class="flex max-w-2xl flex-col gap-4 p-6">
         <h1 class="cn-font-heading text-2xl font-semibold">{{ 'shell.title'|trans }}</h1>

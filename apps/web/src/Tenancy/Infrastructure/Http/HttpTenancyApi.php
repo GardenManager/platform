@@ -1,0 +1,112 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Web\Tenancy\Infrastructure\Http;
+
+use GardenManager\Platform\ApiClient\ApiClient;
+use GardenManager\Platform\ApiClient\Exception\ApiTransportFailed;
+use GardenManager\Web\Tenancy\Application\Query\TenancyApi;
+use GardenManager\Web\Tenancy\Application\View\MyTenant;
+use GardenManager\Web\Tenancy\Application\View\MyTenants;
+use Symfony\Component\DependencyInjection\Attribute\Target;
+use Symfony\Component\Uid\Ulid;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Symfony\Contracts\Service\ResetInterface;
+
+/**
+ * Calls the organizations and tenants of identity through its scoped client, which carries the access token of the
+ * session and the trace context. The first page of the user's tenants is read once per request, until a call of
+ * this client changes them.
+ */
+final class HttpTenancyApi implements TenancyApi, ResetInterface
+{
+    private const string MY_TENANTS = 'v1/me/tenants';
+
+    private readonly ApiClient $api;
+    private ?MyTenants $firstPage = null;
+
+    public function __construct(#[Target('identity.client')] HttpClientInterface $client)
+    {
+        $this->api = new ApiClient($client);
+    }
+
+    public function myTenants(?string $cursor = null): MyTenants
+    {
+        if (null === $cursor && null !== $this->firstPage) {
+            return $this->firstPage;
+        }
+        $page = $this->api->page(self::MY_TENANTS, null === $cursor ? [] : ['query' => ['cursor' => $cursor]]);
+        $tenants = new MyTenants(array_map(self::tenant(...), $page->items), $page->next, $page->previous);
+
+        return null === $cursor ? $this->firstPage = $tenants : $tenants;
+    }
+
+    public function signUp(): void
+    {
+        $this->firstPage = null;
+        $this->api->request('POST', 'v1/me/sign-up');
+    }
+
+    public function createOrganization(string $name, string $idempotencyKey): Ulid
+    {
+        return self::id('POST', 'v1/organizations', $this->api->request('POST', 'v1/organizations', self::creation($name, $idempotencyKey)));
+    }
+
+    public function createTenant(Ulid $organizationId, string $name, string $idempotencyKey): Ulid
+    {
+        $this->firstPage = null;
+        $path = sprintf('v1/organizations/%s/tenants', $organizationId);
+
+        return self::id('POST', $path, $this->api->request('POST', $path, self::creation($name, $idempotencyKey)));
+    }
+
+    public function renameTenant(Ulid $tenantId, string $name): void
+    {
+        $this->firstPage = null;
+        $this->api->request('PATCH', sprintf('v1/tenants/%s', $tenantId), [
+            'body' => json_encode(['name' => $name], JSON_THROW_ON_ERROR),
+            'headers' => ['Content-Type' => 'application/merge-patch+json'],
+        ]);
+    }
+
+    public function reset(): void
+    {
+        $this->firstPage = null;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function creation(string $name, string $idempotencyKey): array
+    {
+        return ['json' => ['name' => $name], 'headers' => '' === $idempotencyKey ? [] : ['Idempotency-Key' => $idempotencyKey]];
+    }
+
+    /**
+     * @param array<string, mixed> $item
+     */
+    private static function tenant(array $item): MyTenant
+    {
+        $id = $item['id'] ?? null;
+        $name = $item['name'] ?? null;
+        $status = $item['status'] ?? null;
+        if (!is_string($id) || !Ulid::isValid($id, \Symfony\Component\Uid\Ulid::FORMAT_BASE_32) || !is_string($name) || !is_string($status)) {
+            throw ApiTransportFailed::unexpectedResponse('GET', self::MY_TENANTS, 200, 'with a tenant that is not {id, name, status}');
+        }
+
+        return new MyTenant(Ulid::fromString($id), $name, $status);
+    }
+
+    /**
+     * @param array<string, mixed> $created
+     */
+    private static function id(string $method, string $path, array $created): Ulid
+    {
+        $id = $created['id'] ?? null;
+
+        return is_string($id) && Ulid::isValid($id, \Symfony\Component\Uid\Ulid::FORMAT_BASE_32)
+            ? Ulid::fromString($id)
+            : throw ApiTransportFailed::unexpectedResponse($method, $path, 201, 'without the id of what it created');
+    }
+}

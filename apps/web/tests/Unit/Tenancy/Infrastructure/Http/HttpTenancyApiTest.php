@@ -1,0 +1,154 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Web\Tests\Unit\Tenancy\Infrastructure\Http;
+
+use GardenManager\Platform\ApiClient\Exception\ApiTransportFailed;
+use GardenManager\Web\Tenancy\Application\View\MyTenant;
+use GardenManager\Web\Tenancy\Application\View\MyTenants;
+use GardenManager\Web\Tenancy\Infrastructure\Http\HttpTenancyApi;
+use GardenManager\Web\Tenancy\Infrastructure\Http\MemberTenants;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\JsonMockResponse;
+use Symfony\Component\Uid\Ulid;
+
+#[CoversClass(HttpTenancyApi::class)]
+#[CoversClass(MemberTenants::class)]
+#[CoversClass(MyTenant::class)]
+#[CoversClass(MyTenants::class)]
+final class HttpTenancyApiTest extends TestCase
+{
+    private const string BASE_URI = 'https://api.test/identity/';
+    private const string NORTH = '01JF3Q7X8Y9Z0A1B2C3D4E5F6G';
+    private const string SOUTH = '01JF3Q7X8Y9Z0A1B2C3D4E5FBN';
+
+    public function testReadsThePagesOfTheTenantsAndTheFirstPageOncePerRequest(): void
+    {
+        $calls = [];
+        $api = new HttpTenancyApi(new MockHttpClient(static function (string $method, string $url) use (&$calls): JsonMockResponse {
+            $calls[] = $method . ' ' . $url;
+
+            return str_contains($url, 'cursor=')
+                ? new JsonMockResponse(['items' => [['id' => self::SOUTH, 'name' => 'South plots', 'status' => 'suspended']], 'next' => null, 'previous' => 'b0'])
+                : new JsonMockResponse(['items' => [['id' => self::NORTH, 'name' => 'North plots', 'status' => 'active']], 'next' => 'a1', 'previous' => null]);
+        }, self::BASE_URI));
+
+        $first = $api->myTenants();
+        self::assertEquals(new MyTenants([new MyTenant(Ulid::fromString(self::NORTH), 'North plots', 'active')], 'a1'), $first);
+        self::assertTrue(($first->items[0] ?? self::fail('no tenant'))->isActive());
+        self::assertSame($first, $api->myTenants());
+        $second = $api->myTenants('a1');
+        self::assertFalse(($second->items[0] ?? self::fail('no tenant'))->isActive());
+        self::assertSame('b0', $second->previous);
+        $api->reset();
+        $api->myTenants();
+
+        self::assertSame(['GET ' . self::BASE_URI . 'v1/me/tenants', 'GET ' . self::BASE_URI . 'v1/me/tenants?cursor=a1', 'GET ' . self::BASE_URI . 'v1/me/tenants'], $calls);
+    }
+
+    public function testEveryCallThatChangesTheTenantsReadsTheFirstPageAgain(): void
+    {
+        $calls = [];
+        $api = new HttpTenancyApi(new MockHttpClient(static function (string $method, string $url) use (&$calls): JsonMockResponse {
+            $calls[] = $method;
+
+            return 'GET' === $method
+                ? new JsonMockResponse(['items' => [], 'next' => null, 'previous' => null])
+                : new JsonMockResponse(['id' => self::NORTH], ['http_code' => 'PATCH' === $method ? 200 : 201]);
+        }, self::BASE_URI));
+
+        $api->myTenants();
+        $api->signUp();
+        $api->myTenants();
+        $api->createTenant(Ulid::fromString(self::SOUTH), 'North plots', '');
+        $api->myTenants();
+        $api->renameTenant(Ulid::fromString(self::NORTH), 'North allotments');
+        $api->myTenants();
+        $api->createOrganization('Riverside', 'key-1');
+        $api->myTenants();
+
+        self::assertSame(['GET', 'POST', 'GET', 'POST', 'GET', 'PATCH', 'GET', 'POST'], $calls);
+    }
+
+    public function testACreationSendsItsNameAndItsIdempotencyKeyAndReturnsTheNewId(): void
+    {
+        $requests = [];
+        $api = new HttpTenancyApi(new MockHttpClient(static function (string $method, string $url, array $options) use (&$requests): JsonMockResponse {
+            $headers = is_array($options['normalized_headers'] ?? null) ? $options['normalized_headers'] : [];
+            $requests[] = [$method, $url, $options['body'] ?? null, $headers['idempotency-key'] ?? []];
+
+            return new JsonMockResponse(['id' => self::NORTH, 'name' => 'Riverside'], ['http_code' => 201]);
+        }, self::BASE_URI));
+
+        self::assertTrue(Ulid::fromString(self::NORTH)->equals($api->createOrganization('Riverside', 'key-1')));
+        self::assertTrue(Ulid::fromString(self::NORTH)->equals($api->createTenant(Ulid::fromString(self::SOUTH), 'North plots', '')));
+
+        self::assertSame([
+            ['POST', self::BASE_URI . 'v1/organizations', '{"name":"Riverside"}', ['Idempotency-Key: key-1']],
+            ['POST', self::BASE_URI . 'v1/organizations/' . self::SOUTH . '/tenants', '{"name":"North plots"}', []],
+        ], $requests);
+    }
+
+    public function testACreationWithoutTheIdOfWhatItCreatedIsATransportFailure(): void
+    {
+        $api = new HttpTenancyApi(new MockHttpClient(new JsonMockResponse(['id' => 'riverside'], ['http_code' => 201]), self::BASE_URI));
+
+        $this->expectException(ApiTransportFailed::class);
+        $this->expectExceptionMessageIsOrContains('POST v1/organizations answered 201 without the id of what it created.');
+
+        $api->createOrganization('Riverside', '');
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function itemsThatAreNoTenant(): iterable
+    {
+        yield 'without an id' => [['name' => 'North plots', 'status' => 'active']];
+        yield 'with an id that is no ULID' => [['id' => 'north', 'name' => 'North plots', 'status' => 'active']];
+        yield 'with a name that is not text' => [['id' => self::NORTH, 'name' => 7, 'status' => 'active']];
+        yield 'without a status' => [['id' => self::NORTH, 'name' => 'North plots']];
+    }
+
+    /**
+     * @param array<string, mixed> $item
+     */
+    #[DataProvider('itemsThatAreNoTenant')]
+    public function testAnItemThatIsNoTenantIsATransportFailure(array $item): void
+    {
+        $api = new HttpTenancyApi(new MockHttpClient(new JsonMockResponse(['items' => [$item], 'next' => null, 'previous' => null]), self::BASE_URI));
+
+        $this->expectException(ApiTransportFailed::class);
+        $this->expectExceptionMessageIsOrContains('GET v1/me/tenants answered 200 with a tenant that is not {id, name, status}.');
+
+        $api->myTenants();
+    }
+
+    public function testFindsATenantOnALaterPageAndGivesUpAfterTheLastOrTheMaximumPage(): void
+    {
+        $pages = new \ArrayObject();
+        $api = new HttpTenancyApi(new MockHttpClient(static function (string $method, string $url) use ($pages): JsonMockResponse {
+            $pages->append($url);
+            parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+            $index = (int) ($query['cursor'] ?? 0);
+
+            return new JsonMockResponse([
+                'items' => [['id' => 2 === $index ? self::SOUTH : (string) new Ulid(), 'name' => 'Plot ' . $index, 'status' => 'active']],
+                'next' => (string) ($index + 1),
+                'previous' => null,
+            ]);
+        }, self::BASE_URI));
+        $tenants = new MemberTenants($api);
+
+        self::assertSame('Plot 2', $tenants->find(Ulid::fromString(self::SOUTH))?->name);
+        self::assertCount(3, $pages);
+        $api->reset();
+        $pages->exchangeArray([]);
+        self::assertNull($tenants->find(Ulid::fromString(self::NORTH)));
+        self::assertCount(MemberTenants::MAX_PAGES, $pages);
+    }
+}

@@ -7,6 +7,9 @@ namespace GardenManager\Web\Tests\Integration\Home\Infrastructure\Http;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Web\Home\Infrastructure\Http\LandingController;
 use GardenManager\Web\Home\Infrastructure\Navigation\HomeNavigation;
+use GardenManager\Web\Tenancy\Infrastructure\Table\MyTenantsTable;
+use GardenManager\Web\Tenancy\Infrastructure\Twig\TenantSwitcher;
+use GardenManager\Web\Tests\Fixture\SelfSignUp;
 use GardenManager\Web\Tests\Fixture\SignsIn;
 use GardenManager\Web\Tests\Fixture\StubIdentityApi;
 use GardenManager\Web\Tests\Fixture\StubOidcProvider;
@@ -18,12 +21,15 @@ use Symfony\Component\BrowserKit\Cookie;
 use Symfony\Component\DomCrawler\Crawler;
 
 /**
- * The landing page inside the app shell of templates/shell/layout.html.twig.
+ * The landing page inside the app shell of templates/shell/layout.html.twig, which lists the tenants of the user.
  */
 #[CoversClass(LandingController::class)]
 #[CoversClass(HomeNavigation::class)]
+#[CoversClass(MyTenantsTable::class)]
+#[CoversClass(TenantSwitcher::class)]
 final class LandingControllerTest extends WebTestCase
 {
+    use SelfSignUp;
     use SignsIn;
 
     private const string SUBJECT = '3f8e5d2c-7b1a-4c9e-a6d4-0b2e1f9c8a77';
@@ -73,6 +79,54 @@ final class LandingControllerTest extends WebTestCase
         self::assertSame('Signed in as ' . self::IDENTITY_NAME, $main->filter('[data-test="signed-in-as"]')->text());
         self::assertCount(1, $page->filter('#shell-toaster [data-slot="toast-viewport"][role="region"][aria-live="polite"]'));
         self::assertNotContains('Translation not found.', CapturedLog::messages(), 'a translation of the page is missing');
+    }
+
+    public function testTheLandingPageListsTheTenantsOfTheUserPageByPage(): void
+    {
+        StubIdentityApi::tenants([
+            ['id' => StubIdentityApi::TENANT_ID, 'name' => 'North plots', 'status' => 'active'],
+            ['id' => StubIdentityApi::CREATED_TENANT_ID, 'name' => 'South plots', 'status' => 'suspended'],
+            ['id' => StubIdentityApi::SIGNED_UP_TENANT_ID, 'name' => 'East plots', 'status' => 'provisioning'],
+        ]);
+
+        $page = $this->landingPage();
+
+        $table = $page->filter('[data-test="my-tenants"] table');
+        self::assertSame('Your tenants', $table->filter('caption')->text());
+        self::assertSame(
+            [['North plots', '/t/' . StubIdentityApi::TENANT_ID, 'Active'], ['South plots', '/t/' . StubIdentityApi::CREATED_TENANT_ID, 'Suspended']],
+            $table->filter('tbody tr')->each(static fn(Crawler $row): array => [
+                $row->filter('[data-test="tenant-link"]')->text(),
+                (string) $row->filter('[data-test="tenant-link"]')->attr('href'),
+                trim($row->filter('td')->eq(1)->text()),
+            ]),
+        );
+        self::assertCount(1, $page->filter('[data-test="my-tenants"] a[href*="cursor=page-1"]'), 'a link to the next page');
+        self::assertSame('Choose a tenant', trim($page->filter('[data-test="tenant-switcher-trigger"]')->text()));
+        self::assertCount(0, $page->filter('[data-test="create-organization"]'), 'the cell of the tests is invite-only');
+    }
+
+    public function testInASelfSignUpCellTheLandingPageOffersANewOrganization(): void
+    {
+        self::selfSignUp(true);
+        self::ensureKernelShutdown();
+        $this->browser = self::createClient();
+
+        $page = $this->landingPage();
+        self::selfSignUp(false);
+
+        self::assertSame('/organizations/new', $page->filter('a[data-test="create-organization"]')->attr('href'));
+        self::assertSame('/organizations/new', $page->filter('a[data-test="tenant-switcher-create"]')->attr('href'));
+    }
+
+    public function testAUserWithoutATenantGoesToTheOnboarding(): void
+    {
+        self::signIn($this->browser);
+        StubIdentityApi::tenants([]);
+
+        $this->browser->request('GET', self::APP . '/');
+
+        self::assertResponseRedirects('/welcome');
     }
 
     public function testTheSkipLinkComesFirstThenTheNavigationTheHeaderAndTheContent(): void

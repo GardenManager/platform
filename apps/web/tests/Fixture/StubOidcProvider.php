@@ -40,10 +40,12 @@ final class StubOidcProvider
     private static array $issued = [];
 
     /**
-     * Forgets earlier logins and signs the next ones in as this user.
+     * Forgets earlier logins and signs the next ones in as this user. A login of web enters the last-used tenant,
+     * which outlives a login in Valkey, so start() forgets that of every user too.
      */
     public static function start(string $subject, string $name): void
     {
+        Valkey::forgetLastUsedTenants();
         self::$subject = $subject;
         self::$name = $name;
         self::$nonce = '';

@@ -142,8 +142,10 @@ components:
         states: 'An active entry with a badge, an entry with an action and a submenu with an active entry, a group action, a search field and a loading entry.'
 shell:
     title: 'App shell'
-    intro: 'The frame of every page: a sample of the sidebar, the header, the breadcrumbs, the user menu and the toasts.'
+    intro: 'The frame of every page: a sample of the sidebar, the header, the breadcrumbs, the tenant switcher, the user menu and the toasts.'
     sample_user: 'Alex Gardener'
+    sample_tenant: 'North plots'
+    sample_tenant_other: 'Riverside allotments'
     breadcrumb:
         components: Components
         shell: 'App shell'
@@ -211,7 +213,7 @@ patterns:
         states: 'A caption, a header and a footer row; the current page, a gap and the previous and the next page.'
     shell:
         title: 'App shell'
-        states: 'The skip link, the sidebar expanded, collapsed to its icons and as a drawer below 768 px, the current page in the navigation, the breadcrumbs, the user menu, and a toast of each type from flash messages and from a Turbo Stream.'
+        states: 'The skip link, the sidebar expanded, collapsed to its icons and as a drawer below 768 px, the current page in the navigation, the breadcrumbs, the tenant switcher with its current tenant, the user menu, and a toast of each type from flash messages and from a Turbo Stream.'
         link: 'Open the app shell in this theme'
     error_pages:
         title: 'Error pages'

@@ -15,7 +15,8 @@ trait SignsIn
     private const string APP = 'https://app.gm.localtest.me';
 
     /**
-     * Requests the landing page, completes the login at the stub and follows the redirect back.
+     * Requests the landing page, completes the login at the stub and follows the redirect back. The user has no
+     * last-used tenant since StubOidcProvider::start(), so the login lands on the landing page.
      */
     private static function signIn(KernelBrowser $browser): void
     {

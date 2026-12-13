@@ -3,3 +3,13 @@ landing:
     signed_in_as: 'Signed in as {name}'
 navigation:
     landing: Home
+tenants:
+    heading: 'Your tenants'
+    create_organization: 'New organization'
+    status:
+        active: Active
+        provisioning: 'Being set up'
+        suspended: Suspended
+        deleting: 'Being deleted'
+tenant:
+    breadcrumb: '{name}'

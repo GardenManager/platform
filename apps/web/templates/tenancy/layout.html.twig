@@ -1,0 +1,13 @@
+{% extends 'shell/layout.html.twig' %}
+
+{#- The app shell with the tenant switcher of the signed-in user, for the pages of the landing page and of a tenant. -#}
+{% block tenant_switcher %}
+    {%- set tenancy_switcher = tenancy_switcher() -%}
+    <twig:Shell:TenantSwitcher
+        :current="tenancy_switcher.current"
+        :items="tenancy_switcher.items"
+        :more="tenancy_switcher.more"
+        :allUrl="tenancy_switcher.allUrl"
+        :createUrl="tenancy_switcher.createUrl"
+    />
+{% endblock %}
