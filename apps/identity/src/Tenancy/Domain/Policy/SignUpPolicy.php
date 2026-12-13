@@ -43,7 +43,7 @@ final readonly class SignUpPolicy
             throw OrganizationCreationNotAllowed::inviteOnly();
         }
         if (!$emailVerified) {
-            throw EmailNotVerified::forSignUp();
+            throw EmailNotVerified::forOrganization();
         }
     }
 }

@@ -34,6 +34,12 @@ final class ProblemTypesTest extends TestCase
         );
     }
 
+    public function testAnEmailThatIsNotVerifiedNamesWhatItRefuses(): void
+    {
+        self::assertStringStartsWith('Signing up needs', EmailNotVerified::forSignUp()->getMessage());
+        self::assertStringStartsWith('Creating an organization needs', EmailNotVerified::forOrganization()->getMessage());
+    }
+
     public function testAMissingOrganizationIsA404(): void
     {
         $id = Ulid::fromString('01KCF8Y6K2V4N9R7T5W3X1Z0AB');
