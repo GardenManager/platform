@@ -13,8 +13,7 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use Symfony\Component\Routing\Requirement\Requirement;
 
 /**
- * A tenant of an organization, as it was created: row-level security shows a tenant only inside its own tenant, so the
- * request that creates it, which runs outside any tenant, cannot read it back.
+ * A tenant of an organization, as it was created.
  */
 #[TenantLess(reason: 'A tenant is created outside any tenant, since it does not exist yet.')]
 #[ApiResource(

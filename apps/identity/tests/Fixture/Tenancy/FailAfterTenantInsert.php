@@ -8,7 +8,8 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use RuntimeException;
 
 /**
- * Once armed, fails the flush right after the INSERT of a tenant, before the INSERT of its membership.
+ * Once armed, fails the flush that inserts a tenant: ORM 3.8 calls postPersist once every INSERT of the flush ran, the
+ * membership's included, so both rows are written when the request fails.
  */
 final class FailAfterTenantInsert
 {

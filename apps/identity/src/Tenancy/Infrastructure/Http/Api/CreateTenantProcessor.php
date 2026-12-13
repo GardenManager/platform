@@ -14,8 +14,8 @@ use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 
 /**
- * POST /v1/organizations/{organizationId}/tenants: creates an active tenant of the organization. The answer holds the
- * values of the command, because row-level security hides the new tenant from this request.
+ * POST /v1/organizations/{organizationId}/tenants: creates an active tenant of the organization, owned by the principal.
+ * The answer holds the values of the command.
  *
  * @implements ProcessorInterface<CreateTenantInput, TenantResource>
  */
