@@ -8,8 +8,18 @@ platform_api_health:
     resource: .
     type: platform_api_health
 
-# A tenant-scoped and a tenant-less probe of the TenantContext, and a probe of the tenant transaction.
+# The probe of make test-isolation, which runs identity in the dev environment.
+when@dev: &isolation_probe
+    isolation_probe:
+        resource:
+            path: ../tests/Fixture/Isolation/
+            namespace: GardenManager\Identity\Tests\Fixture\Isolation
+        type: attribute
+
+# A tenant-scoped and a tenant-less probe of the TenantContext, a probe of the tenant transaction and the probe of
+# make test-isolation.
 when@test:
+    <<: *isolation_probe
     tenancy_probe:
         resource:
             path: ../tests/Fixture/Tenancy/

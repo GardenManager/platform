@@ -6,7 +6,7 @@ set -u
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 fixtures="$root/tests/ci/fixtures"
 failures=0
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-assets test-e2e'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-assets test-e2e test-isolation'
 ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-security packages/platform-unused tools'
 
 ok() { printf 'ok    %s\n' "$*"; }
@@ -54,147 +54,150 @@ check_projects() {
     echo '== Projects'
     expect 'a change in one app runs that app only' \
         'apps/audit/src/Log/Domain/Entry.php' \
-        'apps/audit' 'cross-cutting'
+        'apps/audit' 'cross-cutting test-isolation'
     expect 'a change in identity runs identity and the login and conformance checks' \
         'apps/identity/src/Tenancy/Domain/Tenant.php' \
-        'apps/identity' 'cross-cutting test-login test-obs test-conformance test-e2e'
+        'apps/identity' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e'
     expect 'a change in two apps runs both, and web the login, conformance and assets checks' \
         'apps/web/config/services.yaml
 apps/identity/composer.lock' \
-        'apps/identity apps/web' 'cross-cutting test-login test-obs test-conformance test-e2e test-assets'
+        'apps/identity apps/web' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-assets'
     expect 'a template of web runs web and the assets check' \
         'apps/web/templates/components/ui/Button.html.twig' \
-        'apps/web' 'cross-cutting test-login test-obs test-conformance test-e2e test-assets'
+        'apps/web' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-assets'
     expect 'a package runs itself and the apps that require it, and the login and conformance checks when identity is one' \
         'packages/platform-cqrs/src/CommandBus.php' \
-        'apps/identity packages/platform-cqrs' 'cross-cutting test-new-service test-login test-obs test-conformance test-e2e'
+        'apps/identity packages/platform-cqrs' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e'
     expect 'a package runs its dependents through other packages, and the login, conformance and assets checks when web is one' \
         'packages/platform-api/src/Problem.php' \
-        'apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-security' 'cross-cutting test-new-service test-login test-obs test-conformance test-e2e test-assets'
+        'apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-security' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-assets'
     expect 'a package web and identity require runs both and the login, conformance and assets checks' \
         'packages/platform-security/src/PrincipalIdFactory.php' \
-        'apps/identity apps/web packages/platform-security' 'cross-cutting test-new-service test-login test-obs test-conformance test-e2e test-assets'
+        'apps/identity apps/web packages/platform-security' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-assets'
     expect 'a package nobody requires runs itself' \
         'packages/platform-unused/composer.json' \
-        'packages/platform-unused' 'cross-cutting test-new-service'
+        'packages/platform-unused' 'cross-cutting test-isolation test-new-service'
     expect 'a removed package runs every project' \
         'packages/platform-gone/composer.json' \
-        "$ALL_PROJECTS" 'cross-cutting test-new-service'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-new-service'
     expect 'an app directory without a composer.json runs no project' \
         'apps/empty/.gitkeep' \
-        '' 'cross-cutting'
+        '' 'cross-cutting test-isolation'
     expect 'a contract runs every app' \
         'contracts/events/tenant-created.json' \
-        'apps/audit apps/identity apps/web' 'cross-cutting'
+        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation'
 }
 
 check_shared() {
     echo '== Shared paths'
     expect 'the FrankenPHP base images run every project and the image checks' \
         'docker/frankenphp/Dockerfile' \
-        "$ALL_PROJECTS" 'cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets'
     expect 'compose.yaml runs every project and the image checks' \
         'compose.yaml' \
-        "$ALL_PROJECTS" 'cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets'
     expect 'the Makefile runs everything' \
         'Makefile' \
         "$ALL_PROJECTS" "$CHECKS"
     expect 'a base configuration runs every project, the QA toolchain check and the end-to-end suite, which checks tests/e2e' \
         'deptrac.base.php' \
-        "$ALL_PROJECTS" 'cross-cutting test-qa test-e2e'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-qa test-e2e'
     expect 'the ShellCheck settings run every project, the QA toolchain check and the end-to-end suite' \
         '.shellcheckrc' \
-        "$ALL_PROJECTS" 'cross-cutting test-qa test-e2e'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-qa test-e2e'
     expect 'tools/qa runs every project, the QA toolchain, the template and the end-to-end suite' \
         'tools/qa' \
-        "$ALL_PROJECTS" 'cross-cutting test-qa test-new-service test-e2e'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-qa test-new-service test-e2e'
     expect 'a QA tool runs every project, the QA toolchain check and the end-to-end suite' \
         'tools/phpstan/composer.lock' \
-        "$ALL_PROJECTS" 'cross-cutting test-qa test-e2e'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-qa test-e2e'
     expect 'the qa image runs every project, the QA toolchain check and the end-to-end suite' \
         'docker/qa/Dockerfile' \
-        "$ALL_PROJECTS" 'cross-cutting test-qa test-e2e'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-qa test-e2e'
     expect 'tools/build runs the tools, every app and the image checks' \
         'tools/build' \
-        'apps/audit apps/identity apps/web tools' 'cross-cutting test-images test-new-service test-login test-obs test-conformance test-e2e test-assets'
+        'apps/audit apps/identity apps/web tools' 'cross-cutting test-isolation test-images test-new-service test-login test-obs test-conformance test-e2e test-assets'
     expect 'the workflow runs everything' \
         '.github/workflows/ci.yaml' \
         "$ALL_PROJECTS" "$CHECKS"
     expect 'a path no rule names runs everything' \
-        'tests/isolation/tenants.spec' \
+        'tests/unknown/tenants.spec' \
         "$ALL_PROJECTS" "$CHECKS"
 }
 
 check_checks() {
     echo '== Checks'
+    expect 'the isolation suite runs only itself, which every change but documentation runs' \
+        'tests/isolation/k6/isolation.js' \
+        '' 'cross-cutting test-isolation'
     expect 'Traefik runs the edge check only' \
         'docker/traefik/check-edge.sh' \
-        '' 'cross-cutting test-edge'
+        '' 'cross-cutting test-isolation test-edge'
     expect 'a doctor script runs the edge check only' \
         'docker/check-doctor.sh' \
-        '' 'cross-cutting test-edge'
+        '' 'cross-cutting test-isolation test-edge'
     expect 'mkcert runs the edge check only' \
         'docker/mkcert/Dockerfile' \
-        '' 'cross-cutting test-edge'
+        '' 'cross-cutting test-isolation test-edge'
     expect 'the template runs the new-service check only' \
         'templates/service/src/Kernel.php' \
-        '' 'cross-cutting test-new-service'
+        '' 'cross-cutting test-isolation test-new-service'
     expect 'the new-service check runs itself' \
         'tests/template/check-new-service.sh' \
-        '' 'cross-cutting test-new-service'
+        '' 'cross-cutting test-isolation test-new-service'
     expect 'the generator runs the tools and the new-service check' \
         'tools/new-service' \
-        'tools' 'cross-cutting test-new-service'
+        'tools' 'cross-cutting test-isolation test-new-service'
     expect 'PostgreSQL runs the infrastructure and new-service checks' \
         'docker/postgres/init.sh' \
-        '' 'cross-cutting test-infra test-new-service'
+        '' 'cross-cutting test-isolation test-infra test-new-service'
     expect 'a QA fixture runs the QA toolchain check only' \
         'tests/qa/fixtures/valid/apps/demo/src/Kernel.php' \
-        '' 'cross-cutting test-qa'
+        '' 'cross-cutting test-isolation test-qa'
     expect 'tools/affected runs the tools' \
         'tools/affected' \
-        'tools' 'cross-cutting'
+        'tools' 'cross-cutting test-isolation'
     expect 'tools/check-conventions runs the tools' \
         'tools/check-conventions' \
-        'tools' 'cross-cutting'
+        'tools' 'cross-cutting test-isolation'
     expect 'tools/check-neutrality runs the tools' \
         'tools/check-neutrality' \
-        'tools' 'cross-cutting'
+        'tools' 'cross-cutting test-isolation'
     expect 'the pull request template runs nothing' \
         '.github/pull_request_template.md' \
         '' ''
     expect 'a case of this check runs no project' \
         'tests/ci/fixtures/apps/web/composer.json' \
-        '' 'cross-cutting'
+        '' 'cross-cutting test-isolation'
     expect 'a deployment file runs no project' \
         'deploy/charts/cell/values.yaml' \
-        '' 'cross-cutting'
+        '' 'cross-cutting test-isolation'
     expect 'an authentik blueprint runs the new-service, login and conformance checks' \
         'docker/authentik/blueprints/web.yaml' \
-        '' 'cross-cutting test-new-service test-login test-obs test-conformance test-e2e'
+        '' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e'
     expect 'the login check runs itself and the conformance check, which uses its browser' \
         'tests/login/check-login.php' \
-        '' 'cross-cutting test-login test-conformance'
+        '' 'cross-cutting test-isolation test-login test-conformance'
     expect 'the conformance check runs itself' \
         'tests/conformance/check-conformance.php
 tests/conformance/profiles/hydra.env' \
-        '' 'cross-cutting test-conformance'
+        '' 'cross-cutting test-isolation test-conformance'
     expect 'the telemetry check runs itself' \
         'tests/obs/check-obs.php' \
-        '' 'cross-cutting test-obs'
+        '' 'cross-cutting test-isolation test-obs'
     expect 'the Collector runs the telemetry check only' \
         'docker/otel-collector/config.yaml' \
-        '' 'cross-cutting test-obs'
+        '' 'cross-cutting test-isolation test-obs'
     expect 'Grafana runs the telemetry check only' \
         'docker/grafana/provisioning/datasources/datasources.yaml' \
-        '' 'cross-cutting test-obs'
+        '' 'cross-cutting test-isolation test-obs'
     expect 'the assets check runs itself' \
         'tests/assets/check-assets.sh' \
-        '' 'cross-cutting test-assets'
+        '' 'cross-cutting test-isolation test-assets'
     expect 'the end-to-end suite runs itself' \
         'tests/e2e/tests/Shell/SmokeTest.php
 tests/e2e/docker/Dockerfile' \
-        '' 'cross-cutting test-e2e'
+        '' 'cross-cutting test-isolation test-e2e'
 }
 
 check_documentation() {
@@ -212,7 +215,7 @@ LICENSE' \
     expect 'documentation next to code runs the code' \
         'docs/versions.md
 apps/web/src/Kernel.php' \
-        'apps/web' 'cross-cutting test-login test-obs test-conformance test-e2e test-assets'
+        'apps/web' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-assets'
 }
 
 check_modes() {

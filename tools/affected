@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-assets test-e2e'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-assets test-e2e test-isolation'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -70,7 +70,8 @@ classify() {
     case $1 in
         *.md | docs/* | LICENSE | .gitignore | .editorconfig) return ;;
     esac
-    turn_on cross-cutting
+    # The tenant isolation is checked on every change but documentation.
+    turn_on cross-cutting test-isolation
     case $1 in
         apps/*/*)
             app=${1#apps/}
@@ -98,7 +99,7 @@ classify() {
         tests/obs/* | docker/otel-collector/* | docker/grafana/*) turn_on test-obs ;;
         tests/assets/*) turn_on test-assets ;;
         tests/e2e/*) turn_on test-e2e ;;
-        tests/ci/* | deploy/*) ;;
+        tests/isolation/* | tests/ci/* | deploy/*) ;;
         docker/traefik/* | docker/mkcert/* | docker/doctor.sh | docker/check-doctor.sh) turn_on test-edge ;;
         docker/postgres/*) turn_on test-infra test-new-service ;;
         docker/authentik/*) turn_on test-new-service test-login test-obs test-conformance test-e2e ;;
