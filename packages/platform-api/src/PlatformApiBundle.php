@@ -11,6 +11,8 @@ use GardenManager\Platform\Api\Health\LivenessController;
 use GardenManager\Platform\Api\Health\ReadinessCheck;
 use GardenManager\Platform\Api\Health\ReadinessController;
 use GardenManager\Platform\Api\Http\ProblemDetailsListener;
+use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
+use GardenManager\Platform\Api\Idempotency\IdempotencyStore;
 use Psr\Log\LogLevel;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -26,12 +28,15 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_it
 /**
  * Renders every exception as an RFC 9457 problem and serves /health/live and /health/ready.
  * A service imports the health routes with the type "platform_api_health" and registers its ReadinessCheck services.
+ * With idempotency enabled, a POST to a route whose defaults set IdempotencyKeys::ROUTE_DEFAULT honours its
+ * Idempotency-Key, in the table idempotency_key of the connection and in the transaction of the request.
  * With PlatformTenancyBundle, the health routes and the routes and error resources of API Platform are tenant-less;
  * with PlatformPersistenceBundle, the health routes get no request transaction.
  */
 final class PlatformApiBundle extends AbstractBundle
 {
     public const string READINESS_CHECK_TAG = 'platform_api.readiness_check';
+    public const int DEFAULT_IDEMPOTENCY_RETENTION = 86400;
 
     /**
      * Statuses of exceptions that other libraries throw for a bad request, as API Platform maps them.
@@ -79,6 +84,22 @@ final class PlatformApiBundle extends AbstractBundle
                     ->normalizeKeys(false)
                     ->integerPrototype()->min(400)->max(599)->end()
                 ->end()
+                ->arrayNode('idempotency')
+                    ->info('The Idempotency-Key of the POST routes whose defaults set IdempotencyKeys::ROUTE_DEFAULT; needs the table idempotency_key and a request transaction')
+                    ->canBeEnabled()
+                    ->children()
+                        ->scalarNode('connection')
+                            ->info('The service id of the DBAL connection that holds the table, the one of the request transaction')
+                            ->defaultValue('doctrine.dbal.default_connection')
+                            ->cannotBeEmpty()
+                        ->end()
+                        ->integerNode('retention')
+                            ->info('Seconds after which a key may be used again')
+                            ->defaultValue(self::DEFAULT_IDEMPOTENCY_RETENTION)
+                            ->min(1)
+                        ->end()
+                    ->end()
+                ->end()
             ->end();
     }
 
@@ -119,6 +140,19 @@ final class PlatformApiBundle extends AbstractBundle
             ->tag('kernel.event_listener', ['event' => 'kernel.exception', 'method' => 'onProblemException', 'priority' => ProblemDetailsListener::PROBLEM_EXCEPTION_PRIORITY])
             ->tag('kernel.event_listener', ['event' => 'kernel.exception', 'priority' => ProblemDetailsListener::PRIORITY]);
         $services->set(HealthRouteLoader::class)->tag('routing.loader');
+        $idempotency = is_array($config['idempotency'] ?? null) ? $config['idempotency'] : [];
+        if (true === ($idempotency['enabled'] ?? false)) {
+            $services->set(IdempotencyStore::class)
+                ->args([
+                    service(is_string($idempotency['connection'] ?? null) ? $idempotency['connection'] : 'doctrine.dbal.default_connection'),
+                    service('clock'),
+                    $idempotency['retention'] ?? self::DEFAULT_IDEMPOTENCY_RETENTION,
+                ]);
+            $services->set(IdempotencyKeys::class)
+                ->args([service(IdempotencyStore::class), service('security.untracked_token_storage')])
+                ->tag('kernel.event_listener', ['event' => 'kernel.request', 'method' => 'onRequest', 'priority' => IdempotencyKeys::REQUEST_PRIORITY])
+                ->tag('kernel.event_listener', ['event' => 'kernel.response', 'method' => 'onResponse', 'priority' => IdempotencyKeys::RESPONSE_PRIORITY]);
+        }
         $services->set(LivenessController::class)->public()->tag('controller.service_arguments');
         $services->set(ReadinessController::class)
             ->args([tagged_iterator(self::READINESS_CHECK_TAG), service('logger')])

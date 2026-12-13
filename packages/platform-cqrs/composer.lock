@@ -955,6 +955,7 @@
             "require": {
                 "doctrine/dbal": "^4.6",
                 "php": ">=8.6",
+                "psr/clock": "^1.0",
                 "psr/log": "^3.0.2",
                 "symfony/config": "^8.2.1",
                 "symfony/dependency-injection": "^8.2.1",
@@ -962,11 +963,13 @@
                 "symfony/http-foundation": "^8.2.1",
                 "symfony/http-kernel": "^8.2.1",
                 "symfony/routing": "^8.2.1",
+                "symfony/security-core": "^8.2.1",
                 "symfony/uid": "^8.2.1"
             },
             "require-dev": {
                 "api-platform/validator": "^5.0.13",
                 "phpunit/phpunit": "^13.5",
+                "symfony/clock": "^8.2",
                 "symfony/messenger": "^8.2.1",
                 "symfony/serializer": "^8.2.1",
                 "symfony/validator": "^8.2.1"
@@ -988,7 +991,7 @@
             "license": [
                 "AGPL-3.0-only"
             ],
-            "description": "Problem details, health endpoints and the core exception type of the service APIs",
+            "description": "Problem details, health endpoints, idempotency keys and the core exception type of the service APIs",
             "transport-options": {
                 "relative": true
             }
