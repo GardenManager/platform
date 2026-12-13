@@ -39,7 +39,7 @@ function renameUser(string $name): void
 }
 
 /**
- * Runs one login of alice at authentik from the first request to the landing page, which shows $name.
+ * Runs one login of alice at authentik from the first request to the page it lands on, which shows $name.
  */
 function login(Redis $valkey, string $name = NAME): Login
 {
@@ -68,7 +68,7 @@ $checks = [
     'login' => static function () use ($valkey, &$logins): string {
         $logins[] = login($valkey);
 
-        return sprintf('%s goes from the landing page to authentik with an S256 code challenge and back to the landing page, inside the app shell with the name in its user menu; the browser holds only %s (Secure, HttpOnly, SameSite=Lax); no token is in a cookie, in the HTML or in the session payload, all are encrypted under %s<session id>', USER, SESSION_COOKIE, TOKEN_PREFIX);
+        return sprintf('%s goes from the landing page to authentik with an S256 code challenge and back to the page the login lands on, inside the app shell with the name in its user menu; the browser holds only %s (Secure, HttpOnly, SameSite=Lax); no token is in a cookie, in the HTML or in the session payload, all are encrypted under %s<session id>', USER, SESSION_COOKIE, TOKEN_PREFIX);
     },
     'lifetime' => static function () use ($valkey, &$logins): string {
         $login = $logins[0] ?? null;

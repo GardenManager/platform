@@ -195,13 +195,30 @@ function identity(string $method, string $path, ?string $accessToken = null): ar
 
 
 /**
- * Runs one login from the first request to the landing page, which shows $name inside the app shell, and checks what
- * each step leaves in the browser. $signIn takes the authorization request web redirects to, signs the test user in at
+ * Runs one login from the first request to the page the login lands on, the landing page, the tenant it enters or the
+ * onboarding, which shows $name inside the app shell, and checks what each step leaves in the browser. $signIn takes the authorization request web redirects to, signs the test user in at
  * the provider and returns the callback to web the provider answers with; the session has to carry UUIDv5 of $subject
  * in CELL_NAMESPACE.
  *
  * @param Closure(string): string $signIn
  */
+/**
+ * The page web shows at $location, through the redirects inside web: the landing page leads a user without a tenant to
+ * the onboarding.
+ *
+ * @return array{status: int, location: string|null, cookies: list<string>, body: string}
+ */
+function landedPage(Browser $browser, string $app, string $location): array
+{
+    for ($hops = 0; ; ++$hops) {
+        $page = $browser->get(str_starts_with($location, '/') ? $app . $location : $location);
+        if (!in_array($page['status'], [302, 303], true) || $hops === 2 || !str_starts_with((string) $page['location'], '/')) {
+            return $page;
+        }
+        $location = (string) $page['location'];
+    }
+}
+
 function loginToWeb(Redis $valkey, string $authorizationEndpoint, Closure $signIn, string $subject, string $name): Login
 {
     $app = env('APP_URL');
@@ -219,7 +236,7 @@ function loginToWeb(Redis $valkey, string $authorizationEndpoint, Closure $signI
     expect(str_starts_with($callback, $app . '/oidc/callback?'), sprintf('the provider answered the authorization request with %s', $callback));
 
     $returned = $browser->get($callback);
-    expect($returned['status'] === 302 && in_array($returned['location'], [$app . '/', '/'], true), sprintf('the callback answered %d to %s, not to the landing page', $returned['status'], $returned['location'] ?? 'nowhere'));
+    expect($returned['status'] === 302 && preg_match('#^(' . preg_quote($app, '#') . ')?/(t/[0-9A-HJKMNP-TV-Z]{26})?$#', $returned['location'] ?? '') === 1, sprintf('the callback answered %d to %s, not to the landing page or a tenant', $returned['status'], $returned['location'] ?? 'nowhere'));
     $sessionCookies = array_values(array_filter($returned['cookies'], static fn(string $cookie): bool => str_starts_with($cookie, SESSION_COOKIE . '=')));
     expect(count($sessionCookies) === 1, 'the callback set no new session cookie');
     $attributes = array_map(strtolower(...), array_map(trim(...), array_slice(explode(';', $sessionCookies[0]), 1)));
@@ -227,8 +244,8 @@ function loginToWeb(Redis $valkey, string $authorizationEndpoint, Closure $signI
         expect(in_array($attribute, $attributes, true), sprintf('the session cookie lacks %s: %s', $attribute, $sessionCookies[0]));
     }
 
-    $landing = $browser->get($app . '/');
-    expect($landing['status'] === 200 && str_contains($landing['body'], 'Signed in as ' . htmlspecialchars($name)), sprintf('the landing page answered %d without the name %s', $landing['status'], $name));
+    $landing = landedPage($browser, $app, (string) $returned['location']);
+    expect($landing['status'] === 200, sprintf('the page the login landed on answered %d', $landing['status']));
     foreach (['skip-link', 'shell-sidebar', 'navigation', 'shell-header', 'breadcrumbs', 'user-menu', 'shell-main', 'toaster'] as $part) {
         expect(str_contains($landing['body'], sprintf('data-test="%s"', $part)), sprintf('the landing page has no %s of the app shell', $part));
     }

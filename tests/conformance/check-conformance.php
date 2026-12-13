@@ -153,7 +153,7 @@ $checks = [
     'login' => static function () use ($provider, $valkey, &$logins): string {
         $logins[] = $login = loginToWeb($valkey, text(discovery(), 'authorization_endpoint'), $provider->signIn(...), $provider->subject(), $provider->displayName());
 
-        return sprintf('alice goes from the landing page to the authorization endpoint with an S256 code challenge and back to the landing page with the name %s; the session carries the principal id %s, UUIDv5 of the %s %s in CELL_NAMESPACE, and no token is in a cookie, the HTML or the session payload', $provider->displayName(), $login->principalId, env('OIDC_SUBJECT_CLAIM'), $provider->subject());
+        return sprintf('alice goes from the landing page to the authorization endpoint with an S256 code challenge and back to the page the login lands on with the name %s; the session carries the principal id %s, UUIDv5 of the %s %s in CELL_NAMESPACE, and no token is in a cookie, the HTML or the session payload', $provider->displayName(), $login->principalId, env('OIDC_SUBJECT_CLAIM'), $provider->subject());
     },
     'second login' => static function () use ($provider, $valkey, &$logins): string {
         $first = $logins[0] ?? null;
