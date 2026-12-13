@@ -65,6 +65,32 @@ final class IdempotencyKeysTest extends TestCase
         self::assertSame(1, $this->plants());
     }
 
+    public function testTheSameKeyAndBodyOnAnotherPathOrQueryIsAProblem(): void
+    {
+        $this->post('/plants', 'rose', 'key-1');
+
+        foreach (['/other-plants', '/plants?variety=damask'] as $path) {
+            $response = $this->post($path, 'rose', 'key-1');
+
+            self::assertSame(422, $response->getStatusCode(), $path);
+            self::assertSame('idempotency-key-reused', $this->json($response)['type'] ?? null, $path);
+        }
+        self::assertSame(1, $this->plants());
+    }
+
+    public function testAnAnswerWithoutAUtf8BodyIsNotRecordedAndItsRetryRunsAgain(): void
+    {
+        foreach (['/streamed-plants', '/binary-plants'] as $path) {
+            $first = $this->post($path, 'rose', 'key-' . $path);
+            $retried = $this->post($path, 'rose', 'key-' . $path);
+
+            self::assertSame([201, 201], [$first->getStatusCode(), $retried->getStatusCode()], $path);
+            self::assertNull($retried->headers->get(IdempotencyKeys::REPLAYED_HEADER), $path);
+        }
+        self::assertSame(4, $this->plants());
+        self::assertSame(0, $this->owner->fetchOne('SELECT count(*) FROM idempotency_key'));
+    }
+
     public function testAKeyBelongsToItsPrincipal(): void
     {
         $alice = $this->post('/plants', 'rose', 'key-1', 'alice');

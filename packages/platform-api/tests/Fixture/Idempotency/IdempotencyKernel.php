@@ -17,8 +17,9 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 /**
- * A kernel with idempotency keys on platform_test: POST /plants takes them, POST /plants-without-keys does not, and
- * POST /unprotected takes them without a transaction. The X-Principal header authenticates a request, the clock is a
+ * A kernel with idempotency keys on platform_test: POST /plants and /other-plants take them, as do /streamed-plants
+ * and /binary-plants, whose answers cannot be recorded; POST /plants-without-keys does not, and POST /unprotected takes
+ * them without a transaction. The X-Principal header authenticates a request, the clock is a
  * MockClock and the logger records.
  */
 final class IdempotencyKernel extends Kernel
@@ -72,6 +73,9 @@ final class IdempotencyKernel extends Kernel
     private function configureRoutes(RoutingConfigurator $routes): void
     {
         $routes->add('plants', '/plants')->methods(['POST'])->controller(CreatePlantController::class)->defaults([IdempotencyKeys::ROUTE_DEFAULT => true]);
+        $routes->add('other_plants', '/other-plants')->methods(['POST'])->controller(CreatePlantController::class)->defaults([IdempotencyKeys::ROUTE_DEFAULT => true]);
+        $routes->add('streamed_plants', '/streamed-plants')->methods(['POST'])->controller(CreatePlantController::class)->defaults([IdempotencyKeys::ROUTE_DEFAULT => true, 'answer' => 'streamed']);
+        $routes->add('binary_plants', '/binary-plants')->methods(['POST'])->controller(CreatePlantController::class)->defaults([IdempotencyKeys::ROUTE_DEFAULT => true, 'answer' => 'binary']);
         $routes->add('plants_without_keys', '/plants-without-keys')->methods(['POST'])->controller(CreatePlantController::class);
         $routes->add('unprotected', '/unprotected')->methods(['POST'])->controller(CreatePlantController::class)->defaults([IdempotencyKeys::ROUTE_DEFAULT => true]);
     }
