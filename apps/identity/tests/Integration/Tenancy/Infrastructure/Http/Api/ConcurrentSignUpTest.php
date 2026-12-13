@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use GardenManager\Identity\Tenancy\Infrastructure\Persistence\DoctrineOrganizationRepository;
 use GardenManager\Identity\Tests\Fixture\Http\ConcurrentCallers;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
+use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -25,10 +26,11 @@ final class ConcurrentSignUpTest extends KernelTestCase
     use ConcurrentCallers;
     use SelfSignUp;
 
-    public function testTenConcurrentFirstSignUpsLeaveOneOrganizationWithOneTenant(): void
+    public function testTenConcurrentFirstSignUpsLeaveOneOrganizationWithOneTenantAndItsOwner(): void
     {
         $subject = Uuid::v4()->toRfc4122();
         $principalId = self::principalIdOf($subject);
+        StoredTenants::storeUser(self::getContainer(), $principalId);
         $connection = self::getContainer()->get('doctrine.dbal.default_connection');
         $transaction = self::getContainer()->get(TenantTransaction::class);
         self::assertInstanceOf(Connection::class, $connection);
@@ -43,7 +45,9 @@ final class ConcurrentSignUpTest extends KernelTestCase
 
         $organizations = TenancyRows::personalOrganizationsOf($principalId);
         self::assertCount(1, $organizations);
-        self::assertCount(1, TenancyRows::tenantsOf($organizations[0]['id']));
+        $tenants = TenancyRows::tenantsOf($organizations[0]['id']);
+        self::assertCount(1, $tenants);
+        self::assertSame([['user_id' => $principalId->toRfc4122(), 'role' => 'owner']], TenancyRows::membershipsOf($tenants[0]['tenant_id']));
         foreach ($answers as $answer) {
             self::assertSame(200, $answer['status'], $answer['output']);
             self::assertSame(Ulid::fromString($organizations[0]['id'])->toBase32(), $answer['body']['id'] ?? null, $answer['output']);

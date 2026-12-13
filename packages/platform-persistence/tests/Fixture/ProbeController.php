@@ -29,7 +29,7 @@ final readonly class ProbeController
     public function settings(): JsonResponse
     {
         $row = $this->connection->fetchAssociative(
-            "SELECT current_setting('app.tenant_id', true) AS tenant, current_setting('transaction_read_only') AS read_only, pg_backend_pid() AS backend",
+            "SELECT current_setting('app.tenant_id', true) AS tenant, current_setting('app.principal_id', true) AS principal, current_setting('transaction_read_only') AS read_only, pg_backend_pid() AS backend",
         );
 
         return new JsonResponse($row);

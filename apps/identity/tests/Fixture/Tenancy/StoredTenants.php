@@ -6,21 +6,25 @@ namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
+use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
+use GardenManager\Identity\User\Domain\Persistence\UserRepository;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
 use PHPUnit\Framework\Assert;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 /**
- * Stores a tenant of its own organization in the status a test asks for, committed in the tenant's own transaction.
+ * Stores a tenant of its own organization in the status a test asks for, with the owner membership of a user when one
+ * is named, committed in the tenant's own transaction.
  */
 final class StoredTenants
 {
-    public static function create(ContainerInterface $container, TenantStatus $status = TenantStatus::Active): Ulid
+    public static function create(ContainerInterface $container, TenantStatus $status = TenantStatus::Active, ?Uuid $owner = null, string $name = 'North plots'): Ulid
     {
         $context = $container->get(TenantContext::class);
         $transaction = $container->get(TenantTransaction::class);
@@ -31,7 +35,7 @@ final class StoredTenants
 
         $now = new DateTimeImmutable();
         $organization = Organization::create(Organization::newId(), 'Riverside Allotments', $now);
-        $tenant = Tenant::provision(Tenant::newId(), $organization, 'North plots', $now);
+        $tenant = Tenant::provision(Tenant::newId(), $organization, $name, $now);
         if (TenantStatus::Active === $status || TenantStatus::Suspended === $status) {
             $tenant->activate($now);
         }
@@ -42,12 +46,19 @@ final class StoredTenants
             $tenant->startDeletion($now);
         }
 
+        if (null !== $owner) {
+            self::storeUser($container, $owner);
+        }
+
         $context->reset();
         $context->enter($tenant->tenantId());
         try {
-            $transaction->run(static function () use ($entityManager, $organization, $tenant): void {
+            $transaction->run(static function () use ($entityManager, $organization, $tenant, $owner, $now): void {
                 $entityManager->persist($organization);
                 $entityManager->persist($tenant);
+                if (null !== $owner) {
+                    $entityManager->persist(Membership::owner($tenant, Membership::newId(), $owner, $now));
+                }
                 $entityManager->flush();
             });
         } finally {
@@ -56,5 +67,18 @@ final class StoredTenants
         }
 
         return $tenant->tenantId();
+    }
+
+    /**
+     * Stores the user record of the principal, which a membership needs, unless it exists.
+     */
+    public static function storeUser(ContainerInterface $container, Uuid $principalId): void
+    {
+        $users = $container->get(UserRepository::class);
+        $transaction = $container->get(TenantTransaction::class);
+        Assert::assertInstanceOf(UserRepository::class, $users);
+        Assert::assertInstanceOf(TenantTransaction::class, $transaction);
+
+        $transaction->run(static fn(): mixed => $users->provision($principalId, null, null));
     }
 }

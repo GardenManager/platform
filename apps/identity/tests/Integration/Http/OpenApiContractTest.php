@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Integration\Http;
 
+use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
@@ -12,7 +13,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 
 /**
  * The OpenAPI document in contracts/openapi is the one the API exports, and it describes the endpoints of the
- * organizations and tenants.
+ * organizations and tenants and the tenants of the principal.
  */
 #[CoversNothing]
 final class OpenApiContractTest extends KernelTestCase
@@ -38,6 +39,23 @@ final class OpenApiContractTest extends KernelTestCase
             self::assertSame([IdempotencyKeys::HEADER], $headers, sprintf('POST %s takes an idempotency key', $path));
         }
         self::assertArrayHasKey('200', $this->member($this->post('/v1/me/sign-up'), 'responses'));
+    }
+
+    public function testTheDocumentDescribesThePageOfTheTenantsOfThePrincipal(): void
+    {
+        $operation = $this->member($this->member($this->member($this->committed(), 'paths'), '/v1/me/tenants'), 'get');
+        $page = $this->member($this->member($this->member($this->committed(), 'components'), 'schemas'), 'MyTenants');
+        $properties = $this->member($page, 'properties');
+        $item = $this->member($this->member($properties, 'items'), 'items');
+
+        self::assertSame(['application/json'], array_keys($this->member($this->member($this->member($operation, 'responses'), '200'), 'content')));
+        self::assertSame([['name' => 'cursor', 'in' => 'query', 'required' => false]], array_map(
+            static fn(mixed $parameter): array => is_array($parameter) ? array_intersect_key($parameter, ['name' => 0, 'in' => 0, 'required' => 0]) : [],
+            $this->member($operation, 'parameters'),
+        ));
+        self::assertSame(['items', 'next', 'previous'], array_keys($properties));
+        self::assertSame(['id', 'name', 'status'], $this->member($item, 'required'));
+        self::assertSame(array_column(TenantStatus::cases(), 'value'), $this->member($this->member($this->member($item, 'properties'), 'status'), 'enum'));
     }
 
     /**

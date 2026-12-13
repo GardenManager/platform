@@ -10,8 +10,8 @@ use PHPUnit\Framework\Assert;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The organizations and tenants of identity_test as its system role reads them, past row-level security, for the
- * tests that count what a request created.
+ * The organizations, tenants and memberships of identity_test as its system role reads them, past row-level security,
+ * for the tests that count what a request created.
  */
 final class TenancyRows
 {
@@ -39,6 +39,20 @@ final class TenancyRows
         Assert::assertIsInt($count);
 
         return $count;
+    }
+
+    /**
+     * @return list<array{user_id: string, role: string}>
+     */
+    public static function membershipsOf(string $tenantId): array
+    {
+        /** @var list<array{user_id: string, role: string}> */
+        return self::read('SELECT user_id, role FROM membership WHERE tenant_id = ? ORDER BY id', [$tenantId]);
+    }
+
+    public static function memberships(): int
+    {
+        return self::count('membership');
     }
 
     public static function organizations(): int

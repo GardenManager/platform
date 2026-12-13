@@ -12,7 +12,7 @@ use Symfony\Component\Uid\Uuid;
 final class PersonalPrincipal
 {
     /**
-     * The principal id of the user who owns a personal organization; a service has none.
+     * The principal id of a user, who can own a personal organization and be a member of tenants; a service can neither.
      */
     public static function idOf(Principal $principal): Uuid
     {

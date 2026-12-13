@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Persistence\Tests\Fixture;
 
+use GardenManager\Platform\Observability\Log\PrincipalIdSource;
 use GardenManager\Platform\Persistence\PlatformPersistenceBundle;
 use GardenManager\Platform\Persistence\System\SystemConnection;
 use GardenManager\Platform\Persistence\TenantTransaction;
@@ -107,6 +108,8 @@ final class TestKernel extends Kernel implements CompilerPassInterface
         $services->set(RecordingLogger::class);
         $services->set(TransactionStatuses::class)->arg('$connection', service('doctrine.dbal.default_connection'));
         $services->alias(TenantStatuses::class, TransactionStatuses::class);
+        $services->set(HeaderPrincipalId::class);
+        $services->alias(PrincipalIdSource::class, HeaderPrincipalId::class);
         $services->alias('logger', RecordingLogger::class);
         $services->set(ExceptionRecorder::class)->tag('kernel.event_listener', ['event' => 'kernel.exception', 'priority' => 4096]);
         $services->set(BeginAfterResponse::class)->tag('kernel.event_listener', ['event' => 'kernel.response', 'priority' => BeginAfterResponse::PRIORITY]);

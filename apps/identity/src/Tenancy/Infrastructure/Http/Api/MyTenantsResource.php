@@ -1,0 +1,73 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tenancy\Infrastructure\Http\Api;
+
+use ApiPlatform\Metadata\ApiProperty;
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Get;
+use ApiPlatform\Metadata\QueryParameter;
+use GardenManager\Identity\Tenancy\Application\View\MyTenantsView;
+use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
+use GardenManager\Platform\Tenancy\Attribute\TenantLess;
+
+/**
+ * A page of the tenants in which the principal has a membership, with the opaque cursors of the next and the previous
+ * page, null at the ends.
+ */
+#[TenantLess(reason: 'The tenants of a user span tenants.')]
+#[ApiResource(
+    shortName: 'MyTenants',
+    operations: [
+        new Get(
+            uriTemplate: '/me/tenants',
+            description: 'A page of the tenants in which the principal has a membership, in the order of their ids.',
+            provider: MyTenantsProvider::class,
+            parameters: ['cursor' => new QueryParameter(
+                schema: ['type' => 'string'],
+                description: 'The next or previous cursor of a page; the first page without it.',
+                required: false,
+            )],
+            name: 'my_tenants',
+        ),
+    ],
+    normalizationContext: ['skip_null_values' => false],
+)]
+final readonly class MyTenantsResource
+{
+    /**
+     * @param list<MyTenantResource> $items
+     */
+    public function __construct(
+        #[ApiProperty(schema: [
+            'type' => 'array',
+            'items' => [
+                'type' => 'object',
+                'properties' => [
+                    'id' => ['type' => 'string'],
+                    'name' => ['type' => 'string'],
+                    'status' => ['type' => 'string', 'enum' => [
+                        TenantStatus::Provisioning->value,
+                        TenantStatus::Active->value,
+                        TenantStatus::Suspended->value,
+                        TenantStatus::Deleting->value,
+                    ]],
+                ],
+                'required' => ['id', 'name', 'status'],
+            ],
+        ])]
+        public array $items,
+        public ?string $next,
+        public ?string $previous,
+    ) {}
+
+    public static function fromView(MyTenantsView $view): self
+    {
+        return new self(
+            array_map(MyTenantResource::fromView(...), $view->items),
+            null === $view->nextAfter ? null : TenantCursor::after($view->nextAfter),
+            null === $view->previousBefore ? null : TenantCursor::before($view->previousBefore),
+        );
+    }
+}

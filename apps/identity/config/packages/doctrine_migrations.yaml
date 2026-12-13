@@ -2,3 +2,5 @@ doctrine_migrations:
     migrations_paths:
         'GardenManager\Identity\Migrations': '%kernel.project_dir%/migrations'
     enable_profiler: false
+    services:
+        'Doctrine\Migrations\Provider\SchemaProvider': 'GardenManager\Identity\Tenancy\Infrastructure\Persistence\MigrationSchema'

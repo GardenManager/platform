@@ -1,7 +1,8 @@
 // The load of `make test-isolation`: alice in her tenant and bob in his hit the isolation probe of identity at once,
 // on the workers of isolation-direct, connected to PostgreSQL, and of isolation-pooled, connected through PgBouncer in
 // transaction mode. Every answer has to show the tenant of its own URL and nothing of the other tenant, a request of a
-// tenant-less route no tenant at all, and a few requests die mid-transaction after writing. The thresholds fail the run on the first wrong answer, and when the workers or the
+// tenant-less route only the memberships of its own user and their tenants, and a few requests die mid-transaction
+// after writing. The thresholds fail the run on the first wrong answer, and when the workers or the
 // server connections did not switch between the tenants often enough to prove anything.
 //
 // /handover/run.json holds the tenants, their access tokens and principals, which check-isolation.php writes.
@@ -62,6 +63,11 @@ const canonical = (value) =>
 const STATUS_CHECKS = ['a dying request never commits a success', 'the tenant-less request succeeds', 'the request succeeds'];
 
 const same = (actual, expected) => JSON.stringify(canonical(actual)) === JSON.stringify(canonical(expected));
+const list = (value) => (Array.isArray(value) ? value : []);
+// Every visible membership is one of the own user, in the tenants `tenants` allows, and the own one is among them.
+const ownMemberships = (answer, own, tenants) =>
+    list(answer.memberships).every((membership) => membership.user === own.principal && tenants(membership.tenant)) &&
+    list(answer.memberships).some((membership) => membership.tenant === own.id);
 
 function parse(response) {
     try {
@@ -99,7 +105,10 @@ function hit(target) {
         check(response, {
             'a tenant-less request has no tenant': () => answer.tenant === null,
             'app.tenant_id is empty outside a tenant': () => answer.setting === '',
-            'no tenant row is visible outside a tenant': () => same(answer.visible, []),
+            'app.principal_id is the user of the token outside a tenant': () => answer.principalSetting === own.principal,
+            'outside a tenant only the memberships of the own user are visible': () => ownMemberships(answer, own, () => true),
+            'outside a tenant the own tenant is visible and the other is not': () =>
+                list(answer.visible).includes(own.id) && !list(answer.visible).includes(other.id),
             'the entity manager holds nothing outside a tenant': () => same(answer.identityMap, {}),
             'the principal of a tenant-less request is the user of the token': () => answer.principal === own.principal,
         }, tags);
@@ -117,6 +126,8 @@ function hit(target) {
         'the context holds the tenant of the URL': () => answer.tenant === own.id,
         'app.tenant_id is the tenant of the request': () => answer.setting === own.id,
         'only the own tenant row is visible': () => same(answer.visible, [own.id]),
+        'app.principal_id is the user of the token inside a tenant': () => answer.principalSetting === own.principal,
+        'only the memberships of the own tenant are visible': () => ownMemberships(answer, own, (tenant) => tenant === own.id),
         'the entity manager holds only the entities of the request': () =>
             same(answer.identityMap, { Tenant: [own.id], Organization: [own.organization] }),
         'the other tenant is not found by its identifier': () => answer.otherFound === false,

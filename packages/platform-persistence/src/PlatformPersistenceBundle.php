@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Persistence;
 
+use GardenManager\Platform\Observability\Log\PrincipalIdSource;
 use GardenManager\Platform\Persistence\Console\CommandsOutsideTransaction;
 use GardenManager\Platform\Persistence\Dbal\TenantTransactionMiddleware;
 use GardenManager\Platform\Persistence\Dbal\TransactionGuard;
@@ -23,10 +24,10 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_it
 
 /**
  * The tenant transaction of every request on tenant_connection, a Doctrine connection of the app role: right after
- * BEGIN it makes app.tenant_id and the other TransactionSetting services, and it refuses every statement outside a
- * transaction, but in the commands of commands_outside_transaction. routes_without_transaction get no request
- * transaction. With system_connection.url, SystemConnection is the connection of the system role, which no request
- * handler may reach.
+ * BEGIN it makes app.tenant_id, app.principal_id and the other TransactionSetting services, and it refuses every
+ * statement outside a transaction, but in the commands of commands_outside_transaction. routes_without_transaction get
+ * no request transaction. With system_connection.url, SystemConnection is the connection of the system role, which no
+ * request handler may reach.
  */
 final class PlatformPersistenceBundle extends AbstractBundle
 {
@@ -101,6 +102,7 @@ final class PlatformPersistenceBundle extends AbstractBundle
 
         $services = $container->services();
         $services->set(TenantIdSetting::class)->args([service(TenantContext::class)])->tag(self::TRANSACTION_SETTING_TAG);
+        $services->set(PrincipalIdSetting::class)->args([service(PrincipalIdSource::class)->nullOnInvalid()])->tag(self::TRANSACTION_SETTING_TAG);
         $services->set(self::TRANSACTION_GUARD, TransactionGuard::class);
         $services->set(TenantTransactionMiddleware::class)
             ->args([tagged_iterator(self::TRANSACTION_SETTING_TAG), service(self::TRANSACTION_GUARD)])

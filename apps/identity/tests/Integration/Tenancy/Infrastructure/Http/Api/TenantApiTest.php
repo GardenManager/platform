@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Http\A
 use GardenManager\Identity\Tenancy\Application\Command\CreateTenantCommandHandler;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\CreateTenantProcessor;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
+use GardenManager\Identity\Tests\Fixture\Tenancy\FailAfterTenantInsert;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
@@ -29,6 +30,7 @@ final class TenantApiTest extends WebTestCase
     use SelfSignUp;
 
     private KernelBrowser $client;
+    private string $subject;
     private string $token;
     private string $organizationId;
 
@@ -36,7 +38,9 @@ final class TenantApiTest extends WebTestCase
     {
         CapturedLog::clear();
         $this->client = self::createClient();
-        $this->token = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122(), ['email' => 'jo@example.com', 'email_verified' => true]);
+        $this->subject = Uuid::v4()->toRfc4122();
+        $this->token = StubOidcProvider::accessToken($this->subject, ['email' => 'jo@example.com', 'email_verified' => true]);
+        self::startSession($this->client, $this->token);
         $organization = self::call($this->client, 'POST', '/v1/organizations', $this->token, ['name' => 'Riverside Allotments']);
         self::assertIsString($organization['id'] ?? null);
         $this->organizationId = $organization['id'];
@@ -56,6 +60,54 @@ final class TenantApiTest extends WebTestCase
             TenancyRows::tenantsOf(Ulid::fromString($this->organizationId)->toRfc4122()),
         );
         self::assertSame(['tenantId' => $tenant['id']], self::call($this->client, 'GET', sprintf('/v1/tenants/%s/tenancy-probe', $tenant['id']), $this->token));
+    }
+
+    protected function tearDown(): void
+    {
+        FailAfterTenantInsert::$armed = false;
+        self::selfSignUp(true);
+        parent::tearDown();
+    }
+
+    public function testTheCreatorIsTheOnlyMemberAndOwnsTheTenant(): void
+    {
+        $memberships = TenancyRows::memberships();
+
+        $tenant = self::call($this->client, 'POST', $this->tenants(), $this->token, ['name' => 'North plots']);
+
+        self::assertResponseStatusCodeSame(201);
+        self::assertIsString($tenant['id'] ?? null);
+        self::assertSame(
+            [['user_id' => self::principalIdOf($this->subject)->toRfc4122(), 'role' => 'owner']],
+            TenancyRows::membershipsOf(Ulid::fromString($tenant['id'])->toRfc4122()),
+        );
+        self::assertSame($memberships + 1, TenancyRows::memberships());
+    }
+
+    public function testAFailureAfterTheTenantIsWrittenLeavesNeitherTheTenantNorItsMembership(): void
+    {
+        $memberships = TenancyRows::memberships();
+        FailAfterTenantInsert::$armed = true;
+
+        $problem = self::call($this->client, 'POST', $this->tenants(), $this->token, ['name' => 'North plots']);
+
+        self::assertResponseStatusCodeSame(500);
+        self::assertSame('internal-server-error', $problem['type'] ?? null);
+        self::assertSame([], TenancyRows::tenantsOf(Ulid::fromString($this->organizationId)->toRfc4122()));
+        self::assertSame($memberships, TenancyRows::memberships());
+    }
+
+    public function testWithoutAUserRecordItIsANotFoundProblemAndNothingIsCreated(): void
+    {
+        $tenants = TenancyRows::tenants();
+        $memberships = TenancyRows::memberships();
+        $stranger = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122(), ['email' => 'kai@example.com', 'email_verified' => true]);
+
+        $problem = self::call($this->client, 'POST', $this->tenants(), $stranger, ['name' => 'North plots']);
+
+        self::assertResponseStatusCodeSame(404);
+        self::assertSame('user-not-found', $problem['type'] ?? null);
+        self::assertSame([$tenants, $memberships], [TenancyRows::tenants(), TenancyRows::memberships()]);
     }
 
     public function testThePrincipalNeedsThePermissionToCreateATenantOfTheOrganization(): void
