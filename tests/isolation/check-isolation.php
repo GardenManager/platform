@@ -3,13 +3,13 @@
 declare(strict_types=1);
 
 // The client side of `make test-isolation` that is no load, from a container of the dev base image:
-//   php check-isolation.php setup <file>   stores an active tenant for alice and one for bob, each of its own
-//                                          organization, signs both in at authentik and writes the tenants, their
-//                                          access tokens and principals to <file> for the load
+//   php check-isolation.php setup <file>   signs alice and bob in at authentik, stores an active tenant for each, of
+//                                          its own organization and with the owner membership of its user, and writes
+//                                          the tenants, their access tokens and principals to <file> for the load
 //   php check-isolation.php tokens <file>  signs both in again and writes their new access tokens to <file>
 //   php check-isolation.php verify <file>  checks that each tenant's row holds only what its own requests wrote and
 //                                          that the other tenant's request wrote nothing into it
-//   php check-isolation.php remove <file>  deletes both tenants and their organizations
+//   php check-isolation.php remove <file>  deletes both tenants with their memberships and their organizations
 // with AUTHENTIK_URL, DEV_USER_PASSWORD, WEB_OIDC_CLIENT_SECRET, CELL_NAMESPACE and IDENTITY_DATABASE_URL, the PDO
 // DSN of the app role of identity, set. tests/isolation/check-isolation.sh runs it.
 
@@ -145,15 +145,23 @@ function setup(string $file): void
     $now = gmdate(DATE_ATOM);
     $tenants = [];
     foreach (USERS as $user) {
+        $signedIn = signedIn(['user' => $user]);
         [$organization, $organizationUuid] = newUlid();
         [$id, $uuid] = newUlid();
+        [, $membershipUuid] = newUlid();
+        $database->prepare('INSERT INTO app_user (principal_id, created_at, updated_at) VALUES (?, ?, ?) ON CONFLICT (principal_id) DO NOTHING')->execute([$signedIn['principal'], $now, $now]);
         $database->prepare('INSERT INTO organization (id, name, created_at) VALUES (?, ?, ?)')->execute([$organizationUuid, sprintf('Isolation of %s', $user), $now]);
-        inTenant($database, $uuid, static fn(PDO $database): bool => $database->prepare('INSERT INTO tenant (tenant_id, organization_id, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-            ->execute([$uuid, $organizationUuid, sprintf('%s initial', $id), 'active', $now, $now]));
         $tenants[] = ['user' => $user, 'id' => $id, 'uuid' => $uuid, 'organization' => $organization, 'organizationUuid' => $organizationUuid];
         save($file, ['tenants' => $tenants]);
+        inTenant($database, $uuid, static function (PDO $database) use ($uuid, $organizationUuid, $membershipUuid, $id, $signedIn, $now): void {
+            $database->prepare('INSERT INTO tenant (tenant_id, organization_id, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+                ->execute([$uuid, $organizationUuid, sprintf('%s initial', $id), 'active', $now, $now]);
+            $database->prepare('INSERT INTO membership (tenant_id, id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)')
+                ->execute([$uuid, $membershipUuid, $signedIn['principal'], 'owner', $now]);
+        });
+        $tenants[array_key_last($tenants)] += $signedIn;
+        save($file, ['tenants' => $tenants]);
     }
-    save($file, ['tenants' => array_map(signedIn(...), $tenants)]);
     printf("stored the tenants %s of alice and %s of bob\n", $tenants[0]['id'], $tenants[1]['id']);
 }
 
@@ -188,7 +196,10 @@ function remove(string $file): void
 {
     $database = database();
     foreach (load($file)['tenants'] as $tenant) {
-        inTenant($database, $tenant['uuid'], static fn(PDO $database): int|false => $database->exec('DELETE FROM tenant'));
+        inTenant($database, $tenant['uuid'], static function (PDO $database): void {
+            $database->exec('DELETE FROM membership');
+            $database->exec('DELETE FROM tenant');
+        });
         $database->prepare('DELETE FROM organization WHERE id = ?')->execute([$tenant['organizationUuid'] ?? '']);
     }
 }

@@ -47,6 +47,12 @@ const MUTANTS = [
         'from' => "return \$this->context->current()?->toRfc4122() ?? '';",
         'to' => "static \$first = null;\n\n        return \$first ??= \$this->context->current()?->toRfc4122() ?? '';",
     ],
+    'memoized-principal-setting' => [
+        'what' => 'app.principal_id keeps the principal of the first request of a worker',
+        'file' => '/srv/gm/packages/platform-persistence/src/PrincipalIdSetting.php',
+        'from' => "return \$this->principal?->principalId() ?? '';",
+        'to' => "static \$first = null;\n\n        return \$first ??= \$this->principal?->principalId() ?? '';",
+    ],
     'no-entity-manager-reset' => [
         'what' => 'the entity manager keeps its identity map between requests',
         'file' => '/srv/gm/apps/identity/vendor/doctrine/doctrine-bundle/src/Registry.php',

@@ -92,10 +92,11 @@ final readonly class IsolationProbeController
     }
 
     /**
-     * What a request outside a tenant sees of the tenant data, which has to be nothing.
+     * What a request outside a tenant sees of the tenant data, which has to be the memberships of its own user and
+     * their tenants only.
      */
     #[Route('/v1/isolation-probe', name: 'test_isolation_probe_tenant_less', methods: ['GET'])]
-    #[TenantLess(reason: 'The isolation probe of a tenant-less route, which has to see no tenant data.')]
+    #[TenantLess(reason: 'The isolation probe of a tenant-less route, which has to see only the tenant data of its own user.')]
     public function tenantLess(): JsonResponse
     {
         return new JsonResponse([
@@ -144,13 +145,18 @@ final readonly class IsolationProbeController
     }
 
     /**
-     * @return array{setting: mixed, visible: list<mixed>} app.tenant_id and the tenant rows the policy shows
+     * @return array{setting: mixed, principalSetting: mixed, visible: list<mixed>, memberships: list<array{tenant: mixed, user: mixed}>}
+     *                app.tenant_id, app.principal_id, and the tenant and membership rows the policies show
      */
     private function tenantData(): array
     {
+        $memberships = $this->connection->fetchAllNumeric('SELECT tenant_id, user_id FROM membership WHERE role <> ? ORDER BY tenant_id, user_id', ['']);
+
         return [
             'setting' => self::ulidOf($this->connection->fetchOne('SELECT current_setting(?, true)', ['app.tenant_id'])),
+            'principalSetting' => $this->connection->fetchOne('SELECT current_setting(?, true)', ['app.principal_id']),
             'visible' => array_map(self::ulidOf(...), $this->connection->fetchFirstColumn('SELECT tenant_id FROM tenant WHERE status <> ? ORDER BY tenant_id', [''])),
+            'memberships' => array_map(static fn(array $row): array => ['tenant' => self::ulidOf($row[0] ?? null), 'user' => $row[1] ?? null], $memberships),
         ];
     }
 
