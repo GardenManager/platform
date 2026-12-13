@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Migrations;
 use Doctrine\DBAL\Schema\Column;
 use Doctrine\DBAL\Schema\Index;
 use Doctrine\DBAL\Schema\Index\IndexType;
+use Doctrine\DBAL\Schema\PrimaryKeyConstraint;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\DBAL\Schema\Table;
 use Doctrine\DBAL\Types\Types;
@@ -39,6 +40,7 @@ final class Version20261213200000 extends AbstractMigration
         $idempotencyKey = Table::editor()
             ->setUnquotedName('idempotency_key')
             ->setColumns(
+                Column::editor()->setUnquotedName('id')->setTypeName(UuidType::NAME)->create(),
                 Column::editor()->setUnquotedName('tenant_id')->setTypeName(UuidType::NAME)->setNotNull(false)->create(),
                 Column::editor()->setUnquotedName('principal')->setTypeName(Types::STRING)->setLength(255)->create(),
                 Column::editor()->setUnquotedName('idempotency_key')->setTypeName(Types::STRING)->setLength(255)->create(),
@@ -48,6 +50,7 @@ final class Version20261213200000 extends AbstractMigration
                 Column::editor()->setUnquotedName('response_body')->setTypeName(Types::TEXT)->setNotNull(false)->create(),
                 Column::editor()->setUnquotedName('created_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->create(),
             )
+            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create())
             ->create();
         foreach ($this->platform->getCreateTableSQL($idempotencyKey) as $sql) {
             $this->addSql($sql);

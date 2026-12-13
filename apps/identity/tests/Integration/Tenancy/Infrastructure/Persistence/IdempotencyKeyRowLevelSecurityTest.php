@@ -75,9 +75,21 @@ final class IdempotencyKeyRowLevelSecurityTest extends KernelTestCase
         self::assertSame(['enabled' => true, 'forced' => true, 'policy' => 'tenant_isolation', 'using' => $expression, 'check' => $expression], $policy);
     }
 
+    public function testTheTableIsKeyedByASurrogateIdAndUniqueByTenantPrincipalAndKey(): void
+    {
+        $constraints = $this->inTenant(null, fn(): array => $this->connection()->fetchAllKeyValue(<<<'SQL'
+            SELECT contype, pg_get_constraintdef(oid) FROM pg_constraint
+            WHERE conrelid = 'idempotency_key'::regclass AND contype IN ('p', 'u')
+            ORDER BY contype
+            SQL));
+
+        self::assertSame(['p' => 'PRIMARY KEY (id)', 'u' => 'UNIQUE NULLS NOT DISTINCT (tenant_id, principal, idempotency_key)'], $constraints);
+    }
+
     private function insert(string $key): int|string
     {
         return $this->connection()->insert('idempotency_key', [
+            'id' => new Ulid()->toRfc4122(),
             'principal' => $this->principal,
             'idempotency_key' => $key,
             'fingerprint' => str_repeat('0', 64),

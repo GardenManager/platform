@@ -23,13 +23,15 @@ final class IdempotencyDatabase
     }
 
     /**
-     * Creates both tables, empty.
+     * Creates the table of the idempotency keys anew and empties the plants.
      */
     public static function reset(): Connection
     {
         $owner = self::connect('PLATFORM_TEST_OWNER_DATABASE_URL');
+        $owner->executeStatement('DROP TABLE IF EXISTS idempotency_key');
         $owner->executeStatement(<<<'SQL'
-            CREATE TABLE IF NOT EXISTS idempotency_key (
+            CREATE TABLE idempotency_key (
+                id UUID PRIMARY KEY,
                 principal VARCHAR(255) NOT NULL,
                 idempotency_key VARCHAR(255) NOT NULL,
                 fingerprint VARCHAR(64) NOT NULL,
@@ -37,11 +39,11 @@ final class IdempotencyDatabase
                 response_headers JSON DEFAULT NULL,
                 response_body TEXT DEFAULT NULL,
                 created_at TIMESTAMP(0) WITH TIME ZONE NOT NULL,
-                PRIMARY KEY (principal, idempotency_key)
+                UNIQUE (principal, idempotency_key)
             )
             SQL);
         $owner->executeStatement(sprintf('CREATE TABLE IF NOT EXISTS %s (id TEXT PRIMARY KEY, name TEXT NOT NULL)', self::PLANTS));
-        $owner->executeStatement(sprintf('TRUNCATE idempotency_key, %s', self::PLANTS));
+        $owner->executeStatement(sprintf('TRUNCATE %s', self::PLANTS));
 
         return $owner;
     }

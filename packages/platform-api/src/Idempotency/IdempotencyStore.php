@@ -13,13 +13,14 @@ use Doctrine\DBAL\Types\Types;
 use LogicException;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Uid\Ulid;
 
 /**
  * The idempotency keys in the table idempotency_key of the service's database, read and written in the transaction of
  * the request. A claim becomes visible to other requests only when that transaction commits, together with the answer
- * it recorded; a request that fails leaves nothing. The table has the columns principal, idempotency_key, fingerprint,
- * response_status, response_headers, response_body and created_at, and a unique constraint on principal and
- * idempotency_key, which may start with the tenant of the row.
+ * it recorded; a request that fails leaves nothing. The table has the columns id, its primary key, principal,
+ * idempotency_key, fingerprint, response_status, response_headers, response_body and created_at, and a unique
+ * constraint on principal and idempotency_key, which may start with the tenant of the row.
  */
 final readonly class IdempotencyStore
 {
@@ -130,11 +131,13 @@ final readonly class IdempotencyStore
         $query = $this->connection->createQueryBuilder()
             ->insert(self::TABLE)
             ->values([
+                'id' => ':id',
                 'principal' => ':principal',
                 'idempotency_key' => ':key',
                 'fingerprint' => ':fingerprint',
                 'created_at' => ':now',
             ])
+            ->setParameter('id', new Ulid()->toRfc4122())
             ->setParameter('principal', $principal)
             ->setParameter('key', $key)
             ->setParameter('fingerprint', $fingerprint)

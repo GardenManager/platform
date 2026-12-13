@@ -12,6 +12,7 @@ use GardenManager\Platform\Api\Idempotency\IdempotencyStore;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
@@ -35,6 +36,7 @@ final class ConcurrentIdempotencyKeyTest extends KernelTestCase
         self::assertInstanceOf(TenantTransaction::class, $transaction);
 
         $answers = self::race($connection, $transaction, static fn(Connection $connection): int|string => $connection->insert(IdempotencyStore::TABLE, [
+            'id' => new Ulid()->toRfc4122(),
             'principal' => self::principalIdOf($subject)->toRfc4122(),
             'idempotency_key' => $key,
             'fingerprint' => str_repeat('0', 64),
