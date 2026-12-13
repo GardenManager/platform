@@ -46,6 +46,20 @@ final class TenantTest extends TestCase
         self::assertEquals(new DateTimeImmutable(self::PROVISIONED), $tenant->updatedAt());
     }
 
+    public function testRenamingChangesTheNameAndWhenTheTenantChanged(): void
+    {
+        $organization = Organization::create(Organization::newId(), 'Riverside Allotments', new DateTimeImmutable(self::PROVISIONED));
+        $tenant = Tenant::provisionActive(Tenant::newId(), $organization, 'North plots', new DateTimeImmutable(self::PROVISIONED));
+
+        $tenant->rename('North plots', new DateTimeImmutable(self::CHANGED));
+        self::assertEquals(new DateTimeImmutable(self::PROVISIONED), $tenant->updatedAt());
+
+        $tenant->rename('South plots', new DateTimeImmutable(self::CHANGED));
+        self::assertSame('South plots', $tenant->name());
+        self::assertSame(TenantStatus::Active, $tenant->status());
+        self::assertEquals(new DateTimeImmutable(self::CHANGED), $tenant->updatedAt());
+    }
+
     public function testAPersonalOrganizationNamesItsPrincipal(): void
     {
         $principalId = Uuid::v4();

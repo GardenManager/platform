@@ -81,6 +81,15 @@ final class Tenant
         $this->transitionTo(TenantStatus::Deleting, $now);
     }
 
+    public function rename(string $name, DateTimeImmutable $now): void
+    {
+        if ($name === $this->name) {
+            return;
+        }
+        $this->name = $name;
+        $this->updatedAt = $now;
+    }
+
     public function tenantId(): Ulid
     {
         return $this->tenantId;
@@ -107,7 +116,7 @@ final class Tenant
     }
 
     /**
-     * When the status last changed, or the tenant was provisioned.
+     * When the name or the status last changed, or the tenant was provisioned.
      */
     public function updatedAt(): DateTimeImmutable
     {
