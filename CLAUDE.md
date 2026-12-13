@@ -182,7 +182,7 @@ Everything runs in Docker through the root Makefile. Do not install anything on 
   - A change under `packages/<name>/` selects the package and every project whose `composer.json` names it, directly or through other packages, and `test-new-service`.
   - `contracts/` selects every app.
   - `compose.yaml`, `.env.dist`, the `Makefile`, `docker/frankenphp/`, `docker/qa/`, the base configurations, `tools/qa` and the QA tool projects select every project. `tools/affected`, `tools/check-conventions` and `tools/check-neutrality` select the tooling project, `tools/new-service` the tooling project and `test-new-service`, and `tools/build` the tooling project, every app, `test-images`, `test-new-service`, `test-login`, `test-obs`, `test-conformance`, `test-assets` and `test-e2e`.
-  - `deploy/` and `tests/ci/` select no project; only the cross-cutting job runs.
+  - `deploy/` and `tests/ci/` select no project; only the cross-cutting and the isolation jobs run.
   - CI does not run `make test-authentik`, but `make up` starts Authentik in every job that calls it, so `test-new-service` pulls the Authentik image from ghcr.io and waits for `authentik-init`. `docker/authentik/` selects `test-new-service` for that reason, and `test-login`, `test-conformance` and `test-e2e`.
   - `test-login` runs for `apps/web/`, `apps/identity/`, `tests/login/`, `docker/authentik/`, a package `web` or `identity` requires, directly or through other packages, `compose.yaml`, `.env.dist`, `docker/frankenphp/` and `tools/build`.
   - `test-obs` runs for the same paths as `test-login` but `tests/login/`, and for `tests/obs/`, `docker/otel-collector/` and `docker/grafana/`.

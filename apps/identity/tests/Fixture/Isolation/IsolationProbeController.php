@@ -16,6 +16,7 @@ use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Uid\Ulid;
 
@@ -31,6 +32,10 @@ final readonly class IsolationProbeController
      */
     private const string SESSION_MARK = 'isolation.previous';
     private const string UUID = '/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/';
+    /**
+     * The ways the probe dies; one that does not end the request answers 409.
+     */
+    private const array DEATHS = ['exception', 'statement-timeout', 'connection-lost', 'timeout', 'exit'];
 
     public function __construct(
         private TenantContext $context,
@@ -109,6 +114,9 @@ final readonly class IsolationProbeController
     {
         $tenantId = $this->context->tenantId();
         $how = $request->query->getString('how');
+        if (!in_array($how, self::DEATHS, true)) {
+            throw new BadRequestHttpException(sprintf('The isolation probe knows no way to die named "%s".', $how));
+        }
         $this->connection->executeStatement('UPDATE tenant SET name = ? WHERE tenant_id = ?', [sprintf('doomed by %s', $how), $tenantId->toRfc4122()]);
 
         switch ($how) {
@@ -127,13 +135,12 @@ final readonly class IsolationProbeController
                 while (hrtime(true) < $deadline) {
                     hash('sha256', random_bytes(64));
                 }
-
-                throw new RuntimeException('The time limit did not end the isolation probe.');
+                break;
             case 'exit':
                 exit(1);
         }
 
-        throw new BadRequestHttpException(sprintf('The isolation probe knows no way to die named "%s".', $how));
+        throw new ConflictHttpException(sprintf('The isolation probe did not die by "%s".', $how));
     }
 
     /**
