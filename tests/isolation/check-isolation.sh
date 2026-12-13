@@ -21,6 +21,7 @@ handover=$(mktemp -d) || exit 1
 trap '[ -f "$handover/run.json" ] && { check remove >/dev/null || echo "The tenants of the run could not be removed" >&2; }
 compose --profile core rm --stop --force pgbouncer isolation-direct isolation-pooled >/dev/null 2>&1
 rm -rf "$handover"' EXIT
+trap 'exit 130' INT TERM HUP
 
 check() {
     compose --profile core run --rm --no-deps -T --user "$(id -u):$(id -g)" --volume "$handover:/handover" \
@@ -32,7 +33,7 @@ mutate() {
         isolation-check php /tests/isolation/mutants.php "$@"
 }
 
-# The load against both services, with fresh access tokens; prints the verdict of its checks.
+# The load against both services, with fresh access tokens; k6 writes the verdict of its checks to $handover/verdict.
 load() {
     rm -f "$handover/verdict"
     check tokens || return 2
@@ -68,7 +69,11 @@ else
     exit 1
 fi
 
-for mutant in $(mutate | cut -f1); do
+if ! mutants=$(mutate) || [ -z "$mutants" ]; then
+    echo 'FAIL the mutants cannot be listed' >&2
+    exit 1
+fi
+for mutant in $(printf '%s\n' "$mutants" | cut -f1); do
     line=$(mutate "$mutant" "$handover") || exit 1
     echo "== the mutant $mutant: $(printf '%s' "$line" | cut -f2)"
     if ! start_targets "$(printf '%s' "$line" | cut -f1)"; then
@@ -79,7 +84,7 @@ for mutant in $(mutate | cut -f1); do
     code=$?
     grep '^FAIL ' "$handover/$mutant.log" | grep -v ' count>=' || true
     # k6 exits with 99 when a threshold failed; the verdict says whether a check of the isolation did.
-    if [ "$code" -eq 99 ] && [ "$(cat "$handover/verdict" 2>/dev/null)" = 'checks failed' ]; then
+    if [ "$code" -eq 99 ] && [ "$(cat "$handover/verdict" 2>/dev/null)" = 'isolation checks failed' ]; then
         echo "ok   the load fails a check of the tenant isolation with the mutant $mutant"
     else
         cat "$handover/$mutant.log" >&2

@@ -58,6 +58,9 @@ const canonical = (value) =>
     value && typeof value === 'object' && !Array.isArray(value)
         ? Object.keys(value).sort().map((key) => [key, canonical(value[key])])
         : value;
+// The checks of a status; every other check looks into a 200 answer and is a check of the isolation.
+const STATUS_CHECKS = ['a dying request never commits a success', 'the tenant-less request succeeds', 'the request succeeds'];
+
 const same = (actual, expected) => JSON.stringify(canonical(actual)) === JSON.stringify(canonical(expected));
 
 function parse(response) {
@@ -89,9 +92,11 @@ function hit(target) {
 
     if (roll < DEATH_RATE + TENANT_LESS_RATE) {
         const response = http.get(`${TARGETS[target]}/v1/isolation-probe`, { ...params, tags: { ...params.tags, method: 'tenant-less' } });
+        if (!check(response, { 'the tenant-less request succeeds': (r) => r.status === 200 }, tags)) {
+            return;
+        }
         const answer = parse(response);
         check(response, {
-            'the tenant-less request succeeds': (r) => r.status === 200,
             'a tenant-less request has no tenant': () => answer.tenant === null,
             'app.tenant_id is empty outside a tenant': () => answer.setting === '',
             'no tenant row is visible outside a tenant': () => same(answer.visible, []),
@@ -104,9 +109,11 @@ function hit(target) {
 
     const method = roll < (1 + DEATH_RATE + TENANT_LESS_RATE) / 2 ? 'GET' : 'POST';
     const response = http.request(method, `${base}?other=${other.id}`, null, { ...params, tags: { ...params.tags, method } });
+    if (!check(response, { 'the request succeeds': (r) => r.status === 200 }, tags)) {
+        return;
+    }
     const answer = parse(response);
     const checks = {
-        'the request succeeds': (r) => r.status === 200,
         'the context holds the tenant of the URL': () => answer.tenant === own.id,
         'app.tenant_id is the tenant of the request': () => answer.setting === own.id,
         'only the own tenant row is visible': () => same(answer.visible, [own.id]),
@@ -139,7 +146,7 @@ function hit(target) {
     }
 }
 
-// The verdict of check-isolation.sh, which a mutant has to turn into a failed check rather than any other failure.
+// Writes the verdict for check-isolation.sh: a mutant has to fail a check of the isolation, not only a status.
 export function handleSummary(data) {
     const lines = [];
     for (const item of data.root_group.checks) {
@@ -150,9 +157,15 @@ export function handleSummary(data) {
             lines.push(`${threshold.ok ? 'ok  ' : 'FAIL'} ${name} ${expression}: ${JSON.stringify(metric.values)}`);
         }
     }
-    const failed = data.root_group.checks.some((item) => item.fails > 0);
+    const failed = data.root_group.checks.filter((item) => item.fails > 0).map((item) => item.name);
+    let verdict = 'checks passed';
+    if (failed.some((name) => !STATUS_CHECKS.includes(name))) {
+        verdict = 'isolation checks failed';
+    } else if (failed.length > 0) {
+        verdict = 'status checks failed';
+    }
 
-    return { stdout: `${lines.join('\n')}\n`, '/handover/verdict': failed ? 'checks failed' : 'checks passed' };
+    return { stdout: `${lines.join('\n')}\n`, '/handover/verdict': verdict };
 }
 
 export function direct() {

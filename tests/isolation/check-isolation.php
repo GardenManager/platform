@@ -150,9 +150,10 @@ function setup(string $file): void
         $database->prepare('INSERT INTO organization (id, name, created_at) VALUES (?, ?, ?)')->execute([$organizationUuid, sprintf('Isolation of %s', $user), $now]);
         inTenant($database, $uuid, static fn(PDO $database): bool => $database->prepare('INSERT INTO tenant (tenant_id, organization_id, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
             ->execute([$uuid, $organizationUuid, sprintf('%s initial', $id), 'active', $now, $now]));
-        $tenants[] = signedIn(['user' => $user, 'id' => $id, 'uuid' => $uuid, 'organization' => $organization, 'organizationUuid' => $organizationUuid]);
+        $tenants[] = ['user' => $user, 'id' => $id, 'uuid' => $uuid, 'organization' => $organization, 'organizationUuid' => $organizationUuid];
+        save($file, ['tenants' => $tenants]);
     }
-    save($file, ['tenants' => $tenants]);
+    save($file, ['tenants' => array_map(signedIn(...), $tenants)]);
     printf("stored the tenants %s of alice and %s of bob\n", $tenants[0]['id'], $tenants[1]['id']);
 }
 
