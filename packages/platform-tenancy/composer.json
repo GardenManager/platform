@@ -6,6 +6,16 @@
     "repositories": [
         {
             "type": "path",
+            "url": "../platform-api",
+            "options": {
+                "reference": "none",
+                "versions": {
+                    "garden-manager/platform-api": "dev-main"
+                }
+            }
+        },
+        {
+            "type": "path",
             "url": "../platform-observability",
             "options": {
                 "reference": "none",
@@ -17,7 +27,9 @@
     ],
     "require": {
         "php": ">=8.6",
+        "garden-manager/platform-api": "dev-main",
         "garden-manager/platform-observability": "dev-main",
+        "psr/log": "^3.0.2",
         "symfony/config": "^8.2.1",
         "symfony/dependency-injection": "^8.2.1",
         "symfony/http-foundation": "^8.2.1",
@@ -28,7 +40,6 @@
     },
     "require-dev": {
         "phpunit/phpunit": "^13.5",
-        "psr/log": "^3.0.2",
         "symfony/framework-bundle": "^8.2.1"
     },
     "autoload": {

@@ -9,7 +9,8 @@ use InvalidArgumentException;
 
 /**
  * Declares the routes of a controller class or method, or of an API Platform resource class, tenant-less: they act
- * in no tenant, and reading the TenantContext on them throws.
+ * in no tenant, and reading the TenantContext on them throws. On a repository, it declares that its data belongs to
+ * no tenant, so its methods take no tenant.
  */
 #[Attribute(Attribute::TARGET_CLASS | Attribute::TARGET_METHOD)]
 final readonly class TenantLess

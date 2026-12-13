@@ -5,12 +5,18 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Tenancy;
 
 use GardenManager\Platform\Tenancy\DependencyInjection\LogTenantPass;
+use GardenManager\Platform\Tenancy\DependencyInjection\TenantStatusesPass;
 use GardenManager\Platform\Tenancy\Http\TenantResolver;
+use GardenManager\Platform\Tenancy\Http\TenantStatusGate;
 use GardenManager\Platform\Tenancy\Log\ContextTenantId;
 use GardenManager\Platform\Tenancy\Routing\RouteClassifier;
 use GardenManager\Platform\Tenancy\Routing\RouteTenancyTable;
 use GardenManager\Platform\Tenancy\Routing\TenantRoutePrefix;
+use GardenManager\Platform\Tenancy\Status\StubTenantStatuses;
+use GardenManager\Platform\Tenancy\Status\TenantStatuses;
+use GardenManager\Platform\Tenancy\Status\UnknownTenantStatuses;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Kernel\AbstractBundle;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -22,10 +28,16 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
  * the log lines name. route_prefix is the path of the tenant-scoped routes, /v1/tenants/{tenantId} by default as in
  * the service APIs; tenant_less_routes and tenant_less_resources give the reasons of the tenant-less routes and API
  * Platform resource classes that no #[TenantLess] marks.
+ *
+ * TenantStatusGate lets a request into its tenant only while TenantStatuses says the tenant is active. An application
+ * aliases TenantStatuses to its source; only the dev and test environments default to StubTenantStatuses, and
+ * UnknownTenantStatuses is there for a service without a source yet. status_gate.enabled: false, with a reason, drops
+ * the gate.
  */
 final class PlatformTenancyBundle extends AbstractBundle
 {
     public const string API_ROUTE_PREFIX = '/v1/tenants/{tenantId}';
+    public const array DEVELOPMENT_ENVIRONMENTS = ['dev', 'test'];
 
     public function configure(DefinitionConfigurator $definition): void
     {
@@ -55,6 +67,17 @@ final class PlatformTenancyBundle extends AbstractBundle
                         ->validate()->ifTrue(self::isBlank(...))->thenInvalid('A tenant-less resource needs a reason, not %s.')->end()
                     ->end()
                 ->end()
+                ->arrayNode('status_gate')
+                    ->info('The gate that lets a request into its tenant only while the tenant is active')
+                    ->canBeDisabled()
+                    ->children()
+                        ->scalarNode('reason')->info('Why the application has no gate; required when it is disabled')->defaultNull()->end()
+                    ->end()
+                    ->validate()
+                        ->ifTrue(static fn(array $gate): bool => false === ($gate['enabled'] ?? true) && self::isBlank($gate['reason'] ?? null))
+                        ->thenInvalid('A disabled status gate needs a reason.')
+                    ->end()
+                ->end()
             ->end();
     }
 
@@ -66,6 +89,7 @@ final class PlatformTenancyBundle extends AbstractBundle
     public function build(ContainerBuilder $container): void
     {
         $container->addCompilerPass(new LogTenantPass());
+        $container->addCompilerPass(new TenantStatusesPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
     }
 
     /**
@@ -88,5 +112,17 @@ final class PlatformTenancyBundle extends AbstractBundle
             ->args([service(TenantContext::class), service(RouteTenancyTable::class), service(TenantRoutePrefix::class)])
             ->tag('kernel.event_listener', ['event' => 'kernel.request', 'priority' => TenantResolver::PRIORITY]);
         $services->set(ContextTenantId::class)->args([service(TenantContext::class)]);
+
+        $services->set(UnknownTenantStatuses::class);
+        if (in_array($builder->getParameter('kernel.environment'), self::DEVELOPMENT_ENVIRONMENTS, true)) {
+            $services->set(StubTenantStatuses::class)->args([service('logger')]);
+            $services->alias(TenantStatuses::class, StubTenantStatuses::class);
+        }
+        $gate = $config['status_gate'] ?? [];
+        if (!is_array($gate) || false !== ($gate['enabled'] ?? true)) {
+            $services->set(TenantStatusGate::class)
+                ->args([service(TenantContext::class), service(TenantStatuses::class)])
+                ->tag('kernel.event_listener', ['event' => 'kernel.request', 'priority' => TenantStatusGate::PRIORITY]);
+        }
     }
 }

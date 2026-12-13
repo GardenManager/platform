@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Tenancy\Tests\Integration;
 
 use GardenManager\Platform\Tenancy\Exception\TenantNotAvailable;
+use GardenManager\Platform\Tenancy\Exception\TenantSuspended;
 use GardenManager\Platform\Tenancy\Http\TenantResolver;
+use GardenManager\Platform\Tenancy\Http\TenantStatusGate;
 use GardenManager\Platform\Tenancy\PlatformTenancyBundle;
+use GardenManager\Platform\Tenancy\Status\TenantStatus;
 use GardenManager\Platform\Tenancy\TenantContext;
+use GardenManager\Platform\Tenancy\Tests\Fixture\FixedTenantStatuses;
 use GardenManager\Platform\Tenancy\Tests\Fixture\TestKernel;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -25,6 +29,7 @@ use Throwable;
  */
 #[CoversClass(PlatformTenancyBundle::class)]
 #[CoversClass(TenantResolver::class)]
+#[CoversClass(TenantStatusGate::class)]
 final class TenantResolutionTest extends TestCase
 {
     private TestKernel $kernel;
@@ -122,6 +127,20 @@ final class TenantResolutionTest extends TestCase
         self::assertSame(Response::HTTP_NOT_FOUND, $this->handle('/v1/tenants/garden/probe')->getStatusCode());
         self::assertNull($context->current());
         self::assertSame($context, $this->context(), 'One container served every request.');
+    }
+
+    public function testTheGateRefusesATenantThatIsNotActiveAfterTheResolverEnteredIt(): void
+    {
+        $suspended = new Ulid();
+        $statuses = $this->kernel->getContainer()->get(FixedTenantStatuses::class);
+        self::assertInstanceOf(FixedTenantStatuses::class, $statuses);
+        $statuses->set($suspended, TenantStatus::Suspended);
+
+        $failure = $this->failure('/v1/tenants/' . $suspended . '/probe');
+
+        self::assertInstanceOf(TenantSuspended::class, $failure);
+        self::assertEquals($suspended, $this->context()->current());
+        self::assertSame('tenant-less', $this->content('/v1/tenant-less'));
     }
 
     public function testTheServicesResetterEmptiesTheContextAfterARequest(): void

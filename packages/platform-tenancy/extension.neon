@@ -1,0 +1,3 @@
+# Architecture rules for the repositories of a project that uses platform-tenancy.
+rules:
+    - GardenManager\Platform\Tenancy\PHPStan\RepositoryTenantRule

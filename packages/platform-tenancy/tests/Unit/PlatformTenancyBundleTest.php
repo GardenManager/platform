@@ -7,12 +7,17 @@ namespace GardenManager\Platform\Tenancy\Tests\Unit;
 use GardenManager\Platform\Observability\Log\NoTenant;
 use GardenManager\Platform\Observability\Log\TenantIdSource;
 use GardenManager\Platform\Tenancy\DependencyInjection\LogTenantPass;
+use GardenManager\Platform\Tenancy\DependencyInjection\TenantStatusesPass;
 use GardenManager\Platform\Tenancy\Http\TenantResolver;
+use GardenManager\Platform\Tenancy\Http\TenantStatusGate;
 use GardenManager\Platform\Tenancy\Log\ContextTenantId;
 use GardenManager\Platform\Tenancy\PlatformTenancyBundle;
 use GardenManager\Platform\Tenancy\Routing\RouteClassifier;
 use GardenManager\Platform\Tenancy\Routing\RouteTenancyTable;
 use GardenManager\Platform\Tenancy\Routing\TenantRoutePrefix;
+use GardenManager\Platform\Tenancy\Status\StubTenantStatuses;
+use GardenManager\Platform\Tenancy\Status\TenantStatuses;
+use GardenManager\Platform\Tenancy\Status\UnknownTenantStatuses;
 use GardenManager\Platform\Tenancy\TenantContext;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -100,6 +105,59 @@ final class PlatformTenancyBundleTest extends TestCase
         $this->load(['tenant_less_resources' => ['Vendor\\Error' => $reason]]);
     }
 
+    public function testTheGateListensAfterTheRequestTransactionAndAsksTheStatuses(): void
+    {
+        $gate = $this->load()->getDefinition(TenantStatusGate::class);
+
+        self::assertSame([['event' => 'kernel.request', 'priority' => 5]], $gate->getTag('kernel.event_listener'));
+        self::assertEquals([new Reference(TenantContext::class), new Reference(TenantStatuses::class)], $gate->getArguments());
+    }
+
+    #[TestWith(['dev'])]
+    #[TestWith(['test'])]
+    public function testTheDevelopmentEnvironmentsDefaultToTheStub(string $environment): void
+    {
+        $container = $this->load(environment: $environment);
+
+        self::assertSame(StubTenantStatuses::class, (string) $container->getAlias(TenantStatuses::class));
+        self::assertEquals([new Reference('logger')], $container->getDefinition(StubTenantStatuses::class)->getArguments());
+    }
+
+    public function testAnyOtherEnvironmentHasNoDefaultSourceButTheUnknownStatuses(): void
+    {
+        $container = $this->load(environment: 'prod');
+
+        self::assertFalse($container->has(TenantStatuses::class));
+        self::assertFalse($container->has(StubTenantStatuses::class));
+        self::assertTrue($container->has(UnknownTenantStatuses::class));
+    }
+
+    public function testADisabledGateWithAReasonListensToNothing(): void
+    {
+        $container = $this->load(['status_gate' => ['enabled' => false, 'reason' => 'The APIs enforce the status.']]);
+
+        self::assertFalse($container->has(TenantStatusGate::class));
+    }
+
+    #[TestWith([null])]
+    #[TestWith([''])]
+    #[TestWith([" \t"])]
+    public function testRefusesADisabledGateWithoutAReason(?string $reason): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessageIsOrContains('A disabled status gate needs a reason.');
+
+        $this->load(['status_gate' => ['enabled' => false, 'reason' => $reason]]);
+    }
+
+    public function testChecksTheSourceOfTheStatusesWhenTheContainerIsBuilt(): void
+    {
+        $container = new ContainerBuilder();
+        new PlatformTenancyBundle()->build($container);
+
+        self::assertNotSame([], array_filter($container->getCompilerPassConfig()->getBeforeOptimizationPasses(), static fn(object $pass): bool => $pass instanceof TenantStatusesPass));
+    }
+
     public function testTheLogLinesNameTheTenantOfTheContext(): void
     {
         $container = new ContainerBuilder();
@@ -118,10 +176,10 @@ final class PlatformTenancyBundleTest extends TestCase
     /**
      * @param array<string, mixed> $config
      */
-    private function load(array $config = []): ContainerBuilder
+    private function load(array $config = [], string $environment = 'test'): ContainerBuilder
     {
         $container = new ContainerBuilder();
-        $container->setParameter('kernel.environment', 'test');
+        $container->setParameter('kernel.environment', $environment);
         $container->setParameter('kernel.build_dir', sys_get_temp_dir());
         $extension = new PlatformTenancyBundle()->getContainerExtension();
         self::assertNotNull($extension);

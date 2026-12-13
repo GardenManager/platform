@@ -1,9 +1,12 @@
 includes:
     - ../../phpstan.base.neon
+    - extension.neon
 
 parameters:
     paths:
         - src
         - tests
+    excludePaths:
+        - tests/Fixture/PHPStan
     bootstrapFiles:
         - vendor/autoload.php
