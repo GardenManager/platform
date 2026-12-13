@@ -24,6 +24,9 @@ services:
     # The user that the access token of the request authenticates, in every environment.
     GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal: '@GardenManager\Platform\Cqrs\Authorization\AuthenticatedPrincipal'
 
+    # The statuses of the tenants identity stores, in every environment.
+    GardenManager\Platform\Tenancy\Status\TenantStatuses: '@GardenManager\Identity\Tenancy\Infrastructure\Tenancy\StoredTenantStatuses'
+
 when@test:
     services:
         GardenManager\Platform\Security\Testing\StubOidcProvider: ~

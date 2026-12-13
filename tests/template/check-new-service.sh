@@ -140,6 +140,12 @@ if [ "$owner" = "${name}_owner" ]; then
 else
     fail "make up did not apply the migration of the template; the example table belongs to: ${owner:-nobody}"
 fi
+security=$(admin --dbname="$name" -c "SELECT c.relrowsecurity AND c.relforcerowsecurity AND count(p.polname) = 1 AND bool_and(p.polname = 'tenant_isolation' AND p.polqual IS NOT NULL AND p.polwithcheck IS NOT NULL) FROM pg_class c LEFT JOIN pg_policy p ON p.polrelid = c.oid WHERE c.relname = 'example' GROUP BY c.oid")
+if [ "$security" = t ]; then
+    ok "  the example table forces its tenant_isolation policy"
+else
+    fail "  the example table does not force one tenant_isolation policy with USING and WITH CHECK: ${security:-no table}"
+fi
 if output=$(compose run --rm --no-deps "$name-migrate" doctrine:migrations:migrate first --no-interaction 2>&1); then
     ok "the migration of the template reverts"
 else
@@ -210,8 +216,8 @@ if output=$(make build service="$name" target=prod 2>&1); then
     fi
     tenant=01JF8ZQ7W5W9W1G3Q9V6Y2T3K4
     denied=$(docker exec "$name-prod-check" curl -sS -w ' %{http_code}' "http://localhost:8080/v1/tenants/$tenant/examples/$tenant" 2>&1)
-    if printf '%s' "$denied" | grep -q '"type":"unauthenticated".* 401$'; then
-        ok "  without an authenticator it refuses the example API: $denied"
+    if printf '%s' "$denied" | grep -q '"type":"tenant-not-found".* 404$'; then
+        ok "  without a source of the tenant statuses it knows no tenant of the example API: $denied"
     else
         fail "  the example API answers: $denied"
     fi

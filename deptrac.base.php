@@ -34,8 +34,8 @@ return static function (string $projectDir): Closure {
         'Doctrine\ORM\Mapping',
         'Doctrine\DBAL\Types\Types',
     ];
-    // Shared package namespaces a Domain layer may use: the core exception type.
-    $domainPlatform = ['GardenManager\Platform\Api\Exception'];
+    // Shared package namespaces a Domain layer may use: the core exception type and the tenancy attributes.
+    $domainPlatform = ['GardenManager\Platform\Api\Exception', 'GardenManager\Platform\Tenancy\Attribute'];
     // PHP extensions whose classes and functions only Infrastructure, the src/ root and packages may use.
     $ioExtensions = ['pdo', 'pdo_pgsql', 'pdo_sqlite', 'sqlite3', 'redis', 'rdkafka', 'curl', 'opentelemetry', 'protobuf'];
     // Doctrine ORM attributes that declare an entity, and the namespace imported for them.

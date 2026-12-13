@@ -6,6 +6,16 @@
     "repositories": [
         {
             "type": "path",
+            "url": "../platform-api",
+            "options": {
+                "reference": "none",
+                "versions": {
+                    "garden-manager/platform-api": "dev-main"
+                }
+            }
+        },
+        {
+            "type": "path",
             "url": "../platform-tenancy",
             "options": {
                 "reference": "none",
@@ -29,6 +39,7 @@
         "php": ">=8.6",
         "doctrine/dbal": "^4.6",
         "doctrine/doctrine-bundle": "^3.4.2",
+        "garden-manager/platform-api": "dev-main",
         "garden-manager/platform-observability": "dev-main",
         "garden-manager/platform-tenancy": "dev-main",
         "psr/log": "^3.0.2",

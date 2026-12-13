@@ -1,0 +1,114 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tenancy\Domain\Entity;
+
+use DateTimeImmutable;
+use Doctrine\DBAL\Types\Types;
+use Doctrine\ORM\Mapping as ORM;
+use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
+use GardenManager\Identity\Tenancy\Domain\Exception\TenantStatusTransitionNotAllowed;
+use Symfony\Component\Uid\Ulid;
+
+/**
+ * The isolation boundary of tenant data, owned by an organization. Its row is tenant data itself: row-level security
+ * shows it only inside its own tenant.
+ */
+#[ORM\Entity]
+#[ORM\Table(name: 'tenant')]
+final class Tenant
+{
+    private function __construct(
+        #[ORM\Id]
+        #[ORM\Column(type: 'ulid')]
+        private Ulid $tenantId,
+        #[ORM\ManyToOne]
+        #[ORM\JoinColumn(nullable: false)]
+        private Organization $organization,
+        #[ORM\Column(type: Types::STRING, length: 255)]
+        private string $name,
+        #[ORM\Column(type: Types::STRING, length: 16, enumType: TenantStatus::class)]
+        private TenantStatus $status,
+        #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
+        private DateTimeImmutable $createdAt,
+        #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
+        private DateTimeImmutable $updatedAt,
+    ) {}
+
+    public static function newId(): Ulid
+    {
+        return new Ulid();
+    }
+
+    public static function provision(Ulid $tenantId, Organization $organization, string $name, DateTimeImmutable $now): self
+    {
+        return new self($tenantId, $organization, $name, TenantStatus::Provisioning, $now, $now);
+    }
+
+    /**
+     * @throws TenantStatusTransitionNotAllowed unless the tenant is provisioning or suspended
+     */
+    public function activate(DateTimeImmutable $now): void
+    {
+        $this->transitionTo(TenantStatus::Active, $now);
+    }
+
+    /**
+     * @throws TenantStatusTransitionNotAllowed unless the tenant is active
+     */
+    public function suspend(DateTimeImmutable $now): void
+    {
+        $this->transitionTo(TenantStatus::Suspended, $now);
+    }
+
+    /**
+     * @throws TenantStatusTransitionNotAllowed when the tenant is already being deleted
+     */
+    public function startDeletion(DateTimeImmutable $now): void
+    {
+        $this->transitionTo(TenantStatus::Deleting, $now);
+    }
+
+    public function tenantId(): Ulid
+    {
+        return $this->tenantId;
+    }
+
+    public function organizationId(): Ulid
+    {
+        return $this->organization->id();
+    }
+
+    public function name(): string
+    {
+        return $this->name;
+    }
+
+    public function status(): TenantStatus
+    {
+        return $this->status;
+    }
+
+    public function createdAt(): DateTimeImmutable
+    {
+        return $this->createdAt;
+    }
+
+    /**
+     * When the status last changed, or the tenant was provisioned.
+     */
+    public function updatedAt(): DateTimeImmutable
+    {
+        return $this->updatedAt;
+    }
+
+    private function transitionTo(TenantStatus $target, DateTimeImmutable $now): void
+    {
+        if (!$this->status->canTransitionTo($target)) {
+            throw TenantStatusTransitionNotAllowed::of($this->tenantId, $this->status, $target);
+        }
+        $this->status = $target;
+        $this->updatedAt = $now;
+    }
+}

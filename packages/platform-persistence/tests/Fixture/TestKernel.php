@@ -7,6 +7,7 @@ namespace GardenManager\Platform\Persistence\Tests\Fixture;
 use GardenManager\Platform\Persistence\PlatformPersistenceBundle;
 use GardenManager\Platform\Persistence\System\SystemConnection;
 use GardenManager\Platform\Persistence\TenantTransaction;
+use GardenManager\Platform\Tenancy\Status\TenantStatuses;
 use GardenManager\Platform\Tenancy\TenantContext;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
@@ -14,6 +15,8 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
+
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 /**
  * A kernel with the probe routes on platform_test, reached as platform_app through PLATFORM_TEST_DATABASE_URL, the
@@ -29,7 +32,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
 
     private const array PUBLIC = [
         TenantTransaction::class, TenantContext::class, PlatformPersistenceBundle::TRANSACTION_GUARD, SystemConnection::class,
-        RecordingLogger::class, ExceptionRecorder::class,
+        RecordingLogger::class, ExceptionRecorder::class, TransactionStatuses::class,
     ];
 
     /**
@@ -102,6 +105,8 @@ final class TestKernel extends Kernel implements CompilerPassInterface
 
         $services = $container->services()->defaults()->autowire();
         $services->set(RecordingLogger::class);
+        $services->set(TransactionStatuses::class)->arg('$connection', service('doctrine.dbal.default_connection'));
+        $services->alias(TenantStatuses::class, TransactionStatuses::class);
         $services->alias('logger', RecordingLogger::class);
         $services->set(ExceptionRecorder::class)->tag('kernel.event_listener', ['event' => 'kernel.exception', 'priority' => 4096]);
         $services->set(BeginAfterResponse::class)->tag('kernel.event_listener', ['event' => 'kernel.response', 'priority' => BeginAfterResponse::PRIORITY]);

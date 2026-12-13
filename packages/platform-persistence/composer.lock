@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "28642bcdf98de208802d741d6d038581",
+    "content-hash": "8f6b75bf92d18b395706a9b57d1b1d1a",
     "packages": [
         {
             "name": "brick/math",
@@ -735,6 +735,54 @@
             "published-time": "2026-02-08T16:22:50+00:00"
         },
         {
+            "name": "garden-manager/platform-api",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../platform-api"
+            },
+            "require": {
+                "doctrine/dbal": "^4.6",
+                "php": ">=8.6",
+                "psr/log": "^3.0.2",
+                "symfony/config": "^8.2.1",
+                "symfony/dependency-injection": "^8.2.1",
+                "symfony/framework-bundle": "^8.2.1",
+                "symfony/http-foundation": "^8.2.1",
+                "symfony/http-kernel": "^8.2.1",
+                "symfony/routing": "^8.2.1",
+                "symfony/uid": "^8.2.1"
+            },
+            "require-dev": {
+                "api-platform/validator": "^5.0.13",
+                "phpunit/phpunit": "^13.5",
+                "symfony/messenger": "^8.2.1",
+                "symfony/serializer": "^8.2.1",
+                "symfony/validator": "^8.2.1"
+            },
+            "suggest": {
+                "ext-redis": "For the Redis readiness check"
+            },
+            "type": "symfony-bundle",
+            "autoload": {
+                "psr-4": {
+                    "GardenManager\\Platform\\Api\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "GardenManager\\Platform\\Api\\Tests\\": "tests/"
+                }
+            },
+            "license": [
+                "AGPL-3.0-only"
+            ],
+            "description": "Problem details, health endpoints and the core exception type of the service APIs",
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
             "name": "garden-manager/platform-observability",
             "version": "dev-main",
             "dist": {
@@ -796,8 +844,10 @@
                 "url": "../platform-tenancy"
             },
             "require": {
+                "garden-manager/platform-api": "dev-main",
                 "garden-manager/platform-observability": "dev-main",
                 "php": ">=8.6",
+                "psr/log": "^3.0.2",
                 "symfony/config": "^8.2.1",
                 "symfony/dependency-injection": "^8.2.1",
                 "symfony/http-foundation": "^8.2.1",
@@ -808,7 +858,6 @@
             },
             "require-dev": {
                 "phpunit/phpunit": "^13.5",
-                "psr/log": "^3.0.2",
                 "symfony/framework-bundle": "^8.2.1"
             },
             "type": "symfony-bundle",
@@ -8001,6 +8050,7 @@
     "aliases": [],
     "minimum-stability": "stable",
     "stability-flags": {
+        "garden-manager/platform-api": 20,
         "garden-manager/platform-observability": 20,
         "garden-manager/platform-tenancy": 20
     },
