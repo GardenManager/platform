@@ -1,0 +1,49 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tenancy\Infrastructure\Persistence;
+
+use Doctrine\DBAL\Schema\ForeignKeyConstraint;
+use Doctrine\DBAL\Schema\Schema;
+use Doctrine\DBAL\Schema\TableEditor;
+use Doctrine\Migrations\Provider\SchemaProvider;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Mapping\ClassMetadata;
+use Doctrine\ORM\Tools\SchemaTool;
+
+/**
+ * The schema of the mapping that make migrate-diff compares the database with, and the foreign keys between modules,
+ * which no association maps: without them the diff would drop them.
+ */
+final readonly class MigrationSchema implements SchemaProvider
+{
+    public function __construct(
+        private EntityManagerInterface $entityManager,
+    ) {}
+
+    public function createSchema(): Schema
+    {
+        $metadata = $this->entityManager->getMetadataFactory()->getAllMetadata();
+        usort($metadata, static fn(ClassMetadata $a, ClassMetadata $b): int => $a->getTableName() <=> $b->getTableName());
+
+        return new SchemaTool($this->entityManager)->getSchemaFromMetadata($metadata)->edit()
+            ->modifyTableByUnquotedName('membership', static function (TableEditor $membership): void {
+                $membership->addForeignKeyConstraint(self::membershipUser());
+            })
+            ->create();
+    }
+
+    /**
+     * The user of a membership is a user record of the User module.
+     */
+    public static function membershipUser(): ForeignKeyConstraint
+    {
+        return ForeignKeyConstraint::editor()
+            ->setUnquotedName('membership_user_id')
+            ->setUnquotedReferencingColumnNames('user_id')
+            ->setUnquotedReferencedTableName('app_user')
+            ->setUnquotedReferencedColumnNames('principal_id')
+            ->create();
+    }
+}

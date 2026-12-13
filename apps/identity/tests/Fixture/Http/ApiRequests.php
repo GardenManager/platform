@@ -37,6 +37,15 @@ trait ApiRequests
     }
 
     /**
+     * Calls the login hook, which creates the user record of the principal that owning a tenant needs.
+     */
+    private static function startSession(KernelBrowser $client, string $accessToken): void
+    {
+        self::call($client, 'POST', '/v1/me/session', $accessToken);
+        Assert::assertSame(200, $client->getResponse()->getStatusCode());
+    }
+
+    /**
      * @return array<array-key, mixed>
      */
     private static function body(KernelBrowser $client): array

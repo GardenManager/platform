@@ -107,6 +107,58 @@
                 "parameters": []
             }
         },
+        "/v1/me/tenants": {
+            "get": {
+                "operationId": "my_tenants",
+                "tags": [
+                    "MyTenants"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "MyTenants resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MyTenants"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Retrieves a MyTenants resource.",
+                "description": "Retrieves a MyTenants resource.",
+                "parameters": [
+                    {
+                        "name": "cursor",
+                        "in": "query",
+                        "description": "The next or previous cursor of a page; the first page without it.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "form",
+                        "explode": true
+                    }
+                ]
+            }
+        },
         "/v1/me/sign-up": {
             "post": {
                 "operationId": "sign_up",
@@ -470,6 +522,52 @@
                     }
                 }
             },
+            "MyTenants": {
+                "type": "object",
+                "description": "A page of the tenants in which the principal has a membership, in the order of their ids.",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "type": "string"
+                                },
+                                "name": {
+                                    "type": "string"
+                                },
+                                "status": {
+                                    "type": "string",
+                                    "enum": [
+                                        "provisioning",
+                                        "active",
+                                        "suspended",
+                                        "deleting"
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "id",
+                                "name",
+                                "status"
+                            ]
+                        }
+                    },
+                    "next": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "previous": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
+                }
+            },
             "Organization": {
                 "type": "object",
                 "properties": {
@@ -527,6 +625,10 @@
     },
     "security": [],
     "tags": [
+        {
+            "name": "MyTenants",
+            "description": "Resource 'MyTenants' operations."
+        },
         {
             "name": "Organization",
             "description": "Resource 'Organization' operations."

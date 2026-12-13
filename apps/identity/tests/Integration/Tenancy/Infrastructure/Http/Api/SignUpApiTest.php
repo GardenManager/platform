@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Http\A
 use GardenManager\Identity\Tenancy\Application\Command\SignUpCommandHandler;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\SignUpProcessor;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
+use GardenManager\Identity\Tests\Fixture\Tenancy\FailAfterTenantInsert;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
@@ -31,6 +32,7 @@ final class SignUpApiTest extends WebTestCase
         $client = self::createClient();
         $subject = Uuid::v4()->toRfc4122();
         $token = StubOidcProvider::accessToken($subject, ['name' => 'Alice Example', 'email' => 'alice@example.com', 'email_verified' => true]);
+        self::startSession($client, $token);
 
         $organization = self::call($client, 'POST', '/v1/me/sign-up', $token);
 
@@ -51,20 +53,75 @@ final class SignUpApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(200);
     }
 
+    protected function tearDown(): void
+    {
+        FailAfterTenantInsert::$armed = false;
+        self::selfSignUp(true);
+        parent::tearDown();
+    }
+
+    public function testThePrincipalOwnsTheTenantOfItsSignUpAndFindsItAmongItsTenants(): void
+    {
+        $client = self::createClient();
+        $subject = Uuid::v4()->toRfc4122();
+        $token = StubOidcProvider::accessToken($subject, ['name' => 'Gail Example', 'email' => 'gail@example.com', 'email_verified' => true]);
+        self::startSession($client, $token);
+
+        $organization = self::call($client, 'POST', '/v1/me/sign-up', $token);
+
+        self::assertIsString($organization['id'] ?? null);
+        $tenants = TenancyRows::tenantsOf(Ulid::fromString($organization['id'])->toRfc4122());
+        self::assertCount(1, $tenants);
+        self::assertSame([['user_id' => self::principalIdOf($subject)->toRfc4122(), 'role' => 'owner']], TenancyRows::membershipsOf($tenants[0]['tenant_id']));
+        self::assertSame(
+            ['items' => [['id' => Ulid::fromString($tenants[0]['tenant_id'])->toBase32(), 'name' => 'Gail Example', 'status' => 'active']], 'next' => null, 'previous' => null],
+            self::call($client, 'GET', '/v1/me/tenants', $token),
+        );
+    }
+
+    public function testASignUpBeforeTheLoginHookIsANotFoundProblemAndCreatesNothing(): void
+    {
+        $client = self::createClient();
+        $subject = Uuid::v4()->toRfc4122();
+        $counts = [TenancyRows::organizations(), TenancyRows::tenants(), TenancyRows::memberships()];
+
+        $problem = self::call($client, 'POST', '/v1/me/sign-up', StubOidcProvider::accessToken($subject, ['email' => 'hal@example.com', 'email_verified' => true]));
+
+        self::assertResponseStatusCodeSame(404);
+        self::assertSame('user-not-found', $problem['type'] ?? null);
+        self::assertSame($counts, [TenancyRows::organizations(), TenancyRows::tenants(), TenancyRows::memberships()]);
+    }
+
+    public function testAFailureAfterTheTenantIsWrittenLeavesNoOrganizationTenantOrMembership(): void
+    {
+        $client = self::createClient();
+        $subject = Uuid::v4()->toRfc4122();
+        $token = StubOidcProvider::accessToken($subject, ['email' => 'ivy@example.com', 'email_verified' => true]);
+        self::startSession($client, $token);
+        $counts = [TenancyRows::organizations(), TenancyRows::tenants(), TenancyRows::memberships()];
+        FailAfterTenantInsert::$armed = true;
+
+        self::call($client, 'POST', '/v1/me/sign-up', $token);
+
+        self::assertResponseStatusCodeSame(500);
+        self::assertSame([], TenancyRows::personalOrganizationsOf(self::principalIdOf($subject)));
+        self::assertSame($counts, [TenancyRows::organizations(), TenancyRows::tenants(), TenancyRows::memberships()]);
+    }
+
     public function testRepeatingTheSignUpAnswersTheSameOrganizationAndCreatesNothingMore(): void
     {
         $client = self::createClient();
         $subject = Uuid::v4()->toRfc4122();
         $token = StubOidcProvider::accessToken($subject, ['name' => 'Bob Example', 'email_verified' => true, 'email' => 'bob@example.com']);
+        self::startSession($client, $token);
 
         $first = self::call($client, 'POST', '/v1/me/sign-up', $token);
-        $organizations = TenancyRows::organizations();
-        $tenants = TenancyRows::tenants();
+        $counts = [TenancyRows::organizations(), TenancyRows::tenants(), TenancyRows::memberships()];
         $second = self::call($client, 'POST', '/v1/me/sign-up', StubOidcProvider::accessToken($subject, ['name' => 'Bob Renamed', 'email_verified' => true]));
 
         self::assertResponseStatusCodeSame(200);
         self::assertSame($first, $second);
-        self::assertSame([$organizations, $tenants], [TenancyRows::organizations(), TenancyRows::tenants()]);
+        self::assertSame($counts, [TenancyRows::organizations(), TenancyRows::tenants(), TenancyRows::memberships()]);
         self::assertCount(1, TenancyRows::personalOrganizationsOf(self::principalIdOf($subject)));
     }
 
@@ -119,6 +176,7 @@ final class SignUpApiTest extends WebTestCase
     {
         $client = self::createClient();
         $token = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122(), ['email' => 'erin@example.com', 'email_verified' => true]);
+        self::startSession($client, $token);
         $organization = self::call($client, 'POST', '/v1/me/sign-up', $token);
 
         self::selfSignUp(false);
@@ -131,8 +189,10 @@ final class SignUpApiTest extends WebTestCase
     {
         $client = self::createClient();
         $subject = Uuid::v4()->toRfc4122();
+        $token = StubOidcProvider::accessToken($subject, ['email' => 'frank@example.com', 'email_verified' => true]);
+        self::startSession($client, $token);
 
-        $organization = self::call($client, 'POST', '/v1/me/sign-up', StubOidcProvider::accessToken($subject, ['email' => 'frank@example.com', 'email_verified' => true]));
+        $organization = self::call($client, 'POST', '/v1/me/sign-up', $token);
 
         self::assertSame('frank@example.com', $organization['name'] ?? null);
         self::assertSame('frank@example.com', TenancyRows::tenantsOf(TenancyRows::personalOrganizationsOf(self::principalIdOf($subject))[0]['id'] ?? '')[0]['name'] ?? null);
