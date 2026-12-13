@@ -51,6 +51,20 @@ final class RepositoryTenantRuleTest extends RuleTestCase
         ]);
     }
 
+    public function testReportsTheMethodsAnInterfaceInheritsFromAnotherInterface(): void
+    {
+        $this->analyse(self::files('Plant', 'PlantLookup', 'LookupRepository'), [
+            [self::FIXTURE . 'LookupRepository::findOne(), which it inherits or takes from a trait, must take the tenant first, as Ulid $tenantId or an entity whose tenantId() returns it, or declare #[CrossTenant] with a reason.', 7],
+        ]);
+    }
+
+    public function testReportsTheBlankReasonOfACrossTenantMethodOfATrait(): void
+    {
+        $this->analyse(self::files('Plant', 'SweepsBlankly', 'BlankSweepRepository'), [
+            ['#[CrossTenant] on ' . self::FIXTURE . 'BlankSweepRepository::sweep(), which it inherits or takes from a trait, needs a non-empty constant reason.', 7],
+        ]);
+    }
+
     public function testReportsABlankReasonAndACrossTenantMethodOutsideARepository(): void
     {
         $this->analyse(self::files('BlankReasonRepository', 'SweepService'), [

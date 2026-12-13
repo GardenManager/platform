@@ -80,7 +80,22 @@ final readonly class RepositoryTenantRule implements Rule
 
         foreach ($class->getNativeReflection()->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
             $name = $method->getName();
-            if (isset($declared[strtolower($name)]) || [] !== $method->getAttributes(CrossTenant::class) || !$this->needsTenant($class, $name, $scope)) {
+            if (isset($declared[strtolower($name)])) {
+                continue;
+            }
+            $crossTenant = $method->getAttributes(CrossTenant::class);
+            foreach ($crossTenant as $attribute) {
+                $arguments = $attribute->getArguments();
+                $reason = $arguments['reason'] ?? $arguments[0] ?? null;
+                if (!is_string($reason) || '' === trim($reason)) {
+                    $errors[] = $this->error(
+                        sprintf('#[CrossTenant] on %s::%s(), which it inherits or takes from a trait, needs a non-empty constant reason.', $class->getName(), $name),
+                        'emptyReason',
+                        $node->getOriginalNode()->getStartLine(),
+                    );
+                }
+            }
+            if ([] !== $crossTenant || !$this->needsTenant($class, $name, $scope)) {
                 continue;
             }
             $errors[] = $this->error(
