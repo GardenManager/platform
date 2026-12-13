@@ -1,0 +1,3 @@
+platform_api:
+    idempotency:
+        enabled: true

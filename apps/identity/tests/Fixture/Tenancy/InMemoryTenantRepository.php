@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Persistence\TenantRepository;
+use GardenManager\Platform\Tenancy\Attribute\CrossTenant;
 use Symfony\Component\Uid\Ulid;
 
 final class InMemoryTenantRepository implements TenantRepository
@@ -23,5 +24,14 @@ final class InMemoryTenantRepository implements TenantRepository
     public function find(Ulid $tenantId): ?Tenant
     {
         return $this->tenants[$tenantId->toString()] ?? null;
+    }
+
+    /**
+     * @return list<Tenant>
+     */
+    #[CrossTenant(reason: 'A test reads every tenant it stored in memory.')]
+    public function all(): array
+    {
+        return array_values($this->tenants);
     }
 }

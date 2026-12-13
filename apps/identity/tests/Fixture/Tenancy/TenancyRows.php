@@ -1,0 +1,78 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tests\Fixture\Tenancy;
+
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Tools\DsnParser;
+use PHPUnit\Framework\Assert;
+use Symfony\Component\Uid\Uuid;
+
+/**
+ * The organizations and tenants of identity_test as its system role reads them, past row-level security, for the
+ * tests that count what a request created.
+ */
+final class TenancyRows
+{
+    /**
+     * @return list<array{id: string, name: string}>
+     */
+    public static function personalOrganizationsOf(Uuid $principalId): array
+    {
+        /** @var list<array{id: string, name: string}> */
+        return self::read('SELECT id, name FROM organization WHERE personal_principal_id = ?', [$principalId->toRfc4122()]);
+    }
+
+    /**
+     * @return list<array{tenant_id: string, name: string, status: string}>
+     */
+    public static function tenantsOf(string $organizationId): array
+    {
+        /** @var list<array{tenant_id: string, name: string, status: string}> */
+        return self::read('SELECT tenant_id, name, status FROM tenant WHERE organization_id = ?', [$organizationId]);
+    }
+
+    public static function organizationsNamed(string $name): int
+    {
+        $count = self::read('SELECT count(*) AS count FROM organization WHERE name = ?', [$name])[0]['count'] ?? null;
+        Assert::assertIsInt($count);
+
+        return $count;
+    }
+
+    public static function organizations(): int
+    {
+        return self::count('organization');
+    }
+
+    public static function tenants(): int
+    {
+        return self::count('tenant');
+    }
+
+    private static function count(string $table): int
+    {
+        $count = self::read(sprintf('SELECT count(*) AS count FROM %s', $table))[0]['count'] ?? null;
+        Assert::assertIsInt($count);
+
+        return $count;
+    }
+
+    /**
+     * @param list<string> $parameters
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function read(string $sql, array $parameters = []): array
+    {
+        $url = $_SERVER['DATABASE_URL'] ?? null;
+        Assert::assertIsString($url);
+        $system = DriverManager::getConnection(new DsnParser(['postgresql' => 'pdo_pgsql'])->parse(str_replace('//identity_app:', '//identity_system:', $url)));
+        try {
+            return $system->fetchAllAssociative($sql, $parameters);
+        } finally {
+            $system->close();
+        }
+    }
+}

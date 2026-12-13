@@ -8,12 +8,15 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 /**
- * A customer, which owns one tenant or several. It is not tenant data.
+ * A customer, which owns one tenant or several. It is not tenant data. A personal organization is the one that self
+ * sign-up creates for a principal, who has at most one.
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'organization')]
+#[ORM\UniqueConstraint(name: 'organization_personal_principal_id', columns: ['personal_principal_id'])]
 final class Organization
 {
     private function __construct(
@@ -24,6 +27,8 @@ final class Organization
         private string $name,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
         private DateTimeImmutable $createdAt,
+        #[ORM\Column(type: 'uuid', nullable: true)]
+        private ?Uuid $personalPrincipalId,
     ) {}
 
     public static function newId(): Ulid
@@ -33,7 +38,15 @@ final class Organization
 
     public static function create(Ulid $id, string $name, DateTimeImmutable $now): self
     {
-        return new self($id, $name, $now);
+        return new self($id, $name, $now, null);
+    }
+
+    /**
+     * The personal organization of the principal, which self sign-up creates.
+     */
+    public static function personal(Ulid $id, Uuid $principalId, string $name, DateTimeImmutable $now): self
+    {
+        return new self($id, $name, $now, $principalId);
     }
 
     public function id(): Ulid
@@ -49,5 +62,13 @@ final class Organization
     public function createdAt(): DateTimeImmutable
     {
         return $this->createdAt;
+    }
+
+    /**
+     * The principal whose personal organization this is; null for any other organization.
+     */
+    public function personalPrincipalId(): ?Uuid
+    {
+        return $this->personalPrincipalId;
     }
 }

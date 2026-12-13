@@ -52,14 +52,7 @@ final class TenantRowLevelSecurityTest extends KernelTestCase
     {
         $organization = $this->organizationOf($this->tenantA);
 
-        $failure = $this->failure(fn(): int|string => $this->inTenant($this->tenantA, fn(): int|string => $this->connection()->insert('tenant', [
-            'tenant_id' => $this->tenantB->toRfc4122(),
-            'organization_id' => $organization,
-            'name' => 'Smuggled plots',
-            'status' => 'active',
-            'created_at' => '2026-12-13 09:00:00+00',
-            'updated_at' => '2026-12-13 09:00:00+00',
-        ])));
+        $failure = $this->failure(fn(): int|string => $this->inTenant($this->tenantA, fn(): int|string => $this->connection()->insert('tenant', $this->row($this->tenantB, $organization))));
 
         self::assertRowLevelSecurityViolation($failure);
     }
@@ -116,17 +109,45 @@ final class TenantRowLevelSecurityTest extends KernelTestCase
         self::assertSame(1, $this->inTenant($this->tenantA, fn(): mixed => $this->connection()->fetchOne('SELECT count(*) FROM organization WHERE id = ?', [$organizationOfB])));
     }
 
-    public function testTheTenantTableForcesItsPolicyOnEveryRole(): void
+    public function testTheTenantTableForcesItsPoliciesOnEveryRole(): void
     {
-        $table = $this->inTenant(null, fn(): mixed => $this->connection()->fetchAssociative(<<<'SQL'
-            SELECT c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced, p.polname AS policy,
+        $policies = $this->inTenant(null, fn(): array => $this->connection()->fetchAllAssociative(<<<'SQL'
+            SELECT c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced, p.polname AS policy, p.polcmd AS command,
                    pg_get_expr(p.polqual, p.polrelid) AS using, pg_get_expr(p.polwithcheck, p.polrelid) AS check
             FROM pg_class c JOIN pg_policy p ON p.polrelid = c.oid
             WHERE c.relname = 'tenant'
+            ORDER BY p.polname
             SQL));
         $expression = "(tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)";
 
-        self::assertSame(['enabled' => true, 'forced' => true, 'policy' => 'tenant_isolation', 'using' => $expression, 'check' => $expression], $table);
+        self::assertSame([
+            ['enabled' => true, 'forced' => true, 'policy' => 'tenant_creation', 'command' => 'a', 'using' => null, 'check' => "(NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL)"],
+            ['enabled' => true, 'forced' => true, 'policy' => 'tenant_isolation', 'command' => '*', 'using' => $expression, 'check' => $expression],
+        ], $policies);
+    }
+
+    public function testOutsideAnyTenantATenantIsInsertedButNotSeen(): void
+    {
+        $tenant = new Ulid();
+        $organization = $this->organizationOf($this->tenantA);
+
+        $visible = $this->inTenant(null, function () use ($tenant, $organization): mixed {
+            $this->connection()->insert('tenant', $this->row($tenant, $organization));
+
+            return $this->connection()->fetchOne('SELECT count(*) FROM tenant');
+        });
+
+        self::assertSame(0, $visible);
+        self::assertSame(1, $this->inTenant($tenant, fn(): mixed => $this->connection()->fetchOne('SELECT count(*) FROM tenant')));
+    }
+
+    public function testOutsideAnyTenantNoTenantCanBeUpdatedOrDeleted(): void
+    {
+        $updated = $this->inTenant(null, fn(): int|string => $this->connection()->update('tenant', ['name' => 'Taken over'], ['tenant_id' => $this->tenantA->toRfc4122()]));
+        $deleted = $this->inTenant(null, fn(): int|string => $this->connection()->delete('tenant', ['tenant_id' => $this->tenantA->toRfc4122()]));
+
+        self::assertSame([0, 0], [$updated, $deleted]);
+        self::assertSame('North plots', $this->inTenant($this->tenantA, fn(): mixed => $this->connection()->fetchOne('SELECT name FROM tenant')));
     }
 
     #[TestWith(['identity_app', 'tenant'])]
@@ -157,6 +178,21 @@ final class TenantRowLevelSecurityTest extends KernelTestCase
         self::assertIsString($organization);
 
         return $organization;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function row(Ulid $tenant, string $organization): array
+    {
+        return [
+            'tenant_id' => $tenant->toRfc4122(),
+            'organization_id' => $organization,
+            'name' => 'Smuggled plots',
+            'status' => 'active',
+            'created_at' => '2026-12-13 09:00:00+00',
+            'updated_at' => '2026-12-13 09:00:00+00',
+        ];
     }
 
     /**

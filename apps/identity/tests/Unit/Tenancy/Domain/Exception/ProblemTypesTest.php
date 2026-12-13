@@ -1,0 +1,53 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tests\Unit\Tenancy\Domain\Exception;
+
+use GardenManager\Identity\Tenancy\Domain\Exception\EmailNotVerified;
+use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationCreationNotAllowed;
+use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationNotFound;
+use GardenManager\Identity\Tenancy\Domain\Exception\SelfSignUpDisabled;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
+
+#[CoversClass(EmailNotVerified::class)]
+#[CoversClass(OrganizationCreationNotAllowed::class)]
+#[CoversClass(OrganizationNotFound::class)]
+#[CoversClass(SelfSignUpDisabled::class)]
+final class ProblemTypesTest extends TestCase
+{
+    public function testTheRefusalsOfTheSignUpPolicyAreForbidden(): void
+    {
+        self::assertSame(
+            [
+                ['email-not-verified', 'Email not verified', 403],
+                ['organization-creation-not-allowed', 'Organization creation not allowed', 403],
+                ['self-signup-disabled', 'Self sign-up disabled', 403],
+            ],
+            array_map(
+                static fn($problem): array => [$problem->type(), $problem->title(), $problem->status()],
+                [EmailNotVerified::forSignUp(), OrganizationCreationNotAllowed::inviteOnly(), SelfSignUpDisabled::inviteOnly()],
+            ),
+        );
+    }
+
+    public function testAMissingOrganizationIsA404(): void
+    {
+        $id = Ulid::fromString('01KCF8Y6K2V4N9R7T5W3X1Z0AB');
+        $problem = OrganizationNotFound::withId($id);
+
+        self::assertSame(['organization-not-found', 'Organization not found', 404], [$problem->type(), $problem->title(), $problem->status()]);
+        self::assertSame('Organization 01KCF8Y6K2V4N9R7T5W3X1Z0AB does not exist.', $problem->getMessage());
+        self::assertSame(['organization_id' => '01KCF8Y6K2V4N9R7T5W3X1Z0AB'], $problem->context());
+    }
+
+    public function testAMissingPersonalOrganizationNamesTheSignUp(): void
+    {
+        $problem = OrganizationNotFound::personalOf(Uuid::fromString('cec7633c-828d-5577-8a4a-bbc0cc5aacfe'));
+
+        self::assertSame('Principal cec7633c-828d-5577-8a4a-bbc0cc5aacfe has no personal organization; POST /v1/me/sign-up creates it.', $problem->getMessage());
+    }
+}

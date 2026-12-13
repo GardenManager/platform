@@ -9,3 +9,10 @@ doctrine:
                 is_bundle: false
                 dir: '%kernel.project_dir%/src'
                 prefix: 'GardenManager\Identity'
+
+# make migrate-diff runs in dev: no entity maps the table of the idempotency keys, which platform-api uses. The test
+# environment drops it with the full database before it migrates.
+when@dev:
+    doctrine:
+        dbal:
+            schema_filter: '~^(?!idempotency_key$)~'
