@@ -1,0 +1,32 @@
+#!/bin/sh
+# Exports the OpenAPI document of an app to contracts/openapi/<name>.json from its test environment:
+# tools/openapi [apps/<name> ...]. Without apps it exports every app that configures API Platform.
+
+set -eu
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+
+export_app() {
+    app=$(CDPATH='' cd -- "$1" && pwd)
+    name=$(basename "$app")
+    if [ ! -f "$app/config/packages/api_platform.yaml" ]; then
+        echo "$1 does not configure API Platform" >&2
+        return 1
+    fi
+    "$root/tools/qa" install "$app"
+    document="$root/contracts/openapi/$name.json"
+    APP_ENV='test' php "$app/bin/console" api:openapi:export --output="$document" --quiet
+    printf '\n' >> "$document"
+    echo "contracts/openapi/$name.json"
+}
+
+if [ "$#" -eq 0 ]; then
+    for config in "$root"/apps/*/config/packages/api_platform.yaml; do
+        [ -f "$config" ] || continue
+        export_app "${config%/config/packages/api_platform.yaml}"
+    done
+else
+    for app in "$@"; do
+        export_app "$app"
+    done
+fi

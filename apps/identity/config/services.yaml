@@ -27,6 +27,10 @@ services:
     # The statuses of the tenants identity stores, in every environment.
     GardenManager\Platform\Tenancy\Status\TenantStatuses: '@GardenManager\Identity\Tenancy\Infrastructure\Tenancy\StoredTenantStatuses'
 
+    GardenManager\Identity\Tenancy\Domain\Policy\SignUpPolicy:
+        arguments:
+            $selfSignUp: '%env(bool:SELF_SIGNUP)%'
+
 # The probe of make test-isolation, which runs identity in the dev environment.
 when@dev:
     services: &isolation_probe

@@ -12,6 +12,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\TenantStatusTransitionNotAll
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(Tenant::class)]
 #[CoversClass(Organization::class)]
@@ -33,6 +34,26 @@ final class TenantTest extends TestCase
         self::assertEquals(new DateTimeImmutable(self::PROVISIONED), $tenant->createdAt());
         self::assertEquals(new DateTimeImmutable(self::PROVISIONED), $tenant->updatedAt());
         self::assertFalse($tenant->tenantId()->equals(Tenant::newId()));
+    }
+
+    public function testATenantWithoutProvisioningStepsIsActiveAtOnce(): void
+    {
+        $organization = Organization::create(Organization::newId(), 'Riverside Allotments', new DateTimeImmutable(self::PROVISIONED));
+
+        $tenant = Tenant::provisionActive(Tenant::newId(), $organization, 'North plots', new DateTimeImmutable(self::PROVISIONED));
+
+        self::assertSame(TenantStatus::Active, $tenant->status());
+        self::assertEquals(new DateTimeImmutable(self::PROVISIONED), $tenant->updatedAt());
+    }
+
+    public function testAPersonalOrganizationNamesItsPrincipal(): void
+    {
+        $principalId = Uuid::v4();
+
+        $personal = Organization::personal(Organization::newId(), $principalId, 'Alice Example', new DateTimeImmutable(self::PROVISIONED));
+
+        self::assertTrue($principalId->equals($personal->personalPrincipalId()));
+        self::assertNull(Organization::create(Organization::newId(), 'Riverside Allotments', new DateTimeImmutable(self::PROVISIONED))->personalPrincipalId());
     }
 
     /**

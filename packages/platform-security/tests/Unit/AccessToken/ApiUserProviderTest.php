@@ -50,6 +50,21 @@ final class ApiUserProviderTest extends TestCase
         self::assertNull($user->stringClaim('preferred_username'));
     }
 
+    public function testAClaimIsTrueOnlyAsTheJsonTrue(): void
+    {
+        $user = $this->provider()->loadUserByIdentifier(self::SUBJECT, [
+            'email_verified' => true,
+            'phone_number_verified' => 'true',
+            'verified' => 1,
+        ]);
+
+        self::assertTrue($user->claimIsTrue('email_verified'));
+        self::assertFalse($user->claimIsTrue('phone_number_verified'));
+        self::assertFalse($user->claimIsTrue('verified'));
+        self::assertFalse($user->claimIsTrue('missing'));
+        self::assertFalse($this->provider()->loadUserByIdentifier(self::SUBJECT, ['email_verified' => false])->claimIsTrue('email_verified'));
+    }
+
     public function testRefreshingReturnsTheSameUser(): void
     {
         $user = $this->provider()->loadUserByIdentifier(self::SUBJECT);

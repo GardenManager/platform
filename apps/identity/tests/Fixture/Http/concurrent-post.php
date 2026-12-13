@@ -1,0 +1,69 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * One of the callers of a test that uses ConcurrentCallers:
+ * concurrent-post.php <path> <subject> <advisory lock> <claims as JSON> [<body as JSON> [<idempotency key>]].
+ * It boots the test kernel, waits until the lock is released, sends the POST with an access token of the subject and
+ * prints the status, the Idempotency-Replayed header and the body of the answer as JSON.
+ */
+
+use Doctrine\Persistence\ManagerRegistry;
+use GardenManager\Identity\Kernel;
+use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
+use GardenManager\Platform\Security\Testing\StubOidcProvider;
+use Symfony\Component\Dotenv\Dotenv;
+use Symfony\Component\HttpFoundation\Request;
+
+$project = dirname(__DIR__, 3);
+require $project . '/vendor/autoload.php';
+
+$arguments = $_SERVER['argv'] ?? [];
+$arguments = is_array($arguments) ? array_slice($arguments, 1) : [];
+$path = $arguments[0] ?? null;
+$subject = $arguments[1] ?? null;
+$lock = $arguments[2] ?? null;
+$claims = is_string($arguments[3] ?? null) ? json_decode($arguments[3], true) : null;
+$body = $arguments[4] ?? null;
+$key = $arguments[5] ?? null;
+if (!is_string($path) || !is_string($subject) || !is_string($lock) || 1 !== preg_match('/^[0-9]+$/', $lock) || !is_array($claims)) {
+    fwrite(STDERR, "usage: concurrent-post.php <path> <subject> <advisory lock> <claims as JSON> [<body as JSON> [<idempotency key>]]\n");
+    exit(2);
+}
+
+new Dotenv()->bootEnv($project . '/.env');
+$kernel = new Kernel('test', true);
+$kernel->boot();
+$doctrine = $kernel->getContainer()->get('doctrine');
+if (!$doctrine instanceof ManagerRegistry) {
+    throw new LogicException('No Doctrine registry.');
+}
+$connection = $doctrine->getConnection();
+if (!$connection instanceof Doctrine\DBAL\Connection) {
+    throw new LogicException('No DBAL connection.');
+}
+$server = [
+    'HTTP_ACCEPT' => 'application/json',
+    'HTTP_AUTHORIZATION' => 'Bearer ' . StubOidcProvider::accessToken($subject, array_filter($claims, is_string(...), ARRAY_FILTER_USE_KEY)),
+];
+if (is_string($body)) {
+    $server['CONTENT_TYPE'] = 'application/json';
+}
+if (is_string($key)) {
+    $server['HTTP_IDEMPOTENCY_KEY'] = $key;
+}
+$request = Request::create($path, 'POST', server: $server, content: is_string($body) ? $body : null);
+
+$connection->transactional(static function (Doctrine\DBAL\Connection $connection) use ($lock): void {
+    $connection->executeQuery('SELECT pg_advisory_lock_shared(CAST(? AS BIGINT))', [$lock]);
+    $connection->executeQuery('SELECT pg_advisory_unlock_shared(CAST(? AS BIGINT))', [$lock]);
+});
+
+$response = $kernel->handle($request);
+echo json_encode([
+    'status' => $response->getStatusCode(),
+    'replayed' => $response->headers->get(IdempotencyKeys::REPLAYED_HEADER),
+    'body' => $response->getContent(),
+], JSON_THROW_ON_ERROR);
+$kernel->terminate($request, $response);

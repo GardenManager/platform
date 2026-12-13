@@ -47,6 +47,17 @@ final class Tenant
     }
 
     /**
+     * A tenant whose provisioning has no step of its own: provisioned and active at once.
+     */
+    public static function provisionActive(Ulid $tenantId, Organization $organization, string $name, DateTimeImmutable $now): self
+    {
+        $tenant = self::provision($tenantId, $organization, $name, $now);
+        $tenant->activate($now);
+
+        return $tenant;
+    }
+
+    /**
      * @throws TenantStatusTransitionNotAllowed unless the tenant is provisioning or suspended
      */
     public function activate(DateTimeImmutable $now): void

@@ -1,0 +1,115 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tests\Unit\Tenancy\Application\Command;
+
+use DateTimeImmutable;
+use GardenManager\Identity\Tenancy\Application\Command\SignUpCommand;
+use GardenManager\Identity\Tenancy\Application\Command\SignUpCommandHandler;
+use GardenManager\Identity\Tenancy\Application\PersonalPrincipal;
+use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
+use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
+use GardenManager\Identity\Tenancy\Domain\Exception\EmailNotVerified;
+use GardenManager\Identity\Tenancy\Domain\Exception\SelfSignUpDisabled;
+use GardenManager\Identity\Tenancy\Domain\Policy\SignUpPolicy;
+use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryTenantRepository;
+use GardenManager\Platform\Cqrs\Authorization\Principal;
+use LogicException;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Uid\Uuid;
+
+#[CoversClass(SignUpCommandHandler::class)]
+#[CoversClass(PersonalPrincipal::class)]
+final class SignUpCommandHandlerTest extends TestCase
+{
+    private const string NOW = '2026-12-13 09:00:00+00:00';
+
+    private InMemoryOrganizationRepository $organizations;
+    private InMemoryTenantRepository $tenants;
+    private Uuid $principalId;
+
+    protected function setUp(): void
+    {
+        $this->organizations = new InMemoryOrganizationRepository();
+        $this->tenants = new InMemoryTenantRepository();
+        $this->principalId = Uuid::v4();
+    }
+
+    public function testCreatesThePersonalOrganizationAndItsActiveTenant(): void
+    {
+        $command = $this->command(emailVerified: true);
+
+        $this->handler(true)($command);
+
+        $organization = $this->organizations->findPersonal($this->principalId);
+        self::assertNotNull($organization);
+        self::assertTrue($command->organizationId->equals($organization->id()));
+        self::assertSame('Alice Example', $organization->name());
+        self::assertEquals(new DateTimeImmutable(self::NOW), $organization->createdAt());
+        $tenants = $this->tenants->all();
+        self::assertCount(1, $tenants);
+        self::assertTrue($command->tenantId->equals($tenants[0]->tenantId()));
+        self::assertTrue($organization->id()->equals($tenants[0]->organizationId()));
+        self::assertSame(['Alice Example', TenantStatus::Active], [$tenants[0]->name(), $tenants[0]->status()]);
+    }
+
+    public function testAPrincipalWithAPersonalOrganizationGetsNoOther(): void
+    {
+        $this->handler(true)($this->command(emailVerified: true));
+
+        $this->handler(false)($this->command(emailVerified: false));
+
+        self::assertCount(1, $this->organizations->all());
+        self::assertCount(1, $this->tenants->all());
+    }
+
+    public function testAConcurrentSignUpThatStoredItsOrganizationFirstWins(): void
+    {
+        $winner = Organization::personal(Organization::newId(), $this->principalId, 'Alice Example', new DateTimeImmutable(self::NOW));
+        $this->organizations->racedBy = $winner;
+
+        $this->handler(true)($this->command(emailVerified: true));
+
+        self::assertSame([$winner], $this->organizations->all());
+        self::assertSame([], $this->tenants->all());
+    }
+
+    public function testAnEmailThatIsNotVerifiedCreatesNothing(): void
+    {
+        try {
+            $this->handler(true)($this->command(emailVerified: false));
+            self::fail('The sign-up was not refused.');
+        } catch (EmailNotVerified) {
+            self::assertSame([[], []], [$this->organizations->all(), $this->tenants->all()]);
+        }
+    }
+
+    public function testAnInviteOnlyCellCreatesNothing(): void
+    {
+        $this->expectException(SelfSignUpDisabled::class);
+
+        $this->handler(false)($this->command(emailVerified: true));
+    }
+
+    public function testAServiceHasNoPersonalOrganization(): void
+    {
+        $this->expectException(LogicException::class);
+
+        $this->handler(true)(new SignUpCommand(Principal::service('audit'), Organization::newId(), Tenant::newId(), 'Audit', true));
+    }
+
+    private function handler(bool $selfSignUp): SignUpCommandHandler
+    {
+        return new SignUpCommandHandler($this->organizations, $this->tenants, new SignUpPolicy($selfSignUp), new MockClock(self::NOW));
+    }
+
+    private function command(bool $emailVerified): SignUpCommand
+    {
+        return new SignUpCommand(Principal::user($this->principalId), Organization::newId(), Tenant::newId(), ' Alice Example ', $emailVerified);
+    }
+}

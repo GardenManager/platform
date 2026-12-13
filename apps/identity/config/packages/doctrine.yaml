@@ -9,3 +9,9 @@ doctrine:
                 is_bundle: false
                 dir: '%kernel.project_dir%/src'
                 prefix: 'GardenManager\Identity'
+
+# Leaves the table of the idempotency keys of platform-api, which no entity maps, out of make migrate-diff.
+when@dev:
+    doctrine:
+        dbal:
+            schema_filter: '~^(?!idempotency_key$)~'

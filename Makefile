@@ -145,6 +145,10 @@ migrate-diff: .env ## Generate a migration of service=<name> from its mapping, a
 	@$(QA_RUN) tools/qa install apps/$(service)
 	$(COMPOSE) --profile core run --rm --build $(service)-migrate doctrine:migrations:diff --no-interaction --formatted
 
+.PHONY: openapi
+openapi: .env ## Export the OpenAPI document of every app with API Platform, or of service=<name>, to contracts/openapi/<name>.json
+	@$(QA_RUN) tools/openapi $(addprefix apps/,$(service))
+
 ##@ Quality
 
 .PHONY: lint

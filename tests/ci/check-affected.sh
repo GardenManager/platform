@@ -157,6 +157,9 @@ check_checks() {
     expect 'tools/affected runs the tools' \
         'tools/affected' \
         'tools' 'cross-cutting test-isolation'
+    expect 'tools/openapi runs the tools and every app, whose tests check the exported documents' \
+        'tools/openapi' \
+        'apps/audit apps/identity apps/web tools' 'cross-cutting test-isolation'
     expect 'tools/check-conventions runs the tools' \
         'tools/check-conventions' \
         'tools' 'cross-cutting test-isolation'

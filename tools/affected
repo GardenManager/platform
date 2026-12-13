@@ -128,6 +128,11 @@ classify() {
             turn_on test-new-service
             ;;
         tools/affected | tools/check-conventions | tools/check-neutrality) select_project tools ;;
+        # The exported documents are checked by the tests of their apps.
+        tools/openapi)
+            select_project tools
+            select_every_app
+            ;;
         tools/build)
             select_project tools
             select_every_app

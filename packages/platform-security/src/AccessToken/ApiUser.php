@@ -45,4 +45,12 @@ final readonly class ApiUser implements UserInterface
 
         return trim($value);
     }
+
+    /**
+     * Whether the claim is the JSON true, as an OIDC boolean claim such as email_verified asserts it.
+     */
+    public function claimIsTrue(string $name): bool
+    {
+        return true === ($this->claims[$name] ?? null);
+    }
 }
