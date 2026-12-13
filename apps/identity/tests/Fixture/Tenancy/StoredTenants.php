@@ -1,0 +1,60 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tests\Fixture\Tenancy;
+
+use DateTimeImmutable;
+use Doctrine\ORM\EntityManagerInterface;
+use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
+use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
+use GardenManager\Platform\Persistence\TenantTransaction;
+use GardenManager\Platform\Tenancy\TenantContext;
+use PHPUnit\Framework\Assert;
+use Psr\Container\ContainerInterface;
+use Symfony\Component\Uid\Ulid;
+
+/**
+ * Stores a tenant of its own organization in the status a test asks for, committed in the tenant's own transaction.
+ */
+final class StoredTenants
+{
+    public static function create(ContainerInterface $container, TenantStatus $status = TenantStatus::Active): Ulid
+    {
+        $context = $container->get(TenantContext::class);
+        $transaction = $container->get(TenantTransaction::class);
+        $entityManager = $container->get('doctrine.orm.entity_manager');
+        Assert::assertInstanceOf(TenantContext::class, $context);
+        Assert::assertInstanceOf(TenantTransaction::class, $transaction);
+        Assert::assertInstanceOf(EntityManagerInterface::class, $entityManager);
+
+        $now = new DateTimeImmutable();
+        $organization = Organization::create(Organization::newId(), 'Riverside Allotments', $now);
+        $tenant = Tenant::provision(Tenant::newId(), $organization, 'North plots', $now);
+        if (TenantStatus::Active === $status || TenantStatus::Suspended === $status) {
+            $tenant->activate($now);
+        }
+        if (TenantStatus::Suspended === $status) {
+            $tenant->suspend($now);
+        }
+        if (TenantStatus::Deleting === $status) {
+            $tenant->startDeletion($now);
+        }
+
+        $context->reset();
+        $context->enter($tenant->tenantId());
+        try {
+            $transaction->run(static function () use ($entityManager, $organization, $tenant): void {
+                $entityManager->persist($organization);
+                $entityManager->persist($tenant);
+                $entityManager->flush();
+            });
+        } finally {
+            $entityManager->clear();
+            $context->reset();
+        }
+
+        return $tenant->tenantId();
+    }
+}

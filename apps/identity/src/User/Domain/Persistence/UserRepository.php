@@ -7,11 +7,10 @@ namespace GardenManager\Identity\User\Domain\Persistence;
 use GardenManager\Identity\User\Domain\Entity\User;
 use GardenManager\Identity\User\Domain\Enum\Provisioning;
 use GardenManager\Identity\User\Domain\Exception\UserNotFound;
+use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use Symfony\Component\Uid\Uuid;
 
-/**
- * The user records. They are not tenant data, so no lookup takes a tenant.
- */
+#[TenantLess(reason: 'A user record is not tenant data: a user may be a member of several tenants.')]
 interface UserRepository
 {
     /**

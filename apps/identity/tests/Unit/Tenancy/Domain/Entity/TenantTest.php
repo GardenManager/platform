@@ -1,0 +1,121 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tests\Unit\Tenancy\Domain\Entity;
+
+use DateTimeImmutable;
+use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
+use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
+use GardenManager\Identity\Tenancy\Domain\Exception\TenantStatusTransitionNotAllowed;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+#[CoversClass(Tenant::class)]
+#[CoversClass(Organization::class)]
+#[CoversClass(TenantStatusTransitionNotAllowed::class)]
+final class TenantTest extends TestCase
+{
+    private const string PROVISIONED = '2026-12-13 09:00:00+00:00';
+    private const string CHANGED = '2026-12-13 10:00:00+00:00';
+
+    public function testANewTenantIsProvisioningInItsOrganization(): void
+    {
+        $organization = Organization::create(Organization::newId(), 'Riverside Allotments', new DateTimeImmutable(self::PROVISIONED));
+
+        $tenant = Tenant::provision(Tenant::newId(), $organization, 'North plots', new DateTimeImmutable(self::PROVISIONED));
+
+        self::assertSame(TenantStatus::Provisioning, $tenant->status());
+        self::assertTrue($organization->id()->equals($tenant->organizationId()));
+        self::assertSame('North plots', $tenant->name());
+        self::assertEquals(new DateTimeImmutable(self::PROVISIONED), $tenant->createdAt());
+        self::assertEquals(new DateTimeImmutable(self::PROVISIONED), $tenant->updatedAt());
+        self::assertFalse($tenant->tenantId()->equals(Tenant::newId()));
+    }
+
+    /**
+     * @return iterable<string, array{TenantStatus, string, TenantStatus}>
+     */
+    public static function allowedChanges(): iterable
+    {
+        yield 'provisioning is activated' => [TenantStatus::Provisioning, 'activate', TenantStatus::Active];
+        yield 'provisioning starts its deletion' => [TenantStatus::Provisioning, 'startDeletion', TenantStatus::Deleting];
+        yield 'active is suspended' => [TenantStatus::Active, 'suspend', TenantStatus::Suspended];
+        yield 'active starts its deletion' => [TenantStatus::Active, 'startDeletion', TenantStatus::Deleting];
+        yield 'suspended is activated again' => [TenantStatus::Suspended, 'activate', TenantStatus::Active];
+        yield 'suspended starts its deletion' => [TenantStatus::Suspended, 'startDeletion', TenantStatus::Deleting];
+    }
+
+    #[DataProvider('allowedChanges')]
+    public function testAnAllowedChangeSetsTheStatusAndItsTime(TenantStatus $from, string $change, TenantStatus $to): void
+    {
+        $tenant = self::tenant($from);
+
+        self::change($tenant, $change);
+
+        self::assertSame($to, $tenant->status());
+        self::assertEquals(new DateTimeImmutable(self::CHANGED), $tenant->updatedAt());
+        self::assertEquals(new DateTimeImmutable(self::PROVISIONED), $tenant->createdAt());
+    }
+
+    /**
+     * @return iterable<string, array{TenantStatus, string, TenantStatus}>
+     */
+    public static function forbiddenChanges(): iterable
+    {
+        yield 'provisioning is suspended' => [TenantStatus::Provisioning, 'suspend', TenantStatus::Suspended];
+        yield 'active is activated' => [TenantStatus::Active, 'activate', TenantStatus::Active];
+        yield 'suspended is suspended' => [TenantStatus::Suspended, 'suspend', TenantStatus::Suspended];
+        yield 'deleting is activated' => [TenantStatus::Deleting, 'activate', TenantStatus::Active];
+        yield 'deleting is suspended' => [TenantStatus::Deleting, 'suspend', TenantStatus::Suspended];
+        yield 'deleting starts its deletion' => [TenantStatus::Deleting, 'startDeletion', TenantStatus::Deleting];
+    }
+
+    #[DataProvider('forbiddenChanges')]
+    public function testAForbiddenChangeIsAConflictAndChangesNothing(TenantStatus $from, string $change, TenantStatus $to): void
+    {
+        $tenant = self::tenant($from);
+
+        try {
+            self::change($tenant, $change);
+            self::fail(sprintf('The tenant went from %s to %s.', $from->value, $to->value));
+        } catch (TenantStatusTransitionNotAllowed $exception) {
+            self::assertSame(['tenant-status-transition-not-allowed', 'Tenant status transition not allowed', 409], [$exception->type(), $exception->title(), $exception->status()]);
+            self::assertSame(sprintf('Tenant %s cannot go from %s to %s.', $tenant->tenantId(), $from->value, $to->value), $exception->getMessage());
+            self::assertSame(['tenant_id' => $tenant->tenantId()->toString(), 'from' => $from->value, 'to' => $to->value], $exception->context());
+        }
+
+        self::assertSame($from, $tenant->status());
+        self::assertNotEquals(new DateTimeImmutable(self::CHANGED), $tenant->updatedAt());
+    }
+
+    private static function tenant(TenantStatus $status): Tenant
+    {
+        $at = new DateTimeImmutable(self::PROVISIONED);
+        $tenant = Tenant::provision(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $at), 'North plots', $at);
+        if (TenantStatus::Active === $status || TenantStatus::Suspended === $status) {
+            $tenant->activate($at);
+        }
+        if (TenantStatus::Suspended === $status) {
+            $tenant->suspend($at);
+        }
+        if (TenantStatus::Deleting === $status) {
+            $tenant->startDeletion($at);
+        }
+
+        return $tenant;
+    }
+
+    private static function change(Tenant $tenant, string $change): void
+    {
+        $at = new DateTimeImmutable(self::CHANGED);
+        match ($change) {
+            'activate' => $tenant->activate($at),
+            'suspend' => $tenant->suspend($at),
+            'startDeletion' => $tenant->startDeletion($at),
+            default => self::fail(sprintf('There is no change %s.', $change)),
+        };
+    }
+}
