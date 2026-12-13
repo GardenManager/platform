@@ -10,7 +10,6 @@ use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Attribute;
 use PhpParser\Node\AttributeGroup;
-use PhpParser\Node\Stmt\ClassMethod;
 use PHPStan\Analyser\Scope;
 use PHPStan\Node\InClassNode;
 use PHPStan\Reflection\ClassReflection;
@@ -22,11 +21,13 @@ use PHPStan\Rules\Rule;
 use PHPStan\Rules\RuleErrorBuilder;
 use PHPStan\Type\ObjectType;
 use PHPStan\Type\Type;
+use ReflectionMethod;
 use Symfony\Component\Uid\Ulid;
 
 /**
  * Every public method of a repository, a class or interface whose name ends in Repository, takes the tenant first:
- * Ulid $tenantId, or an entity whose tenantId() returns its tenant. A method that spans tenants declares
+ * Ulid $tenantId, or an entity whose tenantId() returns its tenant. That holds for the methods it inherits or takes
+ * from a trait too, such as those of Doctrine's ServiceEntityRepository. A method that spans tenants declares
  * #[CrossTenant] with a constant reason, on itself or on the method it implements; a repository of data that belongs
  * to no tenant declares #[TenantLess] with a constant reason, on itself or on an interface or parent.
  *
@@ -35,6 +36,7 @@ use Symfony\Component\Uid\Ulid;
 final readonly class RepositoryTenantRule implements Rule
 {
     private const string SUFFIX = 'Repository';
+    private const string MISSING = '%s must take the tenant first, as Ulid $tenantId or an entity whose tenantId() returns it, or declare #[CrossTenant] with a reason.';
 
     public function getNodeType(): string
     {
@@ -55,9 +57,11 @@ final readonly class RepositoryTenantRule implements Rule
             }
         }
         $exempt = [] !== $tenantLess || $this->inheritsTenantLess($class);
+        $declared = [];
 
         foreach ($node->getOriginalNode()->getMethods() as $method) {
             $name = $method->name->toString();
+            $declared[strtolower($name)] = true;
             $crossTenant = $this->attributes($method->attrGroups, CrossTenant::class, $scope);
             foreach ($crossTenant as $attribute) {
                 if (!$isRepository) {
@@ -66,24 +70,37 @@ final readonly class RepositoryTenantRule implements Rule
                     $errors[] = $this->error(sprintf('#[CrossTenant] on %s::%s() needs a non-empty constant reason.', $class->getName(), $name), 'emptyReason', $attribute->getStartLine());
                 }
             }
-            if (!$isRepository || $exempt || [] !== $crossTenant || !$this->needsTenant($method)
-                || $this->inheritsCrossTenant($class, $name)
-                || $this->takesTenantFirst($class, $name, $scope)) {
+            if ($isRepository && !$exempt && [] === $crossTenant && $method->isPublic() && $this->needsTenant($class, $name, $scope)) {
+                $errors[] = $this->error(sprintf(self::MISSING, $class->getName() . '::' . $name . '()'), 'missing', $method->getStartLine());
+            }
+        }
+        if (!$isRepository || $exempt) {
+            return $errors;
+        }
+
+        foreach ($class->getNativeReflection()->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+            $name = $method->getName();
+            if (isset($declared[strtolower($name)]) || [] !== $method->getAttributes(CrossTenant::class) || !$this->needsTenant($class, $name, $scope)) {
                 continue;
             }
-            $errors[] = $this->error(sprintf(
-                '%s::%s() must take the tenant first, as Ulid $tenantId or an entity whose tenantId() returns it, or declare #[CrossTenant] with a reason.',
-                $class->getName(),
-                $name,
-            ), 'missing', $method->getStartLine());
+            $errors[] = $this->error(
+                sprintf(self::MISSING, $class->getName() . '::' . $name . '(), which it inherits or takes from a trait,'),
+                'missing',
+                $node->getOriginalNode()->getStartLine(),
+            );
         }
 
         return $errors;
     }
 
-    private function needsTenant(ClassMethod $method): bool
+    /**
+     * Whether a public method is neither magic, nor declared cross-tenant where it is inherited from, nor takes the tenant first.
+     */
+    private function needsTenant(ClassReflection $class, string $method, Scope $scope): bool
     {
-        return $method->isPublic() && !str_starts_with($method->name->toString(), '__');
+        return !str_starts_with($method, '__')
+            && !$this->inheritsCrossTenant($class, $method)
+            && !$this->takesTenantFirst($class, $method, $scope);
     }
 
     private function takesTenantFirst(ClassReflection $class, string $method, Scope $scope): bool

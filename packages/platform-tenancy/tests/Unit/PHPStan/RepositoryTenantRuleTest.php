@@ -43,6 +43,14 @@ final class RepositoryTenantRuleTest extends RuleTestCase
         ]);
     }
 
+    public function testReportsTheMethodsARepositoryInheritsOrTakesFromATraitOnItsClass(): void
+    {
+        $this->analyse(self::files('Plant', 'PlantFinder', 'FindsEverything', 'InheritingRepository', 'SpeciesRepository'), [
+            [self::FIXTURE . 'InheritingRepository::findAll(), which it inherits or takes from a trait, must take the tenant first, as Ulid $tenantId or an entity whose tenantId() returns it, or declare #[CrossTenant] with a reason.', 7],
+            [self::FIXTURE . 'InheritingRepository::everything(), which it inherits or takes from a trait, must take the tenant first, as Ulid $tenantId or an entity whose tenantId() returns it, or declare #[CrossTenant] with a reason.', 7],
+        ]);
+    }
+
     public function testReportsABlankReasonAndACrossTenantMethodOutsideARepository(): void
     {
         $this->analyse(self::files('BlankReasonRepository', 'SweepService'), [
