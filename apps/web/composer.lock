@@ -565,8 +565,10 @@
                 "url": "../../packages/platform-tenancy"
             },
             "require": {
+                "garden-manager/platform-api": "dev-main",
                 "garden-manager/platform-observability": "dev-main",
                 "php": ">=8.6",
+                "psr/log": "^3.0.2",
                 "symfony/config": "^8.2.1",
                 "symfony/dependency-injection": "^8.2.1",
                 "symfony/http-foundation": "^8.2.1",
@@ -577,7 +579,6 @@
             },
             "require-dev": {
                 "phpunit/phpunit": "^13.5",
-                "psr/log": "^3.0.2",
                 "symfony/framework-bundle": "^8.2.1"
             },
             "type": "symfony-bundle",

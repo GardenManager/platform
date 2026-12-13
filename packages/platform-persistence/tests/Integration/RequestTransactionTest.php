@@ -18,6 +18,7 @@ use GardenManager\Platform\Persistence\Tests\Fixture\Entity\Probe;
 use GardenManager\Platform\Persistence\Tests\Fixture\ExceptionRecorder;
 use GardenManager\Platform\Persistence\Tests\Fixture\RecordingLogger;
 use GardenManager\Platform\Persistence\Tests\Fixture\TestKernel;
+use GardenManager\Platform\Persistence\Tests\Fixture\TransactionStatuses;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -62,6 +63,18 @@ final class RequestTransactionTest extends TestCase
         self::assertSame($settings['backend'], Database::nativeValue($this->connection(), 'SELECT pg_backend_pid()'));
         self::assertSame('', Database::nativeValue($this->connection(), "SELECT current_setting('app.tenant_id', true)"));
         self::assertFalse(Database::native($this->connection())->inTransaction());
+    }
+
+    public function testTheStatusGateOfTheTenancyAsksInsideTheTransaction(): void
+    {
+        $tenant = new Ulid();
+
+        $this->settings('GET', '/v1/tenants/' . $tenant . '/settings');
+        $this->settings('GET', '/v1/settings');
+
+        $statuses = $this->kernel->getContainer()->get(TransactionStatuses::class);
+        self::assertInstanceOf(TransactionStatuses::class, $statuses);
+        self::assertSame([[(string) $tenant, true]], $statuses->asked);
     }
 
     public function testATenantLessRouteGetsATransactionWithoutATenant(): void
