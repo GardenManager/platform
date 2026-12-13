@@ -18,7 +18,7 @@ final class SmokeTest extends BrowserTestCase
 
         $this->signIn($page, TestUser::Alice);
 
-        self::assertSame(Environment::app(), $page->url());
+        self::assertMatchesRegularExpression('#^' . preg_quote(Environment::app(), '#') . '(t/[0-9A-HJKMNP-TV-Z]{26})?$#', $page->url(), 'the landing page or the tenant the login entered');
         $this->expect($this->testId($page, 'shell-sidebar'))->toBeVisible();
         $this->expect($this->testId($page, 'navigation'))->toBeVisible();
         $this->expect($this->testId($page, 'shell-header'))->toBeVisible();

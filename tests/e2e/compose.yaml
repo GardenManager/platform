@@ -16,6 +16,8 @@ services:
       APP_URL: https://app.gm.localtest.me
       AUTH_URL: https://auth.gm.localtest.me
       DEV_USER_PASSWORD: ${DEV_USER_PASSWORD}
+      # Creates the new users of the tenancy tests at the provider.
+      AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN}
       E2E_ARTIFACTS: /artifacts
     volumes:
       - ./tests/e2e:/srv/e2e:ro
