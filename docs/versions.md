@@ -508,6 +508,7 @@ Decided by the owner on 2026-12-13 for `GM-28`: the tenant resolver learns the s
 ### Surprises
 
 - Composer applies `dev-main` to the requirements of the root project only, so `platform-persistence` requires `platform-api` too, now that `platform-tenancy` does, and names its path repository.
+- PHPStan visits the body of a class, not the methods it inherits, and analyses a trait only within the classes that use it. The first repository rule read only the class body, so a repository that extended Doctrine's `ServiceEntityRepository` exposed `findAll()` and `findBy()` unreported, and a blank `#[CrossTenant]` reason on a trait method went unnoticed; the two review rounds found them. The rule now checks every public method of the class, and the reason of an inherited or trait method's attribute, on the class line.
 - The tests of `identity` that requested a tenant-scoped probe with a random tenant now need a stored, active one; `StoredTenants` commits it in the tenant's own transaction, after resetting the context that the last request of a test with `disableReboot()` left resolved.
 
 ## Data services
