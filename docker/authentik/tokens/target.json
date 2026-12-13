@@ -22,7 +22,7 @@
             "auth_time": "{timestamp}",
             "azp": "web",
             "email": "alice@example.com",
-            "email_verified": false,
+            "email_verified": true,
             "exp": "{timestamp}",
             "given_name": "Alice Example",
             "groups": [
@@ -56,7 +56,7 @@
             "aud": "web",
             "auth_time": "{timestamp}",
             "email": "alice@example.com",
-            "email_verified": false,
+            "email_verified": true,
             "exp": "{timestamp}",
             "given_name": "Alice Example",
             "groups": [
@@ -76,7 +76,7 @@
     },
     "userinfo": {
         "email": "alice@example.com",
-        "email_verified": false,
+        "email_verified": true,
         "given_name": "Alice Example",
         "groups": [
             "gm-admins",
@@ -98,7 +98,7 @@
         "auth_time": "{timestamp}",
         "client_id": "web",
         "email": "alice@example.com",
-        "email_verified": false,
+        "email_verified": true,
         "exp": "{timestamp}",
         "given_name": "Alice Example",
         "groups": [
