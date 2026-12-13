@@ -11,11 +11,13 @@ use GardenManager\Platform\Persistence\Dbal\TenantTransactionConnection;
 use GardenManager\Platform\Persistence\Exception\AbortedTransaction;
 use GardenManager\Platform\Persistence\Exception\StatementOutsideTransaction;
 use GardenManager\Platform\Persistence\Http\RequestTransaction;
+use GardenManager\Platform\Persistence\PrincipalIdSetting;
 use GardenManager\Platform\Persistence\TenantIdSetting;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Persistence\Tests\Fixture\Database;
 use GardenManager\Platform\Persistence\Tests\Fixture\Entity\Probe;
 use GardenManager\Platform\Persistence\Tests\Fixture\ExceptionRecorder;
+use GardenManager\Platform\Persistence\Tests\Fixture\HeaderPrincipalId;
 use GardenManager\Platform\Persistence\Tests\Fixture\RecordingLogger;
 use GardenManager\Platform\Persistence\Tests\Fixture\TestKernel;
 use GardenManager\Platform\Persistence\Tests\Fixture\TransactionStatuses;
@@ -26,6 +28,7 @@ use RuntimeException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 use Throwable;
 
 /**
@@ -35,6 +38,7 @@ use Throwable;
 #[CoversClass(TenantTransaction::class)]
 #[CoversClass(TenantTransactionConnection::class)]
 #[CoversClass(TenantIdSetting::class)]
+#[CoversClass(PrincipalIdSetting::class)]
 final class RequestTransactionTest extends TestCase
 {
     private Connection $owner;
@@ -63,6 +67,26 @@ final class RequestTransactionTest extends TestCase
         self::assertSame($settings['backend'], Database::nativeValue($this->connection(), 'SELECT pg_backend_pid()'));
         self::assertSame('', Database::nativeValue($this->connection(), "SELECT current_setting('app.tenant_id', true)"));
         self::assertFalse(Database::native($this->connection())->inTransaction());
+    }
+
+    public function testThePrincipalIsSetInTheSameTransactionInsideAndOutsideATenant(): void
+    {
+        $principal = Uuid::v4()->toRfc4122();
+        $tenant = new Ulid();
+
+        $inside = $this->settings('GET', '/v1/tenants/' . $tenant . '/settings', $principal);
+        $outside = $this->settings('POST', '/v1/settings', $principal);
+
+        self::assertSame([$tenant->toRfc4122(), $principal], [$inside['tenant'], $inside['principal']]);
+        self::assertSame(['', $principal], [$outside['tenant'], $outside['principal']]);
+        self::assertSame('', Database::nativeValue($this->connection(), "SELECT current_setting('app.principal_id', true)"));
+    }
+
+    public function testARequestWithoutAPrincipalHasAnEmptyPrincipalAfterOneWithAPrincipal(): void
+    {
+        $this->settings('GET', '/v1/settings', Uuid::v4()->toRfc4122());
+
+        self::assertSame('', $this->settings('GET', '/v1/settings')['principal']);
     }
 
     public function testTheStatusGateOfTheTenancyAsksInsideTheTransaction(): void
@@ -223,24 +247,25 @@ final class RequestTransactionTest extends TestCase
     }
 
     /**
-     * @return array{tenant: mixed, read_only: mixed, backend: mixed}
+     * @return array{tenant: mixed, principal: mixed, read_only: mixed, backend: mixed}
      */
-    private function settings(string $method, string $uri): array
+    private function settings(string $method, string $uri, ?string $principal = null): array
     {
-        $settings = $this->json($method, $uri);
+        $settings = $this->json($method, $uri, $principal);
         self::assertArrayHasKey('tenant', $settings);
+        self::assertArrayHasKey('principal', $settings);
         self::assertArrayHasKey('read_only', $settings);
         self::assertArrayHasKey('backend', $settings);
 
-        return ['tenant' => $settings['tenant'], 'read_only' => $settings['read_only'], 'backend' => $settings['backend']];
+        return ['tenant' => $settings['tenant'], 'principal' => $settings['principal'], 'read_only' => $settings['read_only'], 'backend' => $settings['backend']];
     }
 
     /**
      * @return array<string, mixed>
      */
-    private function json(string $method, string $uri): array
+    private function json(string $method, string $uri, ?string $principal = null): array
     {
-        $response = $this->handle($method, $uri);
+        $response = $this->handle($method, $uri, $principal);
         self::assertSame(Response::HTTP_OK, $response->getStatusCode(), (string) $this->failure()?->getMessage());
         $content = json_decode((string) $response->getContent(), true, flags: JSON_THROW_ON_ERROR);
         self::assertIsArray($content);
@@ -249,10 +274,13 @@ final class RequestTransactionTest extends TestCase
         return $content;
     }
 
-    private function handle(string $method, string $uri): Response
+    private function handle(string $method, string $uri, ?string $principal = null): Response
     {
         $this->recorder()->exception = null;
         $request = Request::create($uri, $method);
+        if (null !== $principal) {
+            $request->headers->set(HeaderPrincipalId::HEADER, $principal);
+        }
         $response = $this->kernel->handle($request);
         $this->kernel->terminate($request, $response);
 

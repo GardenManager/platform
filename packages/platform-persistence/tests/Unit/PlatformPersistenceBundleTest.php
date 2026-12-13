@@ -9,6 +9,7 @@ use GardenManager\Platform\Persistence\Dbal\TenantTransactionMiddleware;
 use GardenManager\Platform\Persistence\Dbal\TransactionGuard;
 use GardenManager\Platform\Persistence\Http\RequestTransaction;
 use GardenManager\Platform\Persistence\PlatformPersistenceBundle;
+use GardenManager\Platform\Persistence\PrincipalIdSetting;
 use GardenManager\Platform\Persistence\System\SystemConnection;
 use GardenManager\Platform\Persistence\TenantIdSetting;
 use GardenManager\Platform\Persistence\TenantTransaction;
@@ -61,6 +62,13 @@ final class PlatformPersistenceBundleTest extends TestCase
         $container = $this->load();
 
         self::assertTrue($container->getDefinition(TenantIdSetting::class)->hasTag(PlatformPersistenceBundle::TRANSACTION_SETTING_TAG));
+    }
+
+    public function testThePrincipalIsATransactionSetting(): void
+    {
+        $container = $this->load();
+
+        self::assertTrue($container->getDefinition(PrincipalIdSetting::class)->hasTag(PlatformPersistenceBundle::TRANSACTION_SETTING_TAG));
     }
 
     public function testTheSchemaToolsAndTheListedCommandsRunOutsideATransaction(): void
