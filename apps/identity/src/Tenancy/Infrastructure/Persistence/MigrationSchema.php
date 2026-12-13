@@ -27,23 +27,26 @@ final readonly class MigrationSchema implements SchemaProvider
         $metadata = $this->entityManager->getMetadataFactory()->getAllMetadata();
         usort($metadata, static fn(ClassMetadata $a, ClassMetadata $b): int => $a->getTableName() <=> $b->getTableName());
 
-        return new SchemaTool($this->entityManager)->getSchemaFromMetadata($metadata)->edit()
-            ->modifyTableByUnquotedName('membership', static function (TableEditor $membership): void {
-                $membership->addForeignKeyConstraint(self::membershipUser());
-            })
-            ->create();
+        return self::withForeignKeysBetweenModules(new SchemaTool($this->entityManager)->getSchemaFromMetadata($metadata));
     }
 
     /**
-     * The user of a membership is a user record of the User module.
+     * The schema with the foreign keys between modules added: the user of a membership is a user record of the User
+     * module.
      */
-    public static function membershipUser(): ForeignKeyConstraint
+    public static function withForeignKeysBetweenModules(Schema $schema): Schema
     {
-        return ForeignKeyConstraint::editor()
-            ->setUnquotedName('membership_user_id')
-            ->setUnquotedReferencingColumnNames('user_id')
-            ->setUnquotedReferencedTableName('app_user')
-            ->setUnquotedReferencedColumnNames('principal_id')
+        return $schema->edit()
+            ->modifyTableByUnquotedName('membership', static function (TableEditor $membership): void {
+                $membership->addForeignKeyConstraint(
+                    ForeignKeyConstraint::editor()
+                        ->setUnquotedName('membership_user_id')
+                        ->setUnquotedReferencingColumnNames('user_id')
+                        ->setUnquotedReferencedTableName('app_user')
+                        ->setUnquotedReferencedColumnNames('principal_id')
+                        ->create(),
+                );
+            })
             ->create();
     }
 }
