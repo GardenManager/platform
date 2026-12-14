@@ -16,8 +16,8 @@ use Throwable;
 
 /**
  * When a service API refuses the access token of a signed-in user, as it does once the token expired, ends the login
- * and the session with its tokens, and redirects to the page again, which starts a new login. A GET or HEAD goes
- * back to its own URL, any other method to the landing page.
+ * and the session with its tokens, and redirects to the page again, which starts a new login that returns there, as a
+ * page that was asked for. A GET or HEAD goes back to its own URL, any other method to the landing page.
  *
  * The refusal may be wrapped, as Twig wraps an exception of a template, but not in LoginHookFailed. It is left to
  * the error handling without a signed-in user, and within RESTART_INTERVAL seconds of the last restart of the
@@ -60,9 +60,9 @@ final readonly class RestartLoginOnRefusedToken
         $session->set(self::RESTARTED_AT, time());
         $this->logger->notice('A service API refused the access token of the session; the login starts again: {message}', ['message' => $refusal->getMessage()]);
 
-        $event->setResponse(new RedirectResponse($request->isMethod('GET') || $request->isMethod('HEAD')
-            ? $request->getUri()
-            : $this->urls->generate('home_landing')));
+        $page = $request->isMethod('GET') || $request->isMethod('HEAD') ? $request->getUri() : $this->urls->generate('home_landing');
+        SessionLoginReturn::request($session, $page);
+        $event->setResponse(new RedirectResponse($page));
     }
 
     private static function refusal(Throwable $exception): ?ApiUnauthenticated

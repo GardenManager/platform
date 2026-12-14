@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Web\Tests\Integration\Tenancy\Infrastructure\Security;
 
 use GardenManager\Platform\Observability\Testing\CapturedLog;
+use GardenManager\Web\Authentication\Infrastructure\Security\SessionLoginReturn;
 use GardenManager\Web\Tenancy\Infrastructure\Http\MemberTenants;
 use GardenManager\Web\Tenancy\Infrastructure\Security\EnterTenantOnLogin;
 use GardenManager\Web\Tenancy\Infrastructure\Session\LastUsedTenant;
@@ -24,6 +25,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * page.
  */
 #[CoversClass(EnterTenantOnLogin::class)]
+#[CoversClass(SessionLoginReturn::class)]
 #[CoversClass(LastUsedTenant::class)]
 #[CoversClass(MemberTenants::class)]
 final class EnterTenantOnLoginTest extends WebTestCase
@@ -100,6 +102,43 @@ final class EnterTenantOnLoginTest extends WebTestCase
 
         self::assertResponseRedirects(self::APP . '/');
         self::assertFalse($this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
+    }
+
+    public function testALoginAskedToReturnToTheLandingPageStaysThere(): void
+    {
+        $this->lastUsed(StubIdentityApi::TENANT_ID);
+
+        $this->browser->request('GET', self::APP . '/login?target=' . rawurlencode('/'));
+        self::returnFromProvider($this->browser, self::authorizationRequest($this->browser->getResponse()));
+
+        self::assertResponseRedirects(self::APP . '/');
+        self::assertSame(StubIdentityApi::TENANT_ID, $this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID), 'it stays the last-used tenant');
+    }
+
+    public function testALoginRestartedOnTheLandingPageReturnsToIt(): void
+    {
+        $this->startBrowser();
+        $this->browser->followRedirect();
+        self::assertResponseIsSuccessful();
+        $this->lastUsed(StubIdentityApi::TENANT_ID);
+        StubIdentityApi::answer('GET', StubIdentityApi::MY_TENANTS, StubIdentityApi::problem(401, ['type' => 'unauthenticated', 'title' => 'Unauthenticated', 'status' => 401], ['WWW-Authenticate' => 'Bearer']));
+
+        $this->browser->request('GET', self::APP . '/');
+        self::assertResponseRedirects(self::APP . '/');
+        $this->browser->followRedirect();
+        self::returnFromProvider($this->browser, self::authorizationRequest($this->browser->getResponse()));
+
+        self::assertResponseRedirects(self::APP . '/');
+    }
+
+    public function testALoginWithoutATargetEntersTheLastUsedTenant(): void
+    {
+        $this->lastUsed(StubIdentityApi::TENANT_ID);
+
+        $this->browser->request('GET', self::APP . '/login');
+        self::returnFromProvider($this->browser, self::authorizationRequest($this->browser->getResponse()));
+
+        self::assertResponseRedirects('/t/' . StubIdentityApi::TENANT_ID);
     }
 
     public function testALoginThatStartedOnAnotherPageReturnsThere(): void
