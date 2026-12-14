@@ -2,13 +2,43 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { checkCompatibility } = require('./compatibility.cjs');
 
-const name = 'audit/audit.sample.recorded.v1.schema.json';
+const name = 'sample/sample.item.created.v1.schema.json';
 const previous = new Map([
-    [name, require('/contracts/' + name)],
-    ['envelope.schema.json', require('/contracts/envelope.schema.json')],
+    [name, { properties: { data: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['resourceId'],
+        properties: { resourceId: { type: 'string' } },
+    } } }],
+    ['envelope.schema.json', { properties: {} }],
 ]);
 const candidate = () => structuredClone(previous);
 const data = next => next.get(name).properties.data;
+
+test('a new empty payload needs an explicit field map and remains comparable', () => {
+    const next = candidate();
+    delete data(next).required;
+    delete data(next).properties;
+    assert.throws(() => checkCompatibility(new Map(), next), /data.properties/);
+    data(next).properties = {};
+    checkCompatibility(new Map(), next);
+    checkCompatibility(next, structuredClone(next));
+});
+
+for (const key of ['contains', 'propertyNames', 'items', 'additionalItems']) {
+    test(key + ' permits annotation edits but preserves constraints', () => {
+        const old = candidate();
+        const inner = { type: 'string', description: 'Resource id' };
+        data(old).properties.details = { [key]: key === 'items' ? [inner] : inner };
+        const next = structuredClone(old);
+        const child = data(next).properties.details[key];
+        const schema = key === 'items' ? child[0] : child;
+        schema.description = 'ID';
+        checkCompatibility(old, next);
+        schema.minLength = 1;
+        assert.throws(() => checkCompatibility(old, next), /new version/);
+    });
+}
 
 test('a producer can add an optional field and update descriptions', () => {
     const next = candidate();
@@ -37,7 +67,6 @@ for (const [label, change] of Object.entries({
         schema.properties.extra = { type: 'string' };
         schema.required.push('extra');
     },
-    'opening producer data': schema => { schema.additionalProperties = true; },
 })) {
     test('rejects ' + label, () => {
         const next = candidate();
@@ -45,6 +74,12 @@ for (const [label, change] of Object.entries({
         assert.throws(() => checkCompatibility(previous, next), /new version/);
     });
 }
+
+test('even a new type requires closed data', () => {
+    const next = candidate();
+    data(next).additionalProperties = true;
+    assert.throws(() => checkCompatibility(new Map(), next), /closed data/);
+});
 
 test('even an optional extension changes the shared envelope', () => {
     const next = candidate();

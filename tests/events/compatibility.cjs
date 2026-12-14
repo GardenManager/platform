@@ -12,18 +12,26 @@ function withoutDescriptions(schema) {
             ));
         }
     }
-    for (const key of ['allOf', 'oneOf', 'anyOf']) {
-        if (result[key]) result[key] = result[key].map(withoutDescriptions);
-    }
-    for (const key of ['if', 'then', 'else', 'not', 'items', 'additionalProperties']) {
-        if (Object.hasOwn(result, key) && !Array.isArray(result[key])) {
-            result[key] = withoutDescriptions(result[key]);
-        }
+    for (const key of [
+        'allOf', 'oneOf', 'anyOf', 'if', 'then', 'else', 'not', 'items', 'additionalItems',
+        'contains', 'propertyNames', 'additionalProperties',
+    ]) {
+        if (!Object.hasOwn(result, key)) continue;
+        const child = result[key];
+        result[key] = Array.isArray(child) ? child.map(withoutDescriptions) : withoutDescriptions(child);
     }
     return result;
 }
 
 function checkCompatibility(previous, current) {
+    for (const [file, schema] of current) {
+        if (file === 'envelope.schema.json') continue;
+        const data = schema.properties.data;
+        assert.equal(data.type, 'object', file + ': expected data object');
+        assert.equal(data.additionalProperties, false, file + ': expected closed data');
+        assert(data.properties && typeof data.properties === 'object' && !Array.isArray(data.properties),
+            file + ': expected a data.properties object, even for empty data');
+    }
     for (const [file, schema] of previous) {
         assert(current.has(file), 'Removed schema: ' + file);
         const before = withoutDescriptions(schema);

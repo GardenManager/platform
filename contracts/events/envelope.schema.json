@@ -20,7 +20,11 @@
             "type": "string",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         },
-        "time": { "type": "string", "format": "date-time" },
+        "time": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "[Tt].*([Zz]|[+-][0-9]{2}:[0-9]{2})$"
+        },
         "datacontenttype": { "const": "application/json" },
         "tenant": { "$ref": "#/definitions/ulid" },
         "actor": {

@@ -31,7 +31,6 @@ function checkSchemas(current) {
         assert.match(type, new RegExp(current.get(envelope).properties.type.pattern));
         assert.equal(file, type.split('.')[0] + '/' + type + '.schema.json');
         assert.deepEqual(schema.allOf, [{ $ref: '../' + envelope }], file + ': must extend the envelope');
-        assert.equal(schema.properties.data.additionalProperties, false, file + ': expected closed data');
         const example = read(root + '/' + file.replace('.schema.json', '.example.json'));
         assert(validate(example), file + ': ' + ajv.errorsText(validate.errors));
         types.set(type, './' + file);

@@ -25,7 +25,7 @@ The Kafka value is one [CloudEvents 1.0 JSON object](https://github.com/cloudeve
 | `aggregateversion` | Positive CloudEvents integer after the change |
 | `traceparent` | [W3C trace context](https://www.w3.org/TR/trace-context/) version 00, with nonzero trace and parent IDs. The relay must also carry trace context in Kafka headers. |
 | `time`, `datacontenttype` | Optional RFC 3339 timestamp and optional `application/json` |
-| `data` | A closed JSON object defined by the event type |
+| `data` | A closed JSON object defined by the event type. Declare `properties` explicitly, using `{}` when there are no fields. |
 
 [CloudEvents context attribute names](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md#attribute-naming-convention) accept only lowercase ASCII letters and digits. The project terms `on_behalf_of` and aggregate version therefore appear as `onbehalfof` and `aggregateversion`.
 
