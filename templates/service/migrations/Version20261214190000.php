@@ -51,6 +51,8 @@ final class Version20261214190000 extends AbstractMigration
                 USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
                 WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
             SQL);
+        // Only the relay, as the system role, marks or deletes an event.
+        $this->addSql('REVOKE UPDATE, DELETE ON outbox FROM skeleton_app');
     }
 
     public function down(Schema $schema): void

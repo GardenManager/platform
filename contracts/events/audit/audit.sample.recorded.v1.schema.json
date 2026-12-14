@@ -10,7 +10,17 @@
             "additionalProperties": false,
             "required": ["resourceId"],
             "properties": {
-                "resourceId": { "type": "string", "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$" }
+                "resourceId": { "type": "string", "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$" },
+                "details": {
+                    "description": "Nested object of the producer tests.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["reason"],
+                    "properties": {
+                        "reason": { "type": "string" },
+                        "labels": { "type": "array", "items": { "type": "string" } }
+                    }
+                }
             }
         }
     }

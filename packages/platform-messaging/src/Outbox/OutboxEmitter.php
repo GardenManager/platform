@@ -12,6 +12,8 @@ use GardenManager\Platform\Cqrs\Authorization\PrincipalType;
 use GardenManager\Platform\Messaging\Testing\EventContract;
 use GardenManager\Platform\Tenancy\TenantContext;
 use InvalidArgumentException;
+use LogicException;
+use stdClass;
 use Symfony\Component\Uid\Ulid;
 
 final readonly class OutboxEmitter
@@ -25,7 +27,7 @@ final readonly class OutboxEmitter
         private ?string $contracts = null,
     ) {}
 
-    /** @param array<string, mixed> $data */
+    /** @param array<string, mixed> $data nested objects as associative arrays or stdClass, an empty one as stdClass only */
     public function emit(string $type, Ulid $aggregateId, int $aggregateVersion, array $data): Ulid
     {
         $actor = $this->commands->actor();
@@ -60,8 +62,14 @@ final readonly class OutboxEmitter
                 $event->onbehalfof = (string) Principal::user($user);
             }
         }
+        $payload = json_encode($event, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
         if ($this->contracts !== null) {
-            new EventContract($this->contracts, $type)->assertProduced($event);
+            // The contract checks the stored JSON, in which nested data fields are objects.
+            $stored = json_decode($payload, flags: JSON_THROW_ON_ERROR);
+            if (!$stored instanceof stdClass) {
+                throw new LogicException('Expected the event to encode as a JSON object.');
+            }
+            new EventContract($this->contracts, $type)->assertProduced($stored);
         }
 
         $this->connection->insert('outbox', [
@@ -71,10 +79,10 @@ final readonly class OutboxEmitter
             'aggregateid' => $event->subject,
             'aggregate_version' => $aggregateVersion,
             'type' => $type,
-            'payload' => $event,
+            'payload' => $payload,
             'traceparent' => $traceparent,
             'created_at' => $now,
-        ], ['payload' => Types::JSONB, 'created_at' => Types::DATETIMETZ_IMMUTABLE]);
+        ], ['created_at' => Types::DATETIMETZ_IMMUTABLE]);
 
         return $id;
     }

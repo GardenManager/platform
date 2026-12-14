@@ -20,14 +20,17 @@ final readonly class WriteSampleCommandHandler
     public function __invoke(WriteSampleCommand $command): void
     {
         $version = $this->connection->fetchOne(<<<'SQL'
-            INSERT INTO example (tenant_id, id, name) VALUES (?, ?, 'Sample')
-            ON CONFLICT (tenant_id, id) DO UPDATE SET sample_version = example.sample_version + 1
-            RETURNING sample_version
+            INSERT INTO outbox_sample (tenant_id, id, version) VALUES (?, ?, 1)
+            ON CONFLICT (tenant_id, id) DO UPDATE SET version = outbox_sample.version + 1
+            RETURNING version
             SQL, [$command->tenantId->toRfc4122(), $command->id->toRfc4122()]);
         if (!is_int($version)) {
             throw new RuntimeException('Expected an aggregate version.');
         }
         $data = ['resourceId' => $command->id->toBase32()];
+        if ($command->details) {
+            $data['details'] = ['reason' => 'Nested sample', 'labels' => ['first', 'second']];
+        }
         if ($command->invalid) {
             $data['unexpected'] = true;
         }
