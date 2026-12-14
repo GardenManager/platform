@@ -181,7 +181,7 @@ Open [Kafbat UI](https://kafka.gm.localtest.me) and select **local â†’ Topics â†
 
 Run `make test-kafka-client` to reproduce the [client comparison](docs/versions.md#kafka-client-probe). The runner builds a CLI image with `pcntl`, starts its own broker and removes the private stack on exit. Each expected `Killed` line comes from interrupting a producer during a delivery callback.
 
-[The catalog](contracts/events/topics.csv) lists each topic and its partition count, retention in milliseconds and cleanup policy. Run `make topics` after edits, or `make topics catalog=<path>` for another catalog file. It creates missing topics, updates retention and cleanup policy and refuses partition count changes that could remap keys. Removing a line leaves the topic intact. The broker never creates a topic on first use. Data survives `make down` in the `kafka-data` volume.
+[The catalog](contracts/events/topics.csv) lists each topic and its partition count, retention in milliseconds and cleanup policy. Run `make topics` after edits, or `make topics catalog=<path>` for another catalog file. It creates missing topics, updates retention and cleanup policy and refuses partition count changes that could remap keys. Removing a line leaves the topic intact on the broker, but `make test-events` refuses to remove a topic that is on `main`; see [Event contracts](docs/conventions/events.md). The broker never creates a topic on first use. Data survives `make down` in the `kafka-data` volume.
 
 ### Services
 
