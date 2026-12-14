@@ -101,6 +101,8 @@ The quality targets run on every app and package, or on one with `service=<name>
 
 Every app and package extends the shared configuration at the repository root: `phpstan.base.neon`, `rector.base.php`, `deptrac.base.php` and `.php-cs-fixer.dist.php`. The rules are described in [CLAUDE.md](CLAUDE.md); the tool versions and their known limits on PHP 8.6 are in [docs/versions.md](docs/versions.md).
 
+In worker mode a shared service must reset request state before the next request. `make stan` checks property writes and local statics. `make test-qa` runs the passing and failing examples. The tenant connection refuses Doctrine result caching so that every read goes through row-level security. See [the worker conventions](CLAUDE.md#code-conventions).
+
 ### Continuous integration
 
 GitHub Actions runs [.github/workflows/ci.yaml](.github/workflows/ci.yaml) on every pull request and every push to `main`. It runs only what a change affects: `make qa` for each app and package that changed or depends on a changed package, the prod image of each such app, and the image, edge, template, QA toolchain, infrastructure and login checks when their files change. A change under a migrations directory runs `make test-rls` for every database service. Deptrac and ShellCheck run on every code change. Documentation alone outside migration directories runs nothing. `make affected` prints locally what CI would run. The single `ci` check sums up the jobs and is required before merging. The rules are in [CLAUDE.md](CLAUDE.md#continuous-integration).

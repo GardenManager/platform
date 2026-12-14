@@ -563,6 +563,20 @@ The pooled path passed the same load with each combination of DBAL's default or 
 - A service that `extends` one of another Compose file keeps its labels, so `isolation-direct` and `isolation-pooled` replace them with `!override`, or they would take over the Traefik routers of `identity`.
 - The Collector of the stack answers 503 once its queue is full while the `obs` profile is not running, and every traced request then waits for the exporter's retries.
 
+## Worker state and Doctrine results
+
+For `GM-117` the owner chose a shared PHPStan rule, source-based service detection, a class attribute for exceptions and a ban on local statics without that exception. The marker lives in the analysis tool so no application or shared package needs a new dependency. The owner chose to refuse result caching on the tenant connection. Even a key with a tenant field would need to distinguish principals for membership queries outside a tenant.
+
+| Component | Behaviour pinned by tests |
+|---|---|
+| PHPStan 2.4.0 | `ClassPropertiesNode` reports writes in the class and its traits, including array offsets, increments and `??=`. The scope identifies writes through an alias of `$this`. A separate rule sees method-local `static` declarations even in a readonly service. `make test-qa` exercises both rules in `tests/qa/fixtures/worker-state`. |
+| DBAL 4.6.0 and ORM 3.8.0 | A DBAL query builder and an ORM SELECT with a result cache profile both reach `Connection::executeCacheQuery()`. A hit there would return rows before any driver middleware or PostgreSQL policy runs. `TenantConnection` refuses that call even with a pool supplied per query. `TenantRowLevelSecurityTest` uses one query and pool across two tenants and a tenant-less transaction. |
+| DoctrineBundle 3.4.2 | The connection factory merges URL options over the compiled options. `TenantConnectionPass` installs the wrapper only on the configured tenant connection, rejects a competing wrapper or a configured DBAL result cache and checks the actual wrapper after creation. |
+
+The owner also approved setting the owner of the two isolation services' `var` tmpfs mounts to `HOST_UID` and `HOST_GID`. On this host Docker mounted each as root with mode 0755. The non-root workers could not create `var/cache/dev` and failed the health check before k6 ran. With explicit ownership both workers created their own cache.
+
+The service selection follows the app and template resource exclusions and covers named classes throughout package `src`, including helpers. It does not evaluate the compiled container, inspect writes inside a referenced object or verify the body of `reset()`. The existing worker suite still exercises real resets and its deliberate failures. The result guard covers results requested through the DBAL connection. ORM hydration and second-level caches are separate mechanisms and must stay off for tenant data. Metadata and DQL compilation caches remain available.
+
 ## Organizations, sign-up and idempotency keys
 
 Verified on 2026-12-13 by `GM-31` with the lockfiles of `apps/identity` and `packages/platform-api`, on PHP 8.6.0 and PostgreSQL 19.0. The API tests of the `Tenancy` module of `identity`, `ConcurrentSignUpTest` and `ConcurrentIdempotencyKeyTest`, ten callers each in processes of their own, `TenantRowLevelSecurityTest`, `IdempotencyKeyRowLevelSecurityTest`, `OpenApiContractTest`, and `IdempotencyKeysTest` of `platform-api` pin the behaviour.
