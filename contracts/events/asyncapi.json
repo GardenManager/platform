@@ -1,0 +1,34 @@
+{
+    "asyncapi": "3.1.0",
+    "info": {
+        "title": "Garden Manager events",
+        "version": "1.0.0",
+        "description": "Kafka records carrying structured CloudEvents."
+    },
+    "defaultContentType": "application/cloudevents+json",
+    "channels": {
+        "audit": {
+            "address": "audit.events.v1",
+            "messages": {
+                "sample": {
+                    "name": "audit.sample.recorded.v1",
+                    "description": "Test fixture only. The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "Aggregate id from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./audit/audit.sample.recorded.v1.schema.json" }
+                    }
+                }
+            }
+        },
+        "auditDeadLetters": {
+            "address": "audit.events.v1.dlq",
+            "description": "Reserved for failed audit records. The consumer runtime will define their format."
+        }
+    }
+}

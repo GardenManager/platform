@@ -217,6 +217,12 @@ test-edge: .env $(ROOT_CA) ## Check name resolution and certificate trust throug
 test-kafka: .env ## Check topic updates, message delivery and Kafbat UI in a private events stack
 	@sh tests/kafka/check.sh
 
+.PHONY: test-events
+test-events: .env ## Check event contracts, examples, AsyncAPI and compatibility with base= (default: merge base with origin/main)
+	@sh tests/events/check.sh "$(base)"
+	@$(QA_RUN) tools/qa install packages/platform-messaging
+	@$(QA_RUN) sh -ec 'cd packages/platform-messaging && php vendor/bin/phpunit'
+
 .PHONY: test-kafka-client
 test-kafka-client: .env ## Compare direct rdkafka and Messenger delivery, retries and shutdown in a private Kafka stack
 	@sh tests/kafka-client/run.sh

@@ -77,6 +77,7 @@ Follow [First cell operator](docs/runbooks/cell-bootstrap.md) for private issuan
 | `make test-rls` | Migrate all database services on fresh PostgreSQL and check tenant policies and keys, including partitions. Use `service=identity` to check one service |
 | `make topics` | Apply [the topic catalog](contracts/events/topics.csv) to the running Kafka broker |
 | `make test-kafka` | Start the `events` profile in a private Compose project, check topic creation and updates, refusal of partition changes and unknown topics, and a CLI message in Kafbat UI. Remove the project and its volume on exit |
+| `make test-events` | Validate [event contracts](docs/conventions/events.md), examples and AsyncAPI, run the messaging tests and check compatibility against `base=<revision>` (default merge base with `origin/main`) |
 | `make test-kafka-client` | Compare direct rdkafka with Koco on a private broker. Check failed delivery, a mid-batch kill, in-place retry, trace headers, SIGTERM and group offsets after restart. Manual only |
 | `make test-infra` | Check the databases and roles, and reach PostgreSQL, Valkey and Mailpit from a container of the PHP development image |
 | `make test-authentik` | Check Authentik: the discovery document, the blueprints and what they provision, applying them again, the worker, a login of each test user and the token profile, from a container of the PHP development image and from the host; `tokens=write` writes the token fixtures again. Needs `curl` on the host |

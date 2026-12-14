@@ -1,0 +1,16 @@
+{
+    "specversion": "1.0",
+    "id": "01KCD8VHCX3R41VM4NG9Y87DDP",
+    "source": "urn:gm:audit",
+    "type": "audit.sample.recorded.v1",
+    "subject": "019b4a0f-7023-d640-2134-44d8e6e1d310",
+    "time": "2026-12-14T12:00:00Z",
+    "datacontenttype": "application/json",
+    "tenant": "01KCD8MPQJBE4YJ8JPWBRPVT1Z",
+    "actor": "user:41f00e5b-bb1e-517f-a24b-23cabd50aa4a",
+    "aggregateversion": 1,
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    "data": {
+        "resourceId": "01KCD8MRCYXGF8QNBN98VT13HQ"
+    }
+}

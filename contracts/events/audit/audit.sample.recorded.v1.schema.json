@@ -1,0 +1,17 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "Contract test fixture only. No service publishes this event.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "properties": {
+        "type": { "const": "audit.sample.recorded.v1" },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["resourceId"],
+            "properties": {
+                "resourceId": { "type": "string", "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$" }
+            }
+        }
+    }
+}
