@@ -46,7 +46,7 @@ make ps      # shows the running containers
 make down    # stops them again
 ```
 
-The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey, Mailpit, Authentik, the web application and `identity`; https://app.gm.localtest.me/ sends you to Authentik to sign in, calls the login hook `POST /v1/me/session` of `identity` with your access token and then shows the name `identity` keeps for you, `https://api.gm.localtest.me/identity/v1/me` answers the user record of an access token, https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard, https://mail.gm.localtest.me/ the mail sent in development, and https://auth.gm.localtest.me/ is Authentik, the OpenID Connect provider of development. There the admin `akadmin` signs in with `AUTHENTIK_BOOTSTRAP_PASSWORD` and the test users `alice` and `bob` with `DEV_USER_PASSWORD` from `.env`. The first `make up` also builds the FrankenPHP base images and pulls the Authentik image, which takes a few minutes and needs network access; Authentik then needs about two more minutes to set up its database. A placeholder container stands in for the other profiles (`make up profiles=events`). The application services arrive with the epics that build them.
+The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey, Mailpit, Authentik, the web application and `identity`; https://app.gm.localtest.me/ sends you to Authentik to sign in, calls the login hook `POST /v1/me/session` of `identity` with your access token and then shows the name `identity` keeps for you, `https://api.gm.localtest.me/identity/v1/me` answers the user record of an access token, https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard, https://mail.gm.localtest.me/ the mail sent in development, and https://auth.gm.localtest.me/ is Authentik, the OpenID Connect provider of development. There the admin `akadmin` signs in with `AUTHENTIK_BOOTSTRAP_PASSWORD` and the test users `alice` and `bob` with `DEV_USER_PASSWORD` from `.env`. The first `make up` also builds the FrankenPHP base images and pulls the Authentik image, which takes a few minutes and needs network access; Authentik then needs about two more minutes to set up its database. The [events profile](#kafka) adds Kafka and Kafbat UI. A placeholder stands in for `authz` and `temporal`. The application services arrive with the epics that build them.
 
 ### First cell operator
 
@@ -75,6 +75,8 @@ Follow [First cell operator](docs/runbooks/cell-bootstrap.md) for private issuan
 | `make test-images` | Build the FrankenPHP base images and check them from the inside: required PHP extensions, the dev and prod setup, requests served in worker mode |
 | `make test-edge` | Check name resolution and certificate trust through Traefik, from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve and for broken certificates. Needs `curl` and `openssl` on the host |
 | `make test-rls` | Migrate all database services on fresh PostgreSQL and check tenant policies and keys, including partitions. Use `service=identity` to check one service |
+| `make topics` | Apply [the topic catalog](contracts/events/topics.csv) to the running Kafka broker |
+| `make test-kafka` | Start the `events` profile in a private Compose project, check topic creation and updates, refusal of partition changes and unknown topics, and a CLI message in Kafbat UI. Remove the project and its volume on exit |
 | `make test-infra` | Check the databases and roles, and reach PostgreSQL, Valkey and Mailpit from a container of the PHP development image |
 | `make test-authentik` | Check Authentik: the discovery document, the blueprints and what they provision, applying them again, the worker, a login of each test user and the token profile, from a container of the PHP development image and from the host; `tokens=write` writes the token fixtures again. Needs `curl` on the host |
 | `make test-login` | Sign in to the web application as `alice` through Traefik and Authentik and check the redirect, the session cookie, the session and token store in Valkey, the login hook the web application calls, the name of `identity` on the landing page, the endpoints of `identity` with her access token, and a new login when `identity` refuses it |
@@ -121,12 +123,13 @@ The stack is reached through Traefik at `https://<name>.gm.localtest.me`. `local
 | `api.gm.localtest.me` | Service APIs, each under `/<service>/`, such as `https://api.gm.localtest.me/identity/v1/…` |
 | `auth.gm.localtest.me` | Authentik |
 | `grafana.gm.localtest.me` | Grafana |
+| `kafka.gm.localtest.me` | Read-only Kafbat UI with the `events` profile |
 | `temporal.gm.localtest.me` | Temporal UI |
 | `mail.gm.localtest.me` | Mailpit |
 | `oidc.gm.localtest.me` | The mock OIDC provider, under `/realm/`, while `make test-conformance` runs |
 | `traefik.gm.localtest.me` | Traefik dashboard |
 
-The web application, Authentik, the Traefik dashboard and Mailpit answer today; the other hosts return 404 until their services exist, and `oidc.gm.localtest.me` answers only during `make test-conformance`.
+Traefik returns 404 for services outside the running profiles. The host `oidc.gm.localtest.me` answers only during `make test-conformance`.
 
 `make certs` writes a wildcard certificate, its key and the root certificate of the issuing CA to the git-ignored `docker/certs/`:
 
@@ -162,6 +165,20 @@ The services are `identity`, `audit` and `notification`. Each database has a tes
 
 `make psql db=identity` opens psql as `identity_app`; add `role=owner` or `role=system` for the other roles. From the host, PostgreSQL listens on `127.0.0.1:5432` (`POSTGRES_PORT` in `.env`), with the password `POSTGRES_PASSWORD` for every role. Valkey (sessions and caches) and Mailpit's SMTP port are reachable inside the Docker network only; https://mail.gm.localtest.me shows the mail.
 
+### Kafka
+
+Start the local broker and the read-only UI with Traefik, then create the topics and inspect them:
+
+```bash
+make up profiles="core events"
+make topics
+docker compose --profile events exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe
+```
+
+Open [Kafbat UI](https://kafka.gm.localtest.me) and select **local → Topics → audit.events.v1 → Messages**. For a broker and UI without Traefik, run `docker compose --profile events up -d --wait` and `make topics`. Only containers on the Compose network can connect to `kafka:9092`. To send a sample to the broker and check the UI without adding records to your development topics, run `make test-kafka` in a separate, temporary stack.
+
+[The catalog](contracts/events/topics.csv) lists each topic and its partition count, retention in milliseconds and cleanup policy. Run `make topics` after edits. It creates missing topics, updates retention and cleanup policy and refuses partition count changes that could remap keys. Removing a line leaves the topic intact. The broker never creates a topic on first use. Data survives `make down` in the `kafka-data` volume.
+
 ### Services
 
 A service is generated from `templates/service`:
@@ -182,7 +199,7 @@ The generated service is a Symfony 8.2 and API Platform 5 application in Franken
 | Profile | Contains |
 |---|---|
 | `core` | Traefik, the application services, PostgreSQL, Valkey, Authentik, Mailpit |
-| `events` | Kafka, outbox relays and consumers |
+| `events` | Kafka and Kafbat UI |
 | `authz` | OpenFGA |
 | `temporal` | Temporal, its UI and the workers |
 | `obs` | OpenTelemetry Collector, VictoriaMetrics, VictoriaLogs, VictoriaTraces, Grafana |

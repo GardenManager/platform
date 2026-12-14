@@ -1,0 +1,74 @@
+#!/bin/sh
+set -eu
+
+COMPOSE_PROJECT_NAME="gm-kafka-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
+export COMPOSE_PROJECT_NAME
+export COMPOSE_PROFILES=events
+catalog=$(mktemp)
+
+cleanup() {
+    rm -f "$catalog"
+    docker compose down --volumes
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+broker() {
+    docker compose exec -T kafka "$@"
+}
+
+describe() {
+    broker /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe --exclude-internal
+}
+
+produce() {
+    printf 'check-message\n' | broker /opt/kafka/bin/kafka-console-producer.sh \
+        --bootstrap-server kafka:9092 --topic "$1" --sync --command-property max.block.ms=5000
+}
+
+ui() {
+    broker wget -T 15 -qO- "http://kafka-ui:8080/api/clusters$1"
+}
+
+if ! docker compose --profile events up -d --wait --wait-timeout 180; then
+    docker compose logs >&2
+    exit 1
+fi
+
+make topics
+first=$(describe)
+printf '%s\n' "$first"
+check_topic() {
+    printf '%s\n' "$1" | awk -v topic="$2" -v retention="$3" '
+        $2 == topic && /PartitionCount: 3[[:space:]]/ && /cleanup.policy=delete/ &&
+            index($0, "retention.ms=" retention) { print; found=1 }
+        END { exit !found }
+    '
+}
+check_topic "$first" audit.events.v1 604800000
+check_topic "$first" audit.events.v1.dlq 1209600000
+again=$(make --no-print-directory topics)
+echo "$again"
+[ "$again" = 'No topic changes.' ]
+[ "$(describe)" = "$first" ]
+
+sed 's/^audit\.events\.v1,3,604800000,delete$/audit.events.v1,3,86400000,delete/' contracts/events/topics.csv > "$catalog"
+make topics TOPICS_FILE="$catalog"
+updated=$(describe)
+check_topic "$updated" audit.events.v1 86400000
+check_topic "$updated" audit.events.v1.dlq 1209600000
+sed 's/^audit\.events\.v1,3,/audit.events.v1,4,/' contracts/events/topics.csv > "$catalog"
+if result=$(make topics TOPICS_FILE="$catalog" 2>&1); then
+    echo 'Unexpectedly accepted a partition count change' >&2
+    exit 1
+fi
+printf '%s\n' "$result" | grep -F 'Refusing to repartition.'
+
+produce audit.events.v1
+if result=$(produce undefined.topic 2>&1); then
+    echo 'Unexpectedly wrote to an undefined topic' >&2
+    exit 1
+fi
+printf '%s\n' "$result" | grep -F 'undefined.topic not present in metadata'
+ui '' | grep -F '"readOnly":true'
+ui '/local/topics/audit.events.v1/messages/v2?limit=10&mode=EARLIEST' | grep -F '"value":"check-message"'

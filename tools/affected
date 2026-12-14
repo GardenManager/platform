@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -96,7 +96,9 @@ classify() {
             fi
             turn_on test-new-service
             ;;
+        contracts/events/topics.csv) select_every_app; turn_on test-kafka ;;
         contracts/*) select_every_app ;;
+        tests/kafka/* | docker/kafka/*) turn_on test-kafka ;;
         templates/* | tests/template/*) turn_on test-new-service ;;
         tests/rls/*) turn_on test-rls ;;
         tests/qa/*) turn_on test-qa ;;
@@ -119,8 +121,7 @@ classify() {
             turn_on test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-assets test-e2e
             ;;
         compose.yaml | .env.dist)
-            select_every_project
-            turn_on test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-assets test-e2e
+            everything
             ;;
         phpstan.base.neon | rector.base.php | deptrac.base.php | .php-cs-fixer.dist.php | .shellcheckrc)
             select_every_project

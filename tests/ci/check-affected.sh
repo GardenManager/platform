@@ -6,7 +6,7 @@ set -u
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 fixtures="$root/tests/ci/fixtures"
 failures=0
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
 ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-security packages/platform-unused tools'
 
 ok() { printf 'ok    %s\n' "$*"; }
@@ -95,7 +95,16 @@ check_shared() {
         "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets test-rls'
     expect 'compose.yaml runs every project and the image checks' \
         'compose.yaml' \
-        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets test-rls'
+        "$ALL_PROJECTS" "$CHECKS"
+    expect 'the Kafka catalog runs the app checks and the broker check' \
+        'contracts/events/topics.csv' \
+        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-kafka'
+    expect 'the topic tool runs the broker check' \
+        'docker/kafka/topics.sh' \
+        '' 'cross-cutting test-isolation test-kafka'
+    expect 'the Kafka check runs itself' \
+        'tests/kafka/check.sh' \
+        '' 'cross-cutting test-isolation test-kafka'
     expect 'the Makefile runs everything' \
         'Makefile' \
         "$ALL_PROJECTS" "$CHECKS"
