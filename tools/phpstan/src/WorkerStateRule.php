@@ -60,8 +60,13 @@ final class WorkerStateRule implements Rule
                 if (null === TypeUtils::findThisType($method->getType($fetch->var))) {
                     continue;
                 }
-            } elseif (!$fetch->class instanceof Name || $method->resolveName($fetch->class) !== $class->getName()) {
-                continue;
+            } else {
+                $receiver = $fetch->class instanceof Name
+                    ? $method->resolveTypeByName($fetch->class)
+                    : $method->getType($fetch->class)->getObjectTypeOrClassStringObjectType();
+                if (!in_array($class->getName(), $receiver->getObjectClassNames(), true)) {
+                    continue;
+                }
             }
             $name = $fetch->name;
             if ($name instanceof Identifier && $class->hasNativeProperty($name->toString()) && $class->getNativeProperty($name->toString())->isReadOnly()) {

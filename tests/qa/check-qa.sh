@@ -128,7 +128,7 @@ check_stan() {
     expect_pass stan "$fixtures/worker-state/pass"
     expect_fail stan "$fixtures/worker-state/fail" \
         'Memoized.php' 'History.php' 'StaticProperty.php' 'PlantCommandHandler' 'workerState.property' \
-        'AliasWrite.php' 'TraitService' \
+        'AliasWrite.php' 'TraitService' 'InstanceStatic.php' 'AliasStatic.php' 'ClassStringStatic.php' \
         'BlankReason.php' 'UnknownReason.php' 'workerState.reason' \
         'MemoizedSetting.php' 'workerState.localStatic'
     expect_fail stan "$fixtures/phpat-violation/apps/demo" \
