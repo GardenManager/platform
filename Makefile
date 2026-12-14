@@ -55,6 +55,7 @@ branch ?=
 tokens ?=
 provider ?=
 grep ?=
+catalog ?=
 
 ##@ Environment
 
@@ -145,10 +146,9 @@ migrate-diff: .env ## Generate a migration of service=<name> from its mapping, a
 	@$(QA_RUN) tools/qa install apps/$(service)
 	$(COMPOSE) --profile core run --rm --build $(service)-migrate doctrine:migrations:diff --no-interaction --formatted
 
-TOPICS_FILE ?= contracts/events/topics.csv
 .PHONY: topics
-topics: .env ## Apply the topic catalog to the running Kafka broker
-	@sh docker/kafka/topics.sh "$(TOPICS_FILE)"
+topics: .env ## Apply the topic catalog, or the one at catalog=<path>, to the running Kafka broker
+	@sh docker/kafka/topics.sh "$(or $(catalog),contracts/events/topics.csv)"
 
 .PHONY: openapi
 openapi: .env ## Export the OpenAPI document of every app with API Platform, or of service=<name>, to contracts/openapi/<name>.json
