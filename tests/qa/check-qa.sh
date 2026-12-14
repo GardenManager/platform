@@ -138,6 +138,8 @@ check_stan() {
         'ignoreErrors and baselines are not allowed'
     expect_fail stan "$fixtures/phpstan-lowered-level/apps/demo" \
         'The PHPStan level must stay at max'
+    expect_fail stan "$fixtures/phpat-built-in-classes/apps/demo" \
+        'phpat.ignore_built_in_classes must stay false'
 }
 
 check_lint_translations() {

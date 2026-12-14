@@ -28,5 +28,6 @@ parameters:
     reportWrongPhpDocTypeInVarTag: true
     reportUnmatchedIgnoredErrors: true
     phpat:
-        ignore_built_in_classes: true
+        # The architecture tests see the classes of PHP extensions, such as RdKafka; tools/qa keeps it so.
+        ignore_built_in_classes: false
         show_rule_names: true

@@ -180,7 +180,8 @@ step_fix() {
     return $status
 }
 
-# Fails when the resolved configuration of a project lowers the level or ignores errors, includes merged.
+# Fails when the resolved configuration of a project lowers the level, ignores errors or hides the classes of PHP
+# extensions from PHPat, includes merged.
 check_stan_config() {
     errors="$root/var/qa/phpstan-parameters.err"
     if ! parameters=$(cd "$1" && php "$root/tools/phpstan/vendor/bin/phpstan" dump-parameters \
@@ -200,6 +201,10 @@ check_stan_config() {
         }
         if ([] !== ($parameters["ignoreErrors"] ?? [])) {
             fwrite(STDERR, "ignoreErrors and baselines are not allowed; fix the code or use @phpstan-ignore with an identifier.\n");
+            exit(1);
+        }
+        if (false !== ($parameters["phpat"]["ignore_built_in_classes"] ?? false)) {
+            fwrite(STDERR, "phpat.ignore_built_in_classes must stay false, or the architecture tests miss the classes of PHP extensions.\n");
             exit(1);
         }
     '
