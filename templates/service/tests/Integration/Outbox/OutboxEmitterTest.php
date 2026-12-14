@@ -52,13 +52,14 @@ final class OutboxEmitterTest extends WebTestCase
 
         $id = (string) $client->getResponse()->getContent();
         [$examples, $events] = $this->rows($tenant);
-        self::assertSame([$id], $examples);
+        self::assertSame([$id => 1], $examples);
+        self::assertArrayHasKey($id, $examples);
         self::assertCount(1, $events);
         $row = $events[0];
         self::assertSame($tenant->toRfc4122(), $row['tenant_id'] ?? null);
         self::assertSame($id, $row['aggregateid'] ?? null);
         self::assertSame('sample', $row['aggregatetype'] ?? null);
-        self::assertSame(7, $row['aggregate_version'] ?? null);
+        self::assertSame($examples[$id], $row['aggregate_version'] ?? null);
         self::assertSame(self::TYPE, $row['type'] ?? null);
         self::assertSame($traceparent, $row['traceparent'] ?? null);
         self::assertArrayHasKey('published_at', $row);
@@ -76,33 +77,37 @@ final class OutboxEmitterTest extends WebTestCase
         self::assertObjectNotHasProperty('onbehalfof', $event);
         self::assertSame($traceparent, $event->traceparent);
         self::assertSame($id, $event->subject);
-        self::assertSame(7, $event->aggregateversion);
+        self::assertSame($examples[$id], $event->aggregateversion);
         self::assertInstanceOf(stdClass::class, $event->data);
         self::assertSame(Ulid::fromString($id)->toBase32(), $event->data->resourceId);
         self::assertSame([[], []], $this->rows(new Ulid()));
     }
 
-    public function testOnlyTheDelegatedServiceRepresentsAUser(): void
+    public function testEachChangeCapturesItsNewVersionAndOnlyADelegatedServiceRepresentsAUser(): void
     {
         $tenant = $this->enterTenant();
-        foreach (['delegate', 'standalone'] as $name) {
-            $this->dispatch(new WriteSampleCommand(Principal::service($name), $tenant, new Ulid()));
-        }
-        [, $events] = $this->rows($tenant);
-        self::assertCount(2, $events);
-        $actors = [];
-        foreach ($events as $row) {
-            self::assertArrayHasKey('payload', $row);
-            self::assertIsString($row['payload']);
-            $event = json_decode($row['payload'], flags: JSON_THROW_ON_ERROR);
+        $id = new Ulid();
+        foreach (['delegate', 'standalone'] as $index => $name) {
+            $this->dispatch(new WriteSampleCommand(Principal::service($name), $tenant, $id));
+            [$examples, $events] = $this->rows($tenant);
+            self::assertSame([$id->toRfc4122() => $index + 1], $examples);
+            self::assertCount($index + 1, $events);
+            $latest = $events[$index] ?? [];
+            $version = $examples[$id->toRfc4122()] ?? null;
+            self::assertSame($version, $latest['aggregate_version'] ?? null);
+            $payload = $latest['payload'] ?? null;
+            self::assertIsString($payload);
+            $event = json_decode($payload, flags: JSON_THROW_ON_ERROR);
             self::assertInstanceOf(stdClass::class, $event);
-            self::assertIsString($event->actor);
-            $actors[$event->actor] = $event->onbehalfof ?? null;
+            self::assertSame($version, $event->aggregateversion);
+            self::assertSame('service:' . $name, $event->actor);
             self::assertSame('00-' . self::TRACE . '-' . self::PARENT . '-00', $event->traceparent);
+            if ($name === 'delegate') {
+                self::assertSame('user:' . DevelopmentPrincipal::ID, $event->onbehalfof);
+            } else {
+                self::assertObjectNotHasProperty('onbehalfof', $event);
+            }
         }
-        self::assertSame('user:' . DevelopmentPrincipal::ID, $actors['service:delegate'] ?? null);
-        self::assertArrayHasKey('service:standalone', $actors);
-        self::assertNull($actors['service:standalone']);
     }
 
     public function testFailureAfterEmissionRollsBackBothWritesAndLeavesNoCommandScope(): void
@@ -153,6 +158,33 @@ final class OutboxEmitterTest extends WebTestCase
         $this->service(CommandBus::class)->dispatch(new WriteSampleCommand(Principal::service('probe'), $tenant, new Ulid()));
     }
 
+    public function testReplacingTheCommandTransactionOrItsSavepointCannotEmit(): void
+    {
+        $tenant = $this->enterTenant();
+        $command = new WriteSampleCommand(Principal::service('probe'), $tenant, new Ulid(), replaceTransaction: true);
+        $attempt = function () use ($command): void {
+            try {
+                $this->dispatch($command);
+                self::fail('An event escaped its original transaction.');
+            } catch (LogicException $exception) {
+                self::assertStringContainsString('active command transaction', $exception->getMessage());
+            }
+        };
+        $attempt();
+        $this->service(TenantTransaction::class)->run($attempt);
+        self::assertSame([[], []], $this->rows($tenant));
+    }
+
+    public function testAnInnerSavepointCanEmitWithinTheOriginalCommand(): void
+    {
+        $tenant = $this->enterTenant();
+        $id = new Ulid();
+        $this->dispatch(new WriteSampleCommand(Principal::service('probe'), $tenant, $id, nested: true));
+        [$examples, $events] = $this->rows($tenant);
+        self::assertSame([$id->toRfc4122() => 1], $examples);
+        self::assertCount(1, $events);
+    }
+
     private function emitOutsideCommand(): Ulid
     {
         return $this->service(OutboxEmitter::class)->emit(self::TYPE, new Ulid(), 1, []);
@@ -176,7 +208,7 @@ final class OutboxEmitterTest extends WebTestCase
         return $tenant;
     }
 
-    /** @return array{list<mixed>, list<array<string, mixed>>} */
+    /** @return array{array<array-key, mixed>, list<array<string, mixed>>} */
     private function rows(Ulid $tenant): array
     {
         $context = $this->service(TenantContext::class);
@@ -185,8 +217,8 @@ final class OutboxEmitterTest extends WebTestCase
         $connection = $this->service(Connection::class);
 
         return $this->service(TenantTransaction::class)->run(static fn(): array => [
-            $connection->fetchFirstColumn('SELECT id FROM example'),
-            $connection->fetchAllAssociative('SELECT * FROM outbox'),
+            $connection->fetchAllKeyValue('SELECT id, sample_version FROM example'),
+            $connection->fetchAllAssociative('SELECT * FROM outbox ORDER BY id'),
         ]);
     }
 

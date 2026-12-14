@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Outbox;
 
-use Doctrine\DBAL\Connection;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Message\Command;
+use GardenManager\Platform\Persistence\Dbal\TenantConnection;
 use LogicException;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Middleware\MiddlewareInterface;
@@ -15,42 +15,40 @@ use Symfony\Contracts\Service\ResetInterface;
 
 final class CommandScope implements MiddlewareInterface, ResetInterface
 {
-    private ?Principal $actor = null;
-    private int $level = 0;
+    /** @var array{actor: Principal, level: int, marker: object}|null */
+    private ?array $current = null;
 
-    public function __construct(private readonly Connection $connection) {}
+    public function __construct(private readonly TenantConnection $connection) {}
 
     public function handle(Envelope $envelope, StackInterface $stack): Envelope
     {
         $command = $envelope->getMessage();
-        if (!$command instanceof Command || !$this->connection->isTransactionActive()) {
+        $level = $this->connection->getTransactionNestingLevel();
+        $marker = $this->connection->transactionMarker($level);
+        if (!$command instanceof Command || $marker === null) {
             throw new LogicException('Expected a command in a tenant transaction.');
         }
 
-        $previous = $this->actor;
-        $level = $this->level;
-        $this->actor = $command->principal;
-        $this->level = $this->connection->getTransactionNestingLevel();
+        $previous = $this->current;
+        $this->current = ['actor' => $command->principal, 'level' => $level, 'marker' => $marker];
         try {
             return $stack->next()->handle($envelope, $stack);
         } finally {
-            $this->actor = $previous;
-            $this->level = $level;
+            $this->current = $previous;
         }
     }
 
     public function actor(): Principal
     {
-        if ($this->actor === null || $this->connection->getTransactionNestingLevel() < $this->level) {
+        if ($this->current === null || $this->connection->transactionMarker($this->current['level']) !== $this->current['marker']) {
             throw new LogicException('The outbox requires an active command transaction.');
         }
 
-        return $this->actor;
+        return $this->current['actor'];
     }
 
     public function reset(): void
     {
-        $this->actor = null;
-        $this->level = 0;
+        $this->current = null;
     }
 }

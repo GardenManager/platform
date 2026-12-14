@@ -18,5 +18,7 @@ final readonly class WriteSampleCommand implements Command
         public Ulid $id,
         public bool $fail = false,
         public bool $invalid = false,
+        public bool $replaceTransaction = false,
+        public bool $nested = false,
     ) {}
 }

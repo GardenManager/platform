@@ -19,16 +19,28 @@ final readonly class WriteSampleCommandHandler
 
     public function __invoke(WriteSampleCommand $command): void
     {
-        $this->connection->insert('example', [
-            'tenant_id' => $command->tenantId->toRfc4122(),
-            'id' => $command->id->toRfc4122(),
-            'name' => 'Sample',
-        ]);
+        $version = $this->connection->fetchOne(<<<'SQL'
+            INSERT INTO example (tenant_id, id, name) VALUES (?, ?, 'Sample')
+            ON CONFLICT (tenant_id, id) DO UPDATE SET sample_version = example.sample_version + 1
+            RETURNING sample_version
+            SQL, [$command->tenantId->toRfc4122(), $command->id->toRfc4122()]);
+        if (!is_int($version)) {
+            throw new RuntimeException('Expected an aggregate version.');
+        }
         $data = ['resourceId' => $command->id->toBase32()];
         if ($command->invalid) {
             $data['unexpected'] = true;
         }
-        $this->outbox->emit('audit.sample.recorded.v1', $command->id, 7, $data);
+        if ($command->replaceTransaction) {
+            $this->connection->rollBack();
+            $this->connection->beginTransaction();
+        }
+        $emit = fn() => $this->outbox->emit('audit.sample.recorded.v1', $command->id, $version, $data);
+        if ($command->nested) {
+            $this->connection->transactional($emit);
+        } else {
+            $emit();
+        }
         if ($command->fail) {
             throw new RuntimeException('Failed after emission.');
         }

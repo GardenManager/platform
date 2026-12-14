@@ -34,3 +34,10 @@ foreach ([['doctrine:schema:drop', '--full-database', '--force'], ['doctrine:mig
         throw new RuntimeException(sprintf('"%s" failed on the test database.', $command[0]));
     }
 }
+
+// Only the outbox fixture needs a versioned aggregate.
+try {
+    $connection->executeStatement('ALTER TABLE example ADD COLUMN sample_version integer NOT NULL DEFAULT 1');
+} finally {
+    $connection->close();
+}
