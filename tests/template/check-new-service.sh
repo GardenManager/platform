@@ -109,6 +109,13 @@ else
 fi
 
 step 'Running service'
+if output=$(make test-rls service="$name" 2>&1) && printf '%s\n' "$output" | grep -qF "$name: tenant schema passed"; then
+    ok "make test-rls checks the generated service"
+else
+    fail "make test-rls did not check the generated service"
+    printf '%s\n' "$output" | indent
+fi
+
 if output=$(make up 2>&1); then
     ok 'make up starts it'
 else

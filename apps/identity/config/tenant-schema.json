@@ -1,0 +1,14 @@
+[
+    {
+        "schema": "public",
+        "table": "tenant",
+        "rule": "tenant-root",
+        "reason": "The tenant is its own isolation boundary. Its tenant_id alone identifies it and is the target of membership references."
+    },
+    {
+        "schema": "public",
+        "table": "idempotency_key",
+        "rule": "nullable-idempotency-key",
+        "reason": "Requests outside a tenant also need replay protection. A surrogate id allows a null tenant, with null-safe isolation and uniqueness per tenant, principal and key."
+    }
+]

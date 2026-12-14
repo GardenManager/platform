@@ -70,6 +70,7 @@ The first target that runs creates `.env` from `.env.dist`. At this stage the `c
 | `make migrate-diff service=<name>` | Generate a migration of a service from its Doctrine mapping, as SQL to rewrite with the schema API |
 | `make test-images` | Build the FrankenPHP base images and check them from the inside: required PHP extensions, the dev and prod setup, requests served in worker mode |
 | `make test-edge` | Check name resolution and certificate trust through Traefik, from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve and for broken certificates. Needs `curl` and `openssl` on the host |
+| `make test-rls` | Migrate all database services on fresh PostgreSQL and check tenant policies and keys, including partitions. Use `service=identity` to check one service |
 | `make test-infra` | Check the databases and roles, and reach PostgreSQL, Valkey and Mailpit from a container of the PHP development image |
 | `make test-authentik` | Check Authentik: the discovery document, the blueprints and what they provision, applying them again, the worker, a login of each test user and the token profile, from a container of the PHP development image and from the host; `tokens=write` writes the token fixtures again. Needs `curl` on the host |
 | `make test-login` | Sign in to the web application as `alice` through Traefik and Authentik and check the redirect, the session cookie, the session and token store in Valkey, the login hook the web application calls, the name of `identity` on the landing page, the endpoints of `identity` with her access token, and a new login when `identity` refuses it |
@@ -98,7 +99,7 @@ Every app and package extends the shared configuration at the repository root: `
 
 ### Continuous integration
 
-GitHub Actions runs [.github/workflows/ci.yaml](.github/workflows/ci.yaml) on every pull request and every push to `main`. It runs only what a change affects: `make qa` for each app and package that changed or depends on a changed package, the prod image of each such app, and the image, edge, template, QA toolchain, infrastructure and login checks when their files change. Deptrac and ShellCheck run on every change; documentation alone runs nothing. `make affected` prints locally what CI would run. The single `ci` check sums up the jobs and is required before merging. The rules are in [CLAUDE.md](CLAUDE.md#continuous-integration).
+GitHub Actions runs [.github/workflows/ci.yaml](.github/workflows/ci.yaml) on every pull request and every push to `main`. It runs only what a change affects: `make qa` for each app and package that changed or depends on a changed package, the prod image of each such app, and the image, edge, template, QA toolchain, infrastructure and login checks when their files change. A change under a migrations directory runs `make test-rls` for every database service. Deptrac and ShellCheck run on every code change. Documentation alone outside migration directories runs nothing. `make affected` prints locally what CI would run. The single `ci` check sums up the jobs and is required before merging. The rules are in [CLAUDE.md](CLAUDE.md#continuous-integration).
 
 ### Contributing
 

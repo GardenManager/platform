@@ -276,6 +276,11 @@ test-conformance: .env $(ROOT_CA) ## Start web, identity and the mock OIDC provi
 	@$(QA_RUN) tools/qa install apps/web apps/identity
 	@sh tests/conformance/check-conformance.sh $(or $(provider),$(CONFORMANCE_PROFILES))
 
+.PHONY: test-rls
+test-rls: .env $(ROOT_CA) ## Migrate every database service or service=<name> on fresh PostgreSQL and check tenant policies and keys
+	@$(QA_RUN) tools/qa install $(addprefix apps/,$(service))
+	@sh tests/rls/check.sh "$(service)"
+
 .PHONY: test-isolation
 test-isolation: .env $(ROOT_CA) ## Start identity, PgBouncer in transaction mode and two identity services of few workers, one connected directly and one through the pooler, then let k6 send the requests of two tenants to both at once and check that neither reads or writes the rows of the other, also when requests die mid-transaction, and that each mutant of the tenant reset, the setting and the entity manager fails the check
 	@$(QA_RUN) tools/qa install apps/identity
