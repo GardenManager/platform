@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Observability\OpenTelemetry;
 
+use GardenManager\PHPStan\WorkerState;
 use Http\Client\Curl\Client;
 use InvalidArgumentException;
 use Nyholm\Psr7\Factory\Psr17Factory;
@@ -41,6 +42,7 @@ use function OpenTelemetry\Instrumentation\hook;
  * scopes the request left attached are detached and its spans and log records are exported over OTLP, so that nothing
  * reaches the next request of the worker.
  */
+#[WorkerState(reason: 'Kernel hooks track nesting and detach request scopes at termination or failure.')]
 final class Telemetry
 {
     private static bool $registered = false;

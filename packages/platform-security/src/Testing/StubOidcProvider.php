@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Security\Testing;
 
+use GardenManager\PHPStan\WorkerState;
 use LogicException;
 use OpenSSLAsymmetricKey;
 use SensitiveParameter;
@@ -15,6 +16,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
  * signs a JWS access token with an RS256 key made once per process; the userinfo endpoint answers the claims of such
  * a token until it expires.
  */
+#[WorkerState(reason: 'The test provider reuses its signing keys across requests.')]
 final class StubOidcProvider
 {
     public const string ISSUER = 'https://oidc.test/';

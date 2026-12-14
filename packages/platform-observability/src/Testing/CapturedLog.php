@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Observability\Testing;
 
+use GardenManager\PHPStan\WorkerState;
 use JsonException;
 use RuntimeException;
 
@@ -11,6 +12,7 @@ use RuntimeException;
  * The standard output of the logs in the test environment: the JSON lines handler writes to this stream there, across
  * the kernels of a test, until clear().
  */
+#[WorkerState(reason: 'The test harness reads one log stream across requests and clears it between tests.')]
 final class CapturedLog
 {
     /** @var resource|null */

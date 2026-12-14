@@ -125,6 +125,12 @@ check_deptrac() {
 
 check_stan() {
     echo '== PHPStan'
+    expect_pass stan "$fixtures/worker-state/pass"
+    expect_fail stan "$fixtures/worker-state/fail" \
+        'Memoized.php' 'History.php' 'StaticProperty.php' 'PlantCommandHandler' 'workerState.property' \
+        'AliasWrite.php' 'TraitService' \
+        'BlankReason.php' 'UnknownReason.php' 'workerState.reason' \
+        'MemoizedSetting.php' 'workerState.localStatic'
     expect_fail stan "$fixtures/phpat-violation/apps/demo" \
         'src/Garden/Domain/Entity/Plant.php' \
         'phpat.testDomainClassesAreFinal'

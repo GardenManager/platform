@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Persistence\Dbal;
 
+use GardenManager\PHPStan\WorkerState;
+
 /**
  * Whether the tenant connection refuses statements outside a transaction: always, but in a process that a schema
  * tool, such as the migrations, runs, which manages its transactions itself.
  */
+#[WorkerState(reason: 'An exempt console command manages transactions for its entire process.')]
 final class TransactionGuard
 {
     private ?string $exemption = null;

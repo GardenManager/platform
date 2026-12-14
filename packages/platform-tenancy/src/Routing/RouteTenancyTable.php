@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Tenancy\Routing;
 
+use GardenManager\PHPStan\WorkerState;
 use Symfony\Component\Config\ConfigCacheFactoryInterface;
 use Symfony\Component\Config\ConfigCacheInterface;
 use Symfony\Component\HttpKernel\CacheWarmer\CacheWarmerInterface;
@@ -14,6 +15,7 @@ use UnexpectedValueException;
  * The tenancy of every route of the router by name, classified once and kept in the cache directory like the
  * matcher of the router; in debug mode a change of the routes builds it again.
  */
+#[WorkerState(reason: 'The table contains only route declarations shared by every request.')]
 final class RouteTenancyTable implements CacheWarmerInterface
 {
     public const string FILE = 'platform_tenancy/route_tenancy.php';

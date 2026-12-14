@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\DesignSystem\Infrastructure\Twig;
 
+use GardenManager\PHPStan\WorkerState;
 use GardenManager\Platform\ApiClient\Pagination\CursorPage;
 use GardenManager\Web\DesignSystem\Application\Query\TableSource;
 use GardenManager\Web\DesignSystem\Application\View\Column;
@@ -24,6 +25,7 @@ use Symfony\UX\TwigComponent\Attribute\PostMount;
  * same view; a change of the sort starts at the first page again. The template is
  * components/DesignSystem/DataTable.html.twig.
  */
+#[WorkerState(reason: 'Twig creates a separate, non-shared Live Component for each table.')]
 abstract class CursorTable
 {
     use DefaultActionTrait;

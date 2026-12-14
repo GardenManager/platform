@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Observability\Log;
 
+use GardenManager\PHPStan\WorkerState;
 use Monolog\Handler\StreamHandler;
 use Monolog\Level;
 use Monolog\LogRecord;
@@ -14,6 +15,7 @@ use Monolog\LogRecord;
  * one description of the standard output, so a lock on it would not keep their lines apart, and a pipe takes a line
  * longer than 4 KiB in parts.
  */
+#[WorkerState(reason: 'The file lock handle belongs to the worker and each write releases the lock.')]
 final class JsonLinesHandler extends StreamHandler
 {
     private const string LOCK_FILE = 'garden-manager-json-lines.lock';
