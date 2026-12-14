@@ -4,16 +4,19 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Persistence;
 
+use Doctrine\DBAL\Cache\QueryCacheProfile;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Tools\DsnParser;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
+use GardenManager\Platform\Persistence\Exception\TenantResultCache;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Uid\Ulid;
 use Throwable;
 
@@ -35,6 +38,24 @@ final class TenantRowLevelSecurityTest extends KernelTestCase
     public function testTheTenantConnectionIsTheAppRole(): void
     {
         self::assertSame('identity_app', $this->inTenant(null, fn(): mixed => $this->connection()->fetchOne('SELECT current_user')));
+    }
+
+    #[TestWith([null])]
+    #[TestWith(['shared'])]
+    public function testTheSameQueryRefusesCachingAndSeesOnlyItsOwnRowsInBothTenants(?string $key): void
+    {
+        $cache = new ArrayAdapter();
+        $profile = new QueryCacheProfile(60, $key, $cache);
+        $query = $this->connection()->createQueryBuilder()->select('tenant_id')->from('tenant');
+
+        foreach ([$this->tenantA, $this->tenantB, null] as $tenant) {
+            $this->inTenant($tenant, function () use ($query, $profile, $tenant): void {
+                $failure = $this->failure(static fn(): array => $query->enableResultCache($profile)->fetchFirstColumn());
+                self::assertInstanceOf(TenantResultCache::class, $failure);
+                self::assertSame(null === $tenant ? [] : [$tenant->toRfc4122()], $query->disableResultCache()->fetchFirstColumn());
+            });
+        }
+        self::assertSame([], $cache->getValues());
     }
 
     public function testInsideTenantAOnlyTheRowOfTenantAIsVisible(): void
