@@ -195,14 +195,6 @@ function identity(string $method, string $path, ?string $accessToken = null): ar
 
 
 /**
- * Runs one login from the first request to the page the login lands on, the landing page, the tenant it enters or the
- * onboarding, which shows $name inside the app shell, and checks what each step leaves in the browser. $signIn takes the authorization request web redirects to, signs the test user in at
- * the provider and returns the callback to web the provider answers with; the session has to carry UUIDv5 of $subject
- * in CELL_NAMESPACE.
- *
- * @param Closure(string): string $signIn
- */
-/**
  * The page web shows at $location, through the redirects inside web: the landing page leads a user without a tenant to
  * the onboarding.
  *
@@ -219,6 +211,14 @@ function landedPage(Browser $browser, string $app, string $location): array
     }
 }
 
+/**
+ * Runs one login from the first request to the page it lands on, the landing page, the tenant it enters or the
+ * onboarding, which shows $name inside the app shell, and checks what each step leaves in the browser. $signIn takes
+ * the authorization request web redirects to, signs the test user in at the provider and returns the callback to web
+ * the provider answers with; the session has to carry UUIDv5 of $subject in CELL_NAMESPACE.
+ *
+ * @param Closure(string): string $signIn
+ */
 function loginToWeb(Redis $valkey, string $authorizationEndpoint, Closure $signIn, string $subject, string $name): Login
 {
     $app = env('APP_URL');
