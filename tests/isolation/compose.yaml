@@ -46,7 +46,7 @@ services:
         condition: service_healthy
     # A kernel cache of its own, or the mutants and identity would rebuild each other's container in var/cache.
     tmpfs:
-      - /srv/gm/apps/identity/var
+      - /srv/gm/apps/identity/var:uid=${HOST_UID},gid=${HOST_GID}
     labels: !override
       traefik.enable: "false"
 
@@ -72,7 +72,7 @@ services:
         condition: service_healthy
     # A kernel cache of its own, or the mutants and identity would rebuild each other's container in var/cache.
     tmpfs:
-      - /srv/gm/apps/identity/var
+      - /srv/gm/apps/identity/var:uid=${HOST_UID},gid=${HOST_GID}
     labels: !override
       traefik.enable: "false"
 
