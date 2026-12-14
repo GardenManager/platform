@@ -2,7 +2,7 @@
 {%- props
     ## string|null The name of the tenant of the page, or null outside a tenant.
     current = null,
-    ## list<{label: string, url: string, current: bool}> The tenants to switch to.
+    ## list<{label: string, url: string, current: 'page'|'true'|'false'}> The tenants to switch to; current is the aria-current of the link: page on the home page of the tenant of the page, true on its other pages.
     items = [],
     ## boolean Whether the user has more tenants than the items.
     more = false,
@@ -27,9 +27,9 @@
         <twig:ui:DropdownMenu:Label>{{ 'tenant_switcher.label'|trans }}</twig:ui:DropdownMenu:Label>
         <twig:ui:DropdownMenu:Group class="max-h-72 overflow-y-auto" data-test="tenant-switcher-items">
             {%- for item in items %}
-                <twig:ui:DropdownMenu:Item as="a" href="{{ item.url }}" aria-current="{{ item.current ? 'page' : 'false' }}" data-test="tenant-switcher-item">
+                <twig:ui:DropdownMenu:Item as="a" href="{{ item.url }}" aria-current="{{ item.current }}" data-turbo-prefetch="false" data-test="tenant-switcher-item">
                     <span class="flex-1 truncate">{{ item.label }}</span>
-                    {%- if item.current %}<twig:ux:icon name="lucide:check" aria-hidden="true" />{% endif -%}
+                    {%- if item.current != 'false' %}<twig:ux:icon name="lucide:check" aria-hidden="true" />{% endif -%}
                 </twig:ui:DropdownMenu:Item>
             {%- endfor %}
         </twig:ui:DropdownMenu:Group>

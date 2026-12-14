@@ -8,12 +8,14 @@ use GardenManager\Platform\Tenancy\TenantContext;
 use GardenManager\Web\Tenancy\Application\Query\CurrentTenant;
 use GardenManager\Web\Tenancy\Application\Query\TenancyApi;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Twig\Attribute\AsTwigFunction;
 
 /**
  * The props of Shell:TenantSwitcher for the signed-in user: the tenant of the page, the first page of the user's
- * tenants, the landing page, which lists them all, and, in a self sign-up cell, the new organization.
+ * tenants, the landing page, which lists them all, and, in a self sign-up cell, the new organization. The tenant of the
+ * page is the current page on its home page and only current on its other pages, as the sidebar marks its entries.
  */
 final readonly class TenantSwitcher
 {
@@ -22,12 +24,13 @@ final readonly class TenantSwitcher
         private TenantContext $context,
         private CurrentTenant $current,
         private UrlGeneratorInterface $urls,
+        private RequestStack $requests,
         #[Autowire(param: 'tenancy.self_signup')]
         private bool $selfSignUp,
     ) {}
 
     /**
-     * @return array{current: ?string, items: list<array{label: string, url: string, current: bool}>, more: bool, allUrl: string, createUrl: ?string}
+     * @return array{current: ?string, items: list<array{label: string, url: string, current: 'page'|'true'|'false'}>, more: bool, allUrl: string, createUrl: ?string}
      */
     #[AsTwigFunction('tenancy_switcher')]
     public function props(): array
@@ -40,7 +43,11 @@ final readonly class TenantSwitcher
             $items[] = [
                 'label' => $tenant->name,
                 'url' => $this->urls->generate('home_tenant', ['tenant' => (string) $tenant->id]),
-                'current' => null !== $current && $current->id->equals($tenant->id),
+                'current' => match (true) {
+                    null === $current || !$current->id->equals($tenant->id) => 'false',
+                    'home_tenant' === $this->requests->getMainRequest()?->attributes->get('_route') => 'page',
+                    default => 'true',
+                },
             ];
         }
 

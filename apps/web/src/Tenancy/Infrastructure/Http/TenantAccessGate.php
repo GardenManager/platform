@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Web\Tenancy\Infrastructure\Http;
 
 use GardenManager\Platform\Tenancy\TenantContext;
+use GardenManager\Web\Shell\Application\Query\TurboRequest;
 use GardenManager\Web\Tenancy\Infrastructure\Session\LastUsedTenant;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
@@ -18,7 +19,9 @@ use Symfony\Component\Translation\TranslatableMessage;
 /**
  * Lets a signed-in user into a tenant page only when the tenant of the URL is one of the user's tenants and active.
  * Any other tenant redirects to the landing page, which lists the user's tenants, with a warning, and is no longer the
- * last-used tenant. A tenant it lets in becomes the last-used tenant and CurrentTenant.
+ * last-used tenant. A tenant it lets in becomes CurrentTenant and the last-used tenant. A prefetch changes neither the
+ * last-used tenant nor the flash messages, since the user has not opened the page; the links that enter another tenant
+ * are not prefetched, so that opening one is a request of its own.
  *
  * The APIs check the membership themselves once their membership gate exists; this check is what web shows.
  */
@@ -45,17 +48,23 @@ final readonly class TenantAccessGate
             return;
         }
 
+        $request = $event->getRequest();
+        $opened = !TurboRequest::isPrefetch($request);
         $tenant = $this->tenants->find($tenantId);
         if (null !== $tenant && $tenant->isActive()) {
             $this->checked->enter($tenant);
-            $this->lastUsed->remember($principalId, $tenant->id);
+            if ($opened) {
+                $this->lastUsed->remember($principalId, $tenant->id);
+            }
 
             return;
         }
 
-        $this->lastUsed->forget($principalId, $tenantId);
-        $session = $event->getRequest()->hasSession() ? $event->getRequest()->getSession() : null;
-        if ($session instanceof FlashBagAwareSessionInterface) {
+        $session = $request->hasSession() ? $request->getSession() : null;
+        if ($opened) {
+            $this->lastUsed->forget($principalId, $tenantId);
+        }
+        if ($opened && $session instanceof FlashBagAwareSessionInterface) {
             $session->getFlashBag()->add('warning', new TranslatableMessage('tenant.unavailable', domain: 'tenancy'));
         }
         $event->setResponse(new RedirectResponse($this->urls->generate('home_landing'), Response::HTTP_SEE_OTHER));

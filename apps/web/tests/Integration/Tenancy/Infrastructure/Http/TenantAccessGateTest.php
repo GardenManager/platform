@@ -7,6 +7,7 @@ namespace GardenManager\Web\Tests\Integration\Tenancy\Infrastructure\Http;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Web\Home\Infrastructure\Http\TenantHomeController;
 use GardenManager\Web\Home\Infrastructure\Navigation\HomeNavigation;
+use GardenManager\Web\Shell\Application\Query\TurboRequest;
 use GardenManager\Web\Tenancy\Infrastructure\Http\CheckedTenant;
 use GardenManager\Web\Tenancy\Infrastructure\Http\MemberTenants;
 use GardenManager\Web\Tenancy\Infrastructure\Http\TenantAccessGate;
@@ -19,6 +20,7 @@ use GardenManager\Web\Tests\Fixture\StubIdentityApi;
 use GardenManager\Web\Tests\Fixture\StubOidcProvider;
 use GardenManager\Web\Tests\Fixture\Valkey;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Redis;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -38,6 +40,7 @@ use Symfony\Component\HttpFoundation\Response;
 #[CoversClass(HomeNavigation::class)]
 #[CoversClass(TenancyNavigation::class)]
 #[CoversClass(TenantSwitcher::class)]
+#[CoversClass(TurboRequest::class)]
 final class TenantAccessGateTest extends WebTestCase
 {
     use SignsIn;
@@ -143,16 +146,58 @@ final class TenantAccessGateTest extends WebTestCase
         self::assertSame(self::EAST, $this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
     }
 
-    public function testAPageOfTheSameTenantWritesTheLastUsedTenantOnce(): void
+    public function testAPageOfTheLastUsedTenantLeavesItAsItIs(): void
     {
-        $this->browser->request('GET', self::APP . '/t/' . self::EAST);
-        $this->redis->del(LastUsedTenant::PREFIX . self::PRINCIPAL_ID);
+        $this->redis->setex(LastUsedTenant::PREFIX . self::PRINCIPAL_ID, 600, self::EAST);
 
         $this->browser->request('GET', self::APP . '/t/' . self::EAST . '/settings');
-        self::assertFalse($this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID), 'the session knows it is written');
 
-        $this->browser->request('GET', self::APP . '/t/' . StubIdentityApi::TENANT_ID);
-        self::assertSame(StubIdentityApi::TENANT_ID, $this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
+        self::assertSame(self::EAST, $this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
+        self::assertLessThanOrEqual(600, $this->redis->ttl(LastUsedTenant::PREFIX . self::PRINCIPAL_ID), 'not written again');
+    }
+
+    public function testATenantThatAnotherBrowserReplacedIsWrittenAgainByThePageOfThisOne(): void
+    {
+        $this->browser->request('GET', self::APP . '/t/' . self::EAST);
+        $this->redis->setex(LastUsedTenant::PREFIX . self::PRINCIPAL_ID, 600, StubIdentityApi::TENANT_ID);
+
+        $this->browser->request('GET', self::APP . '/t/' . self::EAST . '/settings');
+
+        self::assertSame(self::EAST, $this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
+        $this->assertTtlOfThirtyDays();
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function prefetches(): iterable
+    {
+        yield 'Turbo' => ['HTTP_X_SEC_PURPOSE', 'prefetch'];
+        yield 'a speculation rule' => ['HTTP_SEC_PURPOSE', 'prefetch;prerender'];
+    }
+
+    #[DataProvider('prefetches')]
+    public function testAPrefetchOfATenantPageLeavesTheLastUsedTenantAndTheFlashMessages(string $header, string $value): void
+    {
+        $this->redis->setex(LastUsedTenant::PREFIX . self::PRINCIPAL_ID, 600, self::FOREIGN);
+
+        $page = $this->browser->request('GET', self::APP . '/t/' . self::EAST, server: [$header => $value]);
+        self::assertResponseIsSuccessful();
+        self::assertSame('East plots', $page->filter('[data-test="tenant-name"]')->text());
+        $this->browser->request('GET', self::APP . '/t/' . self::FOREIGN, server: [$header => $value]);
+        self::assertResponseRedirects('/', Response::HTTP_SEE_OTHER);
+
+        self::assertSame(self::FOREIGN, $this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
+        self::assertSame([], FlashToasts::typesAndTitles($this->browser->request('GET', self::APP . '/')));
+    }
+
+    public function testTheLinksOfTheSwitcherAreNotPrefetchedAndMarkTheTenantOfThePage(): void
+    {
+        $page = $this->browser->request('GET', self::APP . '/t/' . StubIdentityApi::TENANT_ID . '/settings');
+
+        $items = $page->filter('[data-test="tenant-switcher-item"]');
+        self::assertSame(['false', 'false'], $items->each(static fn(Crawler $item): string => (string) $item->attr('data-turbo-prefetch')));
+        self::assertSame(['true', 'false'], $items->each(static fn(Crawler $item): string => (string) $item->attr('aria-current')), 'only the home page of the tenant is the current page');
     }
 
     public function testATenantLessPageReadsNoTenant(): void

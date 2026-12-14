@@ -87,6 +87,7 @@ final class LandingControllerTest extends WebTestCase
             ['id' => StubIdentityApi::TENANT_ID, 'name' => 'North plots', 'status' => 'active'],
             ['id' => StubIdentityApi::CREATED_TENANT_ID, 'name' => 'South plots', 'status' => 'suspended'],
             ['id' => StubIdentityApi::SIGNED_UP_TENANT_ID, 'name' => 'East plots', 'status' => 'provisioning'],
+            ['id' => StubIdentityApi::ORGANIZATION_ID, 'name' => 'West plots', 'status' => 'archived'],
         ]);
 
         $page = $this->landingPage();
@@ -102,6 +103,12 @@ final class LandingControllerTest extends WebTestCase
             ]),
         );
         self::assertCount(1, $page->filter('[data-test="my-tenants"] a[href*="cursor=page-1"]'), 'a link to the next page');
+        self::assertSame(['false', 'false'], $table->filter('[data-test="tenant-link"]')->each(static fn(Crawler $link): string => (string) $link->attr('data-turbo-prefetch')));
+        $this->browser->request('GET', self::APP . '/?cursor=page-1');
+        self::assertSame(
+            [['East plots', 'Being set up'], ['West plots', 'Unknown']],
+            $this->browser->getCrawler()->filter('[data-test="my-tenants"] tbody tr')->each(static fn(Crawler $row): array => [$row->filter('[data-test="tenant-link"]')->text(), trim($row->filter('td')->eq(1)->text())]),
+        );
         self::assertSame('Choose a tenant', trim($page->filter('[data-test="tenant-switcher-trigger"]')->text()));
         self::assertCount(0, $page->filter('[data-test="create-organization"]'), 'the cell of the tests is invite-only');
     }
