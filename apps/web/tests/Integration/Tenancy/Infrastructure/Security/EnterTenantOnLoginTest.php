@@ -126,9 +126,11 @@ final class EnterTenantOnLoginTest extends WebTestCase
         $this->browser->request('GET', self::APP . '/');
         self::assertResponseRedirects(self::APP . '/');
         $this->browser->followRedirect();
+        StubIdentityApi::start(self::PRINCIPAL_ID, 'Alice Example', 'alice@example.com');
         self::returnFromProvider($this->browser, self::authorizationRequest($this->browser->getResponse()));
 
-        self::assertResponseRedirects(self::APP . '/');
+        self::assertResponseRedirects(self::APP . '/', message: 'identity lists the last-used tenant again, which a login without the mark would enter');
+        self::assertSame([['POST', StubIdentityApi::SESSION]], self::calls());
     }
 
     public function testALoginWithoutATargetEntersTheLastUsedTenant(): void

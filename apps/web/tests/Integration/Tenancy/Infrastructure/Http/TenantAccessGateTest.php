@@ -146,14 +146,45 @@ final class TenantAccessGateTest extends WebTestCase
         self::assertSame(self::EAST, $this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
     }
 
-    public function testAPageOfTheLastUsedTenantLeavesItAsItIs(): void
+    public function testAPageOfTheLastUsedTenantExtendsItsLife(): void
     {
         $this->redis->setex(LastUsedTenant::PREFIX . self::PRINCIPAL_ID, 600, self::EAST);
 
         $this->browser->request('GET', self::APP . '/t/' . self::EAST . '/settings');
 
         self::assertSame(self::EAST, $this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
-        self::assertLessThanOrEqual(600, $this->redis->ttl(LastUsedTenant::PREFIX . self::PRINCIPAL_ID), 'not written again');
+        $this->assertTtlOfThirtyDays();
+    }
+
+    public function testAPrefetchFromAPageOfTheSameTenantCountsAsUsingIt(): void
+    {
+        $this->redis->setex(LastUsedTenant::PREFIX . self::PRINCIPAL_ID, 600, StubIdentityApi::TENANT_ID);
+
+        $this->browser->request('GET', self::APP . '/t/' . self::EAST . '/settings', server: ['HTTP_X_SEC_PURPOSE' => 'prefetch', 'HTTP_REFERER' => self::APP . '/t/' . self::EAST]);
+
+        self::assertSame(self::EAST, $this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID), 'another browser wrote the other tenant');
+        $this->assertTtlOfThirtyDays();
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function otherReferers(): iterable
+    {
+        yield 'the landing page' => [self::APP . '/'];
+        yield 'a page of another tenant' => [self::APP . '/t/' . StubIdentityApi::TENANT_ID . '/settings'];
+        yield 'another host' => ['https://elsewhere.test/t/' . self::EAST];
+    }
+
+    #[DataProvider('otherReferers')]
+    public function testAPrefetchFromAnyOtherPageDoesNotCount(string $referer): void
+    {
+        $this->redis->setex(LastUsedTenant::PREFIX . self::PRINCIPAL_ID, 600, StubIdentityApi::TENANT_ID);
+
+        $this->browser->request('GET', self::APP . '/t/' . self::EAST, server: ['HTTP_X_SEC_PURPOSE' => 'prefetch', 'HTTP_REFERER' => $referer]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(StubIdentityApi::TENANT_ID, $this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
     }
 
     public function testATenantThatAnotherBrowserReplacedIsWrittenAgainByThePageOfThisOne(): void

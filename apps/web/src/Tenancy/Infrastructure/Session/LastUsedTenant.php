@@ -9,7 +9,7 @@ use Symfony\Component\Uid\Ulid;
 
 /**
  * The tenant whose pages a user opened last, in Valkey under web:last_tenant:<principal id> for LIFETIME seconds after
- * its last change, so that it outlives the session and follows the user to every browser (ADR-021). Only the redirect
+ * its last use, so that it outlives the session and follows the user to every browser (ADR-021). Only the redirect
  * after a login reads it.
  */
 final readonly class LastUsedTenant
@@ -29,11 +29,13 @@ final readonly class LastUsedTenant
     }
 
     /**
-     * Makes $tenantId the last-used tenant, writing Valkey only when it names another one.
+     * Makes $tenantId the last-used tenant: it extends the life of the value, and writes it only when Valkey names
+     * another tenant.
      */
     public function remember(string $principalId, Ulid $tenantId): void
     {
-        if (true !== $this->of($principalId)?->equals($tenantId)) {
+        $current = $this->redis->getEx(self::PREFIX . $principalId, ['EX' => self::LIFETIME]);
+        if ($current !== (string) $tenantId) {
             $this->redis->setex(self::PREFIX . $principalId, self::LIFETIME, (string) $tenantId);
         }
     }
