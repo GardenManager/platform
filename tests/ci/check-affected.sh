@@ -105,6 +105,9 @@ check_shared() {
     expect 'the Kafka check runs itself' \
         'tests/kafka/check.sh' \
         '' 'cross-cutting test-isolation test-kafka'
+    expect 'the Kafka client probe stays manual' \
+        'tests/kafka-client/produce.php' \
+        '' 'cross-cutting test-isolation'
     expect 'the Makefile runs everything' \
         'Makefile' \
         "$ALL_PROJECTS" "$CHECKS"

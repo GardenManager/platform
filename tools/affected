@@ -108,7 +108,7 @@ classify() {
         tests/obs/* | docker/otel-collector/* | docker/grafana/*) turn_on test-obs ;;
         tests/assets/*) turn_on test-assets ;;
         tests/e2e/*) turn_on test-e2e ;;
-        tests/isolation/* | tests/ci/* | deploy/*) ;;
+        tests/isolation/* | tests/ci/* | tests/kafka-client/* | deploy/*) ;;
         docker/traefik/* | docker/mkcert/* | docker/doctor.sh | docker/check-doctor.sh) turn_on test-edge ;;
         docker/postgres/*) turn_on test-infra test-new-service ;;
         docker/authentik/*) turn_on test-new-service test-login test-obs test-conformance test-e2e ;;

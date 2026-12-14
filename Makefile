@@ -217,6 +217,10 @@ test-edge: .env $(ROOT_CA) ## Check name resolution and certificate trust throug
 test-kafka: .env ## Check topic updates, message delivery and Kafbat UI in a private events stack
 	@sh tests/kafka/check.sh
 
+.PHONY: test-kafka-client
+test-kafka-client: .env ## Compare direct rdkafka and Messenger delivery, retries and shutdown in a private Kafka stack
+	@sh tests/kafka-client/run.sh
+
 .PHONY: test-infra
 test-infra: .env $(ROOT_CA) ## Check the databases and roles, PostgreSQL, Valkey and Mailpit from a service container, and the error make test prints for a failing postgres-init
 	@status=0; \

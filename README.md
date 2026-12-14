@@ -77,6 +77,7 @@ Follow [First cell operator](docs/runbooks/cell-bootstrap.md) for private issuan
 | `make test-rls` | Migrate all database services on fresh PostgreSQL and check tenant policies and keys, including partitions. Use `service=identity` to check one service |
 | `make topics` | Apply [the topic catalog](contracts/events/topics.csv) to the running Kafka broker |
 | `make test-kafka` | Start the `events` profile in a private Compose project, check topic creation and updates, refusal of partition changes and unknown topics, and a CLI message in Kafbat UI. Remove the project and its volume on exit |
+| `make test-kafka-client` | Compare direct rdkafka with Koco on a private broker. Check failed delivery, a mid-batch kill, in-place retry, trace headers, SIGTERM and group offsets after restart. Manual only |
 | `make test-infra` | Check the databases and roles, and reach PostgreSQL, Valkey and Mailpit from a container of the PHP development image |
 | `make test-authentik` | Check Authentik: the discovery document, the blueprints and what they provision, applying them again, the worker, a login of each test user and the token profile, from a container of the PHP development image and from the host; `tokens=write` writes the token fixtures again. Needs `curl` on the host |
 | `make test-login` | Sign in to the web application as `alice` through Traefik and Authentik and check the redirect, the session cookie, the session and token store in Valkey, the login hook the web application calls, the name of `identity` on the landing page, the endpoints of `identity` with her access token, and a new login when `identity` refuses it |
@@ -176,6 +177,8 @@ docker compose --profile events exec kafka /opt/kafka/bin/kafka-topics.sh --boot
 ```
 
 Open [Kafbat UI](https://kafka.gm.localtest.me) and select **local → Topics → audit.events.v1 → Messages**. For a broker and UI without Traefik, run `docker compose --profile events up -d --wait` and `make topics`. Only containers on the Compose network can connect to `kafka:9092`. To send a sample to the broker and check the UI without adding records to your development topics, run `make test-kafka` in a separate, temporary stack.
+
+Run `make test-kafka-client` to reproduce the [client comparison](docs/versions.md#kafka-client-probe). The runner builds a CLI image with `pcntl`, starts its own broker and removes the private stack on exit. Each expected `Killed` line comes from interrupting a producer during a delivery callback.
 
 [The catalog](contracts/events/topics.csv) lists each topic and its partition count, retention in milliseconds and cleanup policy. Run `make topics` after edits. It creates missing topics, updates retention and cleanup policy and refuses partition count changes that could remap keys. Removing a line leaves the topic intact. The broker never creates a topic on first use. Data survives `make down` in the `kafka-data` volume.
 
