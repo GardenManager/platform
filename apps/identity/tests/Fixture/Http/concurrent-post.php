@@ -5,7 +5,7 @@ declare(strict_types=1);
 /*
  * One of the callers of a test that uses ConcurrentCallers:
  * concurrent-post.php <path> <subject> <advisory lock> <claims as JSON> [<body as JSON> [<idempotency key>]].
- * It boots the test kernel, waits until the lock is released, sends the POST with an access token of the subject and
+ * A sensitive body arrives on stdin. The caller boots the test kernel, waits until the lock is released, sends the POST with an access token of the subject and
  * prints the status, the Idempotency-Replayed header and the body of the answer as JSON.
  */
 
@@ -25,7 +25,8 @@ $path = $arguments[0] ?? null;
 $subject = $arguments[1] ?? null;
 $lock = $arguments[2] ?? null;
 $claims = is_string($arguments[3] ?? null) ? json_decode($arguments[3], true) : null;
-$body = $arguments[4] ?? null;
+$input = stream_get_contents(STDIN);
+$body = $arguments[4] ?? ('' === $input ? null : $input);
 $key = $arguments[5] ?? null;
 if (!is_string($path) || !is_string($subject) || !is_string($lock) || 1 !== preg_match('/^[0-9]+$/', $lock) || !is_array($claims)) {
     fwrite(STDERR, "usage: concurrent-post.php <path> <subject> <advisory lock> <claims as JSON> [<body as JSON> [<idempotency key>]]\n");

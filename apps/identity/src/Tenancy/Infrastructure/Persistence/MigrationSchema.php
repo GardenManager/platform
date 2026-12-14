@@ -31,12 +31,21 @@ final readonly class MigrationSchema implements SchemaProvider
     }
 
     /**
-     * The schema with the foreign keys between modules added: the user of a membership is a user record of the User
-     * module.
+     * The schema with the foreign keys between modules added: memberships and the operator reference the User module.
      */
     public static function withForeignKeysBetweenModules(Schema $schema): Schema
     {
         return $schema->edit()
+            ->modifyTableByUnquotedName('cell_bootstrap', static function (TableEditor $cell): void {
+                $cell->addForeignKeyConstraint(
+                    ForeignKeyConstraint::editor()
+                        ->setUnquotedName('cell_operator_id')
+                        ->setUnquotedReferencingColumnNames('operator_id')
+                        ->setUnquotedReferencedTableName('app_user')
+                        ->setUnquotedReferencedColumnNames('principal_id')
+                        ->create(),
+                );
+            })
             ->modifyTableByUnquotedName('membership', static function (TableEditor $membership): void {
                 $membership->addForeignKeyConstraint(
                     ForeignKeyConstraint::editor()

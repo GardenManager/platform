@@ -7,7 +7,7 @@ namespace GardenManager\Identity\Tenancy\Domain\Exception;
 use GardenManager\Platform\Api\Exception\ProblemException;
 
 /**
- * The cell lets nobody create an organization of their own: it is invite-only.
+ * An invite-only cell requires an operator to create an organization.
  */
 final class OrganizationCreationNotAllowed extends ProblemException
 {

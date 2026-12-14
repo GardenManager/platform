@@ -12,6 +12,87 @@
         }
     ],
     "paths": {
+        "/v1/me/redeem-bootstrap-token": {
+            "post": {
+                "operationId": "redeem_bootstrap_token",
+                "tags": [
+                    "Bootstrap"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The caller became the first operator.",
+                        "links": {}
+                    },
+                    "400": {
+                        "description": "The token is invalid, expired or already used.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "401": {
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "description": "The login hook has not created a user record."
+                    },
+                    "429": {
+                        "description": "Too many redemption attempts.",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds until the next attempt.",
+                                "schema": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "The rate limiter is unavailable. No operator was granted."
+                    },
+                    "422": {
+                        "description": "An error occurred",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Redeem a one-time token to become the first cell operator.",
+                "description": "Requires a login record. Each principal has five attempts per minute. Repeating a successful request fails even with the same idempotency key.",
+                "parameters": [],
+                "requestBody": {
+                    "description": "The new Bootstrap resource",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/Bootstrap"
+                            }
+                        }
+                    },
+                    "required": true
+                }
+            }
+        },
         "/v1/me": {
             "get": {
                 "operationId": "api_me_get",
@@ -488,6 +569,19 @@
     },
     "components": {
         "schemas": {
+            "Bootstrap": {
+                "type": "object",
+                "description": "Grants the authenticated user the first operator role once. Repeating the request fails even with the same idempotency key.",
+                "required": [
+                    "token"
+                ],
+                "properties": {
+                    "token": {
+                        "type": "string",
+                        "writeOnly": true
+                    }
+                }
+            },
             "ConstraintViolation": {
                 "type": "object",
                 "description": "Unprocessable entity",
@@ -748,6 +842,10 @@
     },
     "security": [],
     "tags": [
+        {
+            "name": "Bootstrap",
+            "description": "Resource 'Bootstrap' operations."
+        },
         {
             "name": "MyTenants",
             "description": "Resource 'MyTenants' operations."

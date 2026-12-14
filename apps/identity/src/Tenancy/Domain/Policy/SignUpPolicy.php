@@ -10,8 +10,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\SelfSignUpDisabled;
 
 /**
  * Who may create an organization in this cell. With self sign-up on, as in a pooled cell, any principal whose email
- * the identity provider verified; with it off, as in a dedicated cell, nobody yet: cell operators and invitations
- * come later.
+ * the identity provider verified. An invite-only cell restricts creation to verified operators.
  */
 final readonly class SignUpPolicy
 {
@@ -34,12 +33,12 @@ final readonly class SignUpPolicy
     }
 
     /**
-     * @throws OrganizationCreationNotAllowed when the cell is invite-only
+     * @throws OrganizationCreationNotAllowed for a non-operator in an invite-only cell
      * @throws EmailNotVerified
      */
-    public function assertMayCreateOrganization(bool $emailVerified): void
+    public function assertMayCreateOrganization(bool $emailVerified, bool $operator): void
     {
-        if (!$this->selfSignUp) {
+        if (!$this->selfSignUp && !$operator) {
             throw OrganizationCreationNotAllowed::inviteOnly();
         }
         if (!$emailVerified) {

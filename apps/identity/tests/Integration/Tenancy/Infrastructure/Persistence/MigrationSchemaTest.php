@@ -27,10 +27,13 @@ final class MigrationSchemaTest extends KernelTestCase
         [$database, $comparator] = $this->introspect();
         $mapped = $database->edit()->modifyTableByUnquotedName('membership', static function (TableEditor $membership): void {
             $membership->dropForeignKeyConstraintByUnquotedName('membership_user_id');
+        })->modifyTableByUnquotedName('cell_bootstrap', static function (TableEditor $cell): void {
+            $cell->dropForeignKeyConstraintByUnquotedName('cell_operator_id');
         })->create();
 
         $added = MigrationSchema::withForeignKeysBetweenModules($mapped);
 
+        self::assertTrue($comparator->compareTables($database->getTable('cell_bootstrap'), $added->getTable('cell_bootstrap'))->isEmpty());
         self::assertFalse($comparator->compareTables($database->getTable('membership'), $mapped->getTable('membership'))->isEmpty());
         self::assertTrue($comparator->compareTables($database->getTable('membership'), $added->getTable('membership'))->isEmpty());
     }

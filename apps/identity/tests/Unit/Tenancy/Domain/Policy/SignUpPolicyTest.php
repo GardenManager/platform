@@ -20,7 +20,7 @@ final class SignUpPolicyTest extends TestCase
         $policy = new SignUpPolicy(true);
 
         self::assertNull($this->failure(static fn() => $policy->assertMaySignUp(true)));
-        self::assertNull($this->failure(static fn() => $policy->assertMayCreateOrganization(true)));
+        self::assertNull($this->failure(static fn() => $policy->assertMayCreateOrganization(true, false)));
     }
 
     public function testWithSelfSignUpAnEmailThatIsNotVerifiedMayDoNeither(): void
@@ -28,15 +28,15 @@ final class SignUpPolicyTest extends TestCase
         $policy = new SignUpPolicy(true);
 
         self::assertInstanceOf(EmailNotVerified::class, $this->failure(static fn() => $policy->assertMaySignUp(false)));
-        self::assertInstanceOf(EmailNotVerified::class, $this->failure(static fn() => $policy->assertMayCreateOrganization(false)));
+        self::assertInstanceOf(EmailNotVerified::class, $this->failure(static fn() => $policy->assertMayCreateOrganization(false, false)));
     }
 
-    public function testAnInviteOnlyCellLetsNobodySignUpOrCreateAnOrganization(): void
+    public function testAnInviteOnlyCellRefusesSignUpAndNonOperatorCreation(): void
     {
         $policy = new SignUpPolicy(false);
 
         self::assertInstanceOf(SelfSignUpDisabled::class, $this->failure(static fn() => $policy->assertMaySignUp(true)));
-        self::assertInstanceOf(OrganizationCreationNotAllowed::class, $this->failure(static fn() => $policy->assertMayCreateOrganization(true)));
+        self::assertInstanceOf(OrganizationCreationNotAllowed::class, $this->failure(static fn() => $policy->assertMayCreateOrganization(true, false)));
     }
 
     private function failure(callable $work): ?Throwable

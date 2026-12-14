@@ -48,6 +48,10 @@ make down    # stops them again
 
 The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey, Mailpit, Authentik, the web application and `identity`; https://app.gm.localtest.me/ sends you to Authentik to sign in, calls the login hook `POST /v1/me/session` of `identity` with your access token and then shows the name `identity` keeps for you, `https://api.gm.localtest.me/identity/v1/me` answers the user record of an access token, https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard, https://mail.gm.localtest.me/ the mail sent in development, and https://auth.gm.localtest.me/ is Authentik, the OpenID Connect provider of development. There the admin `akadmin` signs in with `AUTHENTIK_BOOTSTRAP_PASSWORD` and the test users `alice` and `bob` with `DEV_USER_PASSWORD` from `.env`. The first `make up` also builds the FrankenPHP base images and pulls the Authentik image, which takes a few minutes and needs network access; Authentik then needs about two more minutes to set up its database. A placeholder container stands in for the other profiles (`make up profiles=events`). The application services arrive with the epics that build them.
 
+### First cell operator
+
+Follow [First cell operator](docs/runbooks/cell-bootstrap.md) for private issuance and redemption. Login alone never grants operator rights.
+
 ### Makefile targets
 
 `make help` prints the current list.
