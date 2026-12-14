@@ -76,6 +76,12 @@ const failures = {
         };
         schema.properties.data.properties.resourceId = { $ref: '#/$defs/knownResource' };
     })],
+    'an enum next to a $ref reached through an annotation': [/\$ref must stand alone at #\/properties\/data\/default\/knownResource/, current => edit(current, sample + '.schema.json', schema => {
+        schema.properties.data.default = {
+            knownResource: { $ref: '../envelope.schema.json#/definitions/ulid', enum: ['01KCD8MRCYXGF8QNBN98VT13HQ'] },
+        };
+        schema.properties.data.properties.resourceId = { $ref: '#/properties/data/default/knownResource' };
+    })],
     'a schema the meta-schema rejects': [/cannot compile/, current => edit(current, sample + '.schema.json', schema => {
         schema.properties.data.properties.resourceId.type = 'text';
     })],

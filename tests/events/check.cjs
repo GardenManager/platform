@@ -14,30 +14,17 @@ function schemas(directory) {
     return new Map(files.map(file => [file, read(directory + '/' + file)]));
 }
 
-// Ajv also takes $defs in a Draft 7 schema.
-const subschemaMaps = ['properties', 'patternProperties', 'definitions', '$defs', 'dependencies'];
-const subschemas = [
-    'allOf', 'anyOf', 'oneOf', 'items', 'additionalItems', 'contains', 'propertyNames', 'additionalProperties',
-    'if', 'then', 'else', 'not',
-];
-
-// Draft 7 ignores the keywords next to a $ref, Ajv applies them.
-function checkRefs(file, schema, pointer = '#') {
-    if (typeof schema !== 'object' || schema === null || Array.isArray(schema)) return;
-    assert(!Object.hasOwn(schema, '$ref') || Object.keys(schema).length === 1,
-        file + ': $ref must stand alone at ' + pointer + '; combine it with other keywords through allOf');
-    for (const key of subschemaMaps) {
-        for (const [name, child] of Object.entries(schema[key] ?? {})) {
-            checkRefs(file, child, pointer + '/' + key + '/' + name);
-        }
+// Ajv applies the keywords next to a $ref wherever a pointer reaches it, under default or $defs too; Draft 7 ignores them.
+function checkRefs(file, value, pointer = '#') {
+    if (typeof value !== 'object' || value === null) return;
+    if (Array.isArray(value)) {
+        value.forEach((item, index) => checkRefs(file, item, pointer + '/' + index));
+        return;
     }
-    for (const key of subschemas) {
-        const child = schema[key];
-        if (Array.isArray(child)) {
-            child.forEach((item, index) => checkRefs(file, item, pointer + '/' + key + '/' + index));
-        } else {
-            checkRefs(file, child, pointer + '/' + key);
-        }
+    assert(!Object.hasOwn(value, '$ref') || Object.keys(value).length === 1,
+        file + ': $ref must stand alone at ' + pointer + '; combine it with other keywords through allOf');
+    for (const [key, child] of Object.entries(value)) {
+        checkRefs(file, child, pointer + '/' + key.replaceAll('~', '~0').replaceAll('/', '~1'));
     }
 }
 
