@@ -185,13 +185,15 @@ For GM-58 the owner chose a Messenger middleware inside the Doctrine command tra
 
 Symfony Messenger 8.2.1 orders a service tagged `messenger.middleware` for `command.bus` with `after: doctrine_transaction` before handler invocation. The Symfony instrumentation of OpenTelemetry places the server span in the main request's attributes under `SpanInterface::class`. Reading the current span inside the handler instead can select the Messenger dispatch span. See [emitting an event](conventions/events.md#emit-an-event).
 
-DBAL can reuse a nesting level after rollback. The owner chose an opaque in-memory marker per transaction and savepoint on the tenant connection. The emitter checks the marker at command entry depth, so a nested savepoint is allowed and a replacement transaction at the same depth is refused. PHPat must include built-in classes to see RdKafka. The command handler selector checks registration attributes on both classes and methods.
+DBAL can reuse a nesting level after rollback. The owner chose an opaque in-memory marker per transaction and savepoint on the tenant connection. The emitter checks the marker at command entry depth, so a nested savepoint is allowed and a replacement transaction at the same depth is refused. PHPat sees RdKafka only with `ignore_built_in_classes: false`. That is PHPat's own default, and `phpstan.base.neon` sets it for every project; `make stan` refuses a project that turns it back on (GM-121). The command handler selector checks registration attributes on both classes and methods.
 
 GM-56 uses [AsyncAPI 3.1.0](https://www.asyncapi.com/docs/reference/specification/v3.1.0), [Kafka binding 0.5.0](https://github.com/asyncapi/bindings/blob/master/kafka/README.md) and JSON Schema Draft 7. The [event conventions](conventions/events.md) describe the wire format and the tests.
 
 The owner chose structured CloudEvents 1.0, a tenant ULID on every event for now, the existing principal text format, the aggregate UUID as subject and key, and a test-only audit example on the existing catalog. The tenant-less organization case stays with GM-71 and the dead-letter payload with GM-68. Producers validate a closed schema. Older consumers ignore new optional data fields. CI rejects all other structural changes to an existing version.
 
 The PHP helper uses [opis/json-schema 2.6.3](https://packagist.org/packages/opis/json-schema) on PHP 8.6.0. The Docker-only checker runs [@asyncapi/parser 3.6.1](https://github.com/asyncapi/parser-js/releases), Ajv 8.20.0 and ajv-formats 3.0.1 in the same pinned Node.js 26.15.0 base as the browser tests. The container runs offline with read-only mounts for the working contracts and the baseline. Its image build needs npm access. Pinning Ajv 8.17.1 alongside the parser installed two copies of Ajv and Spectral failed to compile its own rules. Version 8.20.0 satisfies both the parser and Spectral.
+
+Ajv 8 applies the keywords next to a `$ref` even in a Draft 7 schema, while opis 2.6.3 follows Draft 7 and ignores them. A sibling `enum` would bind in CI and not in the PHP tests, so the checker refuses a `$ref` with siblings and a schema combines them through `allOf` (GM-121).
 
 ## Kafka client probe
 
