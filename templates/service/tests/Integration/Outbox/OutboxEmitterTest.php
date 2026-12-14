@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Skeleton\Tests\Integration\Outbox;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\DriverException;
 use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
@@ -51,15 +52,15 @@ final class OutboxEmitterTest extends WebTestCase
         }
 
         $id = (string) $client->getResponse()->getContent();
-        [$examples, $events] = $this->rows($tenant);
-        self::assertSame([$id => 1], $examples);
-        self::assertArrayHasKey($id, $examples);
+        [$versions, $events] = $this->rows($tenant);
+        self::assertSame([$id => 1], $versions);
+        self::assertArrayHasKey($id, $versions);
         self::assertCount(1, $events);
         $row = $events[0];
         self::assertSame($tenant->toRfc4122(), $row['tenant_id'] ?? null);
         self::assertSame($id, $row['aggregateid'] ?? null);
         self::assertSame('sample', $row['aggregatetype'] ?? null);
-        self::assertSame($examples[$id], $row['aggregate_version'] ?? null);
+        self::assertSame($versions[$id], $row['aggregate_version'] ?? null);
         self::assertSame(self::TYPE, $row['type'] ?? null);
         self::assertSame($traceparent, $row['traceparent'] ?? null);
         self::assertArrayHasKey('published_at', $row);
@@ -77,7 +78,7 @@ final class OutboxEmitterTest extends WebTestCase
         self::assertObjectNotHasProperty('onbehalfof', $event);
         self::assertSame($traceparent, $event->traceparent);
         self::assertSame($id, $event->subject);
-        self::assertSame($examples[$id], $event->aggregateversion);
+        self::assertSame($versions[$id], $event->aggregateversion);
         self::assertInstanceOf(stdClass::class, $event->data);
         self::assertSame(Ulid::fromString($id)->toBase32(), $event->data->resourceId);
         self::assertSame([[], []], $this->rows(new Ulid()));
@@ -89,11 +90,11 @@ final class OutboxEmitterTest extends WebTestCase
         $id = new Ulid();
         foreach (['delegate', 'standalone'] as $index => $name) {
             $this->dispatch(new WriteSampleCommand(Principal::service($name), $tenant, $id));
-            [$examples, $events] = $this->rows($tenant);
-            self::assertSame([$id->toRfc4122() => $index + 1], $examples);
+            [$versions, $events] = $this->rows($tenant);
+            self::assertSame([$id->toRfc4122() => $index + 1], $versions);
             self::assertCount($index + 1, $events);
             $latest = $events[$index] ?? [];
-            $version = $examples[$id->toRfc4122()] ?? null;
+            $version = $versions[$id->toRfc4122()] ?? null;
             self::assertSame($version, $latest['aggregate_version'] ?? null);
             $payload = $latest['payload'] ?? null;
             self::assertIsString($payload);
@@ -108,6 +109,47 @@ final class OutboxEmitterTest extends WebTestCase
                 self::assertObjectNotHasProperty('onbehalfof', $event);
             }
         }
+    }
+
+    public function testNestedDataPassesTheContractAndIsStoredUnchanged(): void
+    {
+        $tenant = $this->enterTenant();
+        $id = new Ulid();
+        $this->dispatch(new WriteSampleCommand(Principal::service('probe'), $tenant, $id, details: true));
+        [, $events] = $this->rows($tenant);
+        self::assertCount(1, $events);
+        $payload = $events[0]['payload'] ?? null;
+        self::assertIsString($payload);
+        $event = json_decode($payload, flags: JSON_THROW_ON_ERROR);
+        self::assertInstanceOf(stdClass::class, $event);
+        new EventContract(dirname(__DIR__, 5) . '/contracts/events', self::TYPE)->assertProduced($event);
+        self::assertEquals((object) [
+            'resourceId' => $id->toBase32(),
+            'details' => (object) ['reason' => 'Nested sample', 'labels' => ['first', 'second']],
+        ], $event->data);
+    }
+
+    public function testTheAppRoleCannotChangeOrDeleteAnEvent(): void
+    {
+        $tenant = $this->enterTenant();
+        $this->dispatch(new WriteSampleCommand(Principal::service('probe'), $tenant, new Ulid()));
+        [, $before] = $this->rows($tenant);
+        self::assertCount(1, $before);
+        $id = $before[0]['id'] ?? null;
+        $connection = $this->service(Connection::class);
+        $attempts = [
+            'update' => static fn(): int|string => $connection->update('outbox', ['published_at' => '2026-12-14 12:00:00+00'], ['id' => $id]),
+            'delete' => static fn(): int|string => $connection->delete('outbox', ['id' => $id]),
+        ];
+        foreach ($attempts as $name => $attempt) {
+            try {
+                $this->service(TenantTransaction::class)->run($attempt);
+                self::fail('The app role could ' . $name . ' an outbox row.');
+            } catch (DriverException $exception) {
+                self::assertSame('42501', $exception->getSQLState(), $name);
+            }
+        }
+        self::assertSame($before, $this->rows($tenant)[1]);
     }
 
     public function testFailureAfterEmissionRollsBackBothWritesAndLeavesNoCommandScope(): void
@@ -180,8 +222,8 @@ final class OutboxEmitterTest extends WebTestCase
         $tenant = $this->enterTenant();
         $id = new Ulid();
         $this->dispatch(new WriteSampleCommand(Principal::service('probe'), $tenant, $id, nested: true));
-        [$examples, $events] = $this->rows($tenant);
-        self::assertSame([$id->toRfc4122() => 1], $examples);
+        [$versions, $events] = $this->rows($tenant);
+        self::assertSame([$id->toRfc4122() => 1], $versions);
         self::assertCount(1, $events);
     }
 
@@ -217,7 +259,7 @@ final class OutboxEmitterTest extends WebTestCase
         $connection = $this->service(Connection::class);
 
         return $this->service(TenantTransaction::class)->run(static fn(): array => [
-            $connection->fetchAllKeyValue('SELECT id, sample_version FROM example'),
+            $connection->fetchAllKeyValue('SELECT id, version FROM outbox_sample'),
             $connection->fetchAllAssociative('SELECT * FROM outbox ORDER BY id'),
         ]);
     }

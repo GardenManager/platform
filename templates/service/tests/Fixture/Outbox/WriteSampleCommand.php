@@ -9,7 +9,7 @@ use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Message\Command;
 use Symfony\Component\Uid\Ulid;
 
-#[RequiresPermission('can_manage_examples')]
+#[RequiresPermission('can_write_samples')]
 final readonly class WriteSampleCommand implements Command
 {
     public function __construct(
@@ -20,5 +20,6 @@ final readonly class WriteSampleCommand implements Command
         public bool $invalid = false,
         public bool $replaceTransaction = false,
         public bool $nested = false,
+        public bool $details = false,
     ) {}
 }

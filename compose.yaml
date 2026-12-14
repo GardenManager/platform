@@ -1,7 +1,7 @@
 # Every service belongs to exactly one profile:
 #
 #   core      Traefik, the application services, PostgreSQL, Valkey, Authentik, Mailpit, the OpenTelemetry Collector
-#   events    Kafka and Kafbat UI
+#   events    Kafka, Kafbat UI, the outbox relays and the consumers
 #   authz     OpenFGA
 #   temporal  Temporal, its UI and the workers
 #   obs       VictoriaMetrics, VictoriaLogs, VictoriaTraces, Grafana

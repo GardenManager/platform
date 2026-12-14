@@ -59,12 +59,12 @@ echo "$again"
 [ "$(describe)" = "$first" ]
 
 sed 's/^audit\.events\.v1,3,604800000,delete$/audit.events.v1,3,86400000,delete/' contracts/events/topics.csv > "$catalog"
-make topics TOPICS_FILE="$catalog"
+make topics catalog="$catalog"
 updated=$(describe)
 check_topic "$updated" audit.events.v1 86400000
 check_topic "$updated" audit.events.v1.dlq 1209600000
 sed 's/^audit\.events\.v1\.dlq,3,/audit.events.v1.dlq,4,/' contracts/events/topics.csv > "$catalog"
-if result=$(make topics TOPICS_FILE="$catalog" 2>&1); then
+if result=$(make topics catalog="$catalog" 2>&1); then
     echo 'Unexpectedly accepted a partition count change' >&2
     exit 1
 fi
@@ -72,7 +72,15 @@ printf '%s\n' "$result" | grep -F 'Refusing to repartition.'
 [ "$(describe)" = "$updated" ]
 
 sed '/^audit\.events\.v1\.dlq,/d' contracts/events/topics.csv > "$catalog"
-make topics TOPICS_FILE="$catalog"
+make topics catalog="$catalog"
+[ "$(describe)" = "$first" ]
+
+sed 's/^audit\.events\.v1,3,604800000,/audit.events.v1,3,one-week,/' contracts/events/topics.csv > "$catalog"
+if result=$(make topics catalog="$catalog" 2>&1); then
+    echo 'Unexpectedly accepted a malformed catalog' >&2
+    exit 1
+fi
+printf '%s\n' "$result" | grep -F ':2: invalid or duplicate topic definition'
 [ "$(describe)" = "$first" ]
 
 produce audit.events.v1
@@ -81,5 +89,14 @@ if result=$(produce undefined.topic 2>&1); then
     exit 1
 fi
 printf '%s\n' "$result" | grep -F 'undefined.topic not present in metadata'
+
+# The topics and the record survive a restart that keeps the volume.
+docker compose down
+if ! docker compose --profile events up -d --wait --wait-timeout 180; then
+    docker compose logs >&2
+    exit 1
+fi
+[ "$(make --no-print-directory topics)" = 'No topic changes.' ]
+[ "$(describe)" = "$first" ]
 ui '' | grep -F '"readOnly":true'
 ui '/local/topics/audit.events.v1/messages/v2?limit=10&mode=EARLIEST' | grep -F '"value":"check-message"'

@@ -81,6 +81,10 @@ classify() {
     case $1 in
         contracts/events/* | packages/platform-messaging/* | tests/events/*) turn_on test-events ;;
     esac
+    # The outbox tests of the generated service validate against the event contracts.
+    case $1 in
+        contracts/events/*) turn_on test-new-service ;;
+    esac
     case $1 in
         apps/*/*)
             app=${1#apps/}

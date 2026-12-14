@@ -3,7 +3,11 @@
 declare(strict_types=1);
 
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Schema\Column;
+use Doctrine\DBAL\Schema\PrimaryKeyConstraint;
+use Doctrine\DBAL\Schema\Table;
 use Doctrine\DBAL\Tools\DsnParser;
+use Doctrine\DBAL\Types\Types;
 use Symfony\Component\Dotenv\Dotenv;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -35,9 +39,29 @@ foreach ([['doctrine:schema:drop', '--full-database', '--force'], ['doctrine:mig
     }
 }
 
-// Only the outbox fixture needs a versioned aggregate.
+// The versioned aggregate of the outbox fixture, a tenant table of the tests only.
+$sample = Table::editor()
+    ->setUnquotedName('outbox_sample')
+    ->setColumns(
+        Column::editor()->setUnquotedName('tenant_id')->setTypeName(Types::GUID)->create(),
+        Column::editor()->setUnquotedName('id')->setTypeName(Types::GUID)->create(),
+        Column::editor()->setUnquotedName('version')->setTypeName(Types::INTEGER)->create(),
+    )
+    ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('tenant_id', 'id')->create())
+    ->create();
 try {
-    $connection->executeStatement('ALTER TABLE example ADD COLUMN sample_version integer NOT NULL DEFAULT 1');
+    foreach ([
+        ...$connection->getDatabasePlatform()->getCreateTableSQL($sample),
+        'ALTER TABLE outbox_sample ENABLE ROW LEVEL SECURITY',
+        'ALTER TABLE outbox_sample FORCE ROW LEVEL SECURITY',
+        <<<'SQL'
+            CREATE POLICY tenant_isolation ON outbox_sample
+                USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+                WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+            SQL,
+    ] as $statement) {
+        $connection->executeStatement($statement);
+    }
 } finally {
     $connection->close();
 }

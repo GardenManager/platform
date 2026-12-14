@@ -83,9 +83,9 @@ apps/identity/composer.lock' \
     expect 'an app directory without a composer.json runs no project' \
         'apps/empty/.gitkeep' \
         '' 'cross-cutting test-isolation'
-    expect 'an event contract runs every app and the contract check' \
+    expect 'an event contract runs every app, the contract check and the outbox tests of the generated service' \
         'contracts/events/tenant-created.json' \
-        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-events'
+        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-events'
     expect 'the event check runs itself' \
         'tests/events/check.sh' \
         '' 'cross-cutting test-isolation test-events'
@@ -102,9 +102,9 @@ check_shared() {
     expect 'compose.yaml runs every project and the image checks' \
         'compose.yaml' \
         "$ALL_PROJECTS" "$CHECKS"
-    expect 'the Kafka catalog runs the app checks and the broker check' \
+    expect 'the Kafka catalog runs the app checks, the outbox tests of the generated service and the broker check' \
         'contracts/events/topics.csv' \
-        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-kafka test-events'
+        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-kafka test-events'
     expect 'the topic tool runs the broker check' \
         'docker/kafka/topics.sh' \
         '' 'cross-cutting test-isolation test-kafka'
