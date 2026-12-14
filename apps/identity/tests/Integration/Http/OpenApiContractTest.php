@@ -41,6 +41,15 @@ final class OpenApiContractTest extends KernelTestCase
         self::assertArrayHasKey('200', $this->member($this->post('/v1/me/sign-up'), 'responses'));
     }
 
+    public function testBootstrapAcceptsAWriteOnlyTokenAndReturnsNoContent(): void
+    {
+        $operation = $this->post('/v1/me/redeem-bootstrap-token');
+        self::assertArrayHasKey('204', $this->member($operation, 'responses'));
+        $schema = $this->member($this->member($this->member($this->committed(), 'components'), 'schemas'), 'Bootstrap');
+        self::assertSame(['token'], $schema['required'] ?? null);
+        self::assertTrue($this->member($this->member($schema, 'properties'), 'token')['writeOnly'] ?? null);
+    }
+
     public function testTheDocumentDescribesThePageOfTheTenantsOfThePrincipal(): void
     {
         $operation = $this->member($this->member($this->member($this->committed(), 'paths'), '/v1/me/tenants'), 'get');

@@ -18,6 +18,22 @@ services:
         factory: ['Symfony\Component\Cache\Adapter\RedisAdapter', 'createConnection']
         arguments: ['%env(REDIS_URL)%', { lazy: true }]
 
+    identity.bootstrap_lock_store:
+        class: Symfony\Component\Lock\Store\RedisStore
+        arguments: ['@Redis']
+    identity.bootstrap_lock_factory:
+        class: Symfony\Component\Lock\LockFactory
+        arguments: ['@identity.bootstrap_lock_store']
+    identity.bootstrap_limiter:
+        class: Symfony\Component\RateLimiter\RateLimiterFactory
+        arguments:
+            - { id: 'identity:bootstrap', policy: fixed_window, limit: 5, interval: '1 minute' }
+            - '@GardenManager\Identity\Tenancy\Infrastructure\Http\BootstrapLimitStorage'
+            - '@identity.bootstrap_lock_factory'
+    GardenManager\Identity\Tenancy\Infrastructure\Http\LimitBootstrapRedemption:
+        arguments:
+            $bootstrapLimiter: '@identity.bootstrap_limiter'
+
     GardenManager\Platform\Api\Health\Check\DatabaseCheck: ~
     GardenManager\Platform\Api\Health\Check\RedisCheck: ~
 

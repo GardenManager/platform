@@ -9,6 +9,7 @@ use GardenManager\Identity\Tenancy\Application\Command\CreateOrganizationCommand
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Exception\EmailNotVerified;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationCreationNotAllowed;
+use GardenManager\Identity\Tenancy\Domain\Persistence\CellBootstrapRepository;
 use GardenManager\Identity\Tenancy\Domain\Policy\SignUpPolicy;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationRepository;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
@@ -25,7 +26,7 @@ final class CreateOrganizationCommandHandlerTest extends TestCase
         $organizations = new InMemoryOrganizationRepository();
         $id = Organization::newId();
 
-        new CreateOrganizationCommandHandler($organizations, new SignUpPolicy(true), new MockClock())(
+        new CreateOrganizationCommandHandler($organizations, new SignUpPolicy(true), new MockClock(), self::createStub(CellBootstrapRepository::class))(
             new CreateOrganizationCommand(Principal::user(Uuid::v4()), $id, ' Riverside Allotments ', true),
         );
 
@@ -39,7 +40,7 @@ final class CreateOrganizationCommandHandlerTest extends TestCase
     {
         $this->expectException(OrganizationCreationNotAllowed::class);
 
-        new CreateOrganizationCommandHandler(new InMemoryOrganizationRepository(), new SignUpPolicy(false), new MockClock())(
+        new CreateOrganizationCommandHandler(new InMemoryOrganizationRepository(), new SignUpPolicy(false), new MockClock(), self::createStub(CellBootstrapRepository::class))(
             new CreateOrganizationCommand(Principal::user(Uuid::v4()), Organization::newId(), 'Riverside Allotments', true),
         );
     }
@@ -48,7 +49,7 @@ final class CreateOrganizationCommandHandlerTest extends TestCase
     {
         $this->expectException(EmailNotVerified::class);
 
-        new CreateOrganizationCommandHandler(new InMemoryOrganizationRepository(), new SignUpPolicy(true), new MockClock())(
+        new CreateOrganizationCommandHandler(new InMemoryOrganizationRepository(), new SignUpPolicy(true), new MockClock(), self::createStub(CellBootstrapRepository::class))(
             new CreateOrganizationCommand(Principal::user(Uuid::v4()), Organization::newId(), 'Riverside Allotments', false),
         );
     }

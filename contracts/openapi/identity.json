@@ -12,6 +12,66 @@
         }
     ],
     "paths": {
+        "/v1/me/redeem-bootstrap-token": {
+            "post": {
+                "operationId": "redeem_bootstrap_token",
+                "tags": [
+                    "Bootstrap"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Bootstrap resource created",
+                        "links": {}
+                    },
+                    "400": {
+                        "description": "Invalid input",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "422": {
+                        "description": "An error occurred",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Creates a Bootstrap resource.",
+                "description": "Creates a Bootstrap resource.",
+                "parameters": [],
+                "requestBody": {
+                    "description": "The new Bootstrap resource",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/Bootstrap"
+                            }
+                        }
+                    },
+                    "required": true
+                }
+            }
+        },
         "/v1/me": {
             "get": {
                 "operationId": "api_me_get",
@@ -488,6 +548,19 @@
     },
     "components": {
         "schemas": {
+            "Bootstrap": {
+                "type": "object",
+                "description": "Grants the authenticated user the first operator role once. Repeating the request fails even with the same idempotency key.",
+                "required": [
+                    "token"
+                ],
+                "properties": {
+                    "token": {
+                        "type": "string",
+                        "writeOnly": true
+                    }
+                }
+            },
             "ConstraintViolation": {
                 "type": "object",
                 "description": "Unprocessable entity",
@@ -748,6 +821,10 @@
     },
     "security": [],
     "tags": [
+        {
+            "name": "Bootstrap",
+            "description": "Resource 'Bootstrap' operations."
+        },
         {
             "name": "MyTenants",
             "description": "Resource 'MyTenants' operations."
