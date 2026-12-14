@@ -50,6 +50,8 @@ final class ConcurrentIdempotencyKeyTest extends KernelTestCase
         self::assertSame(1, TenancyRows::organizationsNamed($name));
         self::assertSame([201], array_values(array_unique(array_column($answers, 'status'))), implode("\n", array_column($answers, 'output')));
         self::assertCount(1, array_unique(array_map(static fn(array $answer): string => json_encode($answer['body'], JSON_THROW_ON_ERROR), $answers)));
-        self::assertSame(['true' => 9, '' => 1], array_count_values(array_map(static fn(array $answer): string => $answer['replayed'] ?? '', $answers)));
+        $replayCounts = array_count_values(array_map(static fn(array $answer): string => $answer['replayed'] ?? '', $answers));
+        ksort($replayCounts);
+        self::assertSame(['' => 1, 'true' => 9], $replayCounts);
     }
 }
