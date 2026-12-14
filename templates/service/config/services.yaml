@@ -28,3 +28,14 @@ when@prod:
         GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\DenyingPermissionChecker'
         GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal: '@GardenManager\Platform\Cqrs\Authorization\NoAuthentication'
         GardenManager\Platform\Tenancy\Status\TenantStatuses: '@GardenManager\Platform\Tenancy\Status\UnknownTenantStatuses'
+
+when@test:
+    services:
+        GardenManager\Platform\Messaging\Outbox\RepresentedUser:
+            class: GardenManager\Skeleton\Tests\Fixture\Outbox\SampleRepresentation
+        GardenManager\Skeleton\Tests\Fixture\Outbox\WriteSampleCommandHandler:
+            autowire: true
+            autoconfigure: true
+        GardenManager\Skeleton\Tests\Fixture\Outbox\OutboxProbeController:
+            autowire: true
+            tags: [controller.service_arguments]

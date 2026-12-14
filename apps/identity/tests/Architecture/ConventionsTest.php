@@ -4,12 +4,20 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Architecture;
 
+use GardenManager\Platform\Cqrs\PHPStan\CommandHandlerSelector;
 use PHPat\Selector\Selector;
 use PHPat\Test\Builder\Rule;
 use PHPat\Test\PHPat;
 
 final class ConventionsTest
 {
+    public function testCommandHandlersCannotPublishDirectlyToKafka(): Rule
+    {
+        return PHPat::rule()
+            ->classes(new CommandHandlerSelector())
+            ->shouldNot()->dependOn()->classes(Selector::inNamespace('RdKafka'));
+    }
+
     public function testClassesAreFinal(): Rule
     {
         return PHPat::rule()

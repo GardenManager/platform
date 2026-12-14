@@ -7,3 +7,9 @@ api_platform:
 platform_api_health:
     resource: .
     type: platform_api_health
+
+when@test:
+    outbox_probe:
+        path: /v1/tenants/{tenantId}/outbox-probe
+        methods: [POST]
+        controller: GardenManager\Skeleton\Tests\Fixture\Outbox\OutboxProbeController

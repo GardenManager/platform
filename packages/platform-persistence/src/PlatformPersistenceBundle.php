@@ -104,6 +104,7 @@ final class PlatformPersistenceBundle extends AbstractBundle
         $commands = is_array($config['commands_outside_transaction'] ?? null) ? $config['commands_outside_transaction'] : [];
 
         $services = $container->services();
+        $services->alias('platform_persistence.tenant_connection', sprintf('doctrine.dbal.%s_connection', $connection));
         $services->set(TenantIdSetting::class)->args([service(TenantContext::class)])->tag(self::TRANSACTION_SETTING_TAG);
         $services->set(PrincipalIdSetting::class)->args([service(PrincipalIdSource::class)->nullOnInvalid()])->tag(self::TRANSACTION_SETTING_TAG);
         $services->set(self::TRANSACTION_GUARD, TransactionGuard::class);
