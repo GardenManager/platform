@@ -6,4 +6,4 @@ RUN npm install --ignore-scripts --no-audit --no-fund --no-save \
 
 COPY *.cjs ./
 USER node
-ENTRYPOINT ["sh", "-ec", "node --test --test-reporter=dot compatibility.test.cjs && node check.cjs"]
+ENTRYPOINT ["sh", "-ec", "node --test --test-reporter=dot compatibility.test.cjs check.test.cjs && node check.cjs"]
