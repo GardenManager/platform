@@ -162,7 +162,8 @@ Lift the workaround or add the set when:
 | Mailpit | 1.34.1 | Image `axllent/mailpit:v1.34.1`, pinned by digest. Development only |
 | PgBouncer | 1.26.1 | Image `ghcr.io/cloudnative-pg/pgbouncer:1.26.1`, pinned by digest, the image of the CloudNativePG Pooler. Transaction mode, in the isolation suite only; see [Tenant isolation](#tenant-isolation) |
 | k6 | 2.4.0 | Image `grafana/k6:2.4.0`, pinned by digest. The load of the isolation suite; see [Tenant isolation](#tenant-isolation) |
-| Apache Kafka | 4.3.x | KRaft only. Strimzi 1.3 does not support 4.4 |
+| Apache Kafka | 4.3.2 | [JVM image](https://kafka.apache.org/43/getting-started/docker/) `apache/kafka:4.3.2`, pinned by digest. KRaft only. Strimzi 1.3 does not support 4.4 |
+| Kafbat UI | 1.5.1 | [Image](https://github.com/kafbat/kafka-ui/releases/tag/v1.5.1) `ghcr.io/kafbat/kafka-ui:v1.5.1`, pinned by digest. [Read-only mode](https://ui.docs.kafbat.io/configuration/misc-configuration-properties) in development |
 | Strimzi | 1.3 | Needs Kubernetes 1.32+; v1 CRDs only |
 | Temporal server / Helm chart | 1.32 / 1.9 | PostgreSQL is sufficient for visibility. Schema setup uses Helm hooks |
 | OpenFGA | pin at implementation | No official PHP SDK |
@@ -171,6 +172,12 @@ Lift the workaround or add the set when:
 | VictoriaTraces | 0.13.0 | Not GA; storage format not frozen. See [Observability](#observability) |
 | Traefik | 3.8.1 | Image `traefik:v3.8.1`, pinned by digest. Configured by command-line flags only: Traefik reads its static configuration from one source, and the flags can take `COMPOSE_PROJECT_NAME` |
 | mkcert | 1.4.4 | No official container image. `make certs` uses the host's binary, or builds [docker/mkcert/Dockerfile](../docker/mkcert/Dockerfile) with `go install filippo.io/mkcert@v1.4.4` on `golang:1.27.5-alpine` (pinned by digest) into a 7 MB image from scratch. The Go checksum database verifies the source, so no per-architecture binary and checksum are needed; arm64 was not built |
+
+## Local Kafka
+
+For GM-53 the owner chose a single combined broker and controller without a host port, and read-only Kafbat UI through Traefik. The two initial topics are `audit.events.v1` (7 days) and `audit.events.v1.dlq` (14 days), both with three partitions, one replica locally and the `delete` policy. A partition count change can move an aggregate to a different partition, so `make topics` stops before applying the catalog on a mismatch. The identity topics belong to GM-71. The email command topic and its dead letters must wait for access controls that restrict reads to `notification`.
+
+The CLI check uses `--sync` and a bounded `max.block.ms` to surface an unknown topic as a nonzero producer exit. Kafbat UI 1.5.1 answers the original messages endpoint with HTTP 400. Its [v2 endpoint](https://github.com/kafbat/kafka-ui/blob/v1.5.1/contract-typespec/api/messages.tsp) streams the record with `mode=EARLIEST`.
 
 ## platform-cqrs
 

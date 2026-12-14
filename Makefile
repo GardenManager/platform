@@ -11,7 +11,7 @@ KNOWN_PROFILES := core events authz temporal obs
 
 # Every host is also a network alias of traefik in compose.yaml.
 DEV_DOMAIN := gm.localtest.me
-DEV_HOSTS := app api auth grafana temporal mail oidc traefik
+DEV_HOSTS := app api auth grafana kafka temporal mail oidc traefik
 ROOT_CA := docker/certs/rootCA.pem
 
 FRANKENPHP_CHECK := docker/frankenphp/check-image.sh
@@ -145,6 +145,11 @@ migrate-diff: .env ## Generate a migration of service=<name> from its mapping, a
 	@$(QA_RUN) tools/qa install apps/$(service)
 	$(COMPOSE) --profile core run --rm --build $(service)-migrate doctrine:migrations:diff --no-interaction --formatted
 
+TOPICS_FILE ?= contracts/events/topics.csv
+.PHONY: topics
+topics: .env ## Apply the topic catalog to the running Kafka broker
+	@sh docker/kafka/topics.sh "$(TOPICS_FILE)"
+
 .PHONY: openapi
 openapi: .env ## Export the OpenAPI document of every app with API Platform, or of service=<name>, to contracts/openapi/<name>.json
 	@$(QA_RUN) tools/openapi $(addprefix apps/,$(service))
@@ -207,6 +212,10 @@ test-edge: .env $(ROOT_CA) ## Check name resolution and certificate trust throug
 	sh docker/check-doctor.sh $(DEV_HOSTS) || status=1; \
 	$(EDGE_COMPOSE) rm --stop --force edge-check; \
 	exit $$status
+
+.PHONY: test-kafka
+test-kafka: .env ## Check topic updates, message delivery and Kafbat UI in a private events stack
+	@sh tests/kafka/check.sh
 
 .PHONY: test-infra
 test-infra: .env $(ROOT_CA) ## Check the databases and roles, PostgreSQL, Valkey and Mailpit from a service container, and the error make test prints for a failing postgres-init
