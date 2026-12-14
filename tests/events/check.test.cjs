@@ -70,6 +70,12 @@ const failures = {
             enum: ['01KCD8MRCYXGF8QNBN98VT13HQ'],
         };
     })],
+    'an enum next to a $ref under $defs': [/\$ref must stand alone at #\/\$defs\/knownResource/, current => edit(current, sample + '.schema.json', schema => {
+        schema.$defs = {
+            knownResource: { $ref: '../envelope.schema.json#/definitions/ulid', enum: ['01KCD8MRCYXGF8QNBN98VT13HQ'] },
+        };
+        schema.properties.data.properties.resourceId = { $ref: '#/$defs/knownResource' };
+    })],
     'a schema the meta-schema rejects': [/cannot compile/, current => edit(current, sample + '.schema.json', schema => {
         schema.properties.data.properties.resourceId.type = 'text';
     })],

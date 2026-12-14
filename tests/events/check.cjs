@@ -14,7 +14,8 @@ function schemas(directory) {
     return new Map(files.map(file => [file, read(directory + '/' + file)]));
 }
 
-const subschemaMaps = ['properties', 'patternProperties', 'definitions', 'dependencies'];
+// Ajv also takes $defs in a Draft 7 schema.
+const subschemaMaps = ['properties', 'patternProperties', 'definitions', '$defs', 'dependencies'];
 const subschemas = [
     'allOf', 'anyOf', 'oneOf', 'items', 'additionalItems', 'contains', 'propertyNames', 'additionalProperties',
     'if', 'then', 'else', 'not',
