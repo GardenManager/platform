@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Tests\Fixture;
 
-use LogicException;
 use GardenManager\Web\Tenancy\Infrastructure\Session\LastUsedTenant;
+use LogicException;
 use Redis;
 use Symfony\Component\Cache\Adapter\RedisAdapter;
 
