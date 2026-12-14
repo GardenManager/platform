@@ -1,0 +1,205 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Skeleton\Tests\Integration\Outbox;
+
+use Doctrine\DBAL\Connection;
+use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
+use GardenManager\Platform\Cqrs\Authorization\Principal;
+use GardenManager\Platform\Cqrs\Messenger\CommandBus;
+use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
+use GardenManager\Platform\Messaging\Testing\EventContract;
+use GardenManager\Platform\Observability\Testing\RecordedSpans;
+use GardenManager\Platform\Persistence\TenantTransaction;
+use GardenManager\Platform\Tenancy\TenantContext;
+use GardenManager\Skeleton\Tests\Fixture\Outbox\WriteSampleCommand;
+use InvalidArgumentException;
+use LogicException;
+use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanContext;
+use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\SDK\Trace\SpanDataInterface;
+use PHPUnit\Framework\Attributes\CoversNothing;
+use RuntimeException;
+use stdClass;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Uid\Ulid;
+
+#[CoversNothing]
+final class OutboxEmitterTest extends WebTestCase
+{
+    private const string TYPE = 'audit.sample.recorded.v1';
+    private const string TRACE = '4bf92f3577b34da6a3ce929d0e0e4736';
+    private const string PARENT = '00f067aa0ba902b7';
+
+    public function testRequestCommitsStateAndOneEventWithTheServerSpan(): void
+    {
+        $client = self::createClient();
+        $tenant = new Ulid();
+        $spans = RecordedSpans::start();
+        try {
+            $client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe', server: [
+                'HTTP_TRACEPARENT' => '00-' . self::TRACE . '-' . self::PARENT . '-01',
+            ]);
+            self::assertResponseIsSuccessful();
+            $servers = array_values(array_filter($spans->spans(), static fn(SpanDataInterface $span): bool => $span->getKind() === SpanKind::KIND_SERVER));
+            self::assertCount(1, $servers);
+            $traceparent = '00-' . self::TRACE . '-' . $servers[0]->getSpanId() . '-01';
+        } finally {
+            $spans->stop();
+        }
+
+        $id = (string) $client->getResponse()->getContent();
+        [$examples, $events] = $this->rows($tenant);
+        self::assertSame([$id], $examples);
+        self::assertCount(1, $events);
+        $row = $events[0];
+        self::assertSame($tenant->toRfc4122(), $row['tenant_id'] ?? null);
+        self::assertSame($id, $row['aggregateid'] ?? null);
+        self::assertSame('sample', $row['aggregatetype'] ?? null);
+        self::assertSame(7, $row['aggregate_version'] ?? null);
+        self::assertSame(self::TYPE, $row['type'] ?? null);
+        self::assertSame($traceparent, $row['traceparent'] ?? null);
+        self::assertArrayHasKey('published_at', $row);
+        self::assertNull($row['published_at']);
+        self::assertNotNull($row['created_at'] ?? null);
+        self::assertArrayHasKey('payload', $row);
+        self::assertIsString($row['payload']);
+        $event = json_decode($row['payload'], flags: JSON_THROW_ON_ERROR);
+        self::assertInstanceOf(stdClass::class, $event);
+        new EventContract(dirname(__DIR__, 5) . '/contracts/events', self::TYPE)->assertProduced($event);
+        self::assertIsString($event->id);
+        self::assertSame($row['id'] ?? null, Ulid::fromString($event->id)->toRfc4122());
+        self::assertSame($tenant->toBase32(), $event->tenant);
+        self::assertSame('user:' . DevelopmentPrincipal::ID, $event->actor);
+        self::assertObjectNotHasProperty('onbehalfof', $event);
+        self::assertSame($traceparent, $event->traceparent);
+        self::assertSame($id, $event->subject);
+        self::assertSame(7, $event->aggregateversion);
+        self::assertInstanceOf(stdClass::class, $event->data);
+        self::assertSame(Ulid::fromString($id)->toBase32(), $event->data->resourceId);
+        self::assertSame([[], []], $this->rows(new Ulid()));
+    }
+
+    public function testOnlyTheDelegatedServiceRepresentsAUser(): void
+    {
+        $tenant = $this->enterTenant();
+        foreach (['delegate', 'standalone'] as $name) {
+            $this->dispatch(new WriteSampleCommand(Principal::service($name), $tenant, new Ulid()));
+        }
+        [, $events] = $this->rows($tenant);
+        self::assertCount(2, $events);
+        $actors = [];
+        foreach ($events as $row) {
+            self::assertArrayHasKey('payload', $row);
+            self::assertIsString($row['payload']);
+            $event = json_decode($row['payload'], flags: JSON_THROW_ON_ERROR);
+            self::assertInstanceOf(stdClass::class, $event);
+            self::assertIsString($event->actor);
+            $actors[$event->actor] = $event->onbehalfof ?? null;
+            self::assertSame('00-' . self::TRACE . '-' . self::PARENT . '-00', $event->traceparent);
+        }
+        self::assertSame('user:' . DevelopmentPrincipal::ID, $actors['service:delegate'] ?? null);
+        self::assertArrayHasKey('service:standalone', $actors);
+        self::assertNull($actors['service:standalone']);
+    }
+
+    public function testFailureAfterEmissionRollsBackBothWritesAndLeavesNoCommandScope(): void
+    {
+        $tenant = $this->enterTenant();
+        try {
+            $this->dispatch(new WriteSampleCommand(Principal::service('probe'), $tenant, new Ulid(), fail: true));
+            self::fail('Expected the handler to fail.');
+        } catch (RuntimeException $exception) {
+            self::assertSame('Failed after emission.', $exception->getMessage());
+        }
+        self::assertSame([[], []], $this->rows($tenant));
+        $this->expectExceptionMessageIsOrContains('active command transaction');
+        $this->service(TenantTransaction::class)->run(fn() => $this->emitOutsideCommand());
+    }
+
+    public function testSchemaViolationRollsBackTheStateChange(): void
+    {
+        $tenant = $this->enterTenant();
+        try {
+            $this->dispatch(new WriteSampleCommand(Principal::service('probe'), $tenant, new Ulid(), invalid: true));
+            self::fail('Expected a producer contract violation.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString('unexpected', $exception->getMessage());
+        }
+        self::assertSame([[], []], $this->rows($tenant));
+    }
+
+    public function testNoTransaction(): void
+    {
+        $this->enterTenant();
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageIsOrContains('active command transaction');
+        $this->emitOutsideCommand();
+    }
+
+    public function testAnOpenTenantTransactionAloneIsNotACommand(): void
+    {
+        $this->enterTenant();
+        $this->expectExceptionMessageIsOrContains('active command transaction');
+        $this->service(TenantTransaction::class)->run(fn() => $this->emitOutsideCommand());
+    }
+
+    public function testMissingSpanAbortsTheCommand(): void
+    {
+        $tenant = $this->enterTenant();
+        $this->expectExceptionMessageIsOrContains('valid trace context');
+        $this->service(CommandBus::class)->dispatch(new WriteSampleCommand(Principal::service('probe'), $tenant, new Ulid()));
+    }
+
+    private function emitOutsideCommand(): Ulid
+    {
+        return $this->service(OutboxEmitter::class)->emit(self::TYPE, new Ulid(), 1, []);
+    }
+
+    private function dispatch(WriteSampleCommand $command): void
+    {
+        $scope = Span::wrap(SpanContext::create(self::TRACE, self::PARENT))->activate();
+        try {
+            $this->service(CommandBus::class)->dispatch($command);
+        } finally {
+            $scope->detach();
+        }
+    }
+
+    private function enterTenant(): Ulid
+    {
+        $tenant = new Ulid();
+        $this->service(TenantContext::class)->enter($tenant);
+
+        return $tenant;
+    }
+
+    /** @return array{list<mixed>, list<array<string, mixed>>} */
+    private function rows(Ulid $tenant): array
+    {
+        $context = $this->service(TenantContext::class);
+        $context->reset();
+        $context->enter($tenant);
+        $connection = $this->service(Connection::class);
+
+        return $this->service(TenantTransaction::class)->run(static fn(): array => [
+            $connection->fetchFirstColumn('SELECT id FROM example'),
+            $connection->fetchAllAssociative('SELECT * FROM outbox'),
+        ]);
+    }
+
+    /**
+     * @template T of object
+     * @param class-string<T> $class
+     * @return T
+     */
+    private function service(string $class): object
+    {
+        $service = self::getContainer()->get($class);
+        self::assertInstanceOf($class, $service);
+
+        return $service;
+    }
+}

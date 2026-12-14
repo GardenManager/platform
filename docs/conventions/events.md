@@ -11,6 +11,18 @@ Run `make test-events` from the repository root. It needs Docker and Git, with n
 
 The audit sample exists only for contract tests. No application publishes it. The audit dead-letter channel reserves the address until the consumer runtime defines the record format.
 
+## Emit an event
+
+The service template registers `PlatformMessagingBundle` alongside the CQRS, persistence and tenancy bundles. Inject `GardenManager\Platform\Messaging\Outbox\OutboxEmitter` into a command handler. Call `$outbox->emit($type, $aggregateId, $versionAfterChange, $data)` after changing the aggregate. Pass its ULID, positive version and an associative array of the event's data fields. The call returns the event ULID. A command handler must never call Kafka directly.
+
+The command bus checks permissions and validation before opening its Doctrine transaction. Inside it, `CommandScope` supplies the command principal, including for a nested command. A request transaction alone cannot emit. The emitter takes the tenant from `TenantContext`, derives the source `urn:gm:<service>` and aggregate type from the event type, and stores the full structured event as JSONB on the same connection. The test environment checks it with `EventContract` before insertion. Let an emission failure abort the command.
+
+Only a service principal can represent a user. Bind `RepresentedUser` to a trusted source that returns the represented user's UUIDv5 for that service. Without a binding or a represented user the attribute is absent. HTTP events use the main request's server span, even inside a Messenger dispatch. Other callers need an active span. A missing tenant or invalid trace prevents emission.
+
+The outbox uses Debezium's `id`, `aggregatetype`, `aggregateid`, `type` and `payload` fields. The native UUIDs in `id` and `aggregateid` encode the event and aggregate ULIDs. The tenant policy protects each row, and the partial index orders unpublished rows by event id across tenants for the relay. The table has no ORM entity. Keep its migration when replacing the template's example module.
+
+Run `make test-new-service` to exercise commit, rollback, schema validation, tracing and tenant isolation on PostgreSQL in a generated service. Only test fixtures emit the sample.
+
 ## Structured JSON
 
 The Kafka value is one [CloudEvents 1.0 JSON object](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/formats/json-format.md). Use identifiers only. Keep personal details, credentials, invitation links and tokens out of every event, including examples.

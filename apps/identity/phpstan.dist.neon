@@ -4,6 +4,9 @@ includes:
     - vendor/garden-manager/platform-tenancy/extension.neon
 
 parameters:
+    phpat:
+        # RdKafka classes belong to a PHP extension.
+        ignore_built_in_classes: false
     paths:
         - bin/console
         - config
