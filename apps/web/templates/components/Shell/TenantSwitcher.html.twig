@@ -1,0 +1,47 @@
+{%- trans_default_domain 'shell' for _self -%}
+{%- props
+    ## string|null The name of the tenant of the page, or null outside a tenant.
+    current = null,
+    ## list<{label: string, url: string, current: 'page'|'true'|'false'}> The tenants to switch to; current is the aria-current of the link: page on the home page of the tenant of the page, true on its other pages.
+    items = [],
+    ## boolean Whether the user has more tenants than the items.
+    more = false,
+    ## string The URL of the page that lists every tenant.
+    allUrl,
+    ## string|null The URL of the page that creates an organization, or null where the user cannot.
+    createUrl = null
+-%}
+<twig:ui:DropdownMenu id="shell-tenant" align="end" data-test="tenant-switcher">
+    <twig:ui:DropdownMenu:Trigger>
+        <twig:ui:Button variant="outline" class="max-w-56" {{ ...dropdown_menu_trigger_attrs }} data-test="tenant-switcher-trigger">
+            {%- if current is not null -%}
+                <span class="sr-only">{{ 'tenant_switcher.current'|trans }}</span>
+                <span class="truncate" data-test="current-tenant">{{ current }}</span>
+            {%- else -%}
+                <span class="truncate">{{ 'tenant_switcher.choose'|trans }}</span>
+            {%- endif -%}
+            <twig:ux:icon name="lucide:chevrons-up-down" class="opacity-60" aria-hidden="true" />
+        </twig:ui:Button>
+    </twig:ui:DropdownMenu:Trigger>
+    <twig:ui:DropdownMenu:Content class="w-64">
+        <twig:ui:DropdownMenu:Label>{{ 'tenant_switcher.label'|trans }}</twig:ui:DropdownMenu:Label>
+        <twig:ui:DropdownMenu:Group class="max-h-72 overflow-y-auto" data-test="tenant-switcher-items">
+            {%- for item in items %}
+                <twig:ui:DropdownMenu:Item as="a" href="{{ item.url }}" aria-current="{{ item.current }}" data-turbo-prefetch="false" data-test="tenant-switcher-item">
+                    <span class="flex-1 truncate">{{ item.label }}</span>
+                    {%- if item.current != 'false' %}<twig:ux:icon name="lucide:check" aria-hidden="true" />{% endif -%}
+                </twig:ui:DropdownMenu:Item>
+            {%- endfor %}
+        </twig:ui:DropdownMenu:Group>
+        <twig:ui:DropdownMenu:Separator />
+        <twig:ui:DropdownMenu:Item as="a" href="{{ allUrl }}" data-test="tenant-switcher-all">
+            {%- if more %}{{ 'tenant_switcher.all_more'|trans }}{% else %}{{ 'tenant_switcher.all'|trans }}{% endif -%}
+        </twig:ui:DropdownMenu:Item>
+        {%- if createUrl is not null %}
+            <twig:ui:DropdownMenu:Item as="a" href="{{ createUrl }}" data-test="tenant-switcher-create">
+                <twig:ux:icon name="lucide:plus" aria-hidden="true" />
+                {{ 'tenant_switcher.create'|trans }}
+            </twig:ui:DropdownMenu:Item>
+        {%- endif %}
+    </twig:ui:DropdownMenu:Content>
+</twig:ui:DropdownMenu>

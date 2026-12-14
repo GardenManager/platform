@@ -35,6 +35,26 @@ final class TurboRequestTest extends TestCase
         self::assertSame($partial, TurboRequest::isPartial($request));
     }
 
+    /**
+     * @return iterable<string, array{array<string, string>, bool}>
+     */
+    public static function prefetches(): iterable
+    {
+        yield 'a page' => [[], false];
+        yield 'a prefetch of Turbo' => [['HTTP_X_SEC_PURPOSE' => 'prefetch'], true];
+        yield 'a prefetch of a speculation rule' => [['HTTP_SEC_PURPOSE' => 'prefetch;prerender'], true];
+        yield 'another purpose' => [['HTTP_SEC_PURPOSE' => 'prerender'], false];
+    }
+
+    /**
+     * @param array<string, string> $server
+     */
+    #[DataProvider('prefetches')]
+    public function testAPrefetchIsToldByItsPurpose(array $server, bool $prefetch): void
+    {
+        self::assertSame($prefetch, TurboRequest::isPrefetch(self::request('GET', $server)));
+    }
+
     public function testTheFrameIsTheTrimmedHeader(): void
     {
         self::assertSame('garden-plant', TurboRequest::frame(self::request('GET', ['HTTP_TURBO_FRAME' => ' garden-plant '])));

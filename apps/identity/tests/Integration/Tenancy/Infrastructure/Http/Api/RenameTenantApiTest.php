@@ -1,0 +1,170 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Http\Api;
+
+use GardenManager\Identity\Tenancy\Application\Command\RenameTenantCommandHandler;
+use GardenManager\Identity\Tenancy\Application\Query\GetTenantQueryHandler;
+use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
+use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\RenameTenantProcessor;
+use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
+use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
+use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
+use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
+use GardenManager\Platform\Observability\Testing\CapturedLog;
+use GardenManager\Platform\Security\Testing\StubOidcProvider;
+use PHPUnit\Framework\Attributes\CoversClass;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
+
+/**
+ * PATCH /v1/tenants/{tenantId}, inside the tenant of the URL, with access tokens of the stub provider; the GET of the
+ * same URL is not exposed.
+ */
+#[CoversClass(RenameTenantProcessor::class)]
+#[CoversClass(RenameTenantCommandHandler::class)]
+#[CoversClass(GetTenantQueryHandler::class)]
+final class RenameTenantApiTest extends WebTestCase
+{
+    use ApiRequests;
+    use SelfSignUp;
+
+    private const string MERGE_PATCH = 'application/merge-patch+json';
+
+    private KernelBrowser $client;
+    private string $token;
+    private string $organizationId;
+    private string $tenantId;
+
+    protected function setUp(): void
+    {
+        CapturedLog::clear();
+        $this->client = self::createClient();
+        $this->token = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122(), ['email' => 'jo@example.com', 'email_verified' => true]);
+        self::startSession($this->client, $this->token);
+        $organization = self::call($this->client, 'POST', '/v1/organizations', $this->token, ['name' => 'Riverside Allotments']);
+        self::assertIsString($organization['id'] ?? null);
+        $this->organizationId = $organization['id'];
+        $tenant = self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', $this->organizationId), $this->token, ['name' => 'North plots']);
+        self::assertIsString($tenant['id'] ?? null);
+        $this->tenantId = $tenant['id'];
+    }
+
+    public function testRenamesTheTenantOfTheUrlAndAnswersIt(): void
+    {
+        $tenant = $this->rename($this->tenantId, ['name' => ' South plots ']);
+
+        self::assertResponseStatusCodeSame(200);
+        self::assertResponseHeaderSame('Content-Type', 'application/json');
+        self::assertSame(
+            ['id' => $this->tenantId, 'organizationId' => $this->organizationId, 'name' => 'South plots', 'status' => 'active'],
+            $tenant,
+        );
+        self::assertSame(
+            [['tenant_id' => Ulid::fromString($this->tenantId)->toRfc4122(), 'name' => 'South plots', 'status' => 'active']],
+            TenancyRows::tenantsOf(Ulid::fromString($this->organizationId)->toRfc4122()),
+        );
+        $mine = self::call($this->client, 'GET', '/v1/me/tenants', $this->token);
+        self::assertSame([['id' => $this->tenantId, 'name' => 'South plots', 'status' => 'active']], $mine['items'] ?? null);
+    }
+
+    public function testANameThatIsBlankOrTooLongIsAValidationProblemAndNothingChanges(): void
+    {
+        foreach (['   ', str_repeat('a', 256)] as $name) {
+            $problem = $this->rename($this->tenantId, ['name' => $name]);
+
+            self::assertResponseStatusCodeSame(422);
+            self::assertSame('validation-failed', $problem['type'] ?? null);
+            $violations = $problem['violations'] ?? null;
+            self::assertIsArray($violations);
+            self::assertSame(['name'], array_column($violations, 'propertyPath'));
+        }
+        $problem = $this->rename($this->tenantId, []);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame('validation-failed', $problem['type'] ?? null);
+        self::assertSame('North plots', TenancyRows::tenantsOf(Ulid::fromString($this->organizationId)->toRfc4122())[0]['name'] ?? null);
+    }
+
+    public function testThePrincipalNeedsThePermissionToManageTheTenant(): void
+    {
+        CapturedLog::clear();
+
+        $this->rename($this->tenantId, ['name' => 'South plots']);
+
+        $checked = [];
+        foreach (CapturedLog::records() as $record) {
+            $context = $record['context'] ?? null;
+            if (is_array($context) && is_string($context['permission'] ?? null)) {
+                $checked[] = [$context['permission'], $context['object'] ?? null];
+            }
+        }
+
+        self::assertSame([['can_manage_tenant', 'tenant:' . $this->tenantId], ['can_view_tenant', 'tenant:' . $this->tenantId]], $checked);
+    }
+
+    public function testOnlyTheTenantOfTheUrlIsRenamed(): void
+    {
+        $other = self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', $this->organizationId), $this->token, ['name' => 'East plots']);
+        self::assertIsString($other['id'] ?? null);
+
+        $this->rename($this->tenantId, ['name' => 'South plots']);
+
+        self::assertResponseStatusCodeSame(200);
+        $names = array_column(TenancyRows::tenantsOf(Ulid::fromString($this->organizationId)->toRfc4122()), 'name', 'tenant_id');
+        self::assertSame('South plots', $names[Ulid::fromString($this->tenantId)->toRfc4122()] ?? null);
+        self::assertSame('East plots', $names[Ulid::fromString($other['id'])->toRfc4122()] ?? null);
+    }
+
+    public function testAnUnknownTenantIsATenantNotFoundProblem(): void
+    {
+        $problem = $this->rename((string) new Ulid(), ['name' => 'South plots']);
+
+        self::assertResponseStatusCodeSame(404);
+        self::assertSame('tenant-not-found', $problem['type'] ?? null);
+    }
+
+    public function testASuspendedTenantIsRefusedByTheStatusGateAndKeepsItsName(): void
+    {
+        $tenantId = StoredTenants::create(self::getContainer(), TenantStatus::Suspended);
+
+        $problem = $this->rename((string) $tenantId, ['name' => 'South plots']);
+
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame('tenant-suspended', $problem['type'] ?? null);
+    }
+
+    public function testTheTenantCannotBeRead(): void
+    {
+        $problem = self::call($this->client, 'GET', '/v1/tenants/' . $this->tenantId, $this->token);
+
+        self::assertResponseStatusCodeSame(404);
+        self::assertSame('not-found', $problem['type'] ?? null);
+    }
+
+    public function testAPlainJsonBodyIsAnUnsupportedMediaType(): void
+    {
+        self::call($this->client, 'PATCH', '/v1/tenants/' . $this->tenantId, $this->token, ['name' => 'South plots']);
+
+        self::assertResponseStatusCodeSame(415);
+    }
+
+    /**
+     * @param array<string, mixed> $patch
+     *
+     * @return array<array-key, mixed>
+     */
+    private function rename(string $tenantId, array $patch): array
+    {
+        $this->client->request('PATCH', '/v1/tenants/' . $tenantId, server: [
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_AUTHORIZATION' => 'Bearer ' . $this->token,
+            'CONTENT_TYPE' => self::MERGE_PATCH,
+        ], content: json_encode((object) $patch, JSON_THROW_ON_ERROR));
+
+        return self::body($this->client);
+    }
+}

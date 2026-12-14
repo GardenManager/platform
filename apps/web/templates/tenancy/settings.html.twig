@@ -1,0 +1,19 @@
+{% trans_default_domain 'tenancy' for _self %}
+{% extends 'tenancy/layout.html.twig' %}
+
+{% block title %}{{ 'settings.title'|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex max-w-xl flex-col gap-6 p-6">
+        <header class="flex flex-col gap-2">
+            <h1 class="cn-font-heading text-2xl font-semibold">{{ 'settings.title'|trans }}</h1>
+            <p class="text-muted-foreground" data-test="settings-tenant">{{ 'settings.intro'|trans({name: tenant.name}) }}</p>
+        </header>
+        {{ form_start(form, {action: path('tenancy_settings', {tenant: tenant.id}), attr: {novalidate: true, class: 'flex flex-col gap-6', 'data-test': 'rename-form'}}) }}
+            {{ form_errors(form) }}
+            {{ form_row(form.name) }}
+            {{ form_rest(form) }}
+            <twig:ui:Button type="submit" class="self-start">{{ 'tenant.rename.submit'|trans }}</twig:ui:Button>
+        {{ form_end(form) }}
+    </div>
+{% endblock %}

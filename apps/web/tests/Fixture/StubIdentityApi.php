@@ -10,17 +10,34 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 /**
  * The API of identity in the kernel tests, as the mock response factory of its scoped client. Like identity it answers
  * the login hook and GET /v1/me with the user that start() sets, and a request without a bearer token with a 401
- * problem; answer() replaces the answer of one endpoint. It records every request it receives.
+ * problem; answer() replaces the answer of one endpoint. It keeps the tenants of the user, one active tenant after
+ * start(), which tenants() replaces: GET /v1/me/tenants lists them in pages of TENANTS_PER_PAGE, the sign-up adds a
+ * personal tenant to a user without one, a new tenant is added and a rename changes the name. It records every
+ * request it receives.
  */
 final class StubIdentityApi
 {
     public const string BASE_URI = 'https://api.test/identity/';
     public const string ME = self::BASE_URI . 'v1/me';
     public const string SESSION = self::BASE_URI . 'v1/me/session';
+    public const string MY_TENANTS = self::BASE_URI . 'v1/me/tenants';
+    public const string SIGN_UP = self::BASE_URI . 'v1/me/sign-up';
+    public const string ORGANIZATIONS = self::BASE_URI . 'v1/organizations';
+    /** The tenant of the user after start(). */
+    public const string TENANT_ID = '01JF3Q7X8Y9Z0A1B2C3D4E5F6G';
+    public const string TENANT_NAME = 'North plots';
+    /** The personal tenant of a sign-up, the organization and the tenant that a creation answers. */
+    public const string SIGNED_UP_TENANT_ID = '01JF3Q7X8Y9Z0A1B2C3D4E5F7H';
+    public const string ORGANIZATION_ID = '01JF3Q7X8Y9Z0A1B2C3D4E5F8J';
+    public const string CREATED_TENANT_ID = '01JF3Q7X8Y9Z0A1B2C3D4E5F9K';
+    public const int TENANTS_PER_PAGE = 2;
 
     private static string $principalId = '';
     private static ?string $displayName = null;
     private static ?string $email = null;
+
+    /** @var list<array{id: string, name: string, status: string}> */
+    private static array $tenants = [];
 
     /** @var array<string, MockResponse> by method and URL */
     private static array $answers = [];
@@ -38,6 +55,25 @@ final class StubIdentityApi
         self::$email = $email;
         self::$answers = [];
         self::$requests = [];
+        self::$tenants = [['id' => self::TENANT_ID, 'name' => self::TENANT_NAME, 'status' => 'active']];
+    }
+
+    /**
+     * Replaces the tenants of the user.
+     *
+     * @param list<array{id: string, name: string, status: string}> $tenants
+     */
+    public static function tenants(array $tenants): void
+    {
+        self::$tenants = $tenants;
+    }
+
+    /**
+     * @return list<array{id: string, name: string, status: string}>
+     */
+    public static function currentTenants(): array
+    {
+        return self::$tenants;
     }
 
     /**
@@ -109,12 +145,72 @@ final class StubIdentityApi
             return self::problem(401, ['type' => 'unauthenticated', 'title' => 'Unauthenticated', 'status' => 401], ['WWW-Authenticate' => 'Bearer']);
         }
 
-        return match ($method . ' ' . $url) {
-            'POST ' . self::SESSION, 'GET ' . self::ME => new MockResponse(
-                json_encode(self::user(), JSON_THROW_ON_ERROR),
-                ['response_headers' => ['Content-Type' => 'application/json']],
-            ),
+        $path = (string) strtok($url, '?');
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        $json = json_decode(is_string($body) && '' !== $body ? $body : '{}', true);
+        $name = is_array($json) && is_string($json['name'] ?? null) ? $json['name'] : '';
+
+        return match (true) {
+            'POST ' . self::SESSION === $method . ' ' . $path, 'GET ' . self::ME === $method . ' ' . $path => self::json(self::user()),
+            'GET ' . self::MY_TENANTS === $method . ' ' . $path => self::page(is_string($query['cursor'] ?? null) ? $query['cursor'] : null),
+            'POST ' . self::SIGN_UP === $method . ' ' . $path => self::signUp(),
+            'POST ' . self::ORGANIZATIONS === $method . ' ' . $path => self::json(['id' => self::ORGANIZATION_ID, 'name' => $name, 'personal' => false, 'createdAt' => '2026-12-13T10:00:00+00:00'], 201),
+            'POST' === $method && 1 === preg_match('#^' . preg_quote(self::ORGANIZATIONS, '#') . '/([0-9A-Z]{26})/tenants$#', $path, $organization) => self::createTenant($organization[1], $name),
+            'PATCH' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})$#', $path, $tenant) => self::rename($tenant[1], $name),
             default => self::problem(404, ['type' => 'not-found', 'title' => 'Not Found', 'status' => 404]),
         };
+    }
+
+    /**
+     * @param array<string, mixed> $members
+     */
+    private static function json(array $members, int $status = 200): MockResponse
+    {
+        return new MockResponse(json_encode($members, JSON_THROW_ON_ERROR), ['http_code' => $status, 'response_headers' => ['Content-Type' => 'application/json']]);
+    }
+
+    /**
+     * The page of the cursor "page-<n>", or the first.
+     */
+    private static function page(?string $cursor): MockResponse
+    {
+        $index = null !== $cursor && 1 === preg_match('/^page-(\d+)$/D', $cursor, $match) ? (int) $match[1] : 0;
+        $last = max(0, intdiv(count(self::$tenants) - 1, self::TENANTS_PER_PAGE));
+
+        return self::json([
+            'items' => array_slice(self::$tenants, $index * self::TENANTS_PER_PAGE, self::TENANTS_PER_PAGE),
+            'next' => $index < $last ? 'page-' . ($index + 1) : null,
+            'previous' => $index > 0 ? 'page-' . ($index - 1) : null,
+        ]);
+    }
+
+    private static function signUp(): MockResponse
+    {
+        $name = self::$displayName ?? self::$email ?? 'Personal';
+        if ([] === self::$tenants) {
+            self::$tenants[] = ['id' => self::SIGNED_UP_TENANT_ID, 'name' => $name, 'status' => 'active'];
+        }
+
+        return self::json(['id' => self::ORGANIZATION_ID, 'name' => $name, 'personal' => true, 'createdAt' => '2026-12-13T10:00:00+00:00']);
+    }
+
+    private static function createTenant(string $organizationId, string $name): MockResponse
+    {
+        self::$tenants[] = ['id' => self::CREATED_TENANT_ID, 'name' => $name, 'status' => 'active'];
+
+        return self::json(['id' => self::CREATED_TENANT_ID, 'organizationId' => $organizationId, 'name' => $name], 201);
+    }
+
+    private static function rename(string $tenantId, string $name): MockResponse
+    {
+        foreach (self::$tenants as $index => $tenant) {
+            if ($tenant['id'] === $tenantId) {
+                self::$tenants[$index]['name'] = $name;
+
+                return self::json(['id' => $tenantId, 'organizationId' => self::ORGANIZATION_ID, 'name' => $name, 'status' => $tenant['status']]);
+            }
+        }
+
+        return self::problem(404, ['type' => 'tenant-not-found', 'title' => 'Tenant not found', 'status' => 404]);
     }
 }

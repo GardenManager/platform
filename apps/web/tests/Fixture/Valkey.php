@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Tests\Fixture;
 
+use GardenManager\Web\Tenancy\Infrastructure\Session\LastUsedTenant;
 use LogicException;
 use Redis;
 use Symfony\Component\Cache\Adapter\RedisAdapter;
@@ -25,5 +26,17 @@ final class Valkey
         }
 
         return $redis;
+    }
+
+    /**
+     * Forgets the last-used tenant of every user.
+     */
+    public static function forgetLastUsedTenants(): void
+    {
+        $redis = self::connect();
+        $keys = $redis->keys(LastUsedTenant::PREFIX . '*');
+        if (is_array($keys) && [] !== $keys) {
+            $redis->del($keys);
+        }
     }
 }

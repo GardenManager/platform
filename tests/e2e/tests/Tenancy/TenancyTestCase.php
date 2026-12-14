@@ -1,0 +1,63 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\E2e\Tests\Tenancy;
+
+use GardenManager\E2e\BrowserTestCase;
+use GardenManager\E2e\Environment;
+use GardenManager\E2e\NewUser;
+use Playwright\Page\PageInterface;
+
+/**
+ * A new user of the self sign-up cell of development, who signs up at the first login, and the tenants they create.
+ */
+abstract class TenancyTestCase extends BrowserTestCase
+{
+    /** The path of a tenant's home page, with the ULID of the tenant. */
+    protected const string TENANT_HOME = '#^/t/([0-9A-HJKMNP-TV-Z]{26})$#';
+
+    /**
+     * Signs $user in on a new page, which ends on the home page of the personal tenant of the sign-up; returns the
+     * page and the id of the tenant.
+     *
+     * @return array{PageInterface, string}
+     */
+    protected function signUp(NewUser $user): array
+    {
+        $page = $this->newPage();
+        $page->goto(Environment::app());
+        $this->signIn($page, $user);
+        $page->waitForURL(Environment::app('/t/**'));
+
+        return [$page, $this->tenantOf($page)];
+    }
+
+    /**
+     * Creates an organization and its first tenant through the forms of web, starting at the tenant switcher; returns
+     * the id of the tenant, whose home page $page ends on.
+     */
+    protected function createTenant(PageInterface $page, string $organization, string $tenant): string
+    {
+        $this->testId($page, 'tenant-switcher-trigger')->click();
+        $this->testId($page, 'tenant-switcher-create')->click();
+        $page->waitForURL(Environment::app('/organizations/new'));
+        $page->locator('#organization_name')->fill($organization);
+        $this->testId($page, 'organization-form')->locator('button[type="submit"]')->click();
+        $page->waitForURL(Environment::app('/organizations/*/tenants/new'));
+        $page->locator('#tenant_name')->fill($tenant);
+        $this->testId($page, 'tenant-form')->locator('button[type="submit"]')->click();
+        $page->waitForURL(Environment::app('/t/**'));
+        $this->expect($this->testId($page, 'tenant-name'))->toHaveExactText($tenant);
+
+        return $this->tenantOf($page);
+    }
+
+    protected function tenantOf(PageInterface $page): string
+    {
+        $path = (string) parse_url($page->url(), PHP_URL_PATH);
+        self::assertMatchesRegularExpression(self::TENANT_HOME, $path);
+
+        return substr($path, 3);
+    }
+}

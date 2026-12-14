@@ -1,11 +1,41 @@
 {% trans_default_domain 'home' for _self %}
-{% extends 'shell/layout.html.twig' %}
+{% extends 'tenancy/layout.html.twig' %}
 
 {% block title %}{{ 'landing.title'|trans }}{% endblock %}
 
 {% block main %}
-    <div class="flex max-w-2xl flex-col gap-2 p-6">
-        <h1 class="cn-font-heading text-2xl font-semibold">{{ 'landing.title'|trans }}</h1>
-        <p class="text-muted-foreground" data-test="signed-in-as">{{ 'landing.signed_in_as'|trans({name: name}) }}</p>
+    <div class="flex max-w-3xl flex-col gap-6 p-6">
+        <header class="flex flex-col gap-2">
+            <h1 class="cn-font-heading text-2xl font-semibold">{{ 'landing.title'|trans }}</h1>
+            <p class="text-muted-foreground" data-test="signed-in-as">{{ 'landing.signed_in_as'|trans({name: name}) }}</p>
+        </header>
+        <section class="flex flex-col gap-3" aria-labelledby="home-tenants-heading" data-test="my-tenants">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="home-tenants-heading" class="text-lg font-semibold">{{ 'tenants.heading'|trans }}</h2>
+                {%- if can_create_organization %}
+                    <twig:ui:Button as="a" href="{{ path('tenancy_organization_create') }}" variant="outline" data-test="create-organization">
+                        <twig:ux:icon name="lucide:plus" aria-hidden="true" />
+                        {{ 'tenants.create_organization'|trans }}
+                    </twig:ui:Button>
+                {%- endif %}
+            </div>
+            <twig:DesignSystem:DataTable source="tenancy.my_tenants">
+                <twig:block name="cell">
+                    {%- if column.name == 'name' -%}
+                        <a href="{{ path('home_tenant', {tenant: row.id}) }}" class="font-medium underline underline-offset-4" data-turbo-prefetch="false" data-test="tenant-link">{{ row.name }}</a>
+                    {%- elseif row.status == 'active' -%}
+                        {{ 'tenants.status.active'|trans }}
+                    {%- elseif row.status == 'provisioning' -%}
+                        {{ 'tenants.status.provisioning'|trans }}
+                    {%- elseif row.status == 'suspended' -%}
+                        {{ 'tenants.status.suspended'|trans }}
+                    {%- elseif row.status == 'deleting' -%}
+                        {{ 'tenants.status.deleting'|trans }}
+                    {%- else -%}
+                        {{ 'tenants.status.unknown'|trans }}
+                    {%- endif -%}
+                </twig:block>
+            </twig:DesignSystem:DataTable>
+        </section>
     </div>
 {% endblock %}

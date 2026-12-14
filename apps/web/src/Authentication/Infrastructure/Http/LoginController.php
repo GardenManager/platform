@@ -6,6 +6,7 @@ namespace GardenManager\Web\Authentication\Infrastructure\Http;
 
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use GardenManager\Web\Authentication\Infrastructure\Security\LoginEntryPoint;
+use GardenManager\Web\Authentication\Infrastructure\Security\SessionLoginReturn;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -18,8 +19,8 @@ use Symfony\Component\Security\Http\EntryPoint\AuthenticationEntryPointInterface
 use Symfony\Component\Security\Http\Util\TargetPathTrait;
 
 /**
- * Starts the login at the provider and returns to `target`, a path of web, after it; a signed-in user goes there at
- * once. A `target` that is not a path of web is ignored.
+ * Starts the login at the provider and returns to `target`, a path of web, after it, as a page that was asked for; a
+ * signed-in user goes there at once. A `target` that is not a path of web is ignored.
  */
 #[AsController]
 #[Route('/login', name: 'authentication_login', methods: ['GET'])]
@@ -43,6 +44,9 @@ final readonly class LoginController
         }
         if (null !== $target) {
             $this->saveTargetPath($request->getSession(), LoginEntryPoint::FIREWALL, $target);
+            SessionLoginReturn::request($request->getSession(), $target);
+        } else {
+            SessionLoginReturn::forget($request->getSession());
         }
 
         return $this->login->start($request);

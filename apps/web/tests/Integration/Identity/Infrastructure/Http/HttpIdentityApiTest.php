@@ -63,7 +63,7 @@ final class HttpIdentityApiTest extends WebTestCase
 
         $issued = StubOidcProvider::lastIssued();
         $requests = StubIdentityApi::requests();
-        self::assertSame([['POST', StubIdentityApi::SESSION], ['GET', StubIdentityApi::ME]], array_map(
+        self::assertSame([['POST', StubIdentityApi::SESSION], ['GET', StubIdentityApi::MY_TENANTS], ['GET', StubIdentityApi::ME]], array_map(
             static fn(array $request): array => [$request['method'], $request['url']],
             $requests,
         ));
@@ -98,7 +98,7 @@ final class HttpIdentityApiTest extends WebTestCase
         $this->browser->getCookieJar()->set($firstSession);
         $this->browser->request('GET', self::APP . '/');
 
-        $calls = array_values(array_filter(StubIdentityApi::requests(), static fn(array $request): bool => 'GET' === $request['method']));
+        $calls = self::callsOfMe();
         self::assertSame(
             [['Bearer ' . $first], ['Bearer ' . $second], ['Bearer ' . $first]],
             array_map(static fn(array $request): ?array => $request['headers']['authorization'] ?? null, $calls),
@@ -131,7 +131,7 @@ final class HttpIdentityApiTest extends WebTestCase
         $this->browser->request('GET', self::APP . '/', server: ['HTTP_TRACEPARENT' => self::INCOMING, 'HTTP_TRACESTATE' => 'vendor=value']);
         $this->browser->request('GET', self::APP . '/', server: ['HTTP_TRACEPARENT' => self::INCOMING]);
 
-        $requests = array_slice(StubIdentityApi::requests(), -2);
+        $requests = array_slice(self::callsOfMe(), -2);
         $parentIds = [];
         foreach ($requests as $request) {
             $traceParent = TraceParent::fromHeader($request['headers']['traceparent'][0] ?? '');
@@ -142,5 +142,15 @@ final class HttpIdentityApiTest extends WebTestCase
         }
         self::assertSame([['vendor=value'], null], array_map(static fn(array $request): ?array => $request['headers']['tracestate'] ?? null, $requests));
         self::assertCount(2, array_unique($parentIds));
+    }
+
+    /**
+     * The calls of GET /v1/me, which each landing page makes once.
+     *
+     * @return list<array{method: string, url: string, headers: array<string, list<string>>, body: string}>
+     */
+    private static function callsOfMe(): array
+    {
+        return array_values(array_filter(StubIdentityApi::requests(), static fn(array $request): bool => 'GET' === $request['method'] && StubIdentityApi::ME === $request['url']));
     }
 }

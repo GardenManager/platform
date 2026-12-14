@@ -388,6 +388,102 @@
                     "required": true
                 }
             }
+        },
+        "/v1/tenants/{tenantId}": {
+            "patch": {
+                "operationId": "rename_tenant",
+                "tags": [
+                    "TenantDetails"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "TenantDetails resource updated",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TenantDetails"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "400": {
+                        "description": "Invalid input",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "422": {
+                        "description": "An error occurred",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Updates the TenantDetails resource.",
+                "description": "Updates the TenantDetails resource.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "TenantDetails identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ],
+                "requestBody": {
+                    "description": "The updated TenantDetails resource",
+                    "content": {
+                        "application/merge-patch+json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TenantDetails.RenameTenantInput.jsonMergePatch"
+                            }
+                        }
+                    },
+                    "required": true
+                }
+            }
         }
     },
     "components": {
@@ -614,6 +710,33 @@
                         "type": "string"
                     }
                 }
+            },
+            "TenantDetails": {
+                "type": "object",
+                "description": "Gives the tenant another name.",
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "organizationId": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    }
+                }
+            },
+            "TenantDetails.RenameTenantInput.jsonMergePatch": {
+                "type": "object",
+                "description": "Gives the tenant another name.",
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    }
+                }
             }
         },
         "responses": {},
@@ -632,6 +755,10 @@
         {
             "name": "Organization",
             "description": "Resource 'Organization' operations."
+        },
+        {
+            "name": "TenantDetails",
+            "description": "Resource 'TenantDetails' operations."
         },
         {
             "name": "Tenant",

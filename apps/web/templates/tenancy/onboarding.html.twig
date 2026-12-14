@@ -1,0 +1,26 @@
+{% trans_default_domain 'tenancy' for _self %}
+{% extends 'tenancy/layout.html.twig' %}
+
+{% set breadcrumbs = [{label: t('onboarding.title', domain: 'tenancy')}] %}
+
+{% block title %}{{ 'onboarding.title'|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex max-w-xl flex-col gap-6 p-6" data-test="onboarding">
+        <header class="flex flex-col gap-2">
+            <h1 class="cn-font-heading text-2xl font-semibold">{{ 'onboarding.title'|trans }}</h1>
+            {%- if form is null %}
+                <p class="text-muted-foreground" data-test="invitation-required">{{ 'onboarding.invitation_required'|trans }}</p>
+            {%- else %}
+                <p class="text-muted-foreground">{{ 'onboarding.intro'|trans }}</p>
+            {%- endif %}
+        </header>
+        {%- if form is not null %}
+            {{ form_start(form, {attr: {novalidate: true, class: 'flex flex-col gap-4', 'data-test': 'sign-up-form'}}) }}
+                {{ form_errors(form) }}
+                {{ form_rest(form) }}
+                <twig:ui:Button type="submit" class="self-start">{{ 'sign_up.submit'|trans }}</twig:ui:Button>
+            {{ form_end(form) }}
+        {%- endif %}
+    </div>
+{% endblock %}

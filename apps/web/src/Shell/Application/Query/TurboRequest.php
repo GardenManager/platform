@@ -49,6 +49,16 @@ final class TurboRequest
     }
 
     /**
+     * Whether the request only prefetches a page the user may open next, as Turbo does when the pointer rests on a link
+     * (X-Sec-Purpose) and a browser for a speculation rule (Sec-Purpose). Turbo shows the answer when the link is
+     * clicked soon after, without another request.
+     */
+    public static function isPrefetch(Request $request): bool
+    {
+        return array_any(['X-Sec-Purpose', 'Sec-Purpose'], fn($header) => str_contains(strtolower((string) $request->headers->get($header)), 'prefetch'));
+    }
+
+    /**
      * Whether the page that sent the request stays and can show a toast: a Live Component, or a submission of Turbo
      * that takes a Turbo Stream.
      */

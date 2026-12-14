@@ -6,3 +6,10 @@ navigation:
     label: 'Main navigation'
 user_menu:
     sign_out: 'Sign out'
+tenant_switcher:
+    current: 'Current tenant:'
+    choose: 'Choose a tenant'
+    label: 'Your tenants'
+    all: 'All tenants'
+    all_more: 'See all your tenants'
+    create: 'New organization'

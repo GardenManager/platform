@@ -49,7 +49,7 @@ final class TenantContextTest extends WebTestCase
     public function testATenantScopedPageExposesTheTenantOfTheUrl(): void
     {
         self::signIn($this->browser);
-        $tenant = (string) new Ulid();
+        $tenant = self::tenantOfTheUser();
 
         self::assertSame(['tenantId' => $tenant], $this->probe('/t/' . $tenant . '/tenancy-probe'));
     }
@@ -94,8 +94,8 @@ final class TenantContextTest extends WebTestCase
     {
         $this->browser->disableReboot();
         self::signIn($this->browser);
-        $first = (string) new Ulid();
-        $second = (string) new Ulid();
+        $first = self::tenantOfTheUser();
+        $second = self::tenantOfTheUser();
 
         self::assertSame(['tenantId' => $first], $this->probe('/t/' . $first . '/tenancy-probe'));
         self::assertSame(['tenantId' => $second], $this->probe('/t/' . $second . '/tenancy-probe'));
@@ -110,6 +110,17 @@ final class TenantContextTest extends WebTestCase
         self::assertResponseRedirects(self::APP . '/_components', Response::HTTP_MOVED_PERMANENTLY);
         $this->browser->request('GET', self::APP . '/_components');
         self::assertResponseIsSuccessful();
+    }
+
+    /**
+     * A new tenant in which the user has a membership, as the tenant page of web needs.
+     */
+    private static function tenantOfTheUser(): string
+    {
+        $tenant = (string) new Ulid();
+        StubIdentityApi::tenants([...StubIdentityApi::currentTenants(), ['id' => $tenant, 'name' => 'Plot ' . $tenant, 'status' => 'active']]);
+
+        return $tenant;
     }
 
     /**

@@ -1,0 +1,46 @@
+breadcrumb:
+    home: Home
+    tenant: '{name}'
+navigation:
+    settings: Settings
+onboarding:
+    title: Welcome
+    intro: 'Set up your own tenant to start: it keeps your gardens apart from everyone else''s. You can add organizations and more tenants later.'
+    invitation_required: 'This installation is open by invitation only. Ask an administrator of an organization to invite you.'
+sign_up:
+    submit: 'Set up my tenant'
+    success: 'Your tenant is ready.'
+organization:
+    name:
+        label: 'Name of the organization'
+        help: 'Such as the name of the association, the company or the municipality.'
+    create:
+        title: 'New organization'
+        intro: 'An organization owns tenants, such as one per site or district. Its first tenant comes next.'
+        submit: 'Create organization'
+        success: 'The organization was created. Now add its first tenant.'
+tenant:
+    name:
+        label: Name
+        help: 'Such as the name of the garden or the district.'
+    status:
+        label: Status
+    list:
+        caption: 'Your tenants'
+    create:
+        title: 'New tenant'
+        intro: 'A tenant keeps its data apart from every other tenant. You become its owner.'
+        submit: 'Create tenant'
+        success: 'The tenant was created.'
+    rename:
+        submit: Save
+        success: 'The tenant was renamed.'
+    unavailable: 'That tenant is not available to you. Choose one of yours.'
+settings:
+    title: Settings
+    intro: 'The settings of {name}.'
+problem:
+    email_not_verified: 'Your email address is not verified. Verify it with your sign-in provider, then try again.'
+    self_signup_disabled: 'This installation is open by invitation only.'
+    organization_forbidden: 'You cannot create an organization in this installation.'
+    organization_not_found: 'This organization does not exist.'

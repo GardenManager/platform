@@ -53,7 +53,7 @@ final class TracingTest extends WebTestCase
         parent::tearDown();
     }
 
-    public function testARequestAndItsCallToIdentityAreOneTraceExportedWhenTheKernelTerminatesIt(): void
+    public function testARequestAndItsCallsToIdentityAreOneTraceExportedWhenTheKernelTerminatesIt(): void
     {
         self::signIn($this->browser);
         $this->spans->clear();
@@ -62,12 +62,15 @@ final class TracingTest extends WebTestCase
 
         self::assertResponseIsSuccessful();
         $server = self::single($this->spans->spans(), SpanKind::KIND_SERVER);
-        $client = self::single($this->spans->spans(), SpanKind::KIND_CLIENT);
+        $clients = array_values(array_filter($this->spans->spans(), static fn(SpanDataInterface $span): bool => SpanKind::KIND_CLIENT === $span->getKind()));
         self::assertSame('GET home_landing', $server->getName());
         self::assertFalse($server->getParentContext()->isValid());
-        self::assertSame($server->getTraceId(), $client->getTraceId());
-        self::assertSame($server->getSpanId(), $client->getParentSpanId());
-        self::assertSame(StubIdentityApi::ME, $client->getAttributes()->get(UrlAttributes::URL_FULL));
+        self::assertSame([StubIdentityApi::MY_TENANTS, StubIdentityApi::ME], array_map(static fn(SpanDataInterface $span): mixed => $span->getAttributes()->get(UrlAttributes::URL_FULL), $clients));
+        foreach ($clients as $client) {
+            self::assertSame($server->getTraceId(), $client->getTraceId());
+            self::assertSame($server->getSpanId(), $client->getParentSpanId());
+        }
+        $client = $clients[1] ?? self::fail('no call of GET /v1/me');
         $headers = StubIdentityApi::lastRequest()['headers'];
         self::assertArrayHasKey('traceparent', $headers);
         self::assertCount(1, $headers['traceparent'], 'one traceparent header');

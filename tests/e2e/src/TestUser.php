@@ -7,7 +7,7 @@ namespace GardenManager\E2e;
 /**
  * The test users of docker/authentik/blueprints/users.yaml.
  */
-enum TestUser: string
+enum TestUser: string implements User
 {
     /** In gm-users and gm-admins. */
     case Alice = 'alice';

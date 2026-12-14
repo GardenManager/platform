@@ -20,8 +20,8 @@ use Playwright\Testing\ExpectInterface;
  * test does not pass, each page leaves its screenshot, HTML, console log, trace and video in
  * E2E_ARTIFACTS/<class>/<test>[-<page>].
  *
- * A test user signs in once per run, through the provider's sign-in page; later pages of that user start with the
- * cookies of that login.
+ * A user signs in once per run, through the provider's sign-in page; later pages of that user start with the cookies
+ * of that login. newUser() creates a user of the provider for one test, which is deleted after it.
  */
 abstract class BrowserTestCase extends TestCase
 {
@@ -30,6 +30,9 @@ abstract class BrowserTestCase extends TestCase
 
     /** @var list<Recording> */
     private array $recordings = [];
+
+    /** @var list<NewUser> */
+    private array $newUsers = [];
 
     private bool $passed = false;
 
@@ -57,13 +60,44 @@ abstract class BrowserTestCase extends TestCase
         foreach ($recordings as $index => $recording) {
             $recording->finish($this->passed ? null : $this->artifacts($index));
         }
+        $users = $this->newUsers;
+        $this->newUsers = [];
+        foreach ($users as $user) {
+            ProviderUsers::delete($user);
+        }
+    }
+
+    /**
+     * A new user of the provider without a tenant, whose email is verified unless $verified is false, deleted at the
+     * provider after the test.
+     */
+    protected function newUser(string $displayName, bool $verified = true): NewUser
+    {
+        $user = ProviderUsers::create($displayName, $verified);
+        $this->newUsers[] = $user;
+
+        return $user;
+    }
+
+    /**
+     * Another tab of the session of $page: a page in a new browser context with the cookies $page has now.
+     */
+    protected function newTabOf(PageInterface $page): PageInterface
+    {
+        $file = sprintf('%s/e2e/tabs/%s.json', sys_get_temp_dir(), bin2hex(random_bytes(8)));
+        if (!is_dir(dirname($file)) && !mkdir(dirname($file), 0o700, true) && !is_dir(dirname($file))) {
+            throw new \RuntimeException(sprintf('cannot create %s', dirname($file)));
+        }
+        $page->context()->storageState($file);
+
+        return $this->record(['storageState' => $file]);
     }
 
     /**
      * A page in a new browser context: signed in as $user with this run's login, signing in first if the run has
      * none yet, or without any cookie.
      */
-    protected function newPage(?TestUser $user = null): PageInterface
+    protected function newPage(?User $user = null): PageInterface
     {
         if (null === $user) {
             return $this->record();
@@ -83,7 +117,7 @@ abstract class BrowserTestCase extends TestCase
      * Signs $user in on the provider's sign-in page that $page was sent to, waits for web, and keeps the cookies of
      * the login for the next newPage() of $user.
      */
-    protected function signIn(PageInterface $page, TestUser $user): void
+    protected function signIn(PageInterface $page, User $user): void
     {
         ProviderLogin::signIn($page, $user);
         $page->waitForURL(Environment::app('/**'));
