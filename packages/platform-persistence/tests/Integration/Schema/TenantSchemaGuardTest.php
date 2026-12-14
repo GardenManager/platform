@@ -63,6 +63,32 @@ final class TenantSchemaGuardTest extends TestCase
         ], $this->guard->violations());
     }
 
+    public function testOnlyPartitionColumnsCanExtendPrimaryAndForeignKeys(): void
+    {
+        $this->db->executeStatement(<<<'SQL'
+            CREATE TABLE guard.events (tenant_id uuid, id uuid, month int, PRIMARY KEY (tenant_id, id, month))
+                PARTITION BY RANGE (month);
+            CREATE TABLE guard.january PARTITION OF guard.events FOR VALUES FROM (1) TO (2);
+            CREATE TABLE guard.item (tenant_id uuid, id uuid, code int,
+                PRIMARY KEY (tenant_id, id), UNIQUE (tenant_id, id, code));
+            CREATE TABLE guard.link (tenant_id uuid, id uuid, event_id uuid, month int, PRIMARY KEY (tenant_id, id),
+                FOREIGN KEY (tenant_id, event_id, month) REFERENCES guard.events (tenant_id, id, month))
+            SQL);
+        foreach (['guard.events', 'guard.january', 'guard.item', 'guard.link'] as $name) {
+            $this->protect($name);
+        }
+        self::assertSame([], $this->guard->violations());
+
+        $this->db->executeStatement(<<<'SQL'
+            ALTER TABLE guard.link ADD CONSTRAINT extended FOREIGN KEY (tenant_id, event_id, month)
+                REFERENCES guard.item (tenant_id, id, code);
+            CREATE TABLE guard.extra (tenant_id uuid, id uuid, code int, PRIMARY KEY (tenant_id, id, code))
+            SQL);
+        $this->protect('guard.extra');
+        $this->assertViolation('guard.link: FOREIGN KEY extended to guard.item');
+        $this->assertViolation('guard.extra: expected PRIMARY KEY (tenant_id, id)');
+    }
+
     public function testBothBranchesOfOnePolicyMustCompareTheTenant(): void
     {
         $this->db->executeStatement('CREATE TABLE guard.item (tenant_id uuid, id uuid, PRIMARY KEY (tenant_id, id))');

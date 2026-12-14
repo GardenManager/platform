@@ -133,6 +133,18 @@ check_checks() {
     expect 'a migration in a new app runs the guard before the app is known' \
         'apps/next/migrations/Version20261214000000.php' \
         '' 'cross-cutting test-isolation test-rls'
+    expect 'the migration rule takes precedence over the Markdown exclusion' \
+        'apps/audit/migrations/README.md' \
+        'apps/audit' 'cross-cutting test-isolation test-rls'
+    expect 'Doctrine migration configuration runs the guard' \
+        'apps/audit/config/packages/doctrine_migrations.yaml' \
+        'apps/audit' 'cross-cutting test-isolation test-rls'
+    expect 'the app Compose file runs the guard' \
+        'apps/audit/compose.yaml' \
+        'apps/audit' 'cross-cutting test-isolation test-rls'
+    expect 'the environment defaults run every project and check' \
+        '.env.dist' \
+        "$ALL_PROJECTS" "$CHECKS"
     expect 'an identity exception runs the schema guard' \
         'apps/identity/config/tenant-schema.json' \
         'apps/identity' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e'
