@@ -9,6 +9,7 @@ use Doctrine\DBAL\Driver\Exception as DriverException;
 use Doctrine\DBAL\Driver\Result;
 use Doctrine\DBAL\Driver\Statement;
 use Doctrine\DBAL\ParameterType;
+use GardenManager\PHPStan\WorkerState;
 use GardenManager\Platform\Persistence\Exception\AbortedTransaction;
 use GardenManager\Platform\Persistence\Exception\StatementOutsideTransaction;
 use GardenManager\Platform\Persistence\TransactionSetting;
@@ -22,6 +23,7 @@ use GardenManager\Platform\Persistence\TransactionSetting;
  * It implements the interface instead of extending AbstractConnectionMiddleware: the Doctrine instrumentation of
  * OpenTelemetry records a span for every method of a Driver\Connection on the call stack, the parent's included.
  */
+#[WorkerState(reason: 'Transaction flags belong to the driver connection and are initialized at every BEGIN.')]
 final class TenantTransactionConnection implements Connection
 {
     private bool $inTransaction = false;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Cqrs\Messenger;
 
+use GardenManager\PHPStan\WorkerState;
 use GardenManager\Platform\Cqrs\Attribute\NoPermissionRequired;
 use GardenManager\Platform\Cqrs\Attribute\RequiresPermission;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
@@ -16,6 +17,7 @@ use Symfony\Component\Uid\AbstractUid;
 /**
  * Reads the permission declaration of a message class once per class.
  */
+#[WorkerState(reason: 'The cache holds only attributes and reflection metadata by message class.')]
 final class PermissionDeclarations
 {
     /** @var array<class-string, RequiresPermission|NoPermissionRequired> */

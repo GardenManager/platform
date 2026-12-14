@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Error\Infrastructure\Presentation;
 
+use GardenManager\PHPStan\WorkerState;
 use GardenManager\Platform\ApiClient\Exception\ApiClientError;
 use GardenManager\Platform\ApiClient\Exception\ApiException;
 use GardenManager\Platform\ApiClient\Exception\ApiForbidden;
@@ -27,6 +28,7 @@ use Symfony\Contracts\Translation\TranslatableInterface;
  * form errors, another 4xx as a toast, anything else as an error page. A 401 that reaches it, because the login could
  * not start again, is an error page of 500.
  */
+#[WorkerState(reason: 'Only the problem types declared by the installed modules are cached.')]
 final class RegisteredApiFailures implements ApiFailures
 {
     /** @var array<string, ProblemType>|null by type */

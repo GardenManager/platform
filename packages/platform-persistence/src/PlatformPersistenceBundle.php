@@ -9,6 +9,7 @@ use GardenManager\Platform\Persistence\Console\CommandsOutsideTransaction;
 use GardenManager\Platform\Persistence\Dbal\TenantTransactionMiddleware;
 use GardenManager\Platform\Persistence\Dbal\TransactionGuard;
 use GardenManager\Platform\Persistence\DependencyInjection\SystemConnectionPass;
+use GardenManager\Platform\Persistence\DependencyInjection\TenantConnectionPass;
 use GardenManager\Platform\Persistence\Http\RequestTransaction;
 use GardenManager\Platform\Persistence\System\SystemConnection;
 use GardenManager\Platform\Persistence\System\SystemConnectionFactory;
@@ -88,6 +89,7 @@ final class PlatformPersistenceBundle extends AbstractBundle
 
     public function build(ContainerBuilder $container): void
     {
+        $container->addCompilerPass(new TenantConnectionPass());
         $container->addCompilerPass(new SystemConnectionPass(), PassConfig::TYPE_BEFORE_REMOVING);
     }
 
@@ -98,6 +100,7 @@ final class PlatformPersistenceBundle extends AbstractBundle
     {
         $builder->registerForAutoconfiguration(TransactionSetting::class)->addTag(self::TRANSACTION_SETTING_TAG);
         $connection = is_string($config['tenant_connection'] ?? null) ? $config['tenant_connection'] : 'default';
+        $builder->setParameter('platform_persistence.tenant_connection', $connection);
         $commands = is_array($config['commands_outside_transaction'] ?? null) ? $config['commands_outside_transaction'] : [];
 
         $services = $container->services();

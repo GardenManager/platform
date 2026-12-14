@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Cqrs\Authorization;
 
+use GardenManager\PHPStan\WorkerState;
+
 /**
  * Allows only what was granted to it; for tests. The container refuses it in the prod environment.
  */
+#[WorkerState(reason: 'Test grants last for the test kernel across its requests.')]
 final class InMemoryPermissionChecker implements PermissionChecker
 {
     /** @var list<array{Principal, string, ObjectReference}> */

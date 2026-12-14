@@ -4,16 +4,19 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Persistence\Tests\Integration;
 
+use Doctrine\DBAL\Cache\QueryCacheProfile;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Tools\DsnParser;
+use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Platform\Persistence\Dbal\TenantTransactionConnection;
 use GardenManager\Platform\Persistence\Dbal\TenantTransactionStatement;
 use GardenManager\Platform\Persistence\Exception\AbortedTransaction;
 use GardenManager\Platform\Persistence\Exception\StatementOutsideTransaction;
+use GardenManager\Platform\Persistence\Exception\TenantResultCache;
 use GardenManager\Platform\Persistence\Exception\TransactionAlreadyOpen;
 use GardenManager\Platform\Persistence\PlatformPersistenceBundle;
 use GardenManager\Platform\Persistence\TenantTransaction;
@@ -28,6 +31,7 @@ use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Uid\Ulid;
 use Throwable;
 
@@ -53,6 +57,23 @@ final class TenantTransactionTest extends TestCase
     {
         $this->kernel->shutdown();
         $this->owner->close();
+    }
+
+    public function testADirectCacheLookupIsRefusedEvenOutsideATransaction(): void
+    {
+        $this->expectException(TenantResultCache::class);
+        $this->connection()->executeCacheQuery('SELECT 1', [], [], new QueryCacheProfile(resultCache: new ArrayAdapter()));
+    }
+
+    public function testTheOrmCannotCacheAResultOnTheTenantConnection(): void
+    {
+        $manager = $this->kernel->getContainer()->get('doctrine.orm.default_entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $manager);
+        $query = $manager->createQuery('SELECT p.id FROM ' . Probe::class . ' p');
+        $query->setResultCache(new ArrayAdapter())->enableResultCache(60, 'probe');
+
+        $this->expectException(TenantResultCache::class);
+        $this->transaction()->run(static fn(): mixed => $query->getResult());
     }
 
     public function testAStatementOutsideATransactionThrowsAndNeverReachesTheDatabase(): void

@@ -7,6 +7,8 @@ parameters:
         - ../rector.base.php
         - ../deptrac.base.php
         - rector.php
+        - phpstan/src
+        - phpstan/worker-state.php
     bootstrapFiles:
         - php-cs-fixer/vendor/autoload.php
         - deptrac/vendor/autoload.php
