@@ -1,0 +1,7 @@
+services:
+  event-contracts:
+    profiles: [events]
+    build: tests/events
+    network_mode: none
+    volumes:
+      - ./contracts/events:/contracts:ro

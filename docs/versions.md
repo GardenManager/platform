@@ -179,6 +179,14 @@ For GM-53 the owner chose a single combined broker and controller without a host
 
 The CLI check uses `--sync` and a bounded `max.block.ms` to surface an unknown topic as a nonzero producer exit. Kafbat UI 1.5.1 answers the original messages endpoint with HTTP 400. Its [v2 endpoint](https://github.com/kafbat/kafka-ui/blob/v1.5.1/contract-typespec/api/messages.tsp) streams the record with `mode=EARLIEST`.
 
+## Event contracts
+
+GM-56 uses [AsyncAPI 3.1.0](https://www.asyncapi.com/docs/reference/specification/v3.1.0), [Kafka binding 0.5.0](https://github.com/asyncapi/bindings/blob/master/kafka/README.md) and JSON Schema Draft 7. The [event conventions](conventions/events.md) describe the wire format and the tests.
+
+The owner chose structured CloudEvents 1.0, a tenant ULID on every event for now, the existing principal text format, the aggregate UUID as subject and key, and a test-only audit example on the existing catalog. The tenant-less organization case stays with GM-71 and the dead-letter payload with GM-68. Producers validate a closed schema. Older consumers ignore new optional data fields. CI rejects all other structural changes to an existing version.
+
+The PHP helper uses [opis/json-schema 2.6.3](https://packagist.org/packages/opis/json-schema) on PHP 8.6.0. The Docker-only checker runs [@asyncapi/parser 3.6.1](https://github.com/asyncapi/parser-js/releases), Ajv 8.20.0 and ajv-formats 3.0.1 in the same pinned Node.js 26.15.0 base as the browser tests. The container runs offline with read-only mounts for the working contracts and the baseline. Its image build needs npm access. Pinning Ajv 8.17.1 alongside the parser installed two copies of Ajv and Spectral failed to compile its own rules. Version 8.20.0 satisfies both the parser and Spectral.
+
 ## Kafka client probe
 
 The owner chose direct ext-rdkafka for the outbox relay and consumer runtime on 2026-12-14 ([GM-62 decision](https://leaflog.atlassian.net/wiki/spaces/GM/pages/4390931)). Both clients need per-message delivery tracking and ordered retry logic. Direct access also gives us control of batching and consumer shutdown. The production workers will need signal handling of their own.

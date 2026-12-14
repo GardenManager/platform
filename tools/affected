@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -79,6 +79,9 @@ classify() {
         compose.yaml | .env.dist | tools/qa | tools/build | tools/affected) turn_on test-rls ;;
     esac
     case $1 in
+        contracts/events/* | packages/platform-messaging/* | tests/events/*) turn_on test-events ;;
+    esac
+    case $1 in
         apps/*/*)
             app=${1#apps/}
             app=apps/${app%%/*}
@@ -108,7 +111,7 @@ classify() {
         tests/obs/* | docker/otel-collector/* | docker/grafana/*) turn_on test-obs ;;
         tests/assets/*) turn_on test-assets ;;
         tests/e2e/*) turn_on test-e2e ;;
-        tests/isolation/* | tests/ci/* | tests/kafka-client/* | deploy/*) ;;
+        tests/isolation/* | tests/ci/* | tests/kafka-client/* | tests/events/* | deploy/*) ;;
         docker/traefik/* | docker/mkcert/* | docker/doctor.sh | docker/check-doctor.sh) turn_on test-edge ;;
         docker/postgres/*) turn_on test-infra test-new-service ;;
         docker/authentik/*) turn_on test-new-service test-login test-obs test-conformance test-e2e ;;
