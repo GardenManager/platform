@@ -20,11 +20,11 @@
                 ],
                 "responses": {
                     "204": {
-                        "description": "Bootstrap resource created",
+                        "description": "The caller became the first operator.",
                         "links": {}
                     },
                     "400": {
-                        "description": "Invalid input",
+                        "description": "The token is invalid, expired or already used.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -38,6 +38,27 @@
                             }
                         },
                         "links": {}
+                    },
+                    "401": {
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "description": "The login hook has not created a user record."
+                    },
+                    "429": {
+                        "description": "Too many redemption attempts.",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds until the next attempt.",
+                                "schema": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "The rate limiter is unavailable. No operator was granted."
                     },
                     "422": {
                         "description": "An error occurred",
@@ -56,8 +77,8 @@
                         "links": {}
                     }
                 },
-                "summary": "Creates a Bootstrap resource.",
-                "description": "Creates a Bootstrap resource.",
+                "summary": "Redeem a one-time token to become the first cell operator.",
+                "description": "Requires a login record. Each principal has five attempts per minute. Repeating a successful request fails even with the same idempotency key.",
                 "parameters": [],
                 "requestBody": {
                     "description": "The new Bootstrap resource",

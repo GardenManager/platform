@@ -202,6 +202,27 @@ final class BootstrapApiTest extends WebTestCase
         self::assertSame($cell, $this->cell());
     }
 
+    public function testAnEmptyCellCanRedeemWithTheNamespaceTheCommandGenerated(): void
+    {
+        self::assertSame('identity_test', $this->owner->getDatabase());
+        // Other tests may already have committed users and organizations in the randomized suite.
+        $this->owner->executeStatement('TRUNCATE membership, tenant, organization, app_user, cell_bootstrap, bootstrap_audit, idempotency_key');
+        $_SERVER['CELL_NAMESPACE'] = $_ENV['CELL_NAMESPACE'] = '';
+        $token = $this->issue();
+        $namespace = $this->cell()['cell_namespace'];
+        self::assertInstanceOf(\Symfony\Component\Uid\UuidV4::class, Uuid::fromString($namespace));
+
+        self::ensureKernelShutdown();
+        $_SERVER['CELL_NAMESPACE'] = $_ENV['CELL_NAMESPACE'] = $namespace;
+        $client = self::createClient();
+        $subject = Uuid::v4()->toRfc4122();
+        $user = self::verified($subject);
+        self::startSession($client, $user);
+        $this->redeem($client, $user, $token, 204);
+        self::assertSame(self::principalIdOf($subject)->toRfc4122(), $this->cell()['operator_id']);
+        self::assertFalse(str_contains(CapturedLog::output(), $token));
+    }
+
     public function testNoGenerationWithAnExistingUserAndNoReissueWithoutAnOriginal(): void
     {
         $this->refused(true, 'no bootstrap token');
@@ -274,7 +295,7 @@ final class BootstrapApiTest extends WebTestCase
     {
         $command = $this->command();
         self::assertSame(0, $command->execute(['--reissue' => $reissue]));
-        $pattern = '/^CELL_NAMESPACE=' . preg_quote($this->namespace, '/') . '\R([a-f0-9]{64})\R?$/D';
+        $pattern = '/^CELL_NAMESPACE=' . preg_quote($this->cell()['cell_namespace'], '/') . '\R([a-f0-9]{64})\R?$/D';
         self::assertSame(1, preg_match($pattern, $command->getDisplay(), $matches));
 
         return $matches[1] ?? throw new \LogicException('The command did not print a token.');

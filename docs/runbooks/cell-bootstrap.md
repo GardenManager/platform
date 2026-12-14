@@ -28,7 +28,7 @@ The token expires after 24 hours. If it expires unused, run the command with `--
 
 Each principal has five attempts in a fixed one-minute window across replicas. On 429 `too-many-requests`, wait for the seconds in `Retry-After`. A failed limiter returns 503 and grants nothing.
 
-The authenticated operator with a verified email may create an organization through `POST /identity/v1/organizations` even with `SELF_SIGNUP=false`. This does not enable personal sign-up or grant tenant permissions. The production permission checker still denies the follow-up organization read until the authorization integration is available. The bootstrap endpoint itself needs no OpenFGA permission.
+The authenticated operator with a verified email may create an organization through `POST /identity/v1/organizations` even with `SELF_SIGNUP=false`. This does not enable personal sign-up or grant tenant permissions. Until the authorization integration is available, the production permission checker denies the follow-up organization read. The resulting 403 rolls back the entire request, so no organization is created. The bootstrap endpoint itself needs no OpenFGA permission.
 
 ## Verify
 
