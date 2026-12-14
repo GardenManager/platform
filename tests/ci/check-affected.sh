@@ -6,7 +6,7 @@ set -u
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 fixtures="$root/tests/ci/fixtures"
 failures=0
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-assets test-e2e test-isolation'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
 ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-security packages/platform-unused tools'
 
 ok() { printf 'ok    %s\n' "$*"; }
@@ -92,10 +92,10 @@ check_shared() {
     echo '== Shared paths'
     expect 'the FrankenPHP base images run every project and the image checks' \
         'docker/frankenphp/Dockerfile' \
-        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets test-rls'
     expect 'compose.yaml runs every project and the image checks' \
         'compose.yaml' \
-        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets test-rls'
     expect 'the Makefile runs everything' \
         'Makefile' \
         "$ALL_PROJECTS" "$CHECKS"
@@ -107,16 +107,16 @@ check_shared() {
         "$ALL_PROJECTS" 'cross-cutting test-isolation test-qa test-e2e'
     expect 'tools/qa runs every project, the QA toolchain, the template and the end-to-end suite' \
         'tools/qa' \
-        "$ALL_PROJECTS" 'cross-cutting test-isolation test-qa test-new-service test-e2e'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-qa test-new-service test-e2e test-rls'
     expect 'a QA tool runs every project, the QA toolchain check and the end-to-end suite' \
         'tools/phpstan/composer.lock' \
         "$ALL_PROJECTS" 'cross-cutting test-isolation test-qa test-e2e'
     expect 'the qa image runs every project, the QA toolchain check and the end-to-end suite' \
         'docker/qa/Dockerfile' \
-        "$ALL_PROJECTS" 'cross-cutting test-isolation test-qa test-e2e'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-qa test-e2e test-rls'
     expect 'tools/build runs the tools, every app and the image checks' \
         'tools/build' \
-        'apps/audit apps/identity apps/web tools' 'cross-cutting test-isolation test-images test-new-service test-login test-obs test-conformance test-e2e test-assets'
+        'apps/audit apps/identity apps/web tools' 'cross-cutting test-isolation test-images test-new-service test-login test-obs test-conformance test-e2e test-assets test-rls'
     expect 'the workflow runs everything' \
         '.github/workflows/ci.yaml' \
         "$ALL_PROJECTS" "$CHECKS"
@@ -127,6 +127,24 @@ check_shared() {
 
 check_checks() {
     echo '== Checks'
+    expect 'a migration of a service other than identity runs the schema guard' \
+        'apps/audit/migrations/Version20261214000000.php' \
+        'apps/audit' 'cross-cutting test-isolation test-rls'
+    expect 'a migration in a new app runs the guard before the app is known' \
+        'apps/next/migrations/Version20261214000000.php' \
+        '' 'cross-cutting test-isolation test-rls'
+    expect 'an identity exception runs the schema guard' \
+        'apps/identity/config/tenant-schema.json' \
+        'apps/identity' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e'
+    expect 'a migration of the template runs the guard and checks the generated service' \
+        'templates/service/migrations/Version20261214000000.php' \
+        '' 'cross-cutting test-isolation test-rls test-new-service'
+    expect 'the catalog query runs the guard' \
+        'packages/platform-persistence/src/Schema/tenant-schema.sql' \
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-rls test-new-service'
+    expect 'the schema guard runner runs the guard' \
+        'tests/rls/check.sh' \
+        '' 'cross-cutting test-isolation test-rls'
     expect 'the isolation suite runs only itself, which every change but documentation runs' \
         'tests/isolation/k6/isolation.js' \
         '' 'cross-cutting test-isolation'
@@ -150,13 +168,13 @@ check_checks() {
         'tools' 'cross-cutting test-isolation test-new-service'
     expect 'PostgreSQL runs the infrastructure and new-service checks' \
         'docker/postgres/init.sh' \
-        '' 'cross-cutting test-isolation test-infra test-new-service'
+        '' 'cross-cutting test-isolation test-infra test-new-service test-rls'
     expect 'a QA fixture runs the QA toolchain check only' \
         'tests/qa/fixtures/valid/apps/demo/src/Kernel.php' \
         '' 'cross-cutting test-isolation test-qa'
     expect 'tools/affected runs the tools' \
         'tools/affected' \
-        'tools' 'cross-cutting test-isolation'
+        'tools' 'cross-cutting test-isolation test-rls'
     expect 'tools/openapi runs the tools and every app, whose tests check the exported documents' \
         'tools/openapi' \
         'apps/audit apps/identity apps/web tools' 'cross-cutting test-isolation'

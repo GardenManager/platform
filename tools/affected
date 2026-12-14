@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-assets test-e2e test-isolation'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -68,10 +68,16 @@ everything() {
 
 classify() {
     case $1 in
+        */migrations/*) turn_on test-rls ;;
         *.md | docs/* | LICENSE | .gitignore | .editorconfig) return ;;
     esac
     # The tenant isolation is checked on every change but documentation.
     turn_on cross-cutting test-isolation
+    case $1 in
+        apps/*/config/tenant-schema.json | apps/*/config/packages/doctrine*.yaml | apps/*/compose.yaml | \
+        packages/platform-persistence/* | docker/postgres/* | docker/frankenphp/* | docker/qa/* | \
+        compose.yaml | .env.dist | tools/qa | tools/build | tools/affected) turn_on test-rls ;;
+    esac
     case $1 in
         apps/*/*)
             app=${1#apps/}
@@ -92,6 +98,7 @@ classify() {
             ;;
         contracts/*) select_every_app ;;
         templates/* | tests/template/*) turn_on test-new-service ;;
+        tests/rls/*) turn_on test-rls ;;
         tests/qa/*) turn_on test-qa ;;
         # The conformance check uses the browser of the login check.
         tests/login/*) turn_on test-login test-conformance ;;

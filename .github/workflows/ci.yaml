@@ -36,6 +36,7 @@ jobs:
       test-conformance: ${{ steps.affected.outputs.test-conformance }}
       test-assets: ${{ steps.affected.outputs.test-assets }}
       test-e2e: ${{ steps.affected.outputs.test-e2e }}
+      test-rls: ${{ steps.affected.outputs.test-rls }}
       test-isolation: ${{ steps.affected.outputs.test-isolation }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -195,6 +196,22 @@ jobs:
       - run: make build service="frankenphp-dev qa web web-assets identity" cache=gha
       - run: make test-login
 
+  test-rls:
+    name: test-rls
+    needs: plan
+    if: needs.plan.outputs.test-rls == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          job: test-rls
+      - run: make build service="frankenphp-dev frankenphp-prod qa" cache=gha
+      - run: make test-rls
+
   test-isolation:
     name: test-isolation
     needs: plan
@@ -318,7 +335,7 @@ jobs:
   # The required check. A skipped job counts as passed; a failed or cancelled one fails it.
   ci:
     name: ci
-    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-ci, conventions]
+    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-ci, conventions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
