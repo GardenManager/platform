@@ -15,7 +15,7 @@ plan=$(printf '%s\n' "$current" | awk '
             topic = $2
             for (i=1; i<NF; i++) if ($i=="PartitionCount:") partitions[$2] = $(i+1)
             sub(/^.*Configs: */, "")
-            configs[topic] = "," $0 ","
+            configs[topic] = "," $0
         }
         next
     }
@@ -30,7 +30,9 @@ plan=$(printf '%s\n' "$current" | awk '
         print $1 ": expected " $2 " partitions, found " partitions[$1] ". Refusing to repartition." > "/dev/stderr"
         exit 1
     }
-    !index(configs[$1], ",retention.ms=" $3 ",") || !index(configs[$1], ",cleanup.policy=" $4 ",") {
+    # A comma may separate values of one policy, as in cleanup.policy=delete,compact.
+    configs[$1] !~ (",retention[.]ms=" $3 "(,|$)") ||
+        configs[$1] !~ (",cleanup[.]policy=" $4 "(,[a-zA-Z0-9._-]+=|$)") {
         print "alter", $1, $2, $3, $4
     }
     END { if (!length(seen)) { print "Expected a topic catalog with at least one topic" > "/dev/stderr"; exit 1 } }

@@ -37,16 +37,22 @@ fi
 
 make topics
 first=$(describe)
-printf '%s\n' "$first"
 check_topic() {
     printf '%s\n' "$1" | awk -v topic="$2" -v retention="$3" '
-        $2 == topic && /PartitionCount: 3[[:space:]]/ && /cleanup.policy=delete/ &&
-            index($0, "retention.ms=" retention) { print; found=1 }
+        $2 == topic && /PartitionCount: 3[[:space:]]/ &&
+            /[ ,]cleanup[.]policy=delete(,[a-zA-Z0-9._-]+=|$)/ &&
+            $0 ~ ("[ ,]retention[.]ms=" retention "(,|$)") { print; found=1 }
         END { exit !found }
     '
 }
 check_topic "$first" audit.events.v1 604800000
 check_topic "$first" audit.events.v1.dlq 1209600000
+broker /opt/kafka/bin/kafka-configs.sh --bootstrap-server kafka:9092 --alter \
+    --entity-type topics --entity-name audit.events.v1 --add-config 'cleanup.policy=[delete,compact]'
+mixed=$(describe)
+printf '%s\n' "$mixed" | grep -F 'cleanup.policy=delete,compact'
+make topics
+[ "$(describe)" = "$first" ]
 again=$(make --no-print-directory topics)
 echo "$again"
 [ "$again" = 'No topic changes.' ]
@@ -57,12 +63,17 @@ make topics TOPICS_FILE="$catalog"
 updated=$(describe)
 check_topic "$updated" audit.events.v1 86400000
 check_topic "$updated" audit.events.v1.dlq 1209600000
-sed 's/^audit\.events\.v1,3,/audit.events.v1,4,/' contracts/events/topics.csv > "$catalog"
+sed 's/^audit\.events\.v1\.dlq,3,/audit.events.v1.dlq,4,/' contracts/events/topics.csv > "$catalog"
 if result=$(make topics TOPICS_FILE="$catalog" 2>&1); then
     echo 'Unexpectedly accepted a partition count change' >&2
     exit 1
 fi
 printf '%s\n' "$result" | grep -F 'Refusing to repartition.'
+[ "$(describe)" = "$updated" ]
+
+sed '/^audit\.events\.v1\.dlq,/d' contracts/events/topics.csv > "$catalog"
+make topics TOPICS_FILE="$catalog"
+[ "$(describe)" = "$first" ]
 
 produce audit.events.v1
 if result=$(produce undefined.topic 2>&1); then
