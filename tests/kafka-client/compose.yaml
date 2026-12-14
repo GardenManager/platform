@@ -1,0 +1,9 @@
+services:
+  kafka-client:
+    build:
+      context: tests/kafka-client
+      additional_contexts:
+        base: service:frankenphp-dev
+    profiles: [events]
+    user: "${HOST_UID:?copy HOST_UID from .env.dist to .env}:${HOST_GID:?copy HOST_GID from .env.dist to .env}"
+    init: true

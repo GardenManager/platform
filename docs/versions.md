@@ -21,7 +21,7 @@ Several of these versions are newer than most tooling and examples assume. When 
 | Temporal PHP SDK | 2.21 | Workers require RoadRunner 3; `vanta/temporal-bundle` 0.5 for Symfony |
 | ext-opentelemetry | 1.5.0 | With the SDK 1.19.0 and `opentelemetry-auto-symfony` 1.7.2; see [Observability](#observability) |
 | Monolog | 3.13.0 | With MonologBundle 4.1.0; JSON lines on the standard output and OTLP log records, see [Logs](#logs) |
-| Kafka client | ext-rdkafka 6.0.5 | Patched to build on PHP 8.6; librdkafka 2.8.0 from Debian 13. `koco/messenger-kafka` 0.19 or a thin own loop, decided by a spike. No official Symfony transport exists |
+| Kafka client | ext-rdkafka 6.0.5 | Patched to build on PHP 8.6; librdkafka 2.8.0 from Debian 13. [Direct producer and consumer loops](#kafka-client-probe). Koco 0.19 is a test dependency only |
 
 ## FrankenPHP base images
 
@@ -178,6 +178,26 @@ Lift the workaround or add the set when:
 For GM-53 the owner chose a single combined broker and controller without a host port, and read-only Kafbat UI through Traefik. The two initial topics are `audit.events.v1` (7 days) and `audit.events.v1.dlq` (14 days), both with three partitions, one replica locally and the `delete` policy. A partition count change can move an aggregate to a different partition, so `make topics` stops before applying the catalog on a mismatch. The identity topics belong to GM-71. The email command topic and its dead letters must wait for access controls that restrict reads to `notification`.
 
 The CLI check uses `--sync` and a bounded `max.block.ms` to surface an unknown topic as a nonzero producer exit. Kafbat UI 1.5.1 answers the original messages endpoint with HTTP 400. Its [v2 endpoint](https://github.com/kafbat/kafka-ui/blob/v1.5.1/contract-typespec/api/messages.tsp) streams the record with `mode=EARLIEST`.
+
+## Kafka client probe
+
+The owner chose direct ext-rdkafka for the outbox relay and consumer runtime on 2026-12-14 ([GM-62 decision](https://leaflog.atlassian.net/wiki/spaces/GM/pages/4390931)). Both clients need per-message delivery tracking and ordered retry logic. Direct access also gives us control of batching and consumer shutdown. The production workers will need signal handling of their own.
+
+Run `make test-kafka-client` to reproduce GM-62. This is a manual check. It builds [the probe](../tests/kafka-client/) from `frankenphp-dev` with `pcntl` added only there. It starts a private Compose broker, creates a single partition per client and removes the stack on exit. Neither the development catalog nor the app dependencies change.
+
+On 2026-12-14, PHP 8.6.0 ZTS with the patched ext-rdkafka 6.0.5 and Debian's librdkafka 2.8.0 produced and consumed against Apache Kafka 4.3.2. [Koco 0.19](https://packagist.org/packages/koco/messenger-kafka) installed with Symfony Messenger 8.2.1. The October 2026 release includes Symfony 8.1+ support. The extension's PHP 8.6 build still depends on our patch.
+
+| Probe | Direct ext-rdkafka | Koco 0.19 |
+|---|---|---|
+| Delivery with `acks=all` and idempotence | Register `Conf::setDrMsgCb()` and check each report. The missing topic gave error `-192` even though `flush()` returned success. | [KafkaSender](https://github.com/KonstantinCodes/messenger-kafka/blob/a7861d92f5725949aaff37a0637ffd946bc54fee/src/Messenger/KafkaSender.php) flushes per send. The same failure returned an envelope. We supply the callback through `KafkaSenderProperties` because the DSN options carry settings only. |
+| Retry and offset | Disable auto commit and auto offset store. Retry the same record before polling again, then call `commit($message)` after the transaction. | Our loop holds the same envelope and calls synchronous `ack()` after commit. [KafkaReceiver](https://github.com/KonstantinCodes/messenger-kafka/blob/a7861d92f5725949aaff37a0637ffd946bc54fee/src/Messenger/KafkaReceiver.php) leaves `reject()` empty. Reading and acknowledging a later record could skip the failed one. |
+| SIGTERM | The signal handler sets a flag. Finish the current flush or transaction and offset commit, then close the consumer explicitly. | The same flag lets the sender finish its flush and the receiver acknowledge the current record. The receiver keeps its consumer private and exposes no close method. |
+| W3C propagation | `producev()` sends a key and headers. Read the headers from `Message`. | Our serializer passes the key and headers through the transport in both directions. |
+| Maintenance | About a dozen client-specific statements in the probe, plus shared configuration, delivery tracking, retry and signal handling. Own polling, error handling, rebalances and shutdown in production. | Adds a serializer and the sender and receiver wiring. It wraps polling and commits but still needs application logic for delivery tracking, retry and shutdown. |
+
+The producer receives SIGKILL inside the second successful delivery callback. Only the first confirmation reaches the caller. A new producer gets SIGTERM during the third delivery callback and finishes the flush. Both consumers read all three records in order. The first transaction rolls back once. A second consumer observing the group sees `-1001` (no offset) through rollback and during the retry, then 1 after the handler finishes under SIGTERM. A fresh process resumes at the second record and advances the offset to 3. A crash after delivery can therefore leave a record eligible for republication. Consumers still need inbox deduplication.
+
+The probe uses a real broker and an in-memory SQLite transaction to isolate commit ordering. It exercises Koco's sender and receiver directly, with no Symfony Worker or automatic retry middleware. It checks the aggregate key and extracts a remote parent from `traceparent` with the [OpenTelemetry PHP API](https://opentelemetry.io/docs/languages/php/propagation/). [Automatic instrumentation for ext-rdkafka](https://packagist.org/packages/open-telemetry/opentelemetry-auto-ext-rdkafka) exists for both paths. The probe leaves it off and does not measure exported spans, multi-member rebalances, throughput or broker failover.
 
 ## platform-cqrs
 
@@ -936,6 +956,5 @@ The only software the host needs. The Makefile relies on `docker compose up --wa
 
 These were not confirmed from an official source and must be checked by the story that first depends on them:
 
-- Whether librdkafka 2.8.0, the version in Debian 13, works with Apache Kafka 4.3 (the Kafka spike)
 - PostGIS support for PostgreSQL 19
 - Traefik enrolled in an Istio ambient mesh
