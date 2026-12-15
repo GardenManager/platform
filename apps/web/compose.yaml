@@ -30,6 +30,10 @@ services:
       CELL_NAMESPACE: ${CELL_NAMESPACE:?copy CELL_NAMESPACE from .env.dist to .env}
       WEB_TOKEN_KEY: ${WEB_TOKEN_KEY:?copy WEB_TOKEN_KEY from .env.dist to .env}
       IDENTITY_API_BASE_URI: https://api.gm.localtest.me/identity/
+      AUDIT_API_BASE_URI: https://api.gm.localtest.me/audit/
+      # Empty links no trace.
+      GRAFANA_URL: ${GRAFANA_URL?copy GRAFANA_URL from .env.dist to .env}
+      GRAFANA_TRACES_DATASOURCE: ${GRAFANA_TRACES_DATASOURCE:?copy GRAFANA_TRACES_DATASOURCE from .env.dist to .env}
       SELF_SIGNUP: ${SELF_SIGNUP:?copy SELF_SIGNUP from .env.dist to .env}
       # Read when the autoloader loads platform-observability, before the Symfony .env.
       OTEL_SERVICE_NAME: web

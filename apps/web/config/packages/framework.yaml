@@ -35,6 +35,12 @@ framework:
                 timeout: 5
                 max_duration: 5
                 max_redirects: 0
+            audit.client:
+                base_uri: '%env(AUDIT_API_BASE_URI)%'
+                max_connect_duration: 2
+                timeout: 5
+                max_duration: 5
+                max_redirects: 0
 
 when@test:
     framework:
@@ -48,6 +54,8 @@ when@test:
             scoped_clients:
                 identity.client:
                     mock_response_factory: GardenManager\Web\Tests\Fixture\StubIdentityApi
+                audit.client:
+                    mock_response_factory: GardenManager\Web\Tests\Fixture\StubAuditApi
                 design_system.demo.client:
                     base_uri: https://demo.invalid/
                     mock_response_factory: GardenManager\Web\Tests\Fixture\RecordingDemoApi
