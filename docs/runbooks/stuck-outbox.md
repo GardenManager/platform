@@ -25,7 +25,7 @@ Thresholds:
 | `sum by (service.name) ({__name__="outbox.leader"})` | 0 for 1 minute | No relay publishes: none runs, or none reaches PostgreSQL |
 
 VictoriaMetrics answers a query without the samples of the last 30 seconds, unless it passes `latency_offset=1ms`.
-The stack has no alerting yet; these are the rules to give it.
+The vmalert of the `obs` profile evaluates the alert rules of `docker/vmalert/rules`, which do not hold these yet.
 
 The log of the leading relay tells the cases apart. In development: `make logs service=<name>-relay follow=0 tail=50`.
 
