@@ -1,6 +1,6 @@
 # Audit of data changes
 
-Every creation, change and deletion of tenant data reaches the audit log with its values before and after. `packages/platform-audit` records each one in the transaction of its command as the event `audit.data.changed.v1` on `audit.events.v1`, through the outbox of the service, so an audit event exists exactly when the change was committed. The `audit` service stores the events of every service in its `audit_entry` table.
+Every creation, change and deletion of tenant data reaches the audit log with its values before and after. `packages/platform-audit` records each one in the transaction of its command as the event `audit.data.changed.v1` on `audit.events.v1`, through the outbox of the service, so an audit event exists exactly when the change was committed. The consumer of the `audit` service is to store the events of every service in its `audit_entry` table; until it exists, they stay on the topic.
 
 ## Mark every entity
 
@@ -48,7 +48,7 @@ final class Organization {}
 | `data.resourceType` | The resource type of the entity, `<service>.<resource>` |
 | `data.resourceId` | The identifier of the resource in its lowercase RFC 4122 form, a ULID or a UUID |
 | `data.before`, `data.after` | The values of the recorded fields by field: for a creation `{}` and every field after, for a change only the changed fields on both sides, for a deletion every field the entity was loaded with and `{}` after |
-| `subject`, `aggregateversion` | The audit event itself, version 1, also the Kafka key; not the resource |
+| `subject`, `aggregateversion` | A ULID of its own per event, neither the event id nor the resource, version 1; the subject is also the Kafka key |
 
 - The fields are the mapped fields and owning to-one associations of the entity, but its identifier and its tenant, which `resourceId` and `tenant` carry. An association is recorded by the identifier of its entity, which has to be a single one: an association to an entity keyed by its tenant and an id fails the flush, so exclude it until the audit records such keys. A to-many association is not recorded; an owning many-to-many association is excluded, or the flush fails.
 - A ULID is in its canonical form, any other UID in its RFC 4122 form, a backed enum by its value, a `date` as `Y-m-d`, a `time` as `H:i:s`, any other point in time in RFC 3339 in UTC to the second, as the platform stores it. Any other object fails the flush; exclude or mask its property.
@@ -74,4 +74,4 @@ $this->audit->updated($tenantId, 'garden.sensor', $sensorId, ['reading' => 1], [
 
 ## Consume audit events
 
-Deduplicate by the id of the event, not by its subject, which is the event itself. Every audit event has a tenant, and `before` and `after` are objects, empty for a creation and a deletion. The test environment of every service validates each audit event against [its schema](../../contracts/events/audit/audit.data.changed.v1.schema.json) before the outbox takes it.
+Deduplicate by the id of the event, not by its subject, a ULID of its own that matches neither the event id nor the resource. Every audit event has a tenant, and `before` and `after` are objects, empty for a creation and a deletion. The test environment of every service validates each audit event against [its schema](../../contracts/events/audit/audit.data.changed.v1.schema.json) before the outbox takes it.

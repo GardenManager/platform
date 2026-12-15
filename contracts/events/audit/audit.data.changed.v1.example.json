@@ -13,8 +13,8 @@
     "data": {
         "action": "update",
         "resourceType": "identity.tenant",
-        "resourceId": "019b1a3b-56f2-5b9d-2f4c-5e3b6d1f0e1f",
-        "before": { "name": "[masked]", "status": "active" },
-        "after": { "name": "[masked]", "status": "suspended" }
+        "resourceId": "019b1a8a-5af2-5b89-e922-56e2f16de83f",
+        "before": { "status": "active" },
+        "after": { "status": "suspended" }
     }
 }

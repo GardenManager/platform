@@ -10,14 +10,14 @@
     "channels": {
         "audit": {
             "address": "audit.events.v1",
-            "description": "The audit events of every service, each keyed by itself, so they have no order between them.",
+            "description": "The audit events of every service, each keyed by a ULID of its own, so they have no order between them.",
             "messages": {
                 "dataChanged": {
                     "name": "audit.data.changed.v1",
                     "description": "A change of a resource of a tenant, recorded by the service that made it. The Kafka key equals the CloudEvent subject.",
                     "bindings": {
                         "kafka": {
-                            "key": { "type": "string", "format": "uuid", "description": "The audit event itself, from subject." },
+                            "key": { "type": "string", "format": "uuid", "description": "A ULID of its own per event, neither the event id nor the resource, from subject." },
                             "bindingVersion": "0.5.0"
                         }
                     },
