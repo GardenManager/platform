@@ -135,6 +135,18 @@ else
     printf '%s\n' "$output" | indent
 fi
 
+relay=$(docker compose --progress quiet --profile core --profile events config --format json "$name-relay" 2>&1)
+if compose config --services | grep -qx "$name-relay"; then
+    fail "$name-relay starts with the core profile"
+elif printf '%s' "$relay" | grep -qF '"kafka-init"' \
+    && printf '%s' "$relay" | grep -qF "${name}_system:" \
+    && printf '%s' "$relay" | grep -qF '"init": true'; then
+    ok "$name-relay is in the events profile, with init, the system role and kafka-init"
+else
+    fail "$name-relay is not in the events profile with init, the system role and kafka-init"
+    printf '%s\n' "$relay" | tail -n 30 | indent
+fi
+
 if output=$(make up 2>&1); then
     ok 'make up starts it'
 else
