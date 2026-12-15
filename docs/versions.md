@@ -244,7 +244,7 @@ The owner decided on 2026-12-15: the relay publishes in the order of a `position
 - PostgreSQL renders a `jsonb` value with its own spacing and key order, which can be longer than the JSON that was stored, so the payload of the outbox is `json`, kept as its text (GM-122).
 - In the `test` environment the JSON lines of the logs go to `CapturedLog`, so the fixture kernel of the relay check runs in `dev`.
 - A command that the console registers without a description is built by `bin/console list`; the relay command carries its description in its tag, so that listing the commands of a container without `DATABASE_SYSTEM_URL` does not build the system connection.
-- `docker compose pause` of the broker leaves the produce requests of the relay outstanding, which `make test-relay` uses for SIGTERM with deliveries in flight.
+- `docker compose pause` of the broker leaves the produce requests of the relay outstanding, which `make test-relay` uses for SIGTERM with deliveries in flight. The relay then holds only the events of its first read, since it reads again only after every report of that batch; those steps commit their batch in one transaction.
 - `flush()` of librdkafka sends what is queued at once, past `linger.ms`; the relay polls after each send and flushes only to wait.
 - librdkafka 2.8.0 warns at start that `enable.gapless.guarantee` is experimental, and on a fresh broker the idempotent producer retries its producer id while the transaction coordinator loads.
 - `extends` of Compose merges the `profiles` of the service it extends: the relay of the template overrides them with `!override [events]`, or it would start with `core` and depend on `kafka-init`, which `core` does not define.
