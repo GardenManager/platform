@@ -97,7 +97,7 @@ function breakContracts(directory) {
     });
 }
 
-test('before 1.0.0 a breaking change passes with a new catalog version', async () => {
+test('before 1.0.0 a breaking change passes when it raises the catalog version', async () => {
     const current = copy();
     breakContracts(current);
     setVersion(current, '0.2.0');
@@ -117,8 +117,33 @@ test('a breaking change fails without a new catalog version', async () => {
     await assert.rejects(check(current, copy()), /Removed topic: audit.events.v1/);
 });
 
+test('the catalog version never goes down, also within 0.x', async () => {
+    for (const [from, to] of [['1.0.0', '0.9.0'], ['0.3.0', '0.2.0']]) {
+        const baseline = copy();
+        setVersion(baseline, from);
+        const current = copy();
+        breakContracts(current);
+        setVersion(current, to);
+        await assert.rejects(check(current, baseline), new RegExp('info.version must not go down from ' + from.replaceAll('.', '[.]')));
+    }
+});
+
+test('a catalog from before the versioning rule may be relabelled to 0.x with a breaking change once', async () => {
+    const baseline = copy();
+    edit(baseline, 'asyncapi.json', api => {
+        api.info.version = '1.0.0';
+        delete api.info['x-breaking-changes'];
+    });
+    const current = copy();
+    breakContracts(current);
+    await check(current, baseline);
+});
+
 const failures = {
     'a catalog version that is no MAJOR.MINOR.PATCH': [/info.version must be MAJOR.MINOR.PATCH/, current => setVersion(current, '0.2')],
+    'a catalog without its versioning rule': [/info.x-breaking-changes must state when the contracts may break/, current => edit(current, 'asyncapi.json', api => {
+        delete api.info['x-breaking-changes'];
+    })],
     'a field of an email address': [/the field ownerEmail at #\/properties\/data; events carry identifiers only/, current => edit(current, sample + '.schema.json', schema => {
         schema.properties.data.properties.ownerEmail = { type: 'string' };
     })],

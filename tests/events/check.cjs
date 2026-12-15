@@ -174,17 +174,34 @@ function checkTopics(previous, root) {
     }
 }
 
-function version(directory) {
+const SEMVER = /^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$/;
+const RULE = 'x-breaking-changes';
+
+function info(directory) {
     const file = directory + '/asyncapi.json';
-    return fs.existsSync(file) ? read(file).info?.version : undefined;
+    return fs.existsSync(file) ? read(file).info ?? {} : undefined;
 }
 
-// Before 1.0.0 the contracts may break, when the change also changes the version of the catalog.
+function semver(version) {
+    return String(version).match(SEMVER).slice(1).map(Number);
+}
+
+function compare(one, other) {
+    const [a, b] = [semver(one), semver(other)];
+    return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+}
+
+// Before 1.0.0 a change may break the contracts when it raises the version of the catalog, which states that rule in
+// info.x-breaking-changes. A baseline without the statement predates the rule and may be relabelled to 0.x once.
 function breaks(root, previous) {
-    const current = version(root);
-    assert.match(String(current), /^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$/, 'asyncapi.json: info.version must be MAJOR.MINOR.PATCH');
-    const before = version(previous);
-    return current.startsWith('0.') && before !== undefined && before !== current;
+    const current = info(root) ?? {};
+    assert.match(String(current.version), SEMVER, 'asyncapi.json: info.version must be MAJOR.MINOR.PATCH');
+    assert(typeof current[RULE] === 'string' && current[RULE].trim() !== '', 'asyncapi.json: info.' + RULE + ' must state when the contracts may break');
+    const before = info(previous);
+    if (before === undefined) return false;
+    if (!Object.hasOwn(before, RULE)) return semver(current.version)[0] === 0;
+    assert(compare(current.version, before.version) >= 0, 'asyncapi.json: info.version must not go down from ' + before.version);
+    return semver(current.version)[0] === 0 && compare(current.version, before.version) > 0;
 }
 
 async function check(root, previous) {
@@ -204,7 +221,7 @@ module.exports = { check };
 if (require.main === module) {
     check('/contracts', '/baseline').then(
         () => console.log(breaks('/contracts', '/baseline')
-            ? 'Validated envelope, examples and AsyncAPI; the catalog version ' + version('/contracts') + ' allows breaking changes.'
+            ? 'Validated envelope, examples and AsyncAPI; the catalog version ' + info('/contracts').version + ' allows breaking changes.'
             : 'Validated envelope, examples, AsyncAPI, topic catalog, topics and schema compatibility.'),
         error => {
             console.error(error);

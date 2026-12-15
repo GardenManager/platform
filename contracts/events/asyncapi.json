@@ -3,6 +3,7 @@
     "info": {
         "title": "Garden Manager events",
         "version": "0.1.0",
+        "x-breaking-changes": "Below 1.0.0 a change may break the contracts when it raises this version; from 1.0.0 no change breaks them, and the version never goes down.",
         "description": "Kafka records carrying structured CloudEvents."
     },
     "defaultContentType": "application/cloudevents+json",
