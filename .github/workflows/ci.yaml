@@ -402,7 +402,7 @@ jobs:
         with:
           job: test-e2e
       # The runner of the suite is a service of tests/e2e/compose.yaml.
-      - run: make build service="frankenphp-dev qa web web-assets identity e2e" cache=gha
+      - run: make build service="frankenphp-dev qa web web-assets identity audit grafana e2e" cache=gha
         env:
           COMPOSE_FILE: compose.yaml:tests/e2e/compose.yaml
       - run: make lint path=tests/e2e
