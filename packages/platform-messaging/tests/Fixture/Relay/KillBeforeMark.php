@@ -22,7 +22,7 @@ final readonly class KillBeforeMark implements OutboxRepository
     public function markPublished(array $positions): void
     {
         fwrite(STDERR, sprintf("Killing the relay before it marks %d confirmed events.\n", count($positions)));
-        posix_kill(getmypid(), SIGKILL);
+        posix_kill(posix_getpid(), SIGKILL);
     }
 
     public function deletePublished(): int
