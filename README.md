@@ -46,7 +46,7 @@ make ps      # shows the running containers
 make down    # stops them again
 ```
 
-The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey, Mailpit, Authentik, the web application and `identity`; https://app.gm.localtest.me/ sends you to Authentik to sign in, calls the login hook `POST /v1/me/session` of `identity` with your access token and then shows the name `identity` keeps for you, `https://api.gm.localtest.me/identity/v1/me` answers the user record of an access token, https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard, https://mail.gm.localtest.me/ the mail sent in development, and https://auth.gm.localtest.me/ is Authentik, the OpenID Connect provider of development. There the admin `akadmin` signs in with `AUTHENTIK_BOOTSTRAP_PASSWORD` and the test users `alice` and `bob` with `DEV_USER_PASSWORD` from `.env`. The first `make up` also builds the FrankenPHP base images and pulls the Authentik image, which takes a few minutes and needs network access; Authentik then needs about two more minutes to set up its database. The [events profile](#kafka) adds Kafka and Kafbat UI. A placeholder stands in for `authz` and `temporal`. The application services arrive with the epics that build them.
+The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey, Mailpit, Authentik, the web application and `identity`; https://app.gm.localtest.me/ sends you to Authentik to sign in, calls the login hook `POST /v1/me/session` of `identity` with your access token and then shows the name `identity` keeps for you, `https://api.gm.localtest.me/identity/v1/me` answers the user record of an access token, https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard, https://mail.gm.localtest.me/ the mail sent in development, and https://auth.gm.localtest.me/ is Authentik, the OpenID Connect provider of development. There the admin `akadmin` signs in with `AUTHENTIK_BOOTSTRAP_PASSWORD` and the test users `alice` and `bob` with `DEV_USER_PASSWORD` from `.env`. The first `make up` also builds the FrankenPHP base images and pulls the Authentik image, which takes a few minutes and needs network access; Authentik then needs about two more minutes to set up its database. The [events profile](#kafka) adds Kafka, the topic catalog that `kafka-init` applies, Kafbat UI and the outbox relays. A placeholder stands in for `authz` and `temporal`. The application services arrive with the epics that build them.
 
 ### First cell operator
 
@@ -75,8 +75,9 @@ Follow [First cell operator](docs/runbooks/cell-bootstrap.md) for private issuan
 | `make test-images` | Build the FrankenPHP base images and check them from the inside: required PHP extensions, the dev and prod setup, requests served in worker mode |
 | `make test-edge` | Check name resolution and certificate trust through Traefik, from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve and for broken certificates. Needs `curl` and `openssl` on the host |
 | `make test-rls` | Migrate all database services on fresh PostgreSQL and check tenant policies and keys, including partitions. Use `service=identity` to check one service |
-| `make topics` | Apply [the topic catalog](contracts/events/topics.csv) to the running Kafka broker; `catalog=<path>` applies another catalog file |
-| `make test-kafka` | Start the `events` profile in a private Compose project, check topic creation and updates, refusal of partition changes, of a malformed catalog and of unknown topics, that the topics and a CLI message survive a restart, and the message in Kafbat UI. Remove the project and its volume on exit |
+| `make topics` | Apply [the topic catalog](contracts/events/topics.csv) to the running Kafka broker; `catalog=<path>` applies another catalog file. `kafka-init` applies the catalog at every start of `events` |
+| `make test-kafka` | Start the `events` profile in a private Compose project, check that `kafka-init` created the topics and restores a setting changed by hand, topic updates, refusal of partition changes, of a malformed catalog and of unknown topics, that the topics and a CLI message survive a restart, and the message in Kafbat UI. Remove the project and its volume on exit |
+| `make test-relay` | Run two outbox relays against a private broker, PostgreSQL and VictoriaMetrics: one leader and the takeover after a kill, the order of each aggregate, a late commit, a stopped broker and the rising lag, a kill between delivery and mark, and SIGTERM with deliveries outstanding. Remove the project and its volumes on exit |
 | `make test-events` | Validate [event contracts](docs/conventions/events.md), examples and AsyncAPI, run the tests of the checker and the messaging tests, and check against `base=<revision>` (default merge base with `origin/main`) that the schemas stay compatible, every topic stays and every event version stays on its topic |
 | `make test-kafka-client` | Compare direct rdkafka with Koco on a private broker. Check failed delivery, a mid-batch kill, in-place retry, trace headers, SIGTERM and group offsets after restart. Manual only |
 | `make test-infra` | Check the databases and roles, and reach PostgreSQL, Valkey and Mailpit from a container of the PHP development image |
@@ -169,19 +170,18 @@ The services are `identity`, `audit` and `notification`. Each database has a tes
 
 ### Kafka
 
-Start the local broker and the read-only UI with Traefik, then create the topics and inspect them:
+Start the local broker and the read-only UI with Traefik; `kafka-init` creates the topics of the catalog before `make up` returns. Inspect them:
 
 ```bash
 make up profiles="core events"
-make topics
 docker compose --profile events exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe
 ```
 
-Open [Kafbat UI](https://kafka.gm.localtest.me) and select **local → Topics → audit.events.v1 → Messages**. For the broker alone, run `docker compose --profile events up -d --wait` and `make topics`; Kafbat UI then runs too but publishes no port, so only Traefik of the `core` profile reaches it. Only containers on the Compose network can connect to `kafka:9092`. To send a sample to the broker and check the UI without adding records to your development topics, run `make test-kafka` in a separate, temporary stack.
+Open [Kafbat UI](https://kafka.gm.localtest.me) and select **local → Topics → audit.events.v1 → Messages**. For the broker alone, run `docker compose --profile events up -d --wait`; Kafbat UI then runs too but publishes no port, so only Traefik of the `core` profile reaches it. Only containers on the Compose network can connect to `kafka:9092`. To send a sample to the broker and check the UI without adding records to your development topics, run `make test-kafka` in a separate, temporary stack.
 
-Run `make test-kafka-client` to reproduce the [client comparison](docs/versions.md#kafka-client-probe). The runner builds a CLI image with `pcntl`, starts its own broker and removes the private stack on exit. Each expected `Killed` line comes from interrupting a producer during a delivery callback.
+Run `make test-kafka-client` to reproduce the [client comparison](docs/versions.md#kafka-client-probe). The runner builds a CLI image, starts its own broker and removes the private stack on exit. Each expected `Killed` line comes from interrupting a producer during a delivery callback.
 
-[The catalog](contracts/events/topics.csv) lists each topic and its partition count, retention in milliseconds and cleanup policy. Run `make topics` after edits, or `make topics catalog=<path>` for another catalog file. It creates missing topics, updates retention and cleanup policy and refuses partition count changes that could remap keys. Removing a line leaves the topic intact on the broker, but `make test-events` refuses to remove a topic that is on `main`; see [Event contracts](docs/conventions/events.md). The broker never creates a topic on first use. Data survives `make down` in the `kafka-data` volume.
+[The catalog](contracts/events/topics.csv) lists each topic and its partition count, retention in milliseconds and cleanup policy. `kafka-init` applies it whenever the `events` profile starts; run `make topics` after edits to a running stack, or `make topics catalog=<path>` for another catalog file. It creates missing topics, updates retention and cleanup policy and refuses partition count changes that could remap keys. Removing a line leaves the topic intact on the broker, but `make test-events` refuses to remove a topic that is on `main`; see [Event contracts](docs/conventions/events.md). The broker never creates a topic on first use. Data survives `make down` in the `kafka-data` volume.
 
 ### Services
 
@@ -203,7 +203,7 @@ The generated service is a Symfony 8.2 and API Platform 5 application in Franken
 | Profile | Contains |
 |---|---|
 | `core` | Traefik, the application services, PostgreSQL, Valkey, Authentik, Mailpit, the OpenTelemetry Collector |
-| `events` | Kafka, Kafbat UI, the outbox relays and the consumers |
+| `events` | Kafka, `kafka-init`, Kafbat UI, the outbox relays and the consumers |
 | `authz` | OpenFGA |
 | `temporal` | Temporal, its UI and the workers |
 | `obs` | VictoriaMetrics, VictoriaLogs, VictoriaTraces, Grafana |
