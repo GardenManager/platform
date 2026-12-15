@@ -7,8 +7,9 @@ declare(strict_types=1);
 //       changes                        a creation, a change and a deletion in each of two tenants and a change by a
 //                                      service for a user, each in a trace of its own
 //       twice                          one event, produced twice
-//       invalid                        an audit event without a time, a value that is no JSON, then a valid event
-//       unpartitioned                  an event of a month without a partition, then a valid event
+//       invalid                        an audit event without a time, a value that is no JSON, then a valid event,
+//                                      all to partition 0
+//       unpartitioned                  an event of a month without a partition, then a valid event, both to partition 0
 //       ordered <count>                that many events, all to partition 0
 //   entries <batch> <seconds>        waits until each event of the batch to record has an entry, then checks that it has
 //                                    one, in its tenant, with the values and the trace id of its event
@@ -394,11 +395,13 @@ switch ($action) {
                 $records = [$event, $event];
                 break;
             case 'invalid':
+                $partition = 0;
                 $records[] = record(event($tenants[0], 'update', ['status' => 'active'], ['status' => 'suspended'], ['time' => null]), 'dead:schema-invalid');
                 $records[] = ['value' => 'not json', 'key' => 'garbage', 'expect' => 'dead:undecodable', 'event' => null, 'attempts' => 0];
                 $records[] = record(event($tenants[0], 'update', ['status' => 'active'], ['status' => 'suspended']));
                 break;
             case 'unpartitioned':
+                $partition = 0;
                 $records[] = record(event($tenants[0], 'update', ['status' => 'active'], ['status' => 'suspended'], ['time' => '2001-01-01T00:00:00Z']), 'dead:retries-exhausted', 5);
                 $records[] = record(event($tenants[0], 'update', ['status' => 'suspended'], ['status' => 'active']));
                 break;
