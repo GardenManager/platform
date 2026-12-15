@@ -36,17 +36,18 @@ final class InboxTest extends KernelTestCase
     {
         $tenant = new Ulid();
         $id = new Ulid();
+        $failed = null;
         try {
             $this->inTenant($tenant, function () use ($tenant, $id): void {
                 $this->inbox()->claim($tenant, $id, self::TYPE);
 
                 throw new RuntimeException('The handler failed.');
             });
-            self::fail('Expected the handler to fail.');
         } catch (RuntimeException $exception) {
-            self::assertSame('The handler failed.', $exception->getMessage());
+            $failed = $exception->getMessage();
         }
 
+        self::assertSame('The handler failed.', $failed);
         self::assertSame([], $this->rows($tenant));
         self::assertTrue($this->inTenant($tenant, fn(): bool => $this->inbox()->claim($tenant, $id, self::TYPE)));
     }
