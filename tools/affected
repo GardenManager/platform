@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -109,6 +109,12 @@ classify() {
         apps/audit/* | contracts/events/* | docker/kafka/* | docker/postgres/* | docker/otel-collector/* | \
         docker/grafana/*) turn_on test-e2e ;;
     esac
+    # The audit partitions check runs audit-partitions of apps/audit with PostgreSQL, the Collector, VictoriaMetrics and
+    # vmalert.
+    case $1 in
+        apps/audit/* | tests/audit-partitions/* | docker/vmalert/* | docker/postgres/* | docker/frankenphp/* | \
+        docker/otel-collector/*) turn_on test-audit-partitions ;;
+    esac
     # The outbox tests of the generated service validate against the event contracts.
     case $1 in
         contracts/events/*) turn_on test-new-service ;;
@@ -134,7 +140,8 @@ classify() {
         contracts/events/topics.csv) select_every_app; turn_on test-kafka ;;
         contracts/*) select_every_app ;;
         tests/kafka/* | docker/kafka/*) turn_on test-kafka ;;
-        tests/relay/* | tests/consumer/* | tests/identity-events/* | tests/audit-consumer/*) ;;
+        tests/relay/* | tests/consumer/* | tests/identity-events/* | tests/audit-consumer/* | tests/audit-partitions/* | \
+        docker/vmalert/*) ;;
         templates/* | tests/template/*) turn_on test-new-service ;;
         tests/rls/*) turn_on test-rls ;;
         tests/qa/*) turn_on test-qa ;;
@@ -298,7 +305,7 @@ EOF
                 turn_on test-identity-events
             fi
             if [ -n "$changed_packages" ] && requires_changed_package apps/audit; then
-                turn_on test-audit-consumer test-e2e
+                turn_on test-audit-consumer test-audit-partitions test-e2e
             fi
             ;;
     esac

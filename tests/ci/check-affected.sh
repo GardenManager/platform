@@ -6,7 +6,7 @@ set -u
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 fixtures="$root/tests/ci/fixtures"
 failures=0
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
 ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-audit packages/platform-cqrs packages/platform-messaging packages/platform-observability packages/platform-security packages/platform-unused tools'
 
 ok() { printf 'ok    %s\n' "$*"; }
@@ -52,9 +52,9 @@ expect() {
 
 check_projects() {
     echo '== Projects'
-    expect 'a change in audit runs audit, the audit consumer check and the browser suite' \
+    expect 'a change in audit runs audit, the audit consumer and partitions checks and the browser suite' \
         'apps/audit/src/Log/Domain/Entry.php' \
-        'apps/audit' 'cross-cutting test-isolation test-audit-consumer test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-audit-consumer test-audit-partitions test-e2e'
     expect 'a change in identity runs identity and the login and conformance checks' \
         'apps/identity/src/Tenancy/Domain/Tenant.php' \
         'apps/identity' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-identity-events'
@@ -68,9 +68,9 @@ apps/identity/composer.lock' \
     expect 'a package runs itself and the apps that require it, and the login and conformance checks when identity is one' \
         'packages/platform-cqrs/src/CommandBus.php' \
         'apps/identity packages/platform-cqrs' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-identity-events'
-    expect 'a package runs its dependents through other packages, the login, conformance and assets checks when web is one and the audit consumer check when audit is one' \
+    expect 'a package runs its dependents through other packages, the login, conformance and assets checks when web is one and the audit consumer and partitions checks when audit is one' \
         'packages/platform-api/src/Problem.php' \
-        'apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-security' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-assets test-identity-events test-audit-consumer'
+        'apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-security' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-assets test-identity-events test-audit-consumer test-audit-partitions'
     expect 'a package web and identity require runs both and the login, conformance and assets checks' \
         'packages/platform-security/src/PrincipalIdFactory.php' \
         'apps/identity apps/web packages/platform-security' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-assets test-identity-events'
@@ -89,9 +89,9 @@ apps/identity/composer.lock' \
     expect 'the event check runs itself' \
         'tests/events/check.sh' \
         '' 'cross-cutting test-isolation test-events'
-    expect 'a package that only audit requires runs audit, the audit consumer check and the browser suite' \
+    expect 'a package that only audit requires runs audit, the audit consumer and partitions checks and the browser suite' \
         'packages/platform-audit/src/AuditListener.php' \
-        'apps/audit packages/platform-audit' 'cross-cutting test-isolation test-new-service test-audit-consumer test-e2e'
+        'apps/audit packages/platform-audit' 'cross-cutting test-isolation test-new-service test-audit-consumer test-audit-partitions test-e2e'
     expect 'the messaging package runs itself, the outbox tests of the generated service and the event, relay and consumer checks' \
         'packages/platform-messaging/src/Relay/Relay.php' \
         'packages/platform-messaging' 'cross-cutting test-isolation test-new-service test-events test-relay test-consumer'
@@ -104,7 +104,7 @@ check_shared() {
     echo '== Shared paths'
     expect 'the FrankenPHP base images run every project and the image checks' \
         'docker/frankenphp/Dockerfile' \
-        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets test-rls test-relay test-consumer test-identity-events test-audit-consumer'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets test-rls test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions'
     expect 'compose.yaml runs every project and the image checks' \
         'compose.yaml' \
         "$ALL_PROJECTS" "$CHECKS"
@@ -133,6 +133,14 @@ tests/identity-events/compose.yaml' \
 tests/audit-consumer/check.php
 tests/audit-consumer/compose.yaml' \
         '' 'cross-cutting test-isolation test-audit-consumer'
+    expect 'the audit partitions check runs itself' \
+        'tests/audit-partitions/check.sh
+tests/audit-partitions/check.php
+tests/audit-partitions/compose.yaml' \
+        '' 'cross-cutting test-isolation test-audit-partitions'
+    expect 'an alert rule runs the audit partitions check, which evaluates the rules' \
+        'docker/vmalert/rules/audit.yaml' \
+        '' 'cross-cutting test-isolation test-audit-partitions'
     expect 'the Kafka check runs itself' \
         'tests/kafka/check.sh' \
         '' 'cross-cutting test-isolation test-kafka'
@@ -172,19 +180,19 @@ check_checks() {
     echo '== Checks'
     expect 'a migration of a service other than identity runs the schema guard' \
         'apps/audit/migrations/Version20261214000000.php' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-e2e'
     expect 'a migration in a new app runs the guard before the app is known' \
         'apps/next/migrations/Version20261214000000.php' \
         '' 'cross-cutting test-isolation test-rls'
     expect 'the migration rule takes precedence over the Markdown exclusion' \
         'apps/audit/migrations/README.md' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-e2e'
     expect 'Doctrine migration configuration runs the guard' \
         'apps/audit/config/packages/doctrine_migrations.yaml' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-e2e'
     expect 'the app Compose file runs the guard' \
         'apps/audit/compose.yaml' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-e2e'
     expect 'the environment defaults run every project and check' \
         '.env.dist' \
         "$ALL_PROJECTS" "$CHECKS"
@@ -221,9 +229,9 @@ check_checks() {
     expect 'the generator runs the tools and the new-service check' \
         'tools/new-service' \
         'tools' 'cross-cutting test-isolation test-new-service'
-    expect 'PostgreSQL runs the infrastructure, new-service, relay and consumer checks and the browser suite' \
+    expect 'PostgreSQL runs the infrastructure, new-service, relay, consumer and audit partitions checks and the browser suite' \
         'docker/postgres/init.sh' \
-        '' 'cross-cutting test-isolation test-infra test-new-service test-rls test-relay test-consumer test-identity-events test-audit-consumer test-e2e'
+        '' 'cross-cutting test-isolation test-infra test-new-service test-rls test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-e2e'
     expect 'a QA fixture runs the QA toolchain check only' \
         'tests/qa/fixtures/valid/apps/demo/src/Kernel.php' \
         '' 'cross-cutting test-isolation test-qa'
@@ -261,9 +269,9 @@ tests/conformance/profiles/hydra.env' \
     expect 'the telemetry check runs itself' \
         'tests/obs/check-obs.php' \
         '' 'cross-cutting test-isolation test-obs'
-    expect 'the Collector runs the telemetry check, the relay and consumer checks, whose metrics pass it, and the browser suite' \
+    expect 'the Collector runs the telemetry check, the relay, consumer and audit partitions checks, whose metrics pass it, and the browser suite' \
         'docker/otel-collector/config.yaml' \
-        '' 'cross-cutting test-isolation test-obs test-relay test-consumer test-identity-events test-audit-consumer test-e2e'
+        '' 'cross-cutting test-isolation test-obs test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-e2e'
     expect 'Grafana runs the telemetry check and the browser suite, which opens a trace in it' \
         'docker/grafana/provisioning/datasources/datasources.yaml' \
         '' 'cross-cutting test-isolation test-obs test-e2e'

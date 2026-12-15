@@ -241,6 +241,11 @@ test-audit-consumer: .env $(ROOT_CA) ## Check audit-consumer in a private stack:
 	@$(QA_RUN) tools/qa install apps/audit
 	@sh tests/audit-consumer/check.sh
 
+.PHONY: test-audit-partitions
+test-audit-partitions: .env $(ROOT_CA) ## Check audit-partitions in a private stack: its silence alert, the wait for the migrations, the months ahead created, recorded and logged, its metrics, and the alert of a missing next month firing after a dry run and clearing after a run
+	@$(QA_RUN) tools/qa install apps/audit
+	@sh tests/audit-partitions/check.sh
+
 .PHONY: test-events
 test-events: .env ## Check event contracts, examples, AsyncAPI and compatibility with base= (default: merge base with origin/main), then run the messaging tests with PostgreSQL
 	@sh tests/events/check.sh "$(base)"

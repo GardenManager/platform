@@ -61,6 +61,10 @@ for name in $databases; do
     fi
     compose run --rm --no-deps --build --quiet-build -T "$name-migrate" \
         doctrine:migrations:migrate --no-interaction --allow-no-migration
+    # The guard checks the partitions of the months ahead that the partition job creates as well.
+    if [ "$name" = audit ]; then
+        compose run --rm --no-deps -T audit-migrate audit:partitions:maintain --months-ahead=3 --retention=12
+    fi
     inspect "$name"
     if [ "$name" = identity ]; then check_fixture; fi
     checked=1

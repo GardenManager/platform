@@ -36,6 +36,7 @@ jobs:
       test-consumer: ${{ steps.affected.outputs.test-consumer }}
       test-identity-events: ${{ steps.affected.outputs.test-identity-events }}
       test-audit-consumer: ${{ steps.affected.outputs.test-audit-consumer }}
+      test-audit-partitions: ${{ steps.affected.outputs.test-audit-partitions }}
       test-events: ${{ steps.affected.outputs.test-events }}
       test-login: ${{ steps.affected.outputs.test-login }}
       test-obs: ${{ steps.affected.outputs.test-obs }}
@@ -249,6 +250,22 @@ jobs:
       - run: make build service="frankenphp-dev qa audit" cache=gha
       - run: make test-audit-consumer
 
+  test-audit-partitions:
+    name: test-audit-partitions
+    needs: plan
+    if: needs.plan.outputs.test-audit-partitions == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          job: test-audit-partitions
+      - run: make build service="frankenphp-dev qa audit" cache=gha
+      - run: make test-audit-partitions
+
   test-events:
     name: test-events
     needs: plan
@@ -447,7 +464,7 @@ jobs:
   # The required check. A skipped job counts as passed; a failed or cancelled one fails it.
   ci:
     name: ci
-    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-ci, conventions]
+    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-ci, conventions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
