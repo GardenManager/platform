@@ -30,6 +30,7 @@ ok() { printf 'ok    %s\n' "$*"; }
 check() { docker compose run --rm --no-deps -T audit-consumer-check "$@"; }
 logs() { docker compose logs --no-color --no-log-prefix audit-consumer; }
 logged() { logs | grep -qF "$1"; }
+failed_attempts() { logs | grep -F 'failed on attempt' || true; }
 exit_code() { docker inspect --format '{{.State.ExitCode}}' "$(docker compose ps --all --quiet audit-consumer)"; }
 running() {
     if docker compose ps --all --status exited --services | grep -qx audit-consumer; then
@@ -98,16 +99,19 @@ check dead-letters unpartitioned
 ok 'the event failed on five attempts with SQLSTATE 23514 and is a dead letter, and the next event is recorded'
 
 step 'PostgreSQL stopped'
+before=$(failed_attempts | wc -l)
 docker compose stop --timeout 10 postgres
 check produce outage ordered 6
 check uncommitted outage 15
 running
-logs | grep -F 'failed on attempt' | grep -qF '"transient":true' || fail 'audit-consumer did not retry a transient failure'
-logs | grep -F 'failed on attempt' | grep -o '"class":"[^"]*"' | sort | uniq -c
+[ "$(failed_attempts | wc -l)" -gt "$before" ] || fail 'audit-consumer did not retry while PostgreSQL was stopped'
 docker compose start postgres
 check entries outage 120
 check ordered outage
 check committed outage 30
+if failed_attempts | tail -n "+$((before + 1))" | grep -vqF '"transient":true'; then
+    fail 'audit-consumer counted a failure while PostgreSQL was stopped that was not transient'
+fi
 ok 'while PostgreSQL was stopped the group committed nothing, and afterwards every entry was recorded in order'
 
 step 'Metrics'
