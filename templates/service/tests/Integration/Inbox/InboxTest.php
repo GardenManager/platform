@@ -10,7 +10,6 @@ use GardenManager\Platform\Messaging\Consumer\DbalInboxRepository;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
 use PHPUnit\Framework\Attributes\CoversNothing;
-use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Uid\Ulid;
@@ -32,22 +31,21 @@ final class InboxTest extends KernelTestCase
         self::assertSame([], $this->rows(new Ulid()));
     }
 
-    public function testAClaimRollsBackWithTheWritesOfItsTransaction(): void
+    public function testAClaimRollsBackWithItsTransaction(): void
     {
         $tenant = new Ulid();
         $id = new Ulid();
-        $failed = null;
+        $context = $this->service(TenantContext::class);
+        $transaction = $this->service(TenantTransaction::class);
+        $context->enter($tenant);
+        $transaction->begin();
         try {
-            $this->inTenant($tenant, function () use ($tenant, $id): void {
-                $this->inbox()->claim($tenant, $id, self::TYPE);
-
-                throw new RuntimeException('The handler failed.');
-            });
-        } catch (RuntimeException $exception) {
-            $failed = $exception->getMessage();
+            self::assertTrue($this->inbox()->claim($tenant, $id, self::TYPE));
+        } finally {
+            $transaction->rollBack();
+            $context->reset();
         }
 
-        self::assertSame('The handler failed.', $failed);
         self::assertSame([], $this->rows($tenant));
         self::assertTrue($this->inTenant($tenant, fn(): bool => $this->inbox()->claim($tenant, $id, self::TYPE)));
     }
