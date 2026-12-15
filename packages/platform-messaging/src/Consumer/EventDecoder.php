@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Consumer;
 
+use DateMalformedStringException;
+use DateTimeImmutable;
 use GardenManager\Platform\Messaging\Contract\EventSchema;
 use JsonException;
 use LogicException;
@@ -54,6 +56,7 @@ final readonly class EventDecoder
         $version = $known->aggregateversion ?? null;
         $tenant = $known->tenant ?? null;
         $onBehalfOf = $known->onbehalfof ?? null;
+        $time = $known->time ?? null;
         $data = $known->data ?? null;
 
         return new ConsumedEvent(
@@ -65,6 +68,7 @@ final readonly class EventDecoder
             self::text($known, 'actor'),
             is_string($onBehalfOf) ? $onBehalfOf : null,
             self::text($known, 'traceparent'),
+            is_string($time) ? self::time($type, $time) : null,
             $data instanceof stdClass ? $data : new stdClass(),
             $record,
         );
@@ -85,6 +89,20 @@ final readonly class EventDecoder
         }
 
         return $event;
+    }
+
+    /**
+     * The time of the envelope, which the schema checked as RFC 3339.
+     *
+     * @throws InvalidRecord when PHP cannot read it
+     */
+    private static function time(string $type, string $time): DateTimeImmutable
+    {
+        try {
+            return new DateTimeImmutable($time);
+        } catch (DateMalformedStringException $exception) {
+            throw InvalidRecord::schemaInvalid($type, json_encode(['/time' => [$exception->getMessage()]], JSON_THROW_ON_ERROR));
+        }
     }
 
     /**
