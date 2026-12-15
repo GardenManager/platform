@@ -19,24 +19,28 @@ $owner = $_SERVER['MIGRATIONS_DATABASE_URL'] ?? null;
 if (!is_string($owner) || '' === $owner) {
     throw new RuntimeException('MIGRATIONS_DATABASE_URL is not set; run the tests through make test.');
 }
-// doctrine:schema:drop knows no policies, and a policy that reads another table keeps that table from being dropped.
+// doctrine:schema:drop does nothing without an entity, and the schema manager knows no policies or functions; a policy
+// that reads another table keeps that table from being dropped.
 $connection = DriverManager::getConnection(new DsnParser(['postgresql' => 'pdo_pgsql'])->parse($owner));
 try {
-    foreach ($connection->fetchFirstColumn("SELECT format('DROP POLICY %I ON %I', policyname, tablename) FROM pg_policies WHERE schemaname = 'public'") as $drop) {
+    foreach ([
+        ...$connection->fetchFirstColumn("SELECT format('DROP POLICY %I ON %I', policyname, tablename) FROM pg_policies WHERE schemaname = 'public'"),
+        ...$connection->fetchFirstColumn("SELECT format('DROP FUNCTION %s', p.oid::regprocedure) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'"),
+    ] as $drop) {
         if (is_string($drop)) {
             $connection->executeStatement($drop);
         }
     }
+    $schemaManager = $connection->createSchemaManager();
+    $schemaManager->dropSchemaObjects($schemaManager->introspectSchema());
 } finally {
     $connection->close();
 }
 $console = [PHP_BINARY, dirname(__DIR__) . '/bin/console', '--env=test', '--no-interaction', '--quiet'];
 $environment = ['DATABASE_URL' => $owner] + getenv();
-foreach ([['doctrine:schema:drop', '--full-database', '--force'], ['doctrine:migrations:migrate', '--allow-no-migration']] as $command) {
-    $process = proc_open([...$console, ...$command], [], $pipes, null, $environment);
-    if (!is_resource($process) || 0 !== proc_close($process)) {
-        throw new RuntimeException(sprintf('"%s" failed on the test database.', $command[0]));
-    }
+$process = proc_open([...$console, 'doctrine:migrations:migrate', '--allow-no-migration'], [], $pipes, null, $environment);
+if (!is_resource($process) || 0 !== proc_close($process)) {
+    throw new RuntimeException('"doctrine:migrations:migrate" failed on the test database.');
 }
 
 // The versioned aggregate of the outbox fixture, a tenant table of the tests only.

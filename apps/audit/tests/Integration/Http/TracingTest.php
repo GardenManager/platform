@@ -40,13 +40,12 @@ final class TracingTest extends WebTestCase
 
     public function testARequestContinuesTheTraceItCarriesWithItsCommandAndQueries(): void
     {
-        $this->client->request('POST', '/v1/tenants/' . new Ulid() . '/examples', server: [
-            'CONTENT_TYPE' => 'application/json',
-            'HTTP_ACCEPT' => 'application/json',
+        $this->client->request('POST', '/v1/tenants/' . new Ulid() . '/outbox-probe', server: [
             'HTTP_TRACEPARENT' => '00-' . self::TRACE_ID . '-' . self::PARENT_ID . '-01',
-        ], content: '{"name": "Rose bed"}');
+        ]);
 
-        self::assertResponseStatusCodeSame(201);
+        self::assertResponseIsSuccessful();
+        $sample = Ulid::fromString((string) $this->client->getResponse()->getContent());
         $spans = $this->spans->spans();
         $servers = array_values(array_filter($spans, static fn(SpanDataInterface $span): bool => SpanKind::KIND_SERVER === $span->getKind()));
         self::assertCount(1, $servers);
@@ -58,7 +57,8 @@ final class TracingTest extends WebTestCase
         foreach ($spans as $span) {
             self::assertSame(self::TRACE_ID, $span->getTraceId());
         }
-        self::assertStringNotContainsString('Rose bed', $this->spans->dump(), 'the parameters of a query are not recorded');
+        self::assertStringNotContainsString($sample->toRfc4122(), $this->spans->dump(), 'the parameters of a query are not recorded');
+        self::assertStringNotContainsString($sample->toBase32(), $this->spans->dump(), 'the parameters of a query are not recorded');
     }
 
     public function testTheHealthEndpointsAreNotRecorded(): void

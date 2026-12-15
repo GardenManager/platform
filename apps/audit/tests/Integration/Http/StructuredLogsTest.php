@@ -46,13 +46,11 @@ final class StructuredLogsTest extends WebTestCase
     public function testEveryLineOfARequestIsJsonWithTheFourFieldsAndEveryRecordReachesOtlpInItsTrace(): void
     {
         $tenant = (string) new Ulid();
-        $this->client->request('POST', '/v1/tenants/' . $tenant . '/examples', server: [
-            'CONTENT_TYPE' => 'application/json',
-            'HTTP_ACCEPT' => 'application/json',
+        $this->client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe', server: [
             'HTTP_TRACEPARENT' => '00-' . self::TRACE_ID . '-00f067aa0ba902b7-01',
-        ], content: '{"name": "Rose bed"}');
+        ]);
 
-        self::assertResponseStatusCodeSame(201);
+        self::assertResponseIsSuccessful();
         $records = CapturedLog::records();
         self::assertNotSame([], $records);
         foreach ($records as $record) {
