@@ -1,12 +1,13 @@
 {
     "$schema": "http://json-schema.org/draft-07/schema#",
-    "description": "A command created, changed or deleted a resource of the tenant. The envelope names the tenant, the actor, the user a service acted for and the trace; the subject is a ULID of its own per event, neither the event id nor the resource, so the changes of one resource have no order between them on the topic.",
+    "description": "A command created, changed or deleted a resource of the tenant. The envelope names the tenant, the actor, the user a service acted for, the trace and the time of the change; the subject is a ULID of its own per event, neither the event id nor the resource, so the changes of one resource have no order between them on the topic.",
     "allOf": [{ "$ref": "../envelope.schema.json" }],
     "type": "object",
-    "required": ["tenant"],
+    "required": ["tenant", "time"],
     "properties": {
         "type": { "const": "audit.data.changed.v1" },
         "tenant": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+        "time": { "$ref": "../envelope.schema.json#/properties/time" },
         "data": {
             "type": "object",
             "additionalProperties": false,

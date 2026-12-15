@@ -83,6 +83,12 @@ const setVersion = (directory, version) => edit(directory, 'asyncapi.json', api 
     api.info.version = version;
 });
 
+// The catalog version of the directory with its minor number raised.
+function raisedVersion(directory) {
+    const [major, minor] = read(path.join(directory, 'asyncapi.json')).info.version.split('.').map(Number);
+    return `${major}.${minor + 1}.0`;
+}
+
 // Removes audit.events.v1 with its dead letters, moves its events to identity.events.v1 and makes the actor of every
 // event optional.
 function breakContracts(directory) {
@@ -101,7 +107,7 @@ function breakContracts(directory) {
 test('before 1.0.0 a breaking change passes when it raises the catalog version', async () => {
     const current = copy();
     breakContracts(current);
-    setVersion(current, '0.2.0');
+    setVersion(current, raisedVersion(current));
     await check(current, copy());
 });
 
