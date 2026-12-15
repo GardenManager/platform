@@ -28,7 +28,25 @@
         },
         "auditDeadLetters": {
             "address": "audit.events.v1.dlq",
-            "description": "Reserved for failed audit records. The consumer runtime will define their format."
+            "description": "The records of audit.events.v1 that a consumer could not process.",
+            "messages": {
+                "deadLetter": { "$ref": "#/components/messages/deadLetter" }
+            }
+        }
+    },
+    "components": {
+        "messages": {
+            "deadLetter": {
+                "name": "dead-letter",
+                "description": "The original record unchanged, its value, key and headers, with the dlq- headers of the consumer that refused it.",
+                "headers": { "$ref": "./dead-letter.headers.schema.json" },
+                "bindings": {
+                    "kafka": {
+                        "key": { "type": "string", "description": "The key of the original record." },
+                        "bindingVersion": "0.5.0"
+                    }
+                }
+            }
         }
     }
 }

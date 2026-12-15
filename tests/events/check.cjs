@@ -3,9 +3,9 @@ const fs = require('node:fs');
 const { Parser } = require('@asyncapi/parser');
 const Ajv = require('ajv');
 const formats = require('ajv-formats');
-const { checkCompatibility } = require('./compatibility.cjs');
+const { checkCompatibility, deadLetterHeaders, envelope, shared } = require('./compatibility.cjs');
 
-const envelope = 'envelope.schema.json';
+const deadLetter = '#/components/messages/deadLetter';
 const base = 'https://contracts.invalid/events/';
 const read = path => JSON.parse(fs.readFileSync(path, 'utf8'));
 
@@ -31,6 +31,7 @@ function checkRefs(file, value, pointer = '#') {
 function checkSchemas(root, current) {
     const ajv = formats(new Ajv({ strict: true, allErrors: true }));
     assert(current.has(envelope), 'Missing envelope schema');
+    assert(current.has(deadLetterHeaders), 'Missing dead-letter headers schema');
     for (const [file, schema] of current) {
         assert.equal(schema.$schema, 'http://json-schema.org/draft-07/schema#', file + ': must declare JSON Schema Draft 7');
         checkRefs(file, schema);
@@ -48,7 +49,7 @@ function checkSchemas(root, current) {
         } catch (error) {
             assert.fail(file + ': cannot compile: ' + error.message);
         }
-        if (file === envelope) continue;
+        if (shared.includes(file)) continue;
         const type = schema.properties.type.const;
         assert.match(type, new RegExp(current.get(envelope).properties.type.pattern), file + ': invalid type');
         assert.equal(file, type.split('.')[0] + '/' + type + '.schema.json', file + ': must be named after its type');
@@ -65,6 +66,16 @@ function topics(root) {
     return fs.readFileSync(root + '/topics.csv', 'utf8').trim().split(/\r?\n/).slice(1).map(row => row.split(',')[0]);
 }
 
+// The dead letters of every topic are the original records with the dlq- headers of one shared message.
+function checkDeadLetter(api) {
+    const message = api.components?.messages?.deadLetter;
+    assert(message, 'Missing the deadLetter message of the components');
+    assert.equal(message.name, 'dead-letter', 'deadLetter: name');
+    assert.deepEqual(message.headers, { $ref: './' + deadLetterHeaders }, 'deadLetter: headers');
+    assert(!Object.hasOwn(message, 'payload'), 'deadLetter: the payload is the original record and has no schema');
+    assert.equal(message.bindings?.kafka?.key?.type, 'string', 'deadLetter: key type');
+}
+
 async function checkDocument(root, types) {
     const source = root + '/asyncapi.json';
     const api = read(source);
@@ -72,12 +83,21 @@ async function checkDocument(root, types) {
     const problems = diagnostics.filter(item => item.severity <= 1);
     assert(document && problems.length === 0, 'Invalid AsyncAPI document: ' + JSON.stringify(problems, null, 2));
     const channels = Object.values(api.channels);
-    assert.deepEqual(channels.map(channel => channel.address).sort(), topics(root).sort(), 'AsyncAPI must match topics.csv');
+    const addresses = channels.map(channel => channel.address);
+    assert.deepEqual([...addresses].sort(), topics(root).sort(), 'AsyncAPI must match topics.csv');
+    checkDeadLetter(api);
     const referenced = new Set();
     for (const channel of channels) {
         const messages = Object.values(channel.messages ?? {});
-        assert(channel.address.endsWith('.dlq') || messages.length > 0, 'No messages on ' + channel.address);
+        if (channel.address.endsWith('.dlq')) {
+            assert(addresses.includes(channel.address.slice(0, -'.dlq'.length)), channel.address + ': no topic whose dead letters it holds');
+            assert.deepEqual(messages, [{ $ref: deadLetter }], channel.address + ': a dead-letter channel carries only the deadLetter message');
+            continue;
+        }
+        assert(addresses.includes(channel.address + '.dlq'), 'No dead-letter channel for ' + channel.address);
+        assert(messages.length > 0, 'No messages on ' + channel.address);
         for (const message of messages) {
+            assert.notDeepEqual(message, { $ref: deadLetter }, channel.address + ': only a dead-letter channel carries the deadLetter message');
             assert(types.has(message.name), 'Unknown event: ' + message.name);
             assert.equal(message.payload.schemaFormat, 'application/schema+json;version=draft-07', message.name + ': schema format');
             assert.deepEqual(message.payload.schema, { $ref: types.get(message.name) }, message.name + ': payload');
@@ -93,6 +113,7 @@ async function checkDocument(root, types) {
 function addresses(api) {
     const result = new Map();
     for (const channel of Object.values(api.channels ?? {})) {
+        if (channel.address.endsWith('.dlq')) continue;
         for (const message of Object.values(channel.messages ?? {})) {
             result.set(message.name, [...(result.get(message.name) ?? []), channel.address]);
         }

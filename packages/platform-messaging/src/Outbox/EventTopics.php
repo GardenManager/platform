@@ -10,10 +10,15 @@ use LogicException;
 
 /**
  * The Kafka topic of each event type, from the channels of the AsyncAPI catalog: the address of the channel that
- * lists the type as the name of a message.
+ * lists the type as the name of a message. A dead-letter channel carries no event type.
  */
 final readonly class EventTopics
 {
+    /**
+     * The suffix of the topic that holds the dead letters of a topic.
+     */
+    public const string DEAD_LETTERS = '.dlq';
+
     /**
      * @param array<string, string> $topics by event type
      */
@@ -57,6 +62,9 @@ final readonly class EventTopics
             $messages = is_array($channel) ? $channel['messages'] ?? [] : null;
             if (!is_string($address) || '' === $address || !is_array($messages)) {
                 throw new LogicException(sprintf('The channel "%s" of the event catalog needs an address and a map of messages.', $key));
+            }
+            if (str_ends_with($address, self::DEAD_LETTERS)) {
+                continue;
             }
             foreach ($messages as $message) {
                 $type = self::message($catalog, $message)['name'] ?? null;
