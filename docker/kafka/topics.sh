@@ -1,10 +1,15 @@
 #!/bin/sh
 set -eu
 
+# Inside the Docker network, as kafka-init, KAFKA_BOOTSTRAP names the broker and the Kafka CLI is local.
 kafka() {
     tool=$1
     shift
-    docker compose --profile events exec -T kafka "/opt/kafka/bin/kafka-$tool.sh" --bootstrap-server kafka:9092 "$@" </dev/null
+    if [ -n "${KAFKA_BOOTSTRAP:-}" ]; then
+        "/opt/kafka/bin/kafka-$tool.sh" --bootstrap-server "$KAFKA_BOOTSTRAP" "$@" </dev/null
+    else
+        docker compose --profile events exec -T kafka "/opt/kafka/bin/kafka-$tool.sh" --bootstrap-server kafka:9092 "$@" </dev/null
+    fi
 }
 
 # Plan the entire catalog before changing anything. Only summary lines have PartitionCount.

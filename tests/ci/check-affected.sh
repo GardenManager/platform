@@ -6,7 +6,7 @@ set -u
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 fixtures="$root/tests/ci/fixtures"
 failures=0
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
 ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-security packages/platform-unused tools'
 
 ok() { printf 'ok    %s\n' "$*"; }
@@ -83,31 +83,35 @@ apps/identity/composer.lock' \
     expect 'an app directory without a composer.json runs no project' \
         'apps/empty/.gitkeep' \
         '' 'cross-cutting test-isolation'
-    expect 'an event contract runs every app, the contract check and the outbox tests of the generated service' \
+    expect 'an event contract runs every app, the contract check, the outbox tests of the generated service and the relay check' \
         'contracts/events/tenant-created.json' \
-        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-events'
+        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-events test-relay'
     expect 'the event check runs itself' \
         'tests/events/check.sh' \
         '' 'cross-cutting test-isolation test-events'
-    expect 'removing the messaging package still runs the event check' \
+    expect 'removing the messaging package still runs the event and relay checks' \
         'packages/platform-messaging/composer.json' \
-        "$ALL_PROJECTS" 'cross-cutting test-isolation test-new-service test-events'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-new-service test-events test-relay'
 }
 
 check_shared() {
     echo '== Shared paths'
     expect 'the FrankenPHP base images run every project and the image checks' \
         'docker/frankenphp/Dockerfile' \
-        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets test-rls'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets test-rls test-relay'
     expect 'compose.yaml runs every project and the image checks' \
         'compose.yaml' \
         "$ALL_PROJECTS" "$CHECKS"
-    expect 'the Kafka catalog runs the app checks, the outbox tests of the generated service and the broker check' \
+    expect 'the Kafka catalog runs the app checks, the outbox tests of the generated service, the broker and the relay check' \
         'contracts/events/topics.csv' \
-        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-kafka test-events'
-    expect 'the topic tool runs the broker check' \
+        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-kafka test-events test-relay'
+    expect 'the topic tool, which kafka-init runs, runs the broker and the relay check' \
         'docker/kafka/topics.sh' \
-        '' 'cross-cutting test-isolation test-kafka'
+        '' 'cross-cutting test-isolation test-kafka test-relay'
+    expect 'the relay check runs itself' \
+        'tests/relay/check.sh
+tests/relay/compose.yaml' \
+        '' 'cross-cutting test-isolation test-relay'
     expect 'the Kafka check runs itself' \
         'tests/kafka/check.sh' \
         '' 'cross-cutting test-isolation test-kafka'
@@ -196,9 +200,9 @@ check_checks() {
     expect 'the generator runs the tools and the new-service check' \
         'tools/new-service' \
         'tools' 'cross-cutting test-isolation test-new-service'
-    expect 'PostgreSQL runs the infrastructure and new-service checks' \
+    expect 'PostgreSQL runs the infrastructure, new-service and relay checks' \
         'docker/postgres/init.sh' \
-        '' 'cross-cutting test-isolation test-infra test-new-service test-rls'
+        '' 'cross-cutting test-isolation test-infra test-new-service test-rls test-relay'
     expect 'a QA fixture runs the QA toolchain check only' \
         'tests/qa/fixtures/valid/apps/demo/src/Kernel.php' \
         '' 'cross-cutting test-isolation test-qa'
@@ -236,9 +240,9 @@ tests/conformance/profiles/hydra.env' \
     expect 'the telemetry check runs itself' \
         'tests/obs/check-obs.php' \
         '' 'cross-cutting test-isolation test-obs'
-    expect 'the Collector runs the telemetry check only' \
+    expect 'the Collector runs the telemetry check and the relay check, whose metrics pass it' \
         'docker/otel-collector/config.yaml' \
-        '' 'cross-cutting test-isolation test-obs'
+        '' 'cross-cutting test-isolation test-obs test-relay'
     expect 'Grafana runs the telemetry check only' \
         'docker/grafana/provisioning/datasources/datasources.yaml' \
         '' 'cross-cutting test-isolation test-obs'

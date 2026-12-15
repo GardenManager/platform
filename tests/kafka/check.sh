@@ -35,7 +35,7 @@ if ! docker compose --profile events up -d --wait --wait-timeout 180; then
     exit 1
 fi
 
-make topics
+# kafka-init applied the catalog before up --wait returned.
 first=$(describe)
 check_topic() {
     printf '%s\n' "$1" | awk -v topic="$2" -v retention="$3" '
@@ -51,6 +51,10 @@ broker /opt/kafka/bin/kafka-configs.sh --bootstrap-server kafka:9092 --alter \
     --entity-type topics --entity-name audit.events.v1 --add-config 'cleanup.policy=[delete,compact]'
 mixed=$(describe)
 printf '%s\n' "$mixed" | grep -F 'cleanup.policy=delete,compact'
+docker compose up -d --wait --wait-timeout 120 --no-deps --force-recreate kafka-init
+[ "$(describe)" = "$first" ]
+broker /opt/kafka/bin/kafka-configs.sh --bootstrap-server kafka:9092 --alter \
+    --entity-type topics --entity-name audit.events.v1 --add-config 'cleanup.policy=[delete,compact]'
 make topics
 [ "$(describe)" = "$first" ]
 again=$(make --no-print-directory topics)
