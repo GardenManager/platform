@@ -6,10 +6,13 @@ namespace GardenManager\Skeleton\Tests\Integration\Outbox;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
+use GardenManager\Platform\Messaging\Relay\OutboxRepository;
+use GardenManager\Platform\Messaging\Relay\PendingEvent;
 use GardenManager\Platform\Messaging\Testing\EventContract;
 use GardenManager\Platform\Observability\Testing\RecordedSpans;
 use GardenManager\Platform\Persistence\TenantTransaction;
@@ -24,6 +27,7 @@ use OpenTelemetry\SDK\Trace\SpanDataInterface;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use RuntimeException;
 use stdClass;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Uid\Ulid;
 
@@ -62,6 +66,8 @@ final class OutboxEmitterTest extends WebTestCase
         self::assertSame('sample', $row['aggregatetype'] ?? null);
         self::assertSame($versions[$id], $row['aggregate_version'] ?? null);
         self::assertSame(self::TYPE, $row['type'] ?? null);
+        self::assertSame('audit.events.v1', $row['topic'] ?? null);
+        self::assertIsInt($row['position'] ?? null);
         self::assertSame($traceparent, $row['traceparent'] ?? null);
         self::assertArrayHasKey('published_at', $row);
         self::assertNull($row['published_at']);
@@ -225,6 +231,54 @@ final class OutboxEmitterTest extends WebTestCase
         [$versions, $events] = $this->rows($tenant);
         self::assertSame([$id->toRfc4122() => 1], $versions);
         self::assertCount(1, $events);
+    }
+
+    public function testASecondEventOfTheSameAggregateVersionRollsBackTheCommand(): void
+    {
+        $tenant = $this->enterTenant();
+        try {
+            $this->dispatch(new WriteSampleCommand(Principal::service('probe'), $tenant, new Ulid(), repeat: true));
+            self::fail('The outbox accepted two events of one aggregate version.');
+        } catch (UniqueConstraintViolationException $exception) {
+            self::assertStringContainsString('outbox_aggregate_version', $exception->getMessage());
+        }
+        self::assertSame([[], []], $this->rows($tenant));
+    }
+
+    public function testTheRelayReadsTheEventsOfEveryTenantInTheOrderTheyWereWrittenAndClearsThem(): void
+    {
+        $first = new Ulid();
+        $second = new Ulid();
+        $aggregate = new Ulid();
+        foreach ([[$first, $aggregate], [$second, new Ulid()], [$first, $aggregate]] as [$tenant, $id]) {
+            $context = $this->service(TenantContext::class);
+            $context->reset();
+            $context->enter($tenant);
+            $this->dispatch(new WriteSampleCommand(Principal::service('probe'), $tenant, $id));
+        }
+        $written = [...$this->rows($first)[1], ...$this->rows($second)[1]];
+        usort($written, static fn(array $one, array $other): int => ($one['position'] ?? 0) <=> ($other['position'] ?? 0));
+        $ids = array_column($written, 'id');
+        self::assertCount(3, $ids);
+
+        $outbox = $this->service(OutboxRepository::class);
+        $pending = array_values(array_filter($outbox->pending(1000), static fn(PendingEvent $event): bool => in_array($event->id, $ids, true)));
+
+        self::assertSame($ids, array_map(static fn(PendingEvent $event): string => $event->id, $pending));
+        self::assertSame([$aggregate->toRfc4122(), $aggregate->toRfc4122()], array_map(static fn(PendingEvent $event): string => $event->key, [$pending[0] ?? self::fail(), $pending[2] ?? self::fail()]));
+        self::assertSame(['audit.events.v1'], array_values(array_unique(array_map(static fn(PendingEvent $event): string => $event->topic, $pending))));
+        $outbox->markPublished(array_map(static fn(PendingEvent $event): int => $event->position, $pending));
+        $outbox->deletePublished();
+        self::assertSame([], $this->rows($first)[1]);
+        self::assertSame([], $this->rows($second)[1]);
+    }
+
+    public function testTheRelayIsACommandOfTheConsole(): void
+    {
+        self::bootKernel();
+        $application = new Application(self::$kernel ?? self::fail('No kernel.'));
+
+        self::assertSame('outbox:relay', $application->find('outbox:relay')->getName());
     }
 
     private function emitOutsideCommand(): Ulid

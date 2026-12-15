@@ -1,0 +1,263 @@
+<?php
+
+declare(strict_types=1);
+
+// The client of tests/relay/check.sh, in the relay-check container: php check.php <action> [arguments]
+//   setup                              creates the outbox of platform_test, empty
+//   write <batch> <aggregates> <versions>  writes the versions of each aggregate, interleaved, in two tenants
+//   overlap <batch>                    writes an event whose transaction commits after a later event was published
+//   drained <seconds>                  waits until the outbox is empty
+//   pending                            prints the number of unpublished and of marked rows
+//   topic <batch> <copies>             checks the records of a batch on the topic: once, twice or at-least-once
+//   lag-rises                          checks that the highest outbox.lag in VictoriaMetrics rises
+//   leaders                            prints the number of relays in VictoriaMetrics and how many of them lead
+
+use Doctrine\DBAL\Connection;
+use GardenManager\Platform\Messaging\Tests\Fixture\OutboxTable;
+use RdKafka\Conf;
+use RdKafka\KafkaConsumer;
+use RdKafka\TopicPartition;
+use Symfony\Component\Uid\Ulid;
+
+require '/srv/gm/packages/platform-messaging/vendor/autoload.php';
+
+const PARTITIONS = 3;
+
+function fail(string $message): never
+{
+    fwrite(STDERR, $message . "\n");
+    exit(1);
+}
+
+/**
+ * @return array<string, array{aggregate: string, version: int}> by event id in RFC 4122 form
+ */
+function batch(string $name): array
+{
+    $file = getenv('STATE_DIR') . '/' . $name . '.json';
+    $batch = is_file($file) ? json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR) : null;
+
+    return is_array($batch) ? $batch : fail("No batch $name was written.");
+}
+
+/**
+ * @param array<string, array{aggregate: string, version: int}> $events
+ */
+function remember(string $name, array $events): void
+{
+    file_put_contents(getenv('STATE_DIR') . '/' . $name . '.json', json_encode($events, JSON_THROW_ON_ERROR));
+}
+
+function count_rows(string $condition): int
+{
+    $system = OutboxTable::system();
+    try {
+        return (int) $system->createQueryBuilder()->select('count(*)')->from('outbox')->where($condition)->executeQuery()->fetchOne();
+    } finally {
+        $system->close();
+    }
+}
+
+/**
+ * Every record of the topic, in the order of each partition.
+ *
+ * @return list<array{partition: int, offset: int, key: ?string, headers: array<string, string>, event: array<string, mixed>}>
+ */
+function records(): array
+{
+    $conf = new Conf();
+    $conf->set('bootstrap.servers', (string) getenv('KAFKA_BROKERS'));
+    $conf->set('group.id', 'relay-check-' . bin2hex(random_bytes(6)));
+    $conf->set('enable.auto.commit', 'false');
+    $conf->set('enable.partition.eof', 'true');
+    $consumer = new KafkaConsumer($conf);
+    $partitions = [];
+    for ($partition = 0; $partition < PARTITIONS; ++$partition) {
+        $partitions[] = new TopicPartition(OutboxTable::TOPIC, $partition, RD_KAFKA_OFFSET_BEGINNING);
+    }
+    $consumer->assign($partitions);
+    $records = [];
+    $ended = [];
+    $deadline = microtime(true) + 60;
+    while (count($ended) < PARTITIONS) {
+        if (microtime(true) > $deadline) {
+            fail('Reading the topic took longer than 60 s.');
+        }
+        $message = $consumer->consume(1000);
+        if (RD_KAFKA_RESP_ERR__PARTITION_EOF === $message->err) {
+            $ended[$message->partition] = true;
+        } elseif (RD_KAFKA_RESP_ERR_NO_ERROR === $message->err) {
+            unset($ended[$message->partition]);
+            $event = json_decode((string) $message->payload, true, flags: JSON_THROW_ON_ERROR);
+            $records[] = ['partition' => $message->partition, 'offset' => $message->offset, 'key' => $message->key, 'headers' => $message->headers ?? [], 'event' => is_array($event) ? $event : []];
+        } elseif (RD_KAFKA_RESP_ERR__TIMED_OUT !== $message->err) {
+            fail('Reading the topic failed: ' . $message->errstr());
+        }
+    }
+    $consumer->close();
+
+    return $records;
+}
+
+function wait_until(int $seconds, callable $condition, string $failure): void
+{
+    $deadline = microtime(true) + $seconds;
+    while (!$condition()) {
+        if (microtime(true) > $deadline) {
+            fail($failure);
+        }
+        usleep(200_000);
+    }
+}
+
+/**
+ * The latest sample of each series a query of VictoriaMetrics finds.
+ *
+ * @return list<float>
+ */
+function metric(string $query): array
+{
+    $answer = file_get_contents(getenv('METRICS_URL') . '/api/v1/query?' . http_build_query(['query' => $query]));
+    $body = false === $answer ? null : json_decode($answer, true, flags: JSON_THROW_ON_ERROR);
+    $samples = [];
+    foreach (is_array($body) ? $body['data']['result'] ?? [] : [] as $result) {
+        $samples[] = (float) $result['value'][1];
+    }
+
+    return $samples;
+}
+
+/**
+ * @return array<string, array{aggregate: string, version: int}>
+ */
+function write(Connection $app, Ulid $tenant, Ulid $aggregate, int $version): array
+{
+    $id = OutboxTable::write($app, $tenant, $aggregate, $version);
+
+    return [$id->toRfc4122() => ['aggregate' => $aggregate->toRfc4122(), 'version' => $version]];
+}
+
+$action = $argv[1] ?? fail('Usage: check.php <action> [arguments]');
+switch ($action) {
+    case 'setup':
+        OutboxTable::create();
+        echo "The outbox of platform_test is empty.\n";
+        break;
+
+    case 'write':
+        [, , $name, $aggregates, $versions] = $argv + [4 => '1'];
+        $app = OutboxTable::app();
+        $tenants = [new Ulid(), new Ulid()];
+        $ids = [];
+        for ($index = 0; $index < (int) $aggregates; ++$index) {
+            $ids[] = new Ulid();
+        }
+        $events = [];
+        for ($version = 1; $version <= (int) $versions; ++$version) {
+            foreach ($ids as $index => $aggregate) {
+                $events += write($app, $tenants[$index % 2], $aggregate, $version);
+            }
+        }
+        $app->close();
+        remember($name, $events);
+        printf("Wrote %d events of %d aggregates.\n", count($events), count($ids));
+        break;
+
+    case 'overlap':
+        $name = $argv[2] ?? fail('Usage: check.php overlap <batch>');
+        $tenant = new Ulid();
+        $late = OutboxTable::app();
+        $early = OutboxTable::app();
+        OutboxTable::begin($late, $tenant);
+        $lateAggregate = new Ulid();
+        $lateId = OutboxTable::insert($late, $tenant, $lateAggregate, 1);
+        $events = write($early, $tenant, new Ulid(), 1);
+        // The late event stays invisible until its transaction commits, so the published early one leaves no row.
+        wait_until(30, static fn(): bool => 0 === count_rows('true'), 'The relay did not publish the event that committed first.');
+        $late->commit();
+        $events[$lateId->toRfc4122()] = ['aggregate' => $lateAggregate->toRfc4122(), 'version' => 1];
+        $late->close();
+        $early->close();
+        remember($name, $events);
+        echo "The event of the lower position committed after the relay had published the higher one.\n";
+        break;
+
+    case 'drained':
+        $seconds = (int) ($argv[2] ?? 60);
+        wait_until($seconds, static fn(): bool => 0 === count_rows('true'), "The outbox still has rows after $seconds s.");
+        echo "The outbox is empty.\n";
+        break;
+
+    case 'pending':
+        printf("%d %d\n", count_rows('published_at IS NULL'), count_rows('published_at IS NOT NULL'));
+        break;
+
+    case 'topic':
+        [, , $name, $copies] = $argv + [3 => 'once'];
+        $batch = batch($name);
+        $seen = [];
+        $versions = [];
+        foreach (records() as $record) {
+            $event = $record['event'];
+            $id = isset($event['id']) && is_string($event['id']) ? Ulid::fromString($event['id'])->toRfc4122() : '';
+            if (!isset($batch[$id])) {
+                continue;
+            }
+            $expected = $batch[$id];
+            if ($record['key'] !== $expected['aggregate'] || ($event['subject'] ?? null) !== $expected['aggregate']) {
+                fail("The record of $id is not keyed by its aggregate.");
+            }
+            if (($record['headers']['traceparent'] ?? null) !== OutboxTable::TRACEPARENT || ($event['traceparent'] ?? null) !== OutboxTable::TRACEPARENT) {
+                fail("The record of $id does not carry the trace context of its event in its traceparent header.");
+            }
+            if (!str_starts_with($record['headers']['content-type'] ?? '', 'application/cloudevents+json')) {
+                fail("The record of $id is not a structured CloudEvent.");
+            }
+            $seen[$id] = ($seen[$id] ?? 0) + 1;
+            if (1 === $seen[$id]) {
+                $previous = $versions[$expected['aggregate']] ?? 0;
+                if ($expected['version'] !== $previous + 1) {
+                    fail(sprintf('Version %d of %s arrived after version %d.', $expected['version'], $expected['aggregate'], $previous));
+                }
+                $versions[$expected['aggregate']] = $expected['version'];
+            }
+        }
+        foreach (array_keys($batch) as $id) {
+            $count = $seen[$id] ?? 0;
+            $wanted = match ($copies) {
+                'once' => 1 === $count,
+                'twice' => 2 === $count,
+                'at-least-once' => $count >= 1,
+                default => fail("Unknown number of copies $copies."),
+            };
+            if (!$wanted) {
+                fail("The topic has $count records of $id, expected $copies.");
+            }
+        }
+        printf("The topic has every event of %s %s, each aggregate in version order.\n", $name, $copies);
+        break;
+
+    case 'lag-rises':
+        $query = 'max({__name__="outbox.lag"})';
+        $first = 0.0;
+        wait_until(30, static function () use ($query, &$first): bool {
+            $first = max([0.0, ...metric($query)]);
+
+            return $first > 0;
+        }, 'VictoriaMetrics shows no outbox lag.');
+        sleep(5);
+        $second = max([0.0, ...metric($query)]);
+        if ($second < $first + 3) {
+            fail(sprintf('The outbox lag went from %.1f s to %.1f s in 5 s.', $first, $second));
+        }
+        printf("The outbox lag rose from %.1f s to %.1f s.\n", $first, $second);
+        break;
+
+    case 'leaders':
+        $flags = metric('{__name__="outbox.leader"}');
+        printf("%d %d\n", count($flags), array_sum($flags));
+        break;
+
+    default:
+        fail("Unknown action $action.");
+}

@@ -12,6 +12,7 @@ RUN set -eux; \
     install-php-extensions \
         intl \
         mbstring \
+        pcntl \
         pdo_pgsql \
         opentelemetry-1.5.0 \
         redis-6.4.0RC3

@@ -1,8 +1,6 @@
 # syntax=docker/dockerfile:1
 FROM base
 
-RUN docker-php-ext-install pcntl
-
 WORKDIR /probe
 COPY composer.json composer.lock ./
 RUN --mount=type=cache,target=/tmp/cache \

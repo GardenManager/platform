@@ -1,7 +1,7 @@
 # Every service belongs to exactly one profile:
 #
 #   core      Traefik, the application services, PostgreSQL, Valkey, Authentik, Mailpit, the OpenTelemetry Collector
-#   events    Kafka, Kafbat UI, the outbox relays and the consumers
+#   events    Kafka, kafka-init, which applies the topic catalog, Kafbat UI, the outbox relays and the consumers
 #   authz     OpenFGA
 #   temporal  Temporal, its UI and the workers
 #   obs       VictoriaMetrics, VictoriaLogs, VictoriaTraces, Grafana
@@ -389,6 +389,31 @@ services:
       interval: 30s
       timeout: 15s
       retries: 4
+
+  # Applies contracts/events/topics.csv at every start, then idles; healthy once the topics exist. A relay or a
+  # consumer depends on it.
+  kafka-init:
+    image: apache/kafka:4.3.2@sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7
+    profiles: [events]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    init: true
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+    volumes:
+      - ./docker/kafka:/docker/kafka:ro
+      - ./contracts/events:/contracts/events:ro
+    entrypoint:
+      - sh
+      - -c
+      - rm -f /tmp/initialised && sh /docker/kafka/topics.sh /contracts/events/topics.csv && touch /tmp/initialised && exec sleep infinity
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/initialised"]
+      interval: 30s
+      timeout: 3s
+      start_period: 120s
+      start_interval: 1s
 
   kafka-ui:
     image: ghcr.io/kafbat/kafka-ui:v1.5.1@sha256:c0585fdfed6a9b8adedc3b0965113d4a84f292d61e58a2c7dcc603394defb7d1

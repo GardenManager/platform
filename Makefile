@@ -80,8 +80,8 @@ doctor: .env ## Check Docker, name resolution, ports 80 and 443 and certificate 
 up: .env $(ROOT_CA) ## Start the stack and apply the migrations of its services; profiles="core events" overrides COMPOSE_PROFILES from .env
 	$(if $(filter-out $(KNOWN_PROFILES),$(profiles)),$(error Unknown profile "$(filter-out $(KNOWN_PROFILES),$(profiles))". Known profiles: $(KNOWN_PROFILES)))
 	@$(QA_RUN) tools/qa install
-	$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --remove-orphans || { sh docker/init-logs.sh postgres-init authentik-init; exit 1; }
-	@init=$$($(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | grep -xE 'postgres-init|authentik-init'); \
+	$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --remove-orphans || { sh docker/init-logs.sh postgres-init authentik-init kafka-init; exit 1; }
+	@init=$$($(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | grep -xE 'postgres-init|authentik-init|kafka-init'); \
 	if [ -n "$$init" ]; then \
 		$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --no-deps --force-recreate $$init \
 			|| { sh docker/init-logs.sh $$init; exit 1; }; \
@@ -214,12 +214,18 @@ test-edge: .env $(ROOT_CA) ## Check name resolution and certificate trust throug
 	exit $$status
 
 .PHONY: test-kafka
-test-kafka: .env ## Check topic updates, message delivery and Kafbat UI in a private events stack
+test-kafka: .env ## Check the topics kafka-init creates and restores, topic updates, message delivery and Kafbat UI in a private events stack
 	@sh tests/kafka/check.sh
 
+.PHONY: test-relay
+test-relay: .env ## Check the outbox relay in a private stack: one leader of two and the takeover after a kill, the order of each aggregate, a late commit, a stopped broker and the lag meanwhile, a kill between produce and mark, and SIGTERM with deliveries outstanding
+	@$(QA_RUN) tools/qa install packages/platform-messaging
+	@sh tests/relay/check.sh
+
 .PHONY: test-events
-test-events: .env ## Check event contracts, examples, AsyncAPI and compatibility with base= (default: merge base with origin/main)
+test-events: .env ## Check event contracts, examples, AsyncAPI and compatibility with base= (default: merge base with origin/main), then run the messaging tests with PostgreSQL
 	@sh tests/events/check.sh "$(base)"
+	@$(QA_DATABASE)
 	@$(QA_RUN) tools/qa install packages/platform-messaging
 	@$(QA_RUN) sh -ec 'cd packages/platform-messaging && php vendor/bin/phpunit'
 

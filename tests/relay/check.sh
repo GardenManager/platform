@@ -1,0 +1,150 @@
+#!/bin/sh
+# Checks the outbox relay of platform-messaging in a private Compose project with PostgreSQL, Kafka, the Collector and
+# VictoriaMetrics: one leader of two relays and the takeover after a kill, the order of each aggregate on the topic, an
+# event that commits after a later one was published, nothing marked while the broker is stopped and the lag rising
+# meanwhile, a re-publish after a kill between produce and mark, and SIGTERM with deliveries outstanding.
+set -eu
+
+COMPOSE_PROJECT_NAME="gm-relay-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
+COMPOSE_FILE=compose.yaml:tests/relay/compose.yaml
+COMPOSE_PROFILES=core,events,obs
+RELAY_STATE=$(mktemp -d)
+export COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES RELAY_STATE
+
+cleanup() {
+    status=$?
+    if [ "$status" -ne 0 ]; then
+        docker compose logs --no-color relay-a relay-b relay-faulty kafka-init >&2 || true
+    fi
+    docker compose down --volumes --remove-orphans --timeout 5
+    rm -rf "$RELAY_STATE"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+step() { printf '\n== %s\n' "$*"; }
+fail() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
+ok() { printf 'ok    %s\n' "$*"; }
+check() { docker compose run --rm --no-deps -T relay-check "$@"; }
+logs() { docker compose logs --no-color --no-log-prefix "$1"; }
+# How often a relay took the leader lock since its container was created.
+leads() { logs "$1" | grep -cF 'The outbox relay took the leader lock.' || true; }
+leads_at_least() {
+    if exited "$1"; then
+        fail "$1 exited with $(exit_code "$1")"
+    fi
+    [ "$(leads "$1")" -ge "$2" ]
+}
+exit_code() { docker inspect --format '{{.State.ExitCode}}' "$(docker compose ps --all --quiet "$1")"; }
+exited() { docker compose ps --all --status exited --services | grep -qx "$1"; }
+pending() { check pending | tr -d '\r'; }
+leaders_are() { [ "$(check leaders | tr -d '\r')" = "$1" ]; }
+
+wait_for() {
+    seconds=$1
+    description=$2
+    shift 2
+    deadline=$(($(date +%s) + seconds))
+    until "$@"; do
+        [ "$(date +%s)" -lt "$deadline" ] || fail "$description within ${seconds} s"
+        sleep 1
+    done
+}
+
+step 'Start'
+docker compose build --quiet relay-a relay-check
+if ! docker compose up --detach --wait --wait-timeout 300 postgres postgres-init kafka kafka-init otel-collector victoria-metrics; then
+    sh docker/init-logs.sh postgres-init kafka-init
+    fail 'the data services start'
+fi
+check setup
+
+step 'One leader of two relays'
+docker compose up --detach --no-deps relay-a
+wait_for 60 'relay-a takes the leader lock' leads_at_least relay-a 1
+docker compose up --detach --no-deps relay-b
+check write order 6 10
+check drained 60
+check topic order once
+[ "$(leads relay-b)" -eq 0 ] || fail 'relay-b took the leader lock while relay-a held it'
+if logs relay-b | grep -qF 'The broker confirmed'; then
+    fail 'relay-b published while relay-a led'
+fi
+wait_for 30 'VictoriaMetrics shows two relays, one of them the leader' leaders_are '2 1'
+ok 'relay-a published every event, relay-b none, and the leader flags show one leader of two relays'
+
+step 'Takeover after a kill'
+docker compose kill relay-a
+killed=$(date +%s)
+wait_for 15 'relay-b takes over' leads_at_least relay-b 1
+ok "relay-b took the leader lock $(($(date +%s) - killed)) s after relay-a was killed"
+check write takeover 2 5
+check drained 60
+check topic takeover once
+
+step 'An event that commits after a later one was published'
+check overlap overlap
+check drained 30
+check topic overlap once
+
+step 'Broker stopped'
+docker compose stop kafka
+check write outage 2 5
+sleep 3
+[ "$(pending)" = '10 0' ] || fail "the relay marked events while the broker was stopped: $(pending)"
+check lag-rises
+[ "$(pending)" = '10 0' ] || fail "the relay marked events while the broker was stopped: $(pending)"
+ok 'no event was marked while the broker was stopped'
+docker compose up --detach --wait --wait-timeout 120 --no-deps kafka
+check drained 120
+check topic outage at-least-once
+
+step 'Kill between produce and mark'
+docker compose stop relay-b
+check write killed 2 5
+[ "$(pending)" = '10 0' ] || fail "events were published without a leader: $(pending)"
+docker compose up --detach --no-deps relay-faulty
+wait_for 60 'relay-faulty kills itself' exited relay-faulty
+[ "$(exit_code relay-faulty)" = 137 ] || fail "relay-faulty exited with $(exit_code relay-faulty), not 137"
+logs relay-faulty | grep -qF 'Killing the relay before it marks 10 confirmed events.' || fail 'relay-faulty died elsewhere'
+[ "$(pending)" = '10 0' ] || fail "the killed relay marked events: $(pending)"
+check topic killed once
+docker compose up --detach --no-deps relay-a
+check drained 60
+check topic killed twice
+ok 'the events confirmed before the kill were published again, none was lost'
+
+step 'SIGTERM with deliveries outstanding, the broker back within the shutdown timeout'
+wait_for 30 'relay-a leads again' leads_at_least relay-a 2
+docker compose pause kafka
+check write delayed 2 5
+sleep 3
+docker compose stop --timeout 30 relay-a &
+stopping=$!
+sleep 2
+docker compose unpause kafka
+wait "$stopping"
+[ "$(exit_code relay-a)" = 0 ] || fail "relay-a exited with $(exit_code relay-a) after SIGTERM"
+logs relay-a | grep -qF 'The outbox relay stopped and released the leader lock.' || fail 'relay-a did not release the lock'
+[ "$(pending)" = '0 0' ] || fail "relay-a did not mark what the broker confirmed while it stopped: $(pending)"
+check topic delayed once
+ok 'relay-a waited for the broker, marked what it confirmed and released the lock'
+
+step 'SIGTERM with deliveries outstanding, the broker away past the shutdown timeout'
+docker compose up --detach --no-deps relay-b
+wait_for 30 'relay-b leads again' leads_at_least relay-b 2
+docker compose pause kafka
+check write abandoned 2 5
+sleep 3
+started=$(date +%s)
+docker compose stop --timeout 30 relay-b
+stopped=$(($(date +%s) - started))
+[ "$(exit_code relay-b)" = 0 ] || fail "relay-b exited with $(exit_code relay-b) after SIGTERM"
+[ "$stopped" -le 15 ] || fail "relay-b took $stopped s to stop"
+logs relay-b | grep -qF 'The outbox relay stopped and released the leader lock.' || fail 'relay-b did not release the lock'
+[ "$(pending)" = '10 0' ] || fail "relay-b marked events the broker never confirmed: $(pending)"
+ok "relay-b stopped after $stopped s and left the unconfirmed events unpublished"
+docker compose unpause kafka
+docker compose up --detach --no-deps relay-a
+check drained 60
+check topic abandoned at-least-once

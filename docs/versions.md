@@ -21,7 +21,7 @@ Several of these versions are newer than most tooling and examples assume. When 
 | Temporal PHP SDK | 2.21 | Workers require RoadRunner 3; `vanta/temporal-bundle` 0.5 for Symfony |
 | ext-opentelemetry | 1.5.0 | With the SDK 1.19.0 and `opentelemetry-auto-symfony` 1.7.2; see [Observability](#observability) |
 | Monolog | 3.13.0 | With MonologBundle 4.1.0; JSON lines on the standard output and OTLP log records, see [Logs](#logs) |
-| Kafka client | ext-rdkafka 6.0.5 | Patched to build on PHP 8.6; librdkafka 2.8.0 from Debian 13. [Direct producer and consumer loops](#kafka-client-probe). Koco 0.19 is a test dependency only |
+| Kafka client | ext-rdkafka 6.0.5 | Patched to build on PHP 8.6; librdkafka 2.8.0 from Debian 13. [Direct producer and consumer loops](#kafka-client-probe); the [outbox relay](#outbox-relay) is the first. Koco 0.19 is a test dependency only |
 
 ## FrankenPHP base images
 
@@ -45,6 +45,7 @@ Verified on 2026-12-09 by `GM-16` on linux/amd64 (8 cores, 30 GB RAM, Docker Eng
 | `intl` | 8.6.0, bundled | ICU 76.1 | Use as is | | |
 | `pdo_pgsql` | 8.6.0, bundled | libpq 17.12 | Use as is | Debian 13 ships libpq 17. It connects to PostgreSQL 19.0 with SCRAM authentication; `make test-infra` checks it | |
 | `mbstring` | 8.6.0, bundled | | Use as is, added | The PHP 8.6 images no longer enable it, and PHPUnit requires it | |
+| `pcntl` | 8.6.0, bundled | | Use as is, added | The outbox relay stops on SIGTERM through the signal handling of Symfony Console, which needs it (GM-65). It loads in the CLI and in FrankenPHP worker threads without warnings | |
 | `opentelemetry` | 1.5.0 | | Use as is | | |
 | `redis` | 6.4.0RC3 | | Pin | 6.3.0, the latest stable release, does not compile. 6.4.0RC1 brought the PHP 8.6 fixes, including session handlers and INI APIs | 6.4.0 is released |
 | `rdkafka` | 6.0.5 | librdkafka 2.8.0 | Patch | 6.0.5, 7.0.0alpha1 and the head of the `7.x` branch (`1686d4b`) all fail to compile. No upstream work on PHP 8.6 is visible: the last commit on any branch is from 2026-04-20, and the repository has no issue tracker | A release compiles on PHP 8.6 |
@@ -199,7 +200,7 @@ Ajv 8 applies the keywords next to a `$ref` even in a Draft 7 schema, while opis
 
 The owner chose direct ext-rdkafka for the outbox relay and consumer runtime on 2026-12-14 ([GM-62 decision](https://leaflog.atlassian.net/wiki/spaces/GM/pages/4390931)). Both clients need per-message delivery tracking and ordered retry logic. Direct access also gives us control of batching and consumer shutdown. The production workers will need signal handling of their own.
 
-Run `make test-kafka-client` to reproduce GM-62. This is a manual check. It builds [the probe](../tests/kafka-client/) from `frankenphp-dev` with `pcntl` added only there. It starts a private Compose broker, creates a single partition per client and removes the stack on exit. Neither the development catalog nor the app dependencies change.
+Run `make test-kafka-client` to reproduce GM-62. This is a manual check. It builds [the probe](../tests/kafka-client/) from `frankenphp-dev`, which has `pcntl` since GM-65. It starts a private Compose broker, creates a single partition per client and removes the stack on exit. Neither the development catalog nor the app dependencies change.
 
 On 2026-12-14, PHP 8.6.0 ZTS with the patched ext-rdkafka 6.0.5 and Debian's librdkafka 2.8.0 produced and consumed against Apache Kafka 4.3.2. [Koco 0.19](https://packagist.org/packages/koco/messenger-kafka) installed with Symfony Messenger 8.2.1. The October 2026 release includes Symfony 8.1+ support. The extension's PHP 8.6 build still depends on our patch.
 
@@ -214,6 +215,35 @@ On 2026-12-14, PHP 8.6.0 ZTS with the patched ext-rdkafka 6.0.5 and Debian's lib
 The producer receives SIGKILL inside the second successful delivery callback. Only the first confirmation reaches the caller. A new producer gets SIGTERM during the third delivery callback and finishes the flush. Both consumers read all three records in order. The first transaction rolls back once. A second consumer observing the group sees `-1001` (no offset) through rollback and during the retry, then 1 after the handler finishes under SIGTERM. A fresh process resumes at the second record and advances the offset to 3. A crash after delivery can therefore leave a record eligible for republication. Consumers still need inbox deduplication.
 
 The probe uses a real broker and an in-memory SQLite transaction to isolate commit ordering. It exercises Koco's sender and receiver directly, with no Symfony Worker or automatic retry middleware. It checks the aggregate key and extracts a remote parent from `traceparent` with the [OpenTelemetry PHP API](https://opentelemetry.io/docs/languages/php/propagation/). [Automatic instrumentation for ext-rdkafka](https://packagist.org/packages/open-telemetry/opentelemetry-auto-ext-rdkafka) exists for both paths. The probe leaves it off and does not measure exported spans, multi-member rebalances, throughput or broker failover.
+
+## Outbox relay
+
+Verified on 2026-12-15 by `GM-65` with ext-rdkafka 6.0.5 and librdkafka 2.8.0 against Apache Kafka 4.3.2, PostgreSQL 19.0, the Collector 0.167.0 and VictoriaMetrics 1.158.0, on PHP 8.6.0 ZTS with `pcntl`. `make test-relay` runs the relay of `platform-messaging` in its fixture kernel.
+
+The owner decided on 2026-12-15: the relay publishes in the order of a `position` identity column that the database assigns at insert, not of the event id, whose ULID comes from the clock of each writer, and the outbox refuses a second event of one aggregate version; the emitter writes the topic of each event, from `contracts/events/asyncapi.json` shipped in the service images; the relay is checked by `make test-relay` in CI; `pcntl` is in the base images, `kafka-init` applies the topic catalog when `events` starts, and the template has a relay service; the relay holds its leader lock on the system connection, which reaches PostgreSQL without a pooler.
+
+| Setting | Value | Why |
+|---|---|---|
+| `enable.idempotence`, `acks` | `true`, `all` | A retry neither duplicates nor reorders a record of one producer |
+| `enable.gapless.guarantee` | `true` | A failure that would leave a gap in a partition is fatal instead of letting later records through |
+| `message.timeout.ms` | `0`, no local timeout | The gapless guarantee does not cover a local timeout: a timed-out record fails while later records of its partition succeed. While the broker is away the relay waits instead, and SIGTERM purges what is still outstanding |
+| `partitioner` | `murmur2_random` | The partitioner of the Java client, which Debezium uses, so a later switch to change data capture keeps each key on its partition |
+| Opaque of a record | the `position` of its row | Matches each delivery report to its row; the spike matched by payload |
+| Batch, poll, lock retry, shutdown, metrics | 500 rows, 250 ms, 1 s, 10 s, 5 s | `platform_messaging.relay`; the check uses 50 rows, 100 ms, 0.5 s, 5 s and 1 s |
+| TCP keepalives of the lock session | 10 s idle, 5 s interval, 3 probes | PostgreSQL notices a relay whose host vanished within about 25 s and releases its lock; a killed process releases it at once |
+
+### Surprises
+
+- `MeterProvider::getMeter()` of the SDK 1.19.0 answers a no-op meter while `OTEL_SDK_DISABLED` is set, unlike the tracer and logger providers, and the SDK reads the variable from `getenv()` before `$_SERVER`. `RecordedMetrics` sets it to `false` with `putenv()` while it records.
+- DBAL 4.6 creates an autoincrement column of PostgreSQL as `GENERATED BY DEFAULT AS IDENTITY`; the migration makes `position` `GENERATED ALWAYS` with SQL, so no writer can choose a position.
+- PostgreSQL normalises the JSONB of the payload: the published JSON can order its keys differently from the JSON the emitter validated.
+- In the `test` environment the JSON lines of the logs go to `CapturedLog`, so the fixture kernel of the relay check runs in `dev`.
+- A command that the console registers without a description is built by `bin/console list`; the relay command carries its description in its tag, so that listing the commands of a container without `DATABASE_SYSTEM_URL` does not build the system connection.
+- `docker compose pause` of the broker leaves the produce requests of the relay outstanding, which `make test-relay` uses for SIGTERM with deliveries in flight.
+- `flush()` of librdkafka sends what is queued at once, past `linger.ms`; the relay polls after each send and flushes only to wait.
+- librdkafka 2.8.0 warns at start that `enable.gapless.guarantee` is experimental, and on a fresh broker the idempotent producer retries its producer id while the transaction coordinator loads.
+- `extends` of Compose merges the `profiles` of the service it extends: the relay of the template overrides them with `!override [events]`, or it would start with `core` and depend on `kafka-init`, which `core` does not define.
+- After `docker compose unpause` the broker stays unhealthy until its next health check, and `docker compose start` of a service that depends on it waits for it; the check starts the relays with `up --no-deps`.
 
 ## platform-cqrs
 

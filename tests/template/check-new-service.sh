@@ -108,20 +108,21 @@ else
     printf '%s\n' "$output" | tail -n 60 | indent
 fi
 
-# Three dependencies on RdKafka: one in the class-level handler, two in the method-level one.
+# Four dependencies: one on RdKafka in the class-level handler, two in the method-level one, and one on the relay.
 kafka="apps/$name/src/Example/Infrastructure/Kafka"
 rule=phpat.testCommandHandlersCannotPublishDirectlyToKafka
 mkdir -p "$kafka"
 cp tests/template/fixtures/kafka/*.php "$kafka/"
 if output=$(make stan service="$name" 2>&1); then
-    fail "make stan service=$name accepts command handlers that use RdKafka"
-elif printf '%s\n' "$output" | grep -qF '[ERROR] Found 3 errors' \
-    && [ "$(printf '%s\n' "$output" | grep -cF "$rule")" -eq 3 ] \
+    fail "make stan service=$name accepts command handlers that use RdKafka or the relay"
+elif printf '%s\n' "$output" | grep -qF '[ERROR] Found 4 errors' \
+    && [ "$(printf '%s\n' "$output" | grep -cF "$rule")" -eq 4 ] \
     && printf '%s\n' "$output" | grep -qF ProducingCommandHandler.php \
-    && printf '%s\n' "$output" | grep -qF ProducingMethodHandler.php; then
+    && printf '%s\n' "$output" | grep -qF ProducingMethodHandler.php \
+    && printf '%s\n' "$output" | grep -qF RelayingCommandHandler.php; then
     ok "make stan service=$name rejects the command handlers of tests/template/fixtures/kafka with $rule"
 else
-    fail "make stan service=$name does not reject only the RdKafka dependencies of the command handlers"
+    fail "make stan service=$name does not reject only the Kafka dependencies of the command handlers"
     printf '%s\n' "$output" | tail -n 40 | indent
 fi
 rm -rf "$kafka"
@@ -132,6 +133,18 @@ if output=$(make test-rls service="$name" 2>&1) && printf '%s\n' "$output" | gre
 else
     fail "make test-rls did not check the generated service"
     printf '%s\n' "$output" | indent
+fi
+
+relay=$(docker compose --progress quiet --profile core --profile events config --format json "$name-relay" 2>&1)
+if compose config --services | grep -qx "$name-relay"; then
+    fail "$name-relay starts with the core profile"
+elif printf '%s' "$relay" | grep -qF '"kafka-init"' \
+    && printf '%s' "$relay" | grep -qF "${name}_system:" \
+    && printf '%s' "$relay" | grep -qF '"init": true'; then
+    ok "$name-relay is in the events profile, with init, the system role and kafka-init"
+else
+    fail "$name-relay is not in the events profile with init, the system role and kafka-init"
+    printf '%s\n' "$relay" | tail -n 30 | indent
 fi
 
 if output=$(make up 2>&1); then

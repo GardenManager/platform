@@ -9,6 +9,7 @@ use Doctrine\DBAL\Schema\Index;
 use Doctrine\DBAL\Schema\PrimaryKeyConstraint;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\DBAL\Schema\Table;
+use Doctrine\DBAL\Schema\UniqueConstraint;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 use Symfony\Bridge\Doctrine\Types\UlidType;
@@ -27,22 +28,32 @@ final class Version20261214190000 extends AbstractMigration
             ->setColumns(
                 Column::editor()->setUnquotedName('tenant_id')->setTypeName(UlidType::NAME)->create(),
                 Column::editor()->setUnquotedName('id')->setTypeName(UlidType::NAME)->create(),
+                Column::editor()->setUnquotedName('position')->setTypeName(Types::BIGINT)->setAutoincrement(true)->create(),
                 Column::editor()->setUnquotedName('aggregatetype')->setTypeName(Types::STRING)->setLength(255)->create(),
                 Column::editor()->setUnquotedName('aggregateid')->setTypeName(UlidType::NAME)->create(),
                 Column::editor()->setUnquotedName('aggregate_version')->setTypeName(Types::INTEGER)->create(),
                 Column::editor()->setUnquotedName('type')->setTypeName(Types::STRING)->setLength(255)->create(),
+                Column::editor()->setUnquotedName('topic')->setTypeName(Types::STRING)->setLength(249)->create(),
                 Column::editor()->setUnquotedName('payload')->setTypeName(Types::JSONB)->create(),
                 Column::editor()->setUnquotedName('traceparent')->setTypeName(Types::STRING)->setLength(55)->create(),
                 Column::editor()->setUnquotedName('created_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->create(),
                 Column::editor()->setUnquotedName('published_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->setNotNull(false)->create(),
             )
             ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('tenant_id', 'id')->create())
-            ->setIndexes(Index::editor()->setUnquotedName('outbox_pending')->setUnquotedColumnNames('id')->setPredicate('published_at IS NULL')->create())
+            ->setUniqueConstraints(
+                UniqueConstraint::editor()->setUnquotedName('outbox_aggregate_version')->setUnquotedColumnNames('tenant_id', 'aggregateid', 'aggregate_version')->create(),
+            )
+            ->setIndexes(
+                Index::editor()->setUnquotedName('outbox_pending')->setUnquotedColumnNames('position')->setPredicate('published_at IS NULL')->create(),
+                Index::editor()->setUnquotedName('outbox_published')->setUnquotedColumnNames('position')->setPredicate('published_at IS NOT NULL')->create(),
+            )
             ->create();
 
         foreach ($this->platform->getCreateTableSQL($table) as $sql) {
             $this->addSql($sql);
         }
+        // Only the sequence assigns a position.
+        $this->addSql('ALTER TABLE outbox ALTER COLUMN position SET GENERATED ALWAYS');
 
         $this->addSql('ALTER TABLE outbox ENABLE ROW LEVEL SECURITY');
         $this->addSql('ALTER TABLE outbox FORCE ROW LEVEL SECURITY');

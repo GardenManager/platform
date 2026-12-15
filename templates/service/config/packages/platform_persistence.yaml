@@ -1,0 +1,3 @@
+platform_persistence:
+    system_connection:
+        url: '%env(DATABASE_SYSTEM_URL)%'

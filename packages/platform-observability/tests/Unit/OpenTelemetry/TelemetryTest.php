@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Observability\Tests\Unit\OpenTelemetry;
 
 use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
+use GardenManager\Platform\Observability\Testing\RecordedMetrics;
 use InvalidArgumentException;
 use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Globals;
@@ -13,8 +14,10 @@ use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Contrib\Otlp\LogsExporter;
+use OpenTelemetry\Contrib\Otlp\MetricExporter;
 use OpenTelemetry\SDK\Logs\Exporter\InMemoryExporter as InMemoryLogExporter;
 use OpenTelemetry\SDK\Logs\Exporter\NoopExporter;
+use OpenTelemetry\SDK\Metrics\MetricExporter\NoopMetricExporter;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\BatchSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
@@ -190,6 +193,60 @@ final class TelemetryTest extends TestCase
             Telemetry::logExporter();
         } finally {
             unset($_SERVER['OTEL_LOGS_EXPORTER']);
+        }
+    }
+
+    public function testAFlushExportsTheSpansLogRecordsAndMetricsRecordedSoFar(): void
+    {
+        $spans = new InMemoryExporter();
+        $logs = new InMemoryLogExporter();
+        $metrics = RecordedMetrics::start();
+        $caller = Configurator::create()
+            ->withTracerProvider(Telemetry::tracerProvider($spans))
+            ->withLoggerProvider(Telemetry::loggerProvider($logs))
+            ->activate();
+
+        try {
+            Globals::tracerProvider()->getTracer('test')->spanBuilder('work')->startSpan()->end();
+            Globals::loggerProvider()->getLogger('test')->logRecordBuilder()->setBody('worked')->emit();
+            Globals::meterProvider()->getMeter('test')->createGauge('work.backlog')->record(3);
+            self::assertCount(0, $spans->getSpans());
+            self::assertCount(0, $logs->getStorage());
+            self::assertSame([], $metrics->values('work.backlog'));
+
+            Telemetry::flush();
+
+            self::assertCount(1, $spans->getSpans());
+            self::assertCount(1, $logs->getStorage());
+            self::assertSame([3], $metrics->values('work.backlog'));
+        } finally {
+            $caller->detach();
+            $metrics->stop();
+        }
+    }
+
+    public function testTheMetricExporterIsOtlpByDefaultAndNoneWhenSwitchedOff(): void
+    {
+        self::assertInstanceOf(MetricExporter::class, Telemetry::metricExporter());
+
+        $_SERVER['OTEL_METRICS_EXPORTER'] = 'none';
+        try {
+            self::assertInstanceOf(NoopMetricExporter::class, Telemetry::metricExporter());
+        } finally {
+            unset($_SERVER['OTEL_METRICS_EXPORTER']);
+        }
+    }
+
+    public function testAnotherMetricExporterIsRefused(): void
+    {
+        $_SERVER['OTEL_METRICS_EXPORTER'] = 'prometheus';
+        try {
+            $this->expectException(InvalidArgumentException::class);
+            $this->expectExceptionMessageIsOrContains('OTEL_METRICS_EXPORTER is "prometheus"; it must be otlp or none.');
+
+            Telemetry::metricExporter();
+        } finally {
+            unset($_SERVER['OTEL_METRICS_EXPORTER']);
         }
     }
 }

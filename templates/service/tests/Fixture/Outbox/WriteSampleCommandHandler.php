@@ -44,6 +44,9 @@ final readonly class WriteSampleCommandHandler
         } else {
             $emit();
         }
+        if ($command->repeat) {
+            $emit();
+        }
         if ($command->fail) {
             throw new RuntimeException('Failed after emission.');
         }

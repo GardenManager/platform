@@ -1,0 +1,3 @@
+platform_messaging:
+    relay:
+        brokers: '%env(KAFKA_BROKERS)%'

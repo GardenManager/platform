@@ -15,7 +15,10 @@ final class ConventionsTest
     {
         return PHPat::rule()
             ->classes(new CommandHandlerSelector())
-            ->shouldNot()->dependOn()->classes(Selector::inNamespace('RdKafka'));
+            ->shouldNot()->dependOn()->classes(
+                Selector::inNamespace('RdKafka'),
+                Selector::inNamespace('GardenManager\Platform\Messaging\Relay'),
+            );
     }
 
     public function testClassesAreFinal(): Rule

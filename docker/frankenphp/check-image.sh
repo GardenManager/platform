@@ -2,7 +2,7 @@
 # Checks a FrankenPHP base image from the inside: sh -s dev|prod < check-image.sh
 # The script is read from stdin, so all code stays inside main(), called on the last line.
 
-ADDED='intl mbstring opentelemetry pdo_pgsql protobuf rdkafka redis'
+ADDED='intl mbstring opentelemetry pcntl pdo_pgsql protobuf rdkafka redis'
 UPSTREAM='ctype curl dom fileinfo filter iconv json openssl pcre PDO session SimpleXML sodium tokenizer xml xmlwriter zlib'
 DEV_ONLY='xdebug'
 URL='http://127.0.0.1:8080/'
