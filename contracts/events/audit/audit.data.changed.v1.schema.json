@@ -1,0 +1,61 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "A command created, changed or deleted a resource of the tenant. The envelope names the tenant, the actor, the user a service acted for and the trace; the subject is the audit event itself, an aggregate of its own, so the changes of one resource have no order between them on the topic.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "required": ["tenant"],
+    "properties": {
+        "type": { "const": "audit.data.changed.v1" },
+        "tenant": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["action", "resourceType", "resourceId", "before", "after"],
+            "properties": {
+                "action": {
+                    "description": "What the command did to the resource.",
+                    "type": "string",
+                    "enum": ["create", "update", "delete"]
+                },
+                "resourceType": {
+                    "description": "The kind of resource, <service>.<resource>, such as identity.tenant.",
+                    "type": "string",
+                    "maxLength": 255,
+                    "pattern": "^[a-z][a-z0-9-]*[.][a-z][a-z0-9-]*$"
+                },
+                "resourceId": {
+                    "description": "The identifier of the resource in its lowercase RFC 4122 form, a ULID or a UUID.",
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "before": {
+                    "description": "The values of the changed fields before the change, by field; empty for a creation. A ULID is in its canonical form, any other identifier in its RFC 4122 form, a point in time in RFC 3339, and a masked value is \"[masked]\". People are referenced by their principal id only.",
+                    "type": "object"
+                },
+                "after": {
+                    "description": "The values of the changed fields after the change, by field, in the form of before; empty for a deletion.",
+                    "type": "object"
+                }
+            },
+            "allOf": [
+                {
+                    "if": { "properties": { "action": { "const": "create" } } },
+                    "then": { "properties": { "before": { "type": "object", "maxProperties": 0 } } }
+                },
+                {
+                    "if": { "properties": { "action": { "const": "update" } } },
+                    "then": {
+                        "properties": {
+                            "before": { "type": "object", "minProperties": 1 },
+                            "after": { "type": "object", "minProperties": 1 }
+                        }
+                    }
+                },
+                {
+                    "if": { "properties": { "action": { "const": "delete" } } },
+                    "then": { "properties": { "after": { "type": "object", "maxProperties": 0 } } }
+                }
+            ]
+        }
+    }
+}

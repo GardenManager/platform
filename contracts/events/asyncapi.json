@@ -10,7 +10,22 @@
     "channels": {
         "audit": {
             "address": "audit.events.v1",
+            "description": "The audit events of every service, each keyed by itself, so they have no order between them.",
             "messages": {
+                "dataChanged": {
+                    "name": "audit.data.changed.v1",
+                    "description": "A change of a resource of a tenant, recorded by the service that made it. The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The audit event itself, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./audit/audit.data.changed.v1.schema.json" }
+                    }
+                },
                 "sample": {
                     "name": "audit.sample.recorded.v1",
                     "description": "Test fixture only. The Kafka key equals the CloudEvent subject.",

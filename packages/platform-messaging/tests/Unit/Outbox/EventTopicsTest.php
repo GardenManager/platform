@@ -15,6 +15,7 @@ use PHPUnit\Framework\TestCase;
 final class EventTopicsTest extends TestCase
 {
     public const array CATALOG = [
+        'audit.data.changed.v1' => 'audit.events.v1',
         'audit.sample.recorded.v1' => 'audit.events.v1',
         'identity.membership.created.v1' => 'identity.events.v1',
         'identity.organization.created.v1' => 'identity.events.v1',
@@ -37,7 +38,7 @@ final class EventTopicsTest extends TestCase
         rmdir($this->directory);
     }
 
-    public function testTheCatalogOfTheRepositoryPutsTheSampleOnTheAuditTopicAndTheFactsOfIdentityOnItsOwn(): void
+    public function testTheCatalogOfTheRepositoryPutsTheAuditEventsOnTheAuditTopicAndTheFactsOfIdentityOnItsOwn(): void
     {
         $topics = EventTopics::read(dirname(__DIR__, 5) . '/contracts/events');
 
