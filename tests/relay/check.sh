@@ -124,7 +124,8 @@ ok 'the events confirmed before the kill were published again, none was lost'
 step 'SIGTERM with deliveries outstanding, the broker back within the shutdown timeout'
 wait_for 30 'relay-a leads again' leads_at_least relay-a 2
 docker compose pause kafka
-check write delayed 2 5
+# In one transaction, which the relay reads whole.
+check write delayed 2 5 together
 sleep 3
 docker compose stop --timeout 30 relay-a &
 stopping=$!
@@ -141,7 +142,8 @@ step 'SIGTERM with deliveries outstanding, the broker away past the shutdown tim
 docker compose up --detach --no-deps relay-b
 wait_for 30 'relay-b leads again' leads_at_least relay-b 2
 docker compose pause kafka
-check write abandoned 2 5
+# In one transaction, which the relay reads whole.
+check write abandoned 2 5 together
 sleep 3
 started=$(date +%s)
 docker compose stop --timeout 30 relay-b

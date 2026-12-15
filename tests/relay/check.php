@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 // The client of tests/relay/check.sh, in the relay-check container: php check.php <action> [arguments]
 //   setup                              creates the outbox of platform_test, empty
-//   write <batch> <aggregates> <versions>  writes the versions of each aggregate, interleaved, in two tenants
+//   write <batch> <aggregates> <versions> [together]
+//                                      writes the versions of each aggregate, interleaved, in two tenants and a
+//                                      transaction each, or together in one transaction of one tenant
 //   overlap <batch>                    writes an event whose transaction commits after a later event was published
 //   largest <batch>                    writes an event as long as the default limit of the emitter
 //   drained <seconds>                  waits until the outbox is empty
@@ -131,11 +133,15 @@ function metric(string $query): array
 }
 
 /**
+ * Writes an event in a tenant transaction of its own, or in the one open on $app.
+ *
  * @return array<string, array{aggregate: string, version: int}>
  */
 function write(Connection $app, Ulid $tenant, Ulid $aggregate, int $version): array
 {
-    $id = OutboxTable::write($app, $tenant, $aggregate, $version);
+    $id = $app->isTransactionActive()
+        ? OutboxTable::insert($app, $tenant, $aggregate, $version)
+        : OutboxTable::write($app, $tenant, $aggregate, $version);
 
     return [$id->toRfc4122() => ['aggregate' => $aggregate->toRfc4122(), 'version' => $version]];
 }
@@ -148,18 +154,28 @@ switch ($action) {
         break;
 
     case 'write':
-        [, , $name, $aggregates, $versions] = $argv + [4 => '1'];
+        [, , $name, $aggregates, $versions, $together] = $argv + [4 => '1', 5 => null];
+        if (null !== $together && 'together' !== $together) {
+            fail('Usage: check.php write <batch> <aggregates> <versions> [together]');
+        }
         $app = OutboxTable::app();
-        $tenants = [new Ulid(), new Ulid()];
+        $tenant = new Ulid();
+        $tenants = null === $together ? [$tenant, new Ulid()] : [$tenant, $tenant];
         $ids = [];
         for ($index = 0; $index < (int) $aggregates; ++$index) {
             $ids[] = new Ulid();
         }
         $events = [];
+        if (null !== $together) {
+            OutboxTable::begin($app, $tenant);
+        }
         for ($version = 1; $version <= (int) $versions; ++$version) {
             foreach ($ids as $index => $aggregate) {
                 $events += write($app, $tenants[$index % 2], $aggregate, $version);
             }
+        }
+        if (null !== $together) {
+            $app->commit();
         }
         $app->close();
         remember($name, $events);
