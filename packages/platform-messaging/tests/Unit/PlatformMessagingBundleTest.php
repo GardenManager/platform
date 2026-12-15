@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Tests\Unit;
 
+use GardenManager\Platform\Messaging\Consumer\ConsumeCommand;
+use GardenManager\Platform\Messaging\Consumer\Consumer;
+use GardenManager\Platform\Messaging\Consumer\DbalInboxRepository;
+use GardenManager\Platform\Messaging\Consumer\KafkaDeadLetters;
+use GardenManager\Platform\Messaging\Consumer\KafkaEventSource;
+use GardenManager\Platform\Messaging\DependencyInjection\EventHandlerPass;
 use GardenManager\Platform\Messaging\Outbox\EventTopics;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
 use GardenManager\Platform\Messaging\PlatformMessagingBundle;
@@ -84,6 +90,87 @@ final class PlatformMessagingBundleTest extends TestCase
         $this->expectException(InvalidConfigurationException::class);
 
         $this->load(['relay' => ['brokers' => 'kafka:9092', 'batch_size' => 10001]]);
+    }
+
+    public function testWithoutTheConsumerThereIsAnInboxButNoConsumeCommand(): void
+    {
+        $container = $this->load();
+
+        self::assertTrue($container->has(DbalInboxRepository::class));
+        self::assertFalse($container->has(Consumer::class));
+        self::assertFalse($container->has(ConsumeCommand::class));
+        self::assertFalse($container->hasParameter(EventHandlerPass::CONSUMED));
+    }
+
+    public function testTheConsumerIsACommandThatReadsItsTopicsInItsGroup(): void
+    {
+        $container = $this->load(['consumer' => [
+            'brokers' => 'kafka:9092',
+            'group' => 'audit.ingest',
+            'topics' => ['audit.events.v1'],
+            'settings' => ['max.poll.interval.ms' => '600000', 'security.protocol' => 'ssl'],
+        ]]);
+
+        self::assertSame([['command' => 'events:consume', 'description' => ConsumeCommand::DESCRIPTION]], $container->getDefinition(ConsumeCommand::class)->getTag('console.command'));
+        self::assertSame([
+            ['group.id' => 'audit.ingest', 'bootstrap.servers' => 'kafka:9092', 'max.poll.interval.ms' => '600000', 'security.protocol' => 'ssl'],
+            ['audit.events.v1'],
+        ], array_slice($container->getDefinition(KafkaEventSource::class)->getArguments(), 0, 2));
+        self::assertSame(['bootstrap.servers' => 'kafka:9092', 'security.protocol' => 'ssl'], $container->getDefinition(KafkaDeadLetters::class)->getArgument(0));
+        $options = $container->getDefinition(Consumer::class)->getArgument(9);
+        self::assertInstanceOf(Definition::class, $options);
+        self::assertSame([
+            '$group' => 'audit.ingest',
+            '$attempts' => 5,
+            '$backoff' => 1000,
+            '$maxBackoff' => 30000,
+            '$pollTimeout' => 500,
+            '$metricsInterval' => 5000,
+            '$inboxRetention' => 30,
+            '$pruneInterval' => 3600000,
+            '$pruneBatch' => 1000,
+        ], $options->getArguments());
+        self::assertSame(['audit.events.v1'], $container->getParameter(EventHandlerPass::CONSUMED));
+        self::assertSame(['audit.sample.recorded.v1' => 'audit.events.v1'], $container->getParameter(EventHandlerPass::CATALOG));
+    }
+
+    public function testTheConsumerReadsOnlyTopicsThatCarryEventsOfTheCatalog(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageIsOrContains('The consumer reads audit.events.v1.dlq, which no channel of the event catalog');
+
+        $this->load(['consumer' => ['brokers' => 'kafka:9092', 'group' => 'audit.ingest', 'topics' => ['audit.events.v1.dlq']]]);
+    }
+
+    #[TestWith(['enable.auto.commit'])]
+    #[TestWith(['enable.auto.offset.store'])]
+    #[TestWith(['auto.offset.reset'])]
+    #[TestWith(['partition.assignment.strategy'])]
+    #[TestWith(['enable.partition.eof'])]
+    #[TestWith(['bootstrap.servers'])]
+    #[TestWith(['group.id'])]
+    #[TestWith(['acks'])]
+    #[TestWith(['message.timeout.ms'])]
+    public function testTheSettingsTheConsumerDependsOnCannotBeChanged(string $setting): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessageIsOrContains('The consumer sets');
+
+        $this->load(['consumer' => ['brokers' => 'kafka:9092', 'group' => 'audit.ingest', 'topics' => ['audit.events.v1'], 'settings' => [$setting => '1']]]);
+    }
+
+    /**
+     * @param array<string, mixed> $consumer
+     */
+    #[TestWith([['group' => 'audit.ingest', 'topics' => ['audit.events.v1']]])]
+    #[TestWith([['brokers' => 'kafka:9092', 'topics' => ['audit.events.v1']]])]
+    #[TestWith([['brokers' => 'kafka:9092', 'group' => 'audit.ingest']])]
+    #[TestWith([['brokers' => 'kafka:9092', 'group' => 'audit.ingest', 'topics' => []]])]
+    public function testTheConsumerNeedsBrokersAGroupAndTopics(array $consumer): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+
+        $this->load(['consumer' => $consumer]);
     }
 
     public function testTheRelayNeedsBrokers(): void

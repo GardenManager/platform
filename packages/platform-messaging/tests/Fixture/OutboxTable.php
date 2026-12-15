@@ -61,7 +61,7 @@ final class OutboxTable
             )
             ->create();
 
-        $owner = self::connect('PLATFORM_TEST_OWNER_DATABASE_URL');
+        $owner = self::owner();
         try {
             $platform = $owner->getDatabasePlatform();
             foreach ([
@@ -82,6 +82,14 @@ final class OutboxTable
         } finally {
             $owner->close();
         }
+    }
+
+    /**
+     * platform_owner, which creates the tables.
+     */
+    public static function owner(): Connection
+    {
+        return self::connect('PLATFORM_TEST_OWNER_DATABASE_URL');
     }
 
     /**

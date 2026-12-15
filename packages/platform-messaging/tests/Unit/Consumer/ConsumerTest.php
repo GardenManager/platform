@@ -1,0 +1,448 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Platform\Messaging\Tests\Unit\Consumer;
+
+use DateTimeImmutable;
+use Doctrine\DBAL\Driver\AbstractException;
+use Doctrine\DBAL\Exception\ConnectionException;
+use Doctrine\DBAL\Exception\DeadlockException;
+use GardenManager\Platform\Messaging\Consumer\ConsumedEvent;
+use GardenManager\Platform\Messaging\Consumer\Consumer;
+use GardenManager\Platform\Messaging\Consumer\ConsumerMetrics;
+use GardenManager\Platform\Messaging\Consumer\ConsumerOptions;
+use GardenManager\Platform\Messaging\Consumer\DeadLetterReason;
+use GardenManager\Platform\Messaging\Consumer\EventDecoder;
+use GardenManager\Platform\Messaging\Consumer\EventHandlers;
+use GardenManager\Platform\Messaging\Consumer\UnprocessableEvent;
+use GardenManager\Platform\Messaging\Tests\Fixture\Consumer\InMemoryInboxRetention;
+use GardenManager\Platform\Messaging\Tests\Fixture\Consumer\NoHandler;
+use GardenManager\Platform\Messaging\Tests\Fixture\Consumer\RecordingDeadLetters;
+use GardenManager\Platform\Messaging\Tests\Fixture\Consumer\SampleOutage;
+use GardenManager\Platform\Messaging\Tests\Fixture\Consumer\Samples;
+use GardenManager\Platform\Messaging\Tests\Fixture\Consumer\ScriptedProcessor;
+use GardenManager\Platform\Messaging\Tests\Fixture\Consumer\ScriptedSource;
+use GardenManager\Platform\Messaging\Tests\Fixture\OutboxTable;
+use GardenManager\Platform\Messaging\Tests\Fixture\Relay\RecordingLogger;
+use GardenManager\Platform\Observability\Testing\RecordedMetrics;
+use GardenManager\Platform\Observability\Testing\RecordedSpans;
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\API\Trace\StatusCode;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\DependencyInjection\ServiceLocator;
+use Symfony\Component\Uid\Ulid;
+use Throwable;
+
+#[CoversClass(Consumer::class)]
+final class ConsumerTest extends TestCase
+{
+    private MockClock $clock;
+    private ScriptedSource $source;
+    private ScriptedProcessor $processor;
+    private RecordingDeadLetters $deadLetters;
+    private InMemoryInboxRetention $inbox;
+    private RecordingLogger $logger;
+    private RecordedMetrics $metrics;
+    private RecordedSpans $spans;
+    private Consumer $consumer;
+
+    protected function setUp(): void
+    {
+        $this->clock = new MockClock('2026-12-15 10:00:00');
+        $this->source = new ScriptedSource($this->clock);
+        $this->processor = new ScriptedProcessor();
+        $this->deadLetters = new RecordingDeadLetters();
+        $this->inbox = new InMemoryInboxRetention();
+        $this->logger = new RecordingLogger();
+        $this->metrics = RecordedMetrics::start();
+        $this->spans = RecordedSpans::start();
+        $handlers = new EventHandlers(new ServiceLocator([OutboxTable::TYPE => static fn(): NoHandler => new NoHandler()]));
+        $this->consumer = new Consumer(
+            $this->source,
+            new EventDecoder(dirname(__DIR__, 5) . '/contracts/events', $handlers),
+            $handlers,
+            $this->processor,
+            $this->deadLetters,
+            $this->inbox,
+            new ConsumerMetrics(Globals::meterProvider(), 'audit.ingest'),
+            $this->clock,
+            $this->logger,
+            new ConsumerOptions(group: 'audit.ingest', attempts: 5, backoff: 100, maxBackoff: 1000, pollTimeout: 50, metricsInterval: 1000, inboxRetention: 30, pruneInterval: 60_000, pruneBatch: 2),
+        );
+    }
+
+    protected function tearDown(): void
+    {
+        $this->spans->stop();
+        $this->metrics->stop();
+    }
+
+    public function testAnEventIsHandledInAConsumerSpanOfItsTraceAndThenCommitted(): void
+    {
+        $this->source->add(Samples::record(0));
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        self::assertTrue($this->source->opened);
+        self::assertTrue($this->source->closed);
+        self::assertSame(['audit.events.v1/0@0'], $this->source->commits);
+        self::assertSame([Samples::TRACE_ID], array_column($this->processor->attempts, 'trace'));
+        $spans = $this->spans->spans();
+        self::assertCount(1, $spans);
+        $span = $spans[0];
+        self::assertSame('process audit.events.v1', $span->getName());
+        self::assertSame(SpanKind::KIND_CONSUMER, $span->getKind());
+        self::assertSame(Samples::TRACE_ID, $span->getTraceId());
+        self::assertSame(Samples::PARENT_ID, $span->getParentSpanId());
+        self::assertSame('audit.ingest', $span->getAttributes()->get('messaging.consumer.group.name'));
+        self::assertSame(OutboxTable::TYPE, $span->getAttributes()->get('cloudevents.event_type'));
+        self::assertSame(0, $span->getAttributes()->get('messaging.kafka.offset'));
+        self::assertSame([['value' => 1, 'attributes' => ['messaging.consumer.group.name' => 'audit.ingest', 'messaging.destination.name' => OutboxTable::TOPIC, 'outcome' => ConsumerMetrics::HANDLED]]], $this->metrics->points(ConsumerMetrics::PROCESSED));
+    }
+
+    public function testADuplicateIsCommittedWithoutItsHandler(): void
+    {
+        $this->source->add(Samples::record(0));
+        $this->processor->outcomes[] = static fn(): bool => false;
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        self::assertSame(['audit.events.v1/0@0'], $this->source->commits);
+        self::assertSame(ConsumerMetrics::DUPLICATE, $this->metrics->points(ConsumerMetrics::PROCESSED)[0]['attributes']['outcome'] ?? null);
+        self::assertContains('The inbox already holds the event {event_id}; its handler did not run again.', $this->logger->messages('info'));
+    }
+
+    public function testAnEventOfATypeWithoutAHandlerIsSkippedAndCommitted(): void
+    {
+        $this->source->add(Samples::record(0, changes: ['type' => 'audit.sample.archived.v1', 'tenant' => null]));
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        self::assertSame([], $this->processor->attempts);
+        self::assertSame([], $this->deadLetters->sent);
+        self::assertSame(['audit.events.v1/0@0'], $this->source->commits);
+        self::assertSame(ConsumerMetrics::IGNORED, $this->metrics->points(ConsumerMetrics::PROCESSED)[0]['attributes']['outcome'] ?? null);
+        self::assertSame([], $this->spans->spans());
+    }
+
+    public function testRecordsThatAreNoValidEventsAreDeadLetteredAndTheConsumerGoesOn(): void
+    {
+        $this->source->add(
+            Samples::raw(0, 'not json'),
+            Samples::raw(1, null),
+            Samples::raw(2, '["a list"]'),
+            Samples::raw(3, '{"id": "01KCD8VHCX3R41VM4NG9Y87DDP"}'),
+            Samples::record(4, changes: ['tenant' => null]),
+            Samples::record(5, changes: ['data' => ['resourceId' => 'not-a-ulid']]),
+            Samples::record(6),
+        );
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        self::assertSame([
+            [0, DeadLetterReason::Undecodable, 'json'],
+            [1, DeadLetterReason::Undecodable, 'json'],
+            [2, DeadLetterReason::Undecodable, 'json'],
+            [3, DeadLetterReason::Undecodable, 'type'],
+            [4, DeadLetterReason::SchemaInvalid, 'schema'],
+            [5, DeadLetterReason::SchemaInvalid, 'schema'],
+        ], array_map(static fn(array $sent): array => [$sent['record']->offset, $sent['letter']->reason, $sent['letter']->error], $this->deadLetters->sent));
+        foreach ($this->deadLetters->sent as $sent) {
+            self::assertSame(0, $sent['letter']->attempts);
+            self::assertSame('audit.ingest', $sent['letter']->group);
+        }
+        self::assertSame([6], $this->processor->offsets());
+        self::assertCount(7, $this->source->commits);
+        $schemaInvalid = $this->deadLetters->sent[4]['letter'] ?? self::fail();
+        self::assertStringContainsString('tenant', $schemaInvalid->message);
+        self::assertSame(6, $this->sum(ConsumerMetrics::DEAD_LETTERED));
+        $spans = $this->spans->spans();
+        self::assertCount(7, $spans);
+        self::assertSame(StatusCode::STATUS_ERROR, $spans[0]->getStatus()->getCode());
+        self::assertNotSame(Samples::TRACE_ID, $spans[0]->getTraceId());
+        self::assertSame(Samples::TRACE_ID, $spans[4]->getTraceId());
+    }
+
+    public function testAFailedAttemptIsRetriedInPlaceWithThePartitionsPausedAndTheNextRecordWaits(): void
+    {
+        $aggregate = new Ulid();
+        $this->source->add(Samples::record(0, $aggregate, 1), Samples::record(1, $aggregate, 2));
+        $this->processor->outcomes = [self::failing(...), self::failing(...)];
+        $this->stopWhenDrained();
+        $started = $this->milliseconds();
+
+        $this->consumer->run();
+
+        self::assertSame([0, 0, 0, 1], $this->processor->offsets());
+        self::assertSame(['audit.events.v1/0@0', 'audit.events.v1/0@1'], $this->source->commits);
+        self::assertSame(2, $this->source->pauses);
+        self::assertSame(2, $this->source->resumes);
+        self::assertGreaterThanOrEqual(300, $this->milliseconds() - $started);
+        self::assertSame(2, $this->sum(ConsumerMetrics::RETRIED));
+        self::assertSame([], $this->deadLetters->sent);
+        self::assertCount(2, $this->logger->messages('warning'));
+    }
+
+    public function testARecordThatArrivesDuringARetryIsConsumedAfterIt(): void
+    {
+        $this->source->unpaused[1] = true;
+        $this->source->add(Samples::record(0), Samples::record(0, partition: 1));
+        $this->processor->outcomes = [self::failing(...)];
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        self::assertSame(['audit.events.v1/0@0', 'audit.events.v1/1@0'], $this->source->commits);
+        self::assertSame([0, 0, 1], array_column($this->processor->attempts, 'partition'));
+        self::assertSame(['audit.events.v1/0@0', 'audit.events.v1/1@0'], $this->source->delivered);
+    }
+
+    public function testAHandlerThatKeepsFailingIsDeadLetteredAfterItsLastAttempt(): void
+    {
+        $this->source->add(Samples::record(0), Samples::record(1));
+        $this->processor->outcomes = array_fill(0, 5, self::failing(...));
+        $this->stopWhenDrained();
+        $started = $this->milliseconds();
+
+        $this->consumer->run();
+
+        self::assertSame([0, 0, 0, 0, 0, 1], $this->processor->offsets());
+        self::assertCount(1, $this->deadLetters->sent);
+        $letter = $this->deadLetters->sent[0]['letter'] ?? self::fail();
+        self::assertSame(DeadLetterReason::RetriesExhausted, $letter->reason);
+        self::assertSame(RuntimeException::class, $letter->error);
+        self::assertSame('Attempt 5 of audit.sample.recorded.v1 fails.', $letter->message);
+        self::assertSame(5, $letter->attempts);
+        // 100, 200, 400, 800 ms between the five attempts.
+        self::assertGreaterThanOrEqual(1500, $this->milliseconds() - $started);
+        self::assertLessThan(1500 + 4 * 50, $this->milliseconds() - $started);
+        self::assertSame(['audit.events.v1/0@0', 'audit.events.v1/0@1'], $this->source->commits);
+        self::assertSame(4, $this->sum(ConsumerMetrics::RETRIED));
+        self::assertSame([['value' => 1, 'attributes' => ['messaging.consumer.group.name' => 'audit.ingest', 'messaging.destination.name' => OutboxTable::TOPIC, 'reason' => 'retries-exhausted']]], $this->metrics->points(ConsumerMetrics::DEAD_LETTERED));
+    }
+
+    /**
+     * @return iterable<string, array{Throwable}>
+     */
+    public static function transientFailures(): iterable
+    {
+        yield 'a failure the handler marks' => [new SampleOutage('Outage.')];
+        yield 'a marked failure it wraps' => [new RuntimeException('Wrapped.', previous: new SampleOutage('Outage.'))];
+        yield 'a lost database connection' => [new ConnectionException(self::driverException('08006'), null)];
+        yield 'a deadlock' => [new DeadlockException(self::driverException('40P01'), null)];
+    }
+
+    #[DataProvider('transientFailures')]
+    public function testATransientFailureIsRetriedPastTheAttemptsWithTheBackoffCapped(Throwable $failure): void
+    {
+        $this->source->add(Samples::record(0));
+        $this->processor->outcomes = array_fill(0, 8, static fn(): bool => throw $failure);
+        $this->stopWhenDrained();
+        $started = $this->milliseconds();
+
+        $this->consumer->run();
+
+        self::assertCount(9, $this->processor->attempts);
+        self::assertSame([], $this->deadLetters->sent);
+        self::assertSame(['audit.events.v1/0@0'], $this->source->commits);
+        // 100, 200, 400, 800, then the cap of 1000 four times.
+        self::assertGreaterThanOrEqual(5500, $this->milliseconds() - $started);
+        self::assertLessThan(5500 + 8 * 50, $this->milliseconds() - $started);
+    }
+
+    public function testAnUnprocessableEventIsDeadLetteredAtOnce(): void
+    {
+        $this->source->add(Samples::record(0));
+        $this->processor->outcomes[] = static fn(): bool => throw new UnprocessableEvent('Refused.');
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        self::assertCount(1, $this->processor->attempts);
+        $letter = $this->deadLetters->sent[0]['letter'] ?? self::fail();
+        self::assertSame(DeadLetterReason::Unprocessable, $letter->reason);
+        self::assertSame(UnprocessableEvent::class, $letter->error);
+        self::assertSame(1, $letter->attempts);
+        self::assertSame(['audit.events.v1/0@0'], $this->source->commits);
+    }
+
+    public function testADeadLetterTheBrokerDidNotConfirmIsSentAgainBeforeTheRecordIsCommitted(): void
+    {
+        $this->source->add(Samples::raw(0, 'not json'));
+        $this->deadLetters->failures = 2;
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        self::assertSame(3, $this->deadLetters->attempts);
+        self::assertCount(1, $this->deadLetters->sent);
+        self::assertSame(['audit.events.v1/0@0'], $this->source->commits);
+        self::assertCount(2, $this->logger->messages('error'));
+    }
+
+    public function testAStopWhileAnEventIsHandledFinishesAndCommitsIt(): void
+    {
+        $this->source->add(Samples::record(0), Samples::record(1));
+        $this->processor->outcomes[] = function (): bool {
+            $this->consumer->stop();
+
+            return true;
+        };
+
+        $this->consumer->run();
+
+        self::assertSame([0], $this->processor->offsets());
+        self::assertSame(['audit.events.v1/0@0'], $this->source->commits);
+        self::assertTrue($this->source->closed);
+        self::assertContains('The event consumer stopped and left the group {group}.', $this->logger->messages('info'));
+    }
+
+    public function testAStopDuringARetryGivesTheRecordUpUncommitted(): void
+    {
+        $this->source->add(Samples::record(0));
+        $this->processor->outcomes[] = self::failing(...);
+        $this->source->onReceive = function (ScriptedSource $source): void {
+            if ($source->paused) {
+                $this->consumer->stop();
+            }
+        };
+
+        $this->consumer->run();
+
+        self::assertSame([0], $this->processor->offsets());
+        self::assertSame([], $this->source->commits);
+        self::assertSame(1, $this->source->resumes);
+        self::assertTrue($this->source->closed);
+    }
+
+    public function testARecordWhosePartitionWentToAnotherMemberDuringARetryIsGivenUp(): void
+    {
+        $record = Samples::record(0);
+        $this->source->add($record);
+        $this->processor->outcomes[] = self::failing(...);
+        $rebalanced = false;
+        $this->source->onReceive = function (ScriptedSource $source) use ($record, &$rebalanced): void {
+            if ($source->paused && !$rebalanced) {
+                $rebalanced = true;
+                $source->rebalance();
+                $source->add($record);
+            } elseif ([] === $source->records && !$source->paused) {
+                $this->consumer->stop();
+            }
+        };
+
+        $this->consumer->run();
+
+        self::assertSame([0, 0], $this->processor->offsets());
+        self::assertSame(['audit.events.v1/0@0'], $this->source->commits);
+        self::assertContains('The event consumer gave the event {event_id} up before it was processed; it is delivered again.', $this->logger->messages('info'));
+    }
+
+    public function testAnOffsetTheBrokerRefusesIsLoggedAndTheConsumerGoesOn(): void
+    {
+        $this->source->add(Samples::record(0), Samples::record(1));
+        $this->source->refusedCommits[0] = true;
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        self::assertSame([0, 1], $this->processor->offsets());
+        self::assertSame(['audit.events.v1/0@1'], $this->source->commits);
+        self::assertContains('The offset after {position} is not committed; the record is delivered again and the inbox absorbs it.', $this->logger->messages('warning'));
+    }
+
+    public function testTheInboxIsPrunedPastItsRetentionABatchAtATime(): void
+    {
+        $now = $this->clock->now();
+        $this->inbox->rows = [$now->modify('-40 days'), $now->modify('-31 days'), $now->modify('-30 days -1 second'), $now->modify('-29 days'), $now];
+        $this->source->onReceive = function (ScriptedSource $source): void {
+            if ($source->receives >= 3) {
+                $this->consumer->stop();
+            }
+        };
+
+        $this->consumer->run();
+
+        self::assertEquals([$now->modify('-29 days'), $now], $this->inbox->rows);
+        self::assertSame([2, 2], array_column($this->inbox->prunings, 'limit'));
+        foreach ($this->inbox->prunings as $pruning) {
+            self::assertEqualsWithDelta($now->modify('-30 days')->getTimestamp(), $pruning['before']->getTimestamp(), 1);
+        }
+        self::assertSame(['The event consumer deleted {count} inbox rows processed before {before}.', 'The event consumer deleted {count} inbox rows processed before {before}.'], array_values(array_filter($this->logger->messages('info'), static fn(string $message): bool => str_contains($message, 'inbox'))));
+    }
+
+    public function testAPruningThatFailsIsLoggedAndTriedAgainAfterTheInterval(): void
+    {
+        $this->inbox->down = new ConnectionException(self::driverException('08006'), null);
+        $this->source->onReceive = function (): void {
+            $this->clock->sleep(30);
+            if ($this->clock->now() >= new DateTimeImmutable('2026-12-15 10:01:30')) {
+                $this->consumer->stop();
+            }
+        };
+
+        $this->consumer->run();
+
+        self::assertCount(2, $this->inbox->prunings);
+        self::assertContains('The event consumer could not prune its inbox.', $this->logger->messages('warning'));
+    }
+
+    public function testTheLagOfEachPartitionIsExported(): void
+    {
+        $this->source->lag = [['topic' => OutboxTable::TOPIC, 'partition' => 0, 'records' => 3], ['topic' => OutboxTable::TOPIC, 'partition' => 2, 'records' => 0]];
+        $this->source->onReceive = fn() => $this->consumer->stop();
+
+        $this->consumer->run();
+
+        self::assertSame([
+            ['value' => 3, 'attributes' => ['messaging.consumer.group.name' => 'audit.ingest', 'messaging.destination.name' => OutboxTable::TOPIC, 'messaging.destination.partition.id' => '0']],
+            ['value' => 0, 'attributes' => ['messaging.consumer.group.name' => 'audit.ingest', 'messaging.destination.name' => OutboxTable::TOPIC, 'messaging.destination.partition.id' => '2']],
+        ], $this->metrics->points(ConsumerMetrics::LAG));
+    }
+
+    private static function failing(ConsumedEvent $event, int $attempt): never
+    {
+        throw new RuntimeException(sprintf('Attempt %d of %s fails.', $attempt, $event->type));
+    }
+
+    private static function driverException(string $state): AbstractException
+    {
+        return new class ('The database failed.', $state) extends AbstractException {};
+    }
+
+    private function stopWhenDrained(): void
+    {
+        $this->source->onReceive = function (ScriptedSource $source): void {
+            if ([] === $source->records && !$source->paused) {
+                $this->consumer->stop();
+            }
+        };
+    }
+
+    private function sum(string $metric): int
+    {
+        $sum = 0;
+        foreach ($this->metrics->points($metric) as $point) {
+            $sum += (int) $point['value'];
+        }
+
+        return $sum;
+    }
+
+    private function milliseconds(): int
+    {
+        $now = $this->clock->now();
+
+        return $now->getTimestamp() * 1000 + (int) $now->format('v');
+    }
+}
