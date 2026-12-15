@@ -45,7 +45,7 @@ final class OutboxTable
                 Column::editor()->setUnquotedName('aggregate_version')->setTypeName(Types::INTEGER)->create(),
                 Column::editor()->setUnquotedName('type')->setTypeName(Types::STRING)->setLength(255)->create(),
                 Column::editor()->setUnquotedName('topic')->setTypeName(Types::STRING)->setLength(249)->create(),
-                Column::editor()->setUnquotedName('payload')->setTypeName(Types::JSONB)->create(),
+                Column::editor()->setUnquotedName('payload')->setTypeName(Types::JSON)->create(),
                 Column::editor()->setUnquotedName('traceparent')->setTypeName(Types::STRING)->setLength(55)->create(),
                 Column::editor()->setUnquotedName('created_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->create(),
                 Column::editor()->setUnquotedName('published_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->setNotNull(false)->create(),
@@ -112,9 +112,10 @@ final class OutboxTable
     }
 
     /**
-     * Inserts the event of version $version of the aggregate in the tenant transaction open on $app, and answers its id.
+     * Inserts the event of version $version of the aggregate in the tenant transaction open on $app, and answers its id;
+     * with $bytes, a reason in its data makes its JSON that long.
      */
-    public static function insert(Connection $app, Ulid $tenant, Ulid $aggregate, int $version, ?DateTimeImmutable $createdAt = null): Ulid
+    public static function insert(Connection $app, Ulid $tenant, Ulid $aggregate, int $version, ?DateTimeImmutable $createdAt = null, ?int $bytes = null): Ulid
     {
         $id = new Ulid();
         $createdAt ??= new DateTimeImmutable();
@@ -132,6 +133,14 @@ final class OutboxTable
             'traceparent' => self::TRACEPARENT,
             'data' => ['resourceId' => $aggregate->toBase32()],
         ];
+        if (null !== $bytes) {
+            $event['data']['details'] = ['reason' => ''];
+            $padding = $bytes - strlen(json_encode($event, JSON_THROW_ON_ERROR));
+            if ($padding < 0) {
+                throw new LogicException(sprintf('An event cannot be shorter than %d bytes.', $bytes - $padding));
+            }
+            $event['data']['details']['reason'] = str_repeat('x', $padding);
+        }
         $app->insert('outbox', [
             'tenant_id' => $tenant->toRfc4122(),
             'id' => $id->toRfc4122(),
@@ -151,11 +160,11 @@ final class OutboxTable
     /**
      * Writes one event in a tenant transaction of its own.
      */
-    public static function write(Connection $app, Ulid $tenant, Ulid $aggregate, int $version, ?DateTimeImmutable $createdAt = null): Ulid
+    public static function write(Connection $app, Ulid $tenant, Ulid $aggregate, int $version, ?DateTimeImmutable $createdAt = null, ?int $bytes = null): Ulid
     {
         self::begin($app, $tenant);
         try {
-            $id = self::insert($app, $tenant, $aggregate, $version, $createdAt);
+            $id = self::insert($app, $tenant, $aggregate, $version, $createdAt, $bytes);
             $app->commit();
         } catch (Throwable $exception) {
             $app->rollBack();
