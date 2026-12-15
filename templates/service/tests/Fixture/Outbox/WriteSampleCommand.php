@@ -22,5 +22,6 @@ final readonly class WriteSampleCommand implements Command
         public bool $nested = false,
         public bool $details = false,
         public bool $repeat = false,
+        public ?string $reason = null,
     ) {}
 }

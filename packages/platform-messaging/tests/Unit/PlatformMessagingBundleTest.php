@@ -41,7 +41,29 @@ final class PlatformMessagingBundleTest extends TestCase
     #[TestWith(['prod', null])]
     public function testOnlyTheTestEnvironmentChecksTheEventsAgainstTheirContracts(string $environment, ?string $contracts): void
     {
-        self::assertSame($contracts, $this->load(environment: $environment)->getDefinition(OutboxEmitter::class)->getArgument(6));
+        self::assertSame($contracts, $this->load(environment: $environment)->getDefinition(OutboxEmitter::class)->getArgument(7));
+    }
+
+    /**
+     * @param array<string, int> $config
+     */
+    #[TestWith([[], OutboxEmitter::DEFAULT_MAX_EVENT_BYTES])]
+    #[TestWith([['max_event_bytes' => 65536], 65536])]
+    public function testTheEmitterAndTheProducerOfTheRelayTakeTheSameLargestEvent(array $config, int $largest): void
+    {
+        $container = $this->load(['relay' => ['brokers' => 'kafka:9092']] + $config);
+
+        self::assertSame($largest, $container->getDefinition(OutboxEmitter::class)->getArgument(5));
+        self::assertSame($largest, $container->getDefinition(KafkaPublisher::class)->getArgument(1));
+    }
+
+    #[TestWith([1023])]
+    #[TestWith([983041])]
+    public function testTheLargestEventStaysWithinWhatTheBrokerAndTheTopicsAccept(int $largest): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+
+        $this->load(['max_event_bytes' => $largest]);
     }
 
     public function testAMissingCatalogStopsTheContainer(): void
@@ -78,6 +100,7 @@ final class PlatformMessagingBundleTest extends TestCase
     #[TestWith(['partitioner'])]
     #[TestWith(['bootstrap.servers'])]
     #[TestWith(['delivery.report.only.error'])]
+    #[TestWith(['message.max.bytes'])]
     public function testTheSettingsTheRelayDependsOnCannotBeChanged(string $setting): void
     {
         $this->expectException(InvalidConfigurationException::class);

@@ -1,8 +1,9 @@
 #!/bin/sh
 # Checks the outbox relay of platform-messaging in a private Compose project with PostgreSQL, Kafka, the Collector and
 # VictoriaMetrics: one leader of two relays and the takeover after a kill, the order of each aggregate on the topic, an
-# event that commits after a later one was published, nothing marked while the broker is stopped and the lag rising
-# meanwhile, a re-publish after a kill between produce and mark, and SIGTERM with deliveries outstanding.
+# event that commits after a later one was published, an event as long as the emitter's limit, nothing marked while the
+# broker is stopped and the lag rising meanwhile, a re-publish after a kill between produce and mark, and SIGTERM with
+# deliveries outstanding.
 set -eu
 
 COMPOSE_PROJECT_NAME="gm-relay-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
@@ -86,6 +87,12 @@ step 'An event that commits after a later one was published'
 check overlap overlap
 check drained 30
 check topic overlap once
+
+step 'An event as long as the limit of the emitter'
+check largest largest
+check drained 30
+check topic largest once
+ok 'the relay published an event of the largest size the emitter stores, byte for byte'
 
 step 'Broker stopped'
 docker compose stop kafka

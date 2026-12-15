@@ -64,6 +64,12 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_lo
  */
 final class PlatformMessagingBundle extends AbstractBundle
 {
+    /**
+     * 960 KiB: a record of the largest event, and a dead-letter copy of it with its dlq- headers, stay within the
+     * default message.max.bytes of librdkafka, which the broker and every topic of the catalog accept.
+     */
+    private const int MAX_EVENT_BYTES_CEILING = 983040;
+
     public function configure(DefinitionConfigurator $definition): void
     {
         $definition->rootNode()
@@ -72,6 +78,12 @@ final class PlatformMessagingBundle extends AbstractBundle
                     ->info('The directory of the event contracts, whose asyncapi.json maps each event type to its topic; read when the container is built')
                     ->defaultValue('%kernel.project_dir%/../../contracts/events')
                     ->cannotBeEmpty()
+                ->end()
+                ->integerNode('max_event_bytes')
+                    ->info('The largest event, in bytes of its JSON, that OutboxEmitter stores; a larger one fails its command with the 422 problem event-too-large. The relay sets message.max.bytes of its producer from it. Lower it only while no unpublished event is larger')
+                    ->defaultValue(OutboxEmitter::DEFAULT_MAX_EVENT_BYTES)
+                    ->min(1024)
+                    ->max(self::MAX_EVENT_BYTES_CEILING)
                 ->end()
                 ->append($this->consumer())
                 ->arrayNode('relay')
@@ -108,6 +120,7 @@ final class PlatformMessagingBundle extends AbstractBundle
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
         $contracts = is_string($config['contracts'] ?? null) ? $config['contracts'] : '';
+        $maxEventBytes = is_int($config['max_event_bytes'] ?? null) ? $config['max_event_bytes'] : OutboxEmitter::DEFAULT_MAX_EVENT_BYTES;
         $directory = $builder->getParameterBag()->resolveValue($contracts);
         if (!is_string($directory)) {
             throw new LogicException('platform_messaging.contracts must be a path.');
@@ -129,6 +142,7 @@ final class PlatformMessagingBundle extends AbstractBundle
             service(TenantContext::class),
             service(EventTrace::class),
             service(EventTopics::class),
+            $maxEventBytes,
             service(RepresentedUser::class)->nullOnInvalid(),
             'test' === $builder->getParameter('kernel.environment') ? $contracts : null,
         ]);
@@ -141,7 +155,7 @@ final class PlatformMessagingBundle extends AbstractBundle
 
         $relay = $config['relay'] ?? [];
         if (is_array($relay) && true === ($relay['enabled'] ?? false)) {
-            $this->loadRelay($relay, $container);
+            $this->loadRelay($relay, $maxEventBytes, $container);
         }
         $consumer = $config['consumer'] ?? [];
         if (is_array($consumer) && true === ($consumer['enabled'] ?? false)) {
@@ -256,7 +270,7 @@ final class PlatformMessagingBundle extends AbstractBundle
     }
 
     /** @param array<array-key, mixed> $relay */
-    private function loadRelay(array $relay, ContainerConfigurator $container): void
+    private function loadRelay(array $relay, int $maxEventBytes, ContainerConfigurator $container): void
     {
         $producer = is_array($relay['producer'] ?? null) ? $relay['producer'] : [];
         $services = $container->services();
@@ -267,7 +281,7 @@ final class PlatformMessagingBundle extends AbstractBundle
             ->tag('kernel.reset', ['method' => 'reset']);
         $services->alias(LeaderLock::class, AdvisoryLeaderLock::class);
         $services->set(KafkaPublisher::class)
-            ->args([['bootstrap.servers' => $relay['brokers'] ?? ''] + $producer, service('logger')])
+            ->args([['bootstrap.servers' => $relay['brokers'] ?? ''] + $producer, $maxEventBytes, service('logger')])
             ->tag('kernel.reset', ['method' => 'reset']);
         $services->alias(Publisher::class, KafkaPublisher::class);
         $services->set(RelayMetrics::class)->args([inline_service()->factory([Globals::class, 'meterProvider'])]);

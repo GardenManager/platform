@@ -6,6 +6,7 @@ declare(strict_types=1);
 //   setup                              creates the outbox of platform_test, empty
 //   write <batch> <aggregates> <versions>  writes the versions of each aggregate, interleaved, in two tenants
 //   overlap <batch>                    writes an event whose transaction commits after a later event was published
+//   largest <batch>                    writes an event as long as the default limit of the emitter
 //   drained <seconds>                  waits until the outbox is empty
 //   pending                            prints the number of unpublished and of marked rows
 //   topic <batch> <copies>             checks the records of a batch on the topic: once, twice or at-least-once
@@ -13,6 +14,7 @@ declare(strict_types=1);
 //   leaders                            prints the number of relays in VictoriaMetrics and how many of them lead
 
 use Doctrine\DBAL\Connection;
+use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
 use GardenManager\Platform\Messaging\Tests\Fixture\OutboxTable;
 use RdKafka\Conf;
 use RdKafka\KafkaConsumer;
@@ -30,7 +32,7 @@ function fail(string $message): never
 }
 
 /**
- * @return array<string, array{aggregate: string, version: int}> by event id in RFC 4122 form
+ * @return array<string, array{aggregate: string, version: int, bytes?: int}> by event id in RFC 4122 form
  */
 function batch(string $name): array
 {
@@ -41,7 +43,7 @@ function batch(string $name): array
 }
 
 /**
- * @param array<string, array{aggregate: string, version: int}> $events
+ * @param array<string, array{aggregate: string, version: int, bytes?: int}> $events
  */
 function remember(string $name, array $events): void
 {
@@ -61,7 +63,7 @@ function count_rows(string $condition): int
 /**
  * Every record of the topic, in the order of each partition.
  *
- * @return list<array{partition: int, offset: int, key: ?string, headers: array<string, string>, event: array<string, mixed>}>
+ * @return list<array{partition: int, offset: int, key: ?string, headers: array<string, string>, bytes: int, event: array<string, mixed>}>
  */
 function records(): array
 {
@@ -89,7 +91,7 @@ function records(): array
         } elseif (RD_KAFKA_RESP_ERR_NO_ERROR === $message->err) {
             unset($ended[$message->partition]);
             $event = json_decode((string) $message->payload, true, flags: JSON_THROW_ON_ERROR);
-            $records[] = ['partition' => $message->partition, 'offset' => $message->offset, 'key' => $message->key, 'headers' => $message->headers ?? [], 'event' => is_array($event) ? $event : []];
+            $records[] = ['partition' => $message->partition, 'offset' => $message->offset, 'key' => $message->key, 'headers' => $message->headers ?? [], 'bytes' => strlen((string) $message->payload), 'event' => is_array($event) ? $event : []];
         } elseif (RD_KAFKA_RESP_ERR__TIMED_OUT !== $message->err) {
             fail('Reading the topic failed: ' . $message->errstr());
         }
@@ -182,6 +184,16 @@ switch ($action) {
         echo "The event of the lower position committed after the relay had published the higher one.\n";
         break;
 
+    case 'largest':
+        $name = $argv[2] ?? fail('Usage: check.php largest <batch>');
+        $app = OutboxTable::app();
+        $aggregate = new Ulid();
+        $id = OutboxTable::write($app, new Ulid(), $aggregate, 1, bytes: OutboxEmitter::DEFAULT_MAX_EVENT_BYTES);
+        $app->close();
+        remember($name, [$id->toRfc4122() => ['aggregate' => $aggregate->toRfc4122(), 'version' => 1, 'bytes' => OutboxEmitter::DEFAULT_MAX_EVENT_BYTES]]);
+        printf("Wrote an event of %d bytes.\n", OutboxEmitter::DEFAULT_MAX_EVENT_BYTES);
+        break;
+
     case 'drained':
         $seconds = (int) ($argv[2] ?? 60);
         wait_until($seconds, static fn(): bool => 0 === count_rows('true'), "The outbox still has rows after $seconds s.");
@@ -212,6 +224,9 @@ switch ($action) {
             }
             if (!str_starts_with($record['headers']['content-type'] ?? '', 'application/cloudevents+json')) {
                 fail("The record of $id is not a structured CloudEvent.");
+            }
+            if (isset($expected['bytes']) && $record['bytes'] !== $expected['bytes']) {
+                fail(sprintf('The record of %s has %d bytes, not the %d of its event.', $id, $record['bytes'], $expected['bytes']));
             }
             $seen[$id] = ($seen[$id] ?? 0) + 1;
             if (1 === $seen[$id]) {
