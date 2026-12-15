@@ -99,3 +99,36 @@ services:
       traefik.enable: "false"
     healthcheck:
       disable: true
+
+  # Records the audit events of audit.events.v1 in the audit log once each, from when the migrations are applied; more
+  # of them share the partitions of the topic.
+  audit-consumer:
+    extends: audit
+    profiles: !override [events]
+    init: true
+    stop_grace_period: 30s
+    depends_on:
+      postgres-init:
+        condition: service_healthy
+      kafka-init:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    entrypoint:
+      - dev-entrypoint
+      - sh
+      - -ec
+      - |
+        migrated() { OTEL_SDK_DISABLED=true php bin/console doctrine:migrations:up-to-date > /dev/null 2>&1; }
+        if ! migrated; then
+            echo 'The audit consumer waits until the migrations of audit are applied.' >&2
+            until migrated; do sleep 2; done
+        fi
+        exec php bin/console events:consume
+    environment:
+      DATABASE_SYSTEM_URL: postgresql://audit_system:${POSTGRES_PASSWORD}@postgres:5432/audit?serverVersion=19.0&charset=utf8
+      KAFKA_BROKERS: kafka:9092
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      disable: true
