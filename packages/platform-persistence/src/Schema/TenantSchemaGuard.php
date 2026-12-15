@@ -10,6 +10,12 @@ use RuntimeException;
 
 final readonly class TenantSchemaGuard
 {
+    /**
+     * The rules an exception may name: the tenant table itself, the idempotency keys of platform-api, and a table that
+     * also holds rows of no tenant, such as the outbox and the inbox of platform-messaging.
+     */
+    private const array RULES = ['tenant-root', 'nullable-idempotency-key', 'nullable-tenant'];
+
     public function __construct(private Connection $connection) {}
 
     /**
@@ -50,7 +56,7 @@ final readonly class TenantSchemaGuard
                 }
                 $fields[$field] = $entry->{$field};
             }
-            if (!in_array($fields['rule'], ['tenant-root', 'nullable-idempotency-key'], true)) {
+            if (!in_array($fields['rule'], self::RULES, true)) {
                 throw new InvalidArgumentException(sprintf('Unknown rule in exception %d', $i + 1));
             }
             if (isset($seen[$fields['schema']][$fields['table']])) {

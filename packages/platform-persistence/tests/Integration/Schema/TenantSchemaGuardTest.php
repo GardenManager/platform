@@ -19,6 +19,7 @@ final class TenantSchemaGuardTest extends TestCase
     private const string MATCH = 'tenant_id = ' . self::SETTING;
     private const string ROOT = '[{"schema":"guard","table":"root","rule":"tenant-root","reason":"Root tenant identifier"}]';
     private const string REPLAY = '[{"schema":"guard","table":"replay","rule":"nullable-idempotency-key","reason":"Keys outside a tenant"}]';
+    private const string CELL = '[{"schema":"guard","table":"cell","rule":"nullable-tenant","reason":"Events outside a tenant"}]';
 
     private Connection $db;
     private TenantSchemaGuard $guard;
@@ -51,7 +52,7 @@ final class TenantSchemaGuardTest extends TestCase
         $this->assertViolation('guard.leaf: missing FORCE');
         $this->assertViolation('guard.leaf: missing FOR ALL policy');
         $this->protect('guard.leaf');
-        self::assertSame([], $this->guard->violations());
+        self::assertSame([], $this->violations());
 
         $this->db->executeStatement('ALTER TABLE guard.events NO FORCE ROW LEVEL SECURITY');
         $this->db->executeStatement('ALTER TABLE guard.current DISABLE ROW LEVEL SECURITY');
@@ -60,7 +61,7 @@ final class TenantSchemaGuardTest extends TestCase
             'guard.current: missing ENABLE ROW LEVEL SECURITY',
             'guard.events: missing FORCE ROW LEVEL SECURITY',
             'guard.leaf: UNIQUE index leaf_global must start with tenant_id',
-        ], $this->guard->violations());
+        ], $this->violations());
     }
 
     public function testOnlyPartitionColumnsCanExtendPrimaryAndForeignKeys(): void
@@ -77,7 +78,7 @@ final class TenantSchemaGuardTest extends TestCase
         foreach (['guard.events', 'guard.january', 'guard.item', 'guard.link'] as $name) {
             $this->protect($name);
         }
-        self::assertSame([], $this->guard->violations());
+        self::assertSame([], $this->violations());
 
         $this->db->executeStatement(<<<'SQL'
             ALTER TABLE guard.link ADD CONSTRAINT extended FOREIGN KEY (tenant_id, event_id, month)
@@ -116,7 +117,7 @@ final class TenantSchemaGuardTest extends TestCase
             CREATE TABLE guard.other (id uuid PRIMARY KEY)
             SQL);
         $this->protect('guard.item');
-        $violations = $this->guard->violations();
+        $violations = $this->violations();
         self::assertCount(5, $violations);
         $this->assertViolation('guard.item: expected PRIMARY KEY (tenant_id, id)');
         foreach (['global_code', 'reversed', 'covering', 'expression_key'] as $name) {
@@ -136,7 +137,7 @@ final class TenantSchemaGuardTest extends TestCase
         foreach (['guard.root', 'guard.item', 'guard.child'] as $name) {
             $this->protect($name);
         }
-        self::assertSame([], $this->guard->violations(self::ROOT));
+        self::assertSame([], $this->violations(self::ROOT));
         $this->assertViolation('guard.root: expected PRIMARY KEY');
         $this->db->executeStatement(<<<'SQL'
             ALTER TABLE guard.child ADD CONSTRAINT wrong_root FOREIGN KEY (item_id) REFERENCES guard.root;
@@ -157,7 +158,7 @@ final class TenantSchemaGuardTest extends TestCase
                 principal text, idempotency_key text, CONSTRAINT replay_key UNIQUE NULLS NOT DISTINCT (tenant_id, principal, idempotency_key))
             SQL);
         $this->protect('guard.replay', 'tenant_id IS NOT DISTINCT FROM ' . self::SETTING);
-        self::assertSame([], $this->guard->violations(self::REPLAY));
+        self::assertSame([], $this->violations(self::REPLAY));
         $this->assertViolation('guard.replay: expected PRIMARY KEY');
         $this->assertViolation('guard.replay: missing FOR ALL policy');
 
@@ -168,6 +169,30 @@ final class TenantSchemaGuardTest extends TestCase
         foreach (['missing FORCE', 'missing FOR ALL policy', 'expected nullable', 'expected UNIQUE NULLS NOT DISTINCT', 'UNIQUE index unscoped'] as $message) {
             $this->assertViolation("guard.replay: $message", self::REPLAY);
         }
+    }
+
+    public function testATableWithRowsOfNoTenantNeedsTheNullSafePolicyAKeyOfItsOwnAndNullSafeUniqueness(): void
+    {
+        $this->db->executeStatement(<<<'SQL'
+            CREATE TABLE guard.cell (id uuid PRIMARY KEY, tenant_id uuid, aggregate uuid, version int,
+                CONSTRAINT cell_version UNIQUE NULLS NOT DISTINCT (tenant_id, aggregate, version))
+            SQL);
+        $this->db->executeStatement('CREATE INDEX cell_aggregate ON guard.cell (aggregate) WHERE version > 1');
+        $this->protect('guard.cell', 'tenant_id IS NOT DISTINCT FROM ' . self::SETTING);
+        self::assertSame([], $this->violations(self::CELL));
+        $this->assertViolation('guard.cell: expected PRIMARY KEY');
+        $this->assertViolation('guard.cell: missing FOR ALL policy');
+
+        $this->db->executeStatement('ALTER POLICY isolation ON guard.cell WITH CHECK (' . self::MATCH . ')');
+        $this->db->executeStatement('ALTER TABLE guard.cell DROP CONSTRAINT cell_version, ALTER COLUMN tenant_id SET NOT NULL');
+        $this->db->executeStatement('CREATE UNIQUE INDEX cell_nulls_distinct ON guard.cell (tenant_id, aggregate, version)');
+        $this->db->executeStatement('CREATE UNIQUE INDEX cell_unscoped ON guard.cell (aggregate) NULLS NOT DISTINCT');
+        self::assertSame([
+            'guard.cell: UNIQUE index cell_nulls_distinct must be NULLS NOT DISTINCT',
+            'guard.cell: UNIQUE index cell_unscoped must start with tenant_id',
+            'guard.cell: expected nullable tenant_id',
+            "guard.cell: missing FOR ALL policy with both USING and WITH CHECK (NOT (tenant_id IS DISTINCT FROM (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))",
+        ], $this->violations(self::CELL));
     }
 
     public function testAnExceptionCannotOutliveItsTable(): void
@@ -193,6 +218,16 @@ final class TenantSchemaGuardTest extends TestCase
         $this->guard->violations($json);
     }
 
+    /**
+     * The violations in the schema of the test; the tables other tests of platform_test leave elsewhere do not count.
+     *
+     * @return list<string>
+     */
+    private function violations(string $exceptions = '[]'): array
+    {
+        return array_values(array_filter($this->guard->violations($exceptions), static fn(string $message): bool => str_starts_with($message, 'guard.')));
+    }
+
     private function protect(string $table, string $expression = self::MATCH): void
     {
         $this->db->executeStatement("ALTER TABLE $table ENABLE ROW LEVEL SECURITY");
@@ -202,6 +237,6 @@ final class TenantSchemaGuardTest extends TestCase
 
     private function assertViolation(string $message, string $exceptions = '[]'): void
     {
-        self::assertStringContainsString($message, implode("\n", $this->guard->violations($exceptions)));
+        self::assertStringContainsString($message, implode("\n", $this->violations($exceptions)));
     }
 }
