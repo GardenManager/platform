@@ -1,0 +1,21 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "An organization was created: by self sign-up as the personal organization of the actor, or through the API. A fact of the cell, which has no tenant.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "properties": {
+        "type": { "const": "identity.organization.created.v1" },
+        "tenant": false,
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["personal"],
+            "properties": {
+                "personal": {
+                    "description": "Whether self sign-up created it as the personal organization of the actor.",
+                    "type": "boolean"
+                }
+            }
+        }
+    }
+}

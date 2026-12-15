@@ -1,0 +1,15 @@
+{
+    "specversion": "1.0",
+    "id": "01KCF2A7Q3T0V2X4Z6B8D0F2HV",
+    "source": "urn:gm:identity",
+    "type": "identity.organization.created.v1",
+    "subject": "019b1e25-1ee0-fec7-44f4-9a32d150e1ae",
+    "time": "2026-12-15T12:00:00Z",
+    "datacontenttype": "application/json",
+    "actor": "user:41f00e5b-bb1e-517f-a24b-23cabd50aa4a",
+    "aggregateversion": 1,
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    "data": {
+        "personal": true
+    }
+}

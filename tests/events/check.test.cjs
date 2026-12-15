@@ -79,7 +79,67 @@ test('a description of the dead-letter headers may change', async () => {
     await check(current, copy());
 });
 
+const setVersion = (directory, version) => edit(directory, 'asyncapi.json', api => {
+    api.info.version = version;
+});
+
+// Removes audit.events.v1 with its dead letters and makes the tenant of every event optional.
+function breakContracts(directory) {
+    const csv = path.join(directory, 'topics.csv');
+    fs.writeFileSync(csv, fs.readFileSync(csv, 'utf8').replace(/^audit\.events\.v1(\.dlq)?,.*\n/gm, ''));
+    edit(directory, 'asyncapi.json', api => {
+        api.channels.identity.messages.sample = message(api);
+        delete api.channels.audit;
+        delete api.channels.auditDeadLetters;
+    });
+    edit(directory, 'envelope.schema.json', schema => {
+        schema.required = schema.required.filter(attribute => attribute !== 'actor');
+    });
+}
+
+test('before 1.0.0 a breaking change passes with a new catalog version', async () => {
+    const current = copy();
+    breakContracts(current);
+    setVersion(current, '0.2.0');
+    await check(current, copy());
+});
+
+test('from 1.0.0 a breaking change fails also with a new catalog version', async () => {
+    const current = copy();
+    breakContracts(current);
+    setVersion(current, '1.0.0');
+    await assert.rejects(check(current, copy()), /Removed topic: audit.events.v1/);
+});
+
+test('a breaking change fails without a new catalog version', async () => {
+    const current = copy();
+    breakContracts(current);
+    await assert.rejects(check(current, copy()), /Removed topic: audit.events.v1/);
+});
+
 const failures = {
+    'a catalog version that is no MAJOR.MINOR.PATCH': [/info.version must be MAJOR.MINOR.PATCH/, current => setVersion(current, '0.2')],
+    'a field of an email address': [/the field ownerEmail at #\/properties\/data; events carry identifiers only/, current => edit(current, sample + '.schema.json', schema => {
+        schema.properties.data.properties.ownerEmail = { type: 'string' };
+    })],
+    'an email address by its format': [/an email address at #\/properties\/data\/properties\/details\/properties\/reason; events carry identifiers only/, current => edit(current, sample + '.schema.json', schema => {
+        schema.properties.data.properties.details.properties.reason.format = 'idn-email';
+    })],
+    'an email address in an example': [/an email address in the example/, current => edit(current, sample + '.example.json', example => {
+        example.data.details = { reason: 'Sent to alice@example.com' };
+    })],
+    'a type that neither requires nor forbids the tenant': [/must require the tenant, or forbid it/, current => edit(current, sample + '.schema.json', schema => {
+        delete schema.required;
+    })],
+    'a fact of the cell with a required tenant': [/must require the tenant, or forbid it/, current => edit(current, 'identity/identity.organization.created.v1.schema.json', schema => {
+        schema.required = ['tenant'];
+    })],
+    'a fact of the cell with a tenant in its example': [/invalid example/, current => edit(current, 'identity/identity.organization.created.v1.example.json', example => {
+        example.tenant = '01KCF2A7Q1C5W8H2J4K6M8P0QS';
+    })],
+    'an event of a tenant without one in its example': [/invalid example/, current => edit(current, 'identity/identity.tenant.created.v1.example.json', example => {
+        delete example.tenant;
+    })],
     'a missing envelope': [/Missing envelope schema/, current => fs.rmSync(path.join(current, 'envelope.schema.json'))],
     'missing dead-letter headers': [/Missing dead-letter headers schema/, current => fs.rmSync(path.join(current, 'dead-letter.headers.schema.json'))],
     'changed dead-letter headers': [/dead-letter.headers.schema.json: only descriptions/, current => edit(current, 'dead-letter.headers.schema.json', schema => {
@@ -131,7 +191,10 @@ const failures = {
         example.data.resourceId = 'not-a-ulid';
     })],
     'a missing example': [/ENOENT/, current => fs.rmSync(path.join(current, sample + '.example.json'))],
-    'no event type': [/No event types found/, current => fs.rmSync(path.join(current, 'audit'), { recursive: true })],
+    'no event type': [/No event types found/, current => {
+        fs.rmSync(path.join(current, 'audit'), { recursive: true });
+        fs.rmSync(path.join(current, 'identity'), { recursive: true });
+    }],
     'an invalid AsyncAPI document': [/Invalid AsyncAPI document/, current => edit(current, 'asyncapi.json', api => {
         delete api.info.title;
     })],
@@ -158,6 +221,7 @@ const failures = {
     'a missing deadLetter message': [/Missing the deadLetter message of the components/, current => edit(current, 'asyncapi.json', api => {
         delete api.components;
         delete api.channels.auditDeadLetters.messages;
+        delete api.channels.identityDeadLetters.messages;
     })],
     'a deadLetter message of another name': [/deadLetter: name/, current => edit(current, 'asyncapi.json', api => {
         api.components.messages.deadLetter.name = 'audit.sample.failed.v1';

@@ -1,0 +1,28 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "A user became a member of the tenant; the subject is the membership.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "required": ["tenant"],
+    "properties": {
+        "type": { "const": "identity.membership.created.v1" },
+        "tenant": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["userId", "role"],
+            "properties": {
+                "userId": {
+                    "description": "The principal id of the user: UUIDv5 of the subject claim in the namespace of the cell.",
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                "role": {
+                    "description": "The role of the user in the tenant; only owner for now.",
+                    "type": "string",
+                    "pattern": "^[a-z][a-z_]*$"
+                }
+            }
+        }
+    }
+}

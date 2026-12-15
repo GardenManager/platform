@@ -2,7 +2,7 @@
     "asyncapi": "3.1.0",
     "info": {
         "title": "Garden Manager events",
-        "version": "1.0.0",
+        "version": "0.1.0",
         "description": "Kafka records carrying structured CloudEvents."
     },
     "defaultContentType": "application/cloudevents+json",
@@ -29,6 +29,61 @@
         "auditDeadLetters": {
             "address": "audit.events.v1.dlq",
             "description": "The records of audit.events.v1 that a consumer could not process.",
+            "messages": {
+                "deadLetter": { "$ref": "#/components/messages/deadLetter" }
+            }
+        },
+        "identity": {
+            "address": "identity.events.v1",
+            "description": "The facts of identity: organizations, tenants and memberships. Each record is keyed by its aggregate, so the events of different aggregates have no order between them.",
+            "messages": {
+                "organizationCreated": {
+                    "name": "identity.organization.created.v1",
+                    "description": "A fact of the cell without a tenant. The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The organization, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.organization.created.v1.schema.json" }
+                    }
+                },
+                "tenantCreated": {
+                    "name": "identity.tenant.created.v1",
+                    "description": "The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The tenant, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.tenant.created.v1.schema.json" }
+                    }
+                },
+                "membershipCreated": {
+                    "name": "identity.membership.created.v1",
+                    "description": "The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The membership, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.membership.created.v1.schema.json" }
+                    }
+                }
+            }
+        },
+        "identityDeadLetters": {
+            "address": "identity.events.v1.dlq",
+            "description": "The records of identity.events.v1 that a consumer could not process.",
             "messages": {
                 "deadLetter": { "$ref": "#/components/messages/deadLetter" }
             }

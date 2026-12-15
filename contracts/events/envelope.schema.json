@@ -4,8 +4,7 @@
     "type": "object",
     "additionalProperties": false,
     "required": [
-        "specversion", "id", "source", "type", "subject", "tenant", "actor",
-        "aggregateversion", "traceparent", "data"
+        "specversion", "id", "source", "type", "subject", "actor", "aggregateversion", "traceparent", "data"
     ],
     "properties": {
         "specversion": { "const": "1.0" },
@@ -26,7 +25,10 @@
             "pattern": "[Tt].*([Zz]|[+-][0-9]{2}:[0-9]{2})$"
         },
         "datacontenttype": { "const": "application/json" },
-        "tenant": { "$ref": "#/definitions/ulid" },
+        "tenant": {
+            "description": "The tenant of the fact, absent for a fact of the cell outside every tenant. The schema of each type requires it or forbids it.",
+            "allOf": [{ "$ref": "#/definitions/ulid" }]
+        },
         "actor": {
             "oneOf": [
                 { "$ref": "#/definitions/user" },
