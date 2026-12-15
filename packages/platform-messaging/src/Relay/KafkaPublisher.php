@@ -41,7 +41,7 @@ final class KafkaPublisher implements Publisher, ResetInterface
     public const array RESERVED = ['bootstrap.servers' => true, 'delivery.report.only.error' => true, 'message.max.bytes' => true];
 
     /**
-     * Room for the key, the headers and the framing of a record beside its event; librdkafka 2.8.0 counts 197 bytes.
+     * Room for the key, the headers and the framing of a record beside its event.
      */
     public const int RECORD_HEADROOM = 1024;
 
@@ -65,8 +65,24 @@ final class KafkaPublisher implements Publisher, ResetInterface
         private readonly int $maxEventBytes,
         private readonly LoggerInterface $logger,
     ) {
+        self::assertTakes($settings, $maxEventBytes);
+    }
+
+    /**
+     * Refuses settings with which the producer would not take a record of the largest event: message.max.bytes, which
+     * follows from it, and a queue.buffering.max.kbytes too small for the record.
+     *
+     * @param array<array-key, mixed> $settings
+     */
+    public static function assertTakes(array $settings, int $maxEventBytes): void
+    {
         if (isset($settings['message.max.bytes'])) {
             throw new InvalidArgumentException('The relay derives message.max.bytes from the largest event.');
+        }
+        $queue = $settings['queue.buffering.max.kbytes'] ?? null;
+        $least = (int) ceil(($maxEventBytes + self::RECORD_HEADROOM) / 1024);
+        if (null !== $queue && (!is_numeric($queue) || (int) $queue < $least)) {
+            throw new InvalidArgumentException(sprintf('queue.buffering.max.kbytes must be at least %d to take a record of the largest event, %d bytes.', $least, $maxEventBytes));
         }
     }
 

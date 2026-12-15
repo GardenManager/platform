@@ -64,10 +64,6 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_lo
  */
 final class PlatformMessagingBundle extends AbstractBundle
 {
-    /**
-     * 960 KiB: a record of the largest event, and a dead-letter copy of it with its dlq- headers, stay within the
-     * default message.max.bytes of librdkafka, which the broker and every topic of the catalog accept.
-     */
     private const int MAX_EVENT_BYTES_CEILING = 983040;
 
     public function configure(DefinitionConfigurator $definition): void
@@ -273,6 +269,7 @@ final class PlatformMessagingBundle extends AbstractBundle
     private function loadRelay(array $relay, int $maxEventBytes, ContainerConfigurator $container): void
     {
         $producer = is_array($relay['producer'] ?? null) ? $relay['producer'] : [];
+        KafkaPublisher::assertTakes($producer, $maxEventBytes);
         $services = $container->services();
         $services->set(DbalOutboxRepository::class)->args([service(SystemConnection::class)]);
         $services->alias(OutboxRepository::class, DbalOutboxRepository::class);

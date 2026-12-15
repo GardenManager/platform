@@ -123,8 +123,39 @@ final class RelayTest extends TestCase
                 'event_id' => $events[2]->id,
                 'topic' => 'identity.events.v1',
                 'error' => 'Broker: Message size too large',
+                'largest_position' => 2,
+                'largest_event_id' => $events[2]->id,
+                'largest_bytes' => strlen($events[2]->payload),
             ],
         ]], array_values(array_filter($this->logger->records, static fn(array $record): bool => 'warning' === $record['level'])));
+    }
+
+    public function testABatchTheBrokerRefusesNamesItsFirstAndItsLargestEvent(): void
+    {
+        $events = [];
+        foreach ([1 => '', 2 => str_repeat('x', 5000), 3 => ''] as $position => $padding) {
+            $events[$position] = $this->outbox->add($position, $this->clock->now(), padding: $padding);
+            $this->publisher->errors[$position] = RD_KAFKA_RESP_ERR_MSG_SIZE_TOO_LARGE;
+        }
+        // The reports of the whole batch arrive together, as from a broker that refuses its request.
+        $this->publisher->down(100);
+        $this->stopWhenPublished();
+
+        $this->relay->run();
+
+        self::assertSame([1, 2, 3, 1, 2, 3], $this->publisher->sent);
+        self::assertSame([1, 2, 3], $this->outbox->marked);
+        $warning = array_find($this->logger->records, static fn(array $record): bool => 'warning' === $record['level']);
+        self::assertNotNull($warning);
+        self::assertSame([
+            'confirmed' => 0,
+            'sent' => 3,
+            'position' => 1,
+            'event_id' => $events[1]->id,
+            'largest_position' => 2,
+            'largest_event_id' => $events[2]->id,
+            'largest_bytes' => strlen($events[2]->payload),
+        ], array_intersect_key($warning['context'], array_flip(['confirmed', 'sent', 'position', 'event_id', 'largest_position', 'largest_event_id', 'largest_bytes'])));
     }
 
     public function testNothingIsMarkedWhileTheBrokerIsDownAndTheLagRises(): void

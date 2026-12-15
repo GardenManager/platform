@@ -56,6 +56,26 @@ final class KafkaPublisherTest extends TestCase
         }
     }
 
+    public function testAQueueOfTheLeastSizeItAcceptsTakesARecordOfTheLargestEvent(): void
+    {
+        $publisher = new KafkaPublisher(['bootstrap.servers' => '127.0.0.1:9', 'log_level' => '0', 'queue.buffering.max.kbytes' => '257'], OutboxEmitter::DEFAULT_MAX_EVENT_BYTES, new NullLogger());
+        try {
+            $publisher->send(self::event(1, OutboxEmitter::DEFAULT_MAX_EVENT_BYTES));
+
+            self::assertSame(1, $publisher->outstanding());
+        } finally {
+            $publisher->abandon();
+        }
+    }
+
+    public function testAQueueTooSmallForARecordOfTheLargestEventIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageIsOrContains('queue.buffering.max.kbytes must be at least 257');
+
+        new KafkaPublisher(['bootstrap.servers' => '127.0.0.1:9', 'queue.buffering.max.kbytes' => '256'], OutboxEmitter::DEFAULT_MAX_EVENT_BYTES, new NullLogger());
+    }
+
     public function testMessageMaxBytesFollowsOnlyFromTheLargestEvent(): void
     {
         $this->expectException(InvalidArgumentException::class);

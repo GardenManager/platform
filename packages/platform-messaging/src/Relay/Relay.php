@@ -145,16 +145,22 @@ final class Relay implements ResetInterface
         if ([] !== $failures) {
             ksort($failures);
             $first = array_key_first($failures);
-            $failed = array_find($events, static fn(PendingEvent $event): bool => $event->position === $first);
+            $failed = array_values(array_filter($events, static fn(PendingEvent $event): bool => isset($failures[$event->position])));
+            $firstFailed = array_find($failed, static fn(PendingEvent $event): bool => $event->position === $first);
+            // The broker refuses a whole batch, so the record too large for it may be any of them.
+            $largest = array_reduce($failed, static fn(?PendingEvent $largest, PendingEvent $event): PendingEvent => null === $largest || strlen($event->payload) > strlen($largest->payload) ? $event : $largest);
             $this->logger->warning('The broker confirmed {confirmed} of {sent} outbox events; the others stay unpublished.', [
                 'confirmed' => count($confirmed),
                 'sent' => count($reports),
                 'errors' => array_values(array_unique(array_map(rd_kafka_err2str(...), $failures))),
                 'abandoned' => $abandoned,
                 'position' => $first,
-                'event_id' => $failed?->id,
-                'topic' => $failed?->topic,
+                'event_id' => $firstFailed?->id,
+                'topic' => $firstFailed?->topic,
                 'error' => rd_kafka_err2str($failures[$first]),
+                'largest_position' => $largest?->position,
+                'largest_event_id' => $largest?->id,
+                'largest_bytes' => null === $largest ? null : strlen($largest->payload),
             ]);
         }
         if ($refused || [] !== $failures) {
