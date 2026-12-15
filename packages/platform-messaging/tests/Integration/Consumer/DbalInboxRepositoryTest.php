@@ -21,6 +21,7 @@ use Symfony\Component\Uid\Ulid;
 final class DbalInboxRepositoryTest extends TestCase
 {
     private const string TYPE = 'audit.sample.recorded.v1';
+    private const string CELL_TYPE = 'identity.organization.created.v1';
 
     private MockClock $clock;
     private Connection $app;
@@ -80,16 +81,52 @@ final class DbalInboxRepositoryTest extends TestCase
         }
     }
 
-    public function testTheRetentionDeletesTheOldestRowsOfEveryTenantABatchAtATime(): void
+    public function testAFactOfTheCellIsClaimedOnceWithoutATenantAndOnlyOutsideEveryTenant(): void
+    {
+        $id = new Ulid();
+        OutboxTable::begin($this->app, null);
+
+        self::assertTrue($this->inbox->claimTenantLess($id, self::CELL_TYPE));
+        self::assertFalse($this->inbox->claimTenantLess($id, self::CELL_TYPE));
+        $this->app->commit();
+
+        self::assertSame([[null, $id->toRfc4122(), self::CELL_TYPE, '2026-12-15 10:00:00+00']], $this->rows());
+        OutboxTable::begin($this->app, new Ulid());
+        self::assertSame([], $this->app->fetchAllNumeric('SELECT id FROM inbox'));
+        $this->app->rollBack();
+        OutboxTable::begin($this->app, null);
+        self::assertSame([[$id->toRfc4122()]], $this->app->fetchAllNumeric('SELECT id FROM inbox'));
+    }
+
+    public function testATenantTransactionCannotClaimAFactOfTheCellNorTheCellAnEventOfATenant(): void
+    {
+        foreach ([
+            'a tenant claims a fact of the cell' => [new Ulid(), fn(): bool => $this->inbox->claimTenantLess(new Ulid(), self::CELL_TYPE)],
+            'the cell claims an event of a tenant' => [null, fn(): bool => $this->inbox->claim(new Ulid(), new Ulid(), self::TYPE)],
+        ] as $case => [$tenant, $claim]) {
+            OutboxTable::begin($this->app, $tenant);
+            try {
+                $claim();
+                self::fail('The inbox let ' . $case . '.');
+            } catch (DriverException $exception) {
+                self::assertSame('42501', $exception->getSQLState(), $case);
+            } finally {
+                $this->app->rollBack();
+            }
+        }
+        self::assertSame([], $this->rows());
+    }
+
+    public function testTheRetentionDeletesTheOldestRowsOfEveryTenantAndOfNoneABatchAtATime(): void
     {
         $now = $this->clock->now();
         $expired = [];
         foreach (['-40 days', '-35 days', '-31 days', '-1 day'] as $index => $age) {
-            $tenant = new Ulid();
+            $tenant = 1 === $index ? null : new Ulid();
             $id = new Ulid();
             $this->clock->modify($now->modify($age)->format(DATE_RFC3339));
             OutboxTable::begin($this->app, $tenant);
-            $this->inbox->claim($tenant, $id, self::TYPE);
+            null === $tenant ? $this->inbox->claimTenantLess($id, self::CELL_TYPE) : $this->inbox->claim($tenant, $id, self::TYPE);
             $this->app->commit();
             if ($index < 3) {
                 $expired[] = $id->toRfc4122();

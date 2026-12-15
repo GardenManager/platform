@@ -42,7 +42,7 @@ final class EventDecoderTest extends TestCase
         self::assertIsArray($json);
 
         self::assertSame($json['id'] ?? null, $event->id->toBase32());
-        self::assertSame($json['tenant'] ?? null, $event->tenantId->toBase32());
+        self::assertSame($json['tenant'] ?? null, $event->tenantId?->toBase32());
         self::assertTrue($aggregate->equals($event->aggregateId));
         self::assertSame(OutboxTable::TYPE, $event->type);
         self::assertSame(3, $event->aggregateVersion);

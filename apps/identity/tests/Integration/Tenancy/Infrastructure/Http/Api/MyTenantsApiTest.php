@@ -10,6 +10,7 @@ use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\MyTenantsProvider;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\TenantCursor;
 use GardenManager\Identity\Tenancy\Infrastructure\Persistence\DoctrineTenantRepository;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
+use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
@@ -31,6 +32,7 @@ use Symfony\Component\Uid\Uuid;
 final class MyTenantsApiTest extends WebTestCase
 {
     use ApiRequests;
+    use RecordsSpans;
     use SelfSignUp;
 
     private KernelBrowser $client;

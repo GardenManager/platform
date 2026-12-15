@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Http\A
 use GardenManager\Identity\Tenancy\Application\Command\CreateOrganizationCommandHandler;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\CreateOrganizationProcessor;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
+use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
@@ -23,6 +24,7 @@ use Symfony\Component\Uid\Uuid;
 final class OrganizationApiTest extends WebTestCase
 {
     use ApiRequests;
+    use RecordsSpans;
     use SelfSignUp;
 
     public function testAPrincipalWithAVerifiedEmailCreatesAnOrganization(): void

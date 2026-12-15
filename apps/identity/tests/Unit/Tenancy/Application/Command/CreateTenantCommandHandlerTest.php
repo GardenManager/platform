@@ -14,6 +14,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationNotFound;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryMembershipRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryTenantRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyEvents;
 use GardenManager\Identity\Tests\Fixture\User\InMemoryUserRepository;
 use GardenManager\Identity\Tests\Fixture\User\UserQueries;
 use GardenManager\Identity\User\Domain\Exception\NotAUser;
@@ -36,6 +37,7 @@ final class CreateTenantCommandHandlerTest extends TestCase
     private InMemoryTenantRepository $tenants;
     private InMemoryMembershipRepository $memberships;
     private InMemoryUserRepository $users;
+    private RecordedTenancyEvents $events;
     private Organization $organization;
     private Uuid $principalId;
 
@@ -45,6 +47,7 @@ final class CreateTenantCommandHandlerTest extends TestCase
         $this->memberships = new InMemoryMembershipRepository();
         $this->tenants = new InMemoryTenantRepository($this->memberships);
         $this->users = new InMemoryUserRepository();
+        $this->events = new RecordedTenancyEvents();
         $this->organization = Organization::create(Organization::newId(), 'Riverside Allotments', new DateTimeImmutable(self::NOW));
         $this->organizations->add($this->organization);
         $this->principalId = Uuid::v4();
@@ -74,6 +77,15 @@ final class CreateTenantCommandHandlerTest extends TestCase
         self::assertTrue($tenantId->equals($memberships[0]->tenantId()));
         self::assertTrue($this->principalId->equals($memberships[0]->userId()));
         self::assertEquals(new DateTimeImmutable(self::NOW), $memberships[0]->createdAt());
+    }
+
+    public function testReportsTheTenantAndThenItsOwnerMembership(): void
+    {
+        $tenantId = Tenant::newId();
+
+        $this->handler()(new CreateTenantCommand(Principal::user($this->principalId), $this->organization->id(), $tenantId, 'North plots'));
+
+        self::assertSame([['tenant.created', (string) $tenantId], ['membership.created', (string) ($this->memberships->all()[0] ?? self::fail('No membership.'))->id()]], $this->events->recorded());
     }
 
     public function testAnUnknownOrganizationGetsNoTenant(): void
@@ -119,12 +131,12 @@ final class CreateTenantCommandHandlerTest extends TestCase
             self::fail('The tenant was created.');
         } catch (Throwable $exception) {
             self::assertInstanceOf($refusal, $exception);
-            self::assertSame([[], []], [$this->tenants->all(), $this->memberships->all()]);
+            self::assertSame([[], [], []], [$this->tenants->all(), $this->memberships->all(), $this->events->recorded()]);
         }
     }
 
     private function handler(): CreateTenantCommandHandler
     {
-        return new CreateTenantCommandHandler($this->organizations, $this->tenants, $this->memberships, UserQueries::of($this->users), new MockClock(self::NOW));
+        return new CreateTenantCommandHandler($this->organizations, $this->tenants, $this->memberships, UserQueries::of($this->users), new MockClock(self::NOW), $this->events);
     }
 }

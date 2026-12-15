@@ -1,0 +1,23 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "A tenant of an organization was created; the subject is the tenant itself. The owner membership of the actor follows as identity.membership.created.v1, keyed by the membership.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "required": ["tenant"],
+    "properties": {
+        "type": { "const": "identity.tenant.created.v1" },
+        "tenant": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["organizationId", "status"],
+            "properties": {
+                "organizationId": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+                "status": {
+                    "description": "The status the tenant was created in: active while its provisioning has no step of its own.",
+                    "enum": ["provisioning", "active"]
+                }
+            }
+        }
+    }
+}

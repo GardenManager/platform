@@ -9,7 +9,6 @@ use Doctrine\DBAL\Schema\Index;
 use Doctrine\DBAL\Schema\PrimaryKeyConstraint;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\DBAL\Schema\Table;
-use Doctrine\DBAL\Schema\UniqueConstraint;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 use Symfony\Bridge\Doctrine\Types\UlidType;
@@ -18,7 +17,7 @@ final class Version20261214190000 extends AbstractMigration
 {
     public function getDescription(): string
     {
-        return 'Store pending CloudEvents in the tenant outbox';
+        return 'Store pending CloudEvents in the outbox, of a tenant or of no tenant';
     }
 
     public function up(Schema $schema): void
@@ -26,7 +25,7 @@ final class Version20261214190000 extends AbstractMigration
         $table = Table::editor()
             ->setUnquotedName('outbox')
             ->setColumns(
-                Column::editor()->setUnquotedName('tenant_id')->setTypeName(UlidType::NAME)->create(),
+                Column::editor()->setUnquotedName('tenant_id')->setTypeName(UlidType::NAME)->setNotNull(false)->create(),
                 Column::editor()->setUnquotedName('id')->setTypeName(UlidType::NAME)->create(),
                 Column::editor()->setUnquotedName('position')->setTypeName(Types::BIGINT)->setAutoincrement(true)->create(),
                 Column::editor()->setUnquotedName('aggregatetype')->setTypeName(Types::STRING)->setLength(255)->create(),
@@ -39,10 +38,7 @@ final class Version20261214190000 extends AbstractMigration
                 Column::editor()->setUnquotedName('created_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->create(),
                 Column::editor()->setUnquotedName('published_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->setNotNull(false)->create(),
             )
-            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('tenant_id', 'id')->create())
-            ->setUniqueConstraints(
-                UniqueConstraint::editor()->setUnquotedName('outbox_aggregate_version')->setUnquotedColumnNames('tenant_id', 'aggregateid', 'aggregate_version')->create(),
-            )
+            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create())
             ->setIndexes(
                 Index::editor()->setUnquotedName('outbox_pending')->setUnquotedColumnNames('position')->setPredicate('published_at IS NULL')->create(),
                 Index::editor()->setUnquotedName('outbox_published')->setUnquotedColumnNames('position')->setPredicate('published_at IS NOT NULL')->create(),
@@ -54,13 +50,15 @@ final class Version20261214190000 extends AbstractMigration
         }
         // Only the sequence assigns a position.
         $this->addSql('ALTER TABLE outbox ALTER COLUMN position SET GENERATED ALWAYS');
+        $this->addSql('ALTER TABLE outbox ADD CONSTRAINT outbox_aggregate_version UNIQUE NULLS NOT DISTINCT (tenant_id, aggregateid, aggregate_version)');
 
         $this->addSql('ALTER TABLE outbox ENABLE ROW LEVEL SECURITY');
         $this->addSql('ALTER TABLE outbox FORCE ROW LEVEL SECURITY');
+        // An event of no tenant, a fact of the cell, shows only outside every tenant.
         $this->addSql(<<<'SQL'
             CREATE POLICY tenant_isolation ON outbox
-                USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
-                WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+                USING (tenant_id IS NOT DISTINCT FROM NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+                WITH CHECK (tenant_id IS NOT DISTINCT FROM NULLIF(current_setting('app.tenant_id', true), '')::uuid)
             SQL);
         // Only the relay, as the system role, marks or deletes an event.
         $this->addSql('REVOKE UPDATE, DELETE ON outbox FROM skeleton_app');

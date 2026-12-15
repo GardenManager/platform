@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Tests\Fixture\Consumer;
 
+use GardenManager\Platform\Messaging\Consumer\EventHandlers;
 use GardenManager\Platform\Messaging\Tests\Fixture\OutboxTable;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -16,7 +17,8 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
  * A service with only an inbox in platform_test and the consumer of the sample events, which make test-consumer runs:
  * the group of CONSUMER_GROUP, the broker of KAFKA_BROKERS, max.poll.interval.ms and session.timeout.ms of
  * CONSUMER_MAX_POLL_INTERVAL and CONSUMER_SESSION_TIMEOUT, the system connection as platform_system, short pauses
- * and a retention of one day pruned every second.
+ * and a retention of one day pruned every second. Given other $topics, it reads those, with SampleHandler only on the
+ * sample topic, and RecordingHandler takes the events of each type of $recorded.
  */
 final class ConsumerKernel extends Kernel
 {
@@ -24,10 +26,27 @@ final class ConsumerKernel extends Kernel
 
     /**
      * Not test, whose logs stay in memory, unless a test of the package builds it.
+     *
+     * @param non-empty-list<string> $topics
+     * @param list<string>           $recorded event types
      */
-    public function __construct(string $environment = 'dev')
-    {
+    public function __construct(
+        string $environment = 'dev',
+        private readonly array $topics = [OutboxTable::TOPIC],
+        private readonly array $recorded = [],
+    ) {
         parent::__construct($environment, false);
+    }
+
+    /**
+     * The topics of CONSUMER_TOPICS and the types of CONSUMER_RECORDED, both separated by commas, in the console.
+     */
+    public static function fromEnvironment(): self
+    {
+        $list = static fn(string $variable): array => array_values(array_filter(explode(',', (string) getenv($variable)), static fn(string $item): bool => '' !== $item));
+        $topics = $list('CONSUMER_TOPICS');
+
+        return new self('dev', [] === $topics ? [OutboxTable::TOPIC] : $topics, $list('CONSUMER_RECORDED'));
     }
 
     public function getProjectDir(): string
@@ -37,7 +56,7 @@ final class ConsumerKernel extends Kernel
 
     public function getCacheDir(): string
     {
-        return sprintf('%s/gm-consumer-kernel/%s', sys_get_temp_dir(), $this->environment);
+        return sprintf('%s/gm-consumer-kernel/%s-%s', sys_get_temp_dir(), $this->environment, hash('xxh3', serialize([$this->topics, $this->recorded])));
     }
 
     public function getLogDir(): string
@@ -62,7 +81,7 @@ final class ConsumerKernel extends Kernel
         $container->extension('platform_messaging', ['consumer' => [
             'brokers' => '%env(KAFKA_BROKERS)%',
             'group' => '%env(default:consumer.group:CONSUMER_GROUP)%',
-            'topics' => [OutboxTable::TOPIC],
+            'topics' => $this->topics,
             'backoff' => 100,
             'max_backoff' => 1000,
             'poll_timeout' => 200,
@@ -73,9 +92,16 @@ final class ConsumerKernel extends Kernel
                 'session.timeout.ms' => '%env(default:consumer.session_timeout:CONSUMER_SESSION_TIMEOUT)%',
             ],
         ]]);
-        $container->services()->set(SampleHandler::class)
-            ->autoconfigure()
-            ->args([service('platform_persistence.tenant_connection')]);
+        if (in_array(OutboxTable::TOPIC, $this->topics, true)) {
+            $container->services()->set(SampleHandler::class)
+                ->autoconfigure()
+                ->args([service('platform_persistence.tenant_connection')]);
+        }
+        foreach ($this->recorded as $type) {
+            $container->services()->set('consumer.recording.' . $type, RecordingHandler::class)
+                ->args([service('platform_persistence.tenant_connection')])
+                ->tag(EventHandlers::TAG, ['type' => $type]);
+        }
     }
 
     private function configureRoutes(RoutingConfigurator $routes): void {}

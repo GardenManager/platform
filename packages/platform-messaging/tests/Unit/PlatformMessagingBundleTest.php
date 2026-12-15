@@ -16,6 +16,7 @@ use GardenManager\Platform\Messaging\PlatformMessagingBundle;
 use GardenManager\Platform\Messaging\Relay\KafkaPublisher;
 use GardenManager\Platform\Messaging\Relay\OutboxRelayCommand;
 use GardenManager\Platform\Messaging\Relay\Relay;
+use GardenManager\Platform\Messaging\Tests\Unit\Outbox\EventTopicsTest;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -32,7 +33,7 @@ final class PlatformMessagingBundleTest extends TestCase
     {
         $container = $this->load();
 
-        self::assertSame([['audit.sample.recorded.v1' => 'audit.events.v1']], $container->getDefinition(EventTopics::class)->getArguments());
+        self::assertSame([EventTopicsTest::CATALOG], $container->getDefinition(EventTopics::class)->getArguments());
         self::assertContainsEquals(new FileResource(dirname(__DIR__, 4) . '/contracts/events/asyncapi.json'), $container->getResources());
     }
 
@@ -131,7 +132,7 @@ final class PlatformMessagingBundleTest extends TestCase
             '$pruneBatch' => 1000,
         ], $options->getArguments());
         self::assertSame(['audit.events.v1'], $container->getParameter(EventHandlerPass::CONSUMED));
-        self::assertSame(['audit.sample.recorded.v1' => 'audit.events.v1'], $container->getParameter(EventHandlerPass::CATALOG));
+        self::assertSame(EventTopicsTest::CATALOG, $container->getParameter(EventHandlerPass::CATALOG));
     }
 
     public function testTheConsumerReadsOnlyTopicsThatCarryEventsOfTheCatalog(): void

@@ -8,7 +8,7 @@ kafka() {
     if [ -n "${KAFKA_BOOTSTRAP:-}" ]; then
         "/opt/kafka/bin/kafka-$tool.sh" --bootstrap-server "$KAFKA_BOOTSTRAP" "$@" </dev/null
     else
-        docker compose --profile events exec -T kafka "/opt/kafka/bin/kafka-$tool.sh" --bootstrap-server kafka:9092 "$@" </dev/null
+        docker compose --profile core --profile events exec -T kafka "/opt/kafka/bin/kafka-$tool.sh" --bootstrap-server kafka:9092 "$@" </dev/null
     fi
 }
 

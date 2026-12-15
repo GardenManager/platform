@@ -28,6 +28,38 @@ function checkRefs(file, value, pointer = '#') {
     }
 }
 
+// Events carry identifiers only: no schema declares an email address, by its format or by the name of a field.
+function checkNoEmail(file, value, pointer = '#') {
+    if (typeof value !== 'object' || value === null) return;
+    if (Array.isArray(value)) {
+        value.forEach((item, index) => checkNoEmail(file, item, pointer + '/' + index));
+        return;
+    }
+    assert(!['email', 'idn-email'].includes(value.format), file + ': an email address at ' + pointer + '; events carry identifiers only');
+    for (const name of Object.keys(value.properties ?? {})) {
+        assert(!/mail/i.test(name), file + ': the field ' + name + ' at ' + pointer + '; events carry identifiers only');
+    }
+    for (const [key, child] of Object.entries(value)) {
+        checkNoEmail(file, child, pointer + '/' + key.replaceAll('~', '~0').replaceAll('/', '~1'));
+    }
+}
+
+function checkExampleHasNoEmail(file, value) {
+    if (typeof value === 'string') {
+        assert(!/[^\s@]+@[^\s@]+\.[^\s@]+/.test(value), file + ': an email address in the example; events carry identifiers only');
+    } else if (typeof value === 'object' && value !== null) {
+        Object.values(value).forEach(child => checkExampleHasNoEmail(file, child));
+    }
+}
+
+// The envelope leaves the tenant optional: each type requires it, or forbids it for a fact of the cell.
+function checkScope(file, schema) {
+    const required = (schema.required ?? []).includes('tenant');
+    const tenant = schema.properties.tenant;
+    assert(required ? tenant !== undefined && tenant !== false : tenant === false,
+        file + ': must require the tenant, or forbid it with "tenant": false for a fact of the cell');
+}
+
 function checkSchemas(root, current) {
     const ajv = formats(new Ajv({ strict: true, allErrors: true }));
     assert(current.has(envelope), 'Missing envelope schema');
@@ -35,6 +67,7 @@ function checkSchemas(root, current) {
     for (const [file, schema] of current) {
         assert.equal(schema.$schema, 'http://json-schema.org/draft-07/schema#', file + ': must declare JSON Schema Draft 7');
         checkRefs(file, schema);
+        checkNoEmail(file, schema);
         try {
             ajv.addSchema(schema, base + file);
         } catch (error) {
@@ -54,8 +87,10 @@ function checkSchemas(root, current) {
         assert.match(type, new RegExp(current.get(envelope).properties.type.pattern), file + ': invalid type');
         assert.equal(file, type.split('.')[0] + '/' + type + '.schema.json', file + ': must be named after its type');
         assert.deepEqual(schema.allOf, [{ $ref: '../' + envelope }], file + ': must extend the envelope');
+        checkScope(file, schema);
         const example = read(root + '/' + file.replace('.schema.json', '.example.json'));
         assert(validate(example), file + ': invalid example: ' + ajv.errorsText(validate.errors));
+        checkExampleHasNoEmail(file.replace('.schema.json', '.example.json'), example);
         types.set(type, './' + file);
     }
     assert(types.size > 0, 'No event types found');
@@ -139,10 +174,44 @@ function checkTopics(previous, root) {
     }
 }
 
+const SEMVER = /^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$/;
+const RULE = 'x-breaking-changes';
+
+function info(directory) {
+    const file = directory + '/asyncapi.json';
+    return fs.existsSync(file) ? read(file).info ?? {} : undefined;
+}
+
+function semver(version) {
+    return String(version).match(SEMVER).slice(1).map(Number);
+}
+
+function compare(one, other) {
+    const [a, b] = [semver(one), semver(other)];
+    return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+}
+
+// Before 1.0.0 a change may break the contracts when it raises the version of the catalog, which states that rule in
+// info.x-breaking-changes. A baseline without the statement predates the rule and may be relabelled to 0.x once.
+function breaks(root, previous) {
+    const current = info(root) ?? {};
+    assert.match(String(current.version), SEMVER, 'asyncapi.json: info.version must be MAJOR.MINOR.PATCH');
+    assert(typeof current[RULE] === 'string' && current[RULE].trim() !== '', 'asyncapi.json: info.' + RULE + ' must state when the contracts may break');
+    const before = info(previous);
+    if (before === undefined) return false;
+    if (!Object.hasOwn(before, RULE)) return semver(current.version)[0] === 0;
+    assert(compare(current.version, before.version) >= 0, 'asyncapi.json: info.version must not go down from ' + before.version);
+    return semver(current.version)[0] === 0 && compare(current.version, before.version) > 0;
+}
+
 async function check(root, previous) {
     const current = schemas(root);
     const types = checkSchemas(root, current);
     await checkDocument(root, types);
+    if (breaks(root, previous)) {
+        checkCompatibility(new Map(), current);
+        return;
+    }
     checkTopics(previous, root);
     checkCompatibility(schemas(previous), current);
 }
@@ -151,7 +220,9 @@ module.exports = { check };
 
 if (require.main === module) {
     check('/contracts', '/baseline').then(
-        () => console.log('Validated envelope, examples, AsyncAPI, topic catalog, topics and schema compatibility.'),
+        () => console.log(breaks('/contracts', '/baseline')
+            ? 'Validated envelope, examples and AsyncAPI; the catalog version ' + info('/contracts').version + ' allows breaking changes.'
+            : 'Validated envelope, examples, AsyncAPI, topic catalog, topics and schema compatibility.'),
         error => {
             console.error(error);
             process.exitCode = 1;

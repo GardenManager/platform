@@ -227,6 +227,11 @@ test-consumer: .env ## Check the event consumer in a private stack: once per eve
 	@$(QA_RUN) tools/qa install packages/platform-messaging
 	@sh tests/consumer/check.sh
 
+.PHONY: test-identity-events
+test-identity-events: .env $(ROOT_CA) ## Check the events of identity from the API to a consumer: an organization and a tenant created as alice, their events published by a relay killed before it marks them and again by identity-relay, each handled once by a consumer in the trace of its request
+	@$(QA_RUN) tools/qa install apps/identity packages/platform-messaging
+	@sh tests/identity-events/check.sh
+
 .PHONY: test-events
 test-events: .env ## Check event contracts, examples, AsyncAPI and compatibility with base= (default: merge base with origin/main), then run the messaging tests with PostgreSQL
 	@sh tests/events/check.sh "$(base)"

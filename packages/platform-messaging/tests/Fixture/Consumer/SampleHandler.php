@@ -59,7 +59,7 @@ final class SampleHandler implements EventHandler
         }
 
         $this->connection->insert('consumer_sample', [
-            'tenant_id' => $tenant->toRfc4122(),
+            'tenant_id' => $tenant?->toRfc4122(),
             'id' => $event->id->toRfc4122(),
             'aggregate' => $event->aggregateId->toRfc4122(),
             'version' => $event->aggregateVersion,

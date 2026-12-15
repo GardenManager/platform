@@ -11,7 +11,7 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * The inbox table on the tenant connection, under the policy of the tenant of the transaction.
+ * The inbox table on the tenant connection, under the policy of the tenant of the transaction, or of no tenant.
  */
 final readonly class DbalInboxRepository implements InboxRepository
 {
@@ -22,10 +22,20 @@ final readonly class DbalInboxRepository implements InboxRepository
 
     public function claim(Ulid $tenantId, Ulid $eventId, string $type): bool
     {
+        return $this->insert($tenantId, $eventId, $type);
+    }
+
+    public function claimTenantLess(Ulid $eventId, string $type): bool
+    {
+        return $this->insert(null, $eventId, $type);
+    }
+
+    private function insert(?Ulid $tenantId, Ulid $eventId, string $type): bool
+    {
         $query = $this->connection->createQueryBuilder()
             ->insert('inbox')
             ->values(['tenant_id' => ':tenant', 'id' => ':id', 'type' => ':type', 'processed_at' => ':now'])
-            ->setParameter('tenant', $tenantId->toRfc4122())
+            ->setParameter('tenant', $tenantId?->toRfc4122())
             ->setParameter('id', $eventId->toRfc4122())
             ->setParameter('type', $type)
             ->setParameter('now', $this->clock->now(), Types::DATETIMETZ_IMMUTABLE);

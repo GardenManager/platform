@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Application\Command;
 
 use GardenManager\Identity\Tenancy\Application\PersonalPrincipal;
+use GardenManager\Identity\Tenancy\Application\TenancyEvents;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
@@ -28,6 +29,7 @@ final readonly class SignUpCommandHandler
         private QueryBus $queries,
         private SignUpPolicy $policy,
         private ClockInterface $clock,
+        private TenancyEvents $events,
     ) {}
 
     /**
@@ -50,7 +52,11 @@ final readonly class SignUpCommandHandler
         }
         $organization = $this->organizations->find($command->organizationId) ?? throw new LogicException(sprintf('Organization %s vanished after it was stored.', $command->organizationId));
         $tenant = Tenant::provisionActive($command->tenantId, $organization, $name, $now);
+        $owner = Membership::owner($tenant, Membership::newId(), $principalId, $now);
         $this->tenants->add($tenant);
-        $this->memberships->add(Membership::owner($tenant, Membership::newId(), $principalId, $now));
+        $this->memberships->add($owner);
+        $this->events->organizationCreated($organization);
+        $this->events->tenantCreated($tenant);
+        $this->events->membershipCreated($owner);
     }
 }

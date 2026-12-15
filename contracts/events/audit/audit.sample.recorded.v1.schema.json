@@ -3,8 +3,10 @@
     "description": "Contract test fixture only. No service publishes this event.",
     "allOf": [{ "$ref": "../envelope.schema.json" }],
     "type": "object",
+    "required": ["tenant"],
     "properties": {
         "type": { "const": "audit.sample.recorded.v1" },
+        "tenant": { "$ref": "../envelope.schema.json#/definitions/ulid" },
         "data": {
             "type": "object",
             "additionalProperties": false,

@@ -10,8 +10,9 @@ use Symfony\Contracts\Service\ResetInterface;
 
 /**
  * Enters the tenant of the event before its tenant transaction begins, so that the transaction runs under the policies
- * of that tenant, claims the event in the inbox and runs the handler in the same transaction. Afterwards it resets
- * the services, as after a request of a worker, which leaves the tenant and clears the entity manager.
+ * of that tenant, claims the event in the inbox and runs the handler in the same transaction. A fact of the cell runs
+ * outside every tenant instead. Afterwards it resets the services, as after a request of a worker, which leaves the
+ * tenant and clears the entity manager.
  */
 final readonly class TenantEventProcessor implements EventProcessor
 {
@@ -24,10 +25,18 @@ final readonly class TenantEventProcessor implements EventProcessor
 
     public function process(ConsumedEvent $event, EventHandler $handler): bool
     {
-        $this->tenants->enter($event->tenantId);
+        $tenantId = $event->tenantId;
+        if (null === $tenantId) {
+            $this->tenants->enterTenantLess(sprintf('The event %s of the type "%s"', $event->id, $event->type), 'A fact of the cell belongs to no tenant.');
+        } else {
+            $this->tenants->enter($tenantId);
+        }
         try {
-            return $this->transaction->run(function () use ($event, $handler): bool {
-                if (!$this->inbox->claim($event->tenantId, $event->id, $event->type)) {
+            return $this->transaction->run(function () use ($event, $tenantId, $handler): bool {
+                $claimed = null === $tenantId
+                    ? $this->inbox->claimTenantLess($event->id, $event->type)
+                    : $this->inbox->claim($tenantId, $event->id, $event->type);
+                if (!$claimed) {
                     return false;
                 }
                 $handler->handle($event);

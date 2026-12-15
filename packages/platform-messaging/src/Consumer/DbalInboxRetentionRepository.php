@@ -9,7 +9,7 @@ use Doctrine\DBAL\Types\Types;
 use GardenManager\Platform\Persistence\System\SystemConnection;
 
 /**
- * The inbox table on the system connection, which row-level security lets see the rows of every tenant.
+ * The inbox table on the system connection, which row-level security lets see the rows of every tenant and of none.
  */
 final readonly class DbalInboxRetentionRepository implements InboxRetentionRepository
 {
@@ -18,7 +18,7 @@ final readonly class DbalInboxRetentionRepository implements InboxRetentionRepos
     public function prune(DateTimeImmutable $before, int $limit): int
     {
         $expired = $this->connection->createQueryBuilder()
-            ->select('tenant_id', 'id')
+            ->select('id')
             ->from('inbox')
             ->where('processed_at < :before')
             ->orderBy('processed_at')
@@ -26,7 +26,7 @@ final readonly class DbalInboxRetentionRepository implements InboxRetentionRepos
 
         return (int) $this->connection->createQueryBuilder()
             ->delete('inbox')
-            ->where(sprintf('(tenant_id, id) IN (%s)', $expired->getSQL()))
+            ->where(sprintf('id IN (%s)', $expired->getSQL()))
             ->setParameter('before', $before, Types::DATETIMETZ_IMMUTABLE)
             ->executeStatement();
     }

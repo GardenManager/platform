@@ -9,6 +9,7 @@ use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
+use GardenManager\Platform\Cqrs\Message\Command;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
 use GardenManager\Platform\Messaging\Relay\OutboxRepository;
@@ -17,6 +18,8 @@ use GardenManager\Platform\Messaging\Testing\EventContract;
 use GardenManager\Platform\Observability\Testing\RecordedSpans;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
+use GardenManager\Skeleton\Tests\Fixture\Outbox\EmitScopedEventCommand;
+use GardenManager\Skeleton\Tests\Fixture\Outbox\EmitScopedEventCommandHandler;
 use GardenManager\Skeleton\Tests\Fixture\Outbox\WriteSampleCommand;
 use InvalidArgumentException;
 use LogicException;
@@ -273,6 +276,71 @@ final class OutboxEmitterTest extends WebTestCase
         self::assertSame([], $this->rows($second)[1]);
     }
 
+    public function testAFactOfTheCellIsWrittenWithoutATenantShowsOnlyOutsideEveryTenantAndReachesTheRelay(): void
+    {
+        $this->leaveTenants();
+        $id = new Ulid();
+        $this->dispatch(new EmitScopedEventCommand(Principal::service('probe'), null, $id));
+
+        $rows = array_values(array_filter($this->events(null), static fn(array $row): bool => ($row['aggregateid'] ?? null) === $id->toRfc4122()));
+        self::assertCount(1, $rows);
+        self::assertArrayHasKey('tenant_id', $rows[0]);
+        self::assertNull($rows[0]['tenant_id']);
+        self::assertSame('identity.events.v1', $rows[0]['topic'] ?? null);
+        $payload = $rows[0]['payload'] ?? null;
+        self::assertIsString($payload);
+        $event = json_decode($payload, flags: JSON_THROW_ON_ERROR);
+        self::assertInstanceOf(stdClass::class, $event);
+        new EventContract(dirname(__DIR__, 5) . '/contracts/events', EmitScopedEventCommandHandler::CELL_TYPE)->assertProduced($event);
+        self::assertObjectNotHasProperty('tenant', $event);
+        self::assertSame([], $this->events(new Ulid()));
+        $pending = array_filter($this->service(OutboxRepository::class)->pending(1000), static fn(PendingEvent $pending): bool => $pending->key === $id->toRfc4122());
+        self::assertCount(1, $pending);
+    }
+
+    public function testAFactOfTheCellCannotBeEmittedInsideATenant(): void
+    {
+        $tenant = $this->enterTenant();
+        try {
+            $this->dispatch(new EmitScopedEventCommand(Principal::service('probe'), null, new Ulid()));
+            self::fail('A fact of the cell was emitted inside a tenant.');
+        } catch (LogicException $exception) {
+            self::assertStringContainsString('A fact of the cell cannot be emitted inside the tenant ' . $tenant, $exception->getMessage());
+        }
+        self::assertSame([], $this->events($tenant));
+    }
+
+    public function testInsideATenantOnlyAnEventOfThatTenantCanBeNamed(): void
+    {
+        $tenant = $this->enterTenant();
+        $this->dispatch(new EmitScopedEventCommand(Principal::service('probe'), $tenant, new Ulid()));
+        self::assertCount(1, $this->events($tenant));
+
+        $other = new Ulid();
+        $this->service(TenantContext::class)->reset();
+        $this->service(TenantContext::class)->enter($tenant);
+        try {
+            $this->dispatch(new EmitScopedEventCommand(Principal::service('probe'), $other, new Ulid()));
+            self::fail('An event of another tenant was emitted inside a tenant.');
+        } catch (LogicException $exception) {
+            self::assertStringContainsString(sprintf('An event of the tenant %s cannot be emitted inside the tenant %s', $other, $tenant), $exception->getMessage());
+        }
+        self::assertSame([], $this->events($other));
+    }
+
+    public function testOutsideEveryTenantTheOutboxOfTheTemplateRefusesAnEventOfATenant(): void
+    {
+        $this->leaveTenants();
+        $tenant = new Ulid();
+        try {
+            $this->dispatch(new EmitScopedEventCommand(Principal::service('probe'), $tenant, new Ulid()));
+            self::fail('The outbox took an event of a tenant outside every tenant.');
+        } catch (DriverException $exception) {
+            self::assertSame('42501', $exception->getSQLState());
+        }
+        self::assertSame([], $this->events($tenant));
+    }
+
     public function testTheRelayIsACommandOfTheConsole(): void
     {
         self::bootKernel();
@@ -286,7 +354,7 @@ final class OutboxEmitterTest extends WebTestCase
         return $this->service(OutboxEmitter::class)->emit(self::TYPE, new Ulid(), 1, []);
     }
 
-    private function dispatch(WriteSampleCommand $command): void
+    private function dispatch(Command $command): void
     {
         $scope = Span::wrap(SpanContext::create(self::TRACE, self::PARENT))->activate();
         try {
@@ -302,6 +370,32 @@ final class OutboxEmitterTest extends WebTestCase
         $this->service(TenantContext::class)->enter($tenant);
 
         return $tenant;
+    }
+
+    private function leaveTenants(): void
+    {
+        $context = $this->service(TenantContext::class);
+        $context->reset();
+        $context->enterTenantLess('The outbox test', 'It writes and reads the facts of the cell.');
+    }
+
+    /**
+     * The outbox rows that a transaction of $tenant, or outside every tenant, sees.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function events(?Ulid $tenant): array
+    {
+        if (null === $tenant) {
+            $this->leaveTenants();
+        } else {
+            $context = $this->service(TenantContext::class);
+            $context->reset();
+            $context->enter($tenant);
+        }
+        $connection = $this->service(Connection::class);
+
+        return $this->service(TenantTransaction::class)->run(static fn(): array => $connection->fetchAllAssociative('SELECT * FROM outbox ORDER BY id'));
     }
 
     /** @return array{array<array-key, mixed>, list<array<string, mixed>>} */

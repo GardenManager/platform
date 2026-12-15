@@ -9,6 +9,7 @@ use GardenManager\Identity\Tenancy\Application\Query\GetTenantQueryHandler;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\RenameTenantProcessor;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
+use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
@@ -30,6 +31,7 @@ use Symfony\Component\Uid\Uuid;
 final class RenameTenantApiTest extends WebTestCase
 {
     use ApiRequests;
+    use RecordsSpans;
     use SelfSignUp;
 
     private const string MERGE_PATCH = 'application/merge-patch+json';

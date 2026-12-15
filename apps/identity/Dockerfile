@@ -15,6 +15,7 @@ ENV APP_ENV=prod \
     COMPOSER_MIRROR_PATH_REPOS=1
 
 COPY --link packages/ /srv/gm/packages/
+COPY --link contracts/events/ /srv/gm/contracts/events/
 COPY --link apps/identity/composer.json apps/identity/composer.lock ./
 RUN --mount=type=cache,id=composer,target=/tmp/composer-cache \
     COMPOSER_CACHE_DIR=/tmp/composer-cache composer install --no-dev --no-autoloader --no-scripts --no-interaction --no-progress
@@ -32,3 +33,5 @@ ENV APP_ENV=prod \
     FRANKENPHP_CONFIG="worker ./public/index.php"
 
 COPY --link --from=vendor --chown=10001:10001 /srv/gm/apps/identity ./
+# Where %kernel.project_dir%/../../contracts/events leads from /app.
+COPY --link --from=vendor /srv/gm/contracts/events /contracts/events

@@ -6,7 +6,8 @@ namespace GardenManager\Platform\Messaging\Consumer;
 
 /**
  * Handles the events of one type, which #[AsEventHandler] names. It runs inside the tenant transaction of the tenant
- * of the event, on the tenant connection, in which the inbox records the event; it may run again after a failure.
+ * of the event, or outside every tenant for a fact of the cell, on the tenant connection, in which the inbox records
+ * the event; it may run again after a failure.
  */
 interface EventHandler
 {

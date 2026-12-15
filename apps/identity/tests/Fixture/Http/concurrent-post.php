@@ -6,12 +6,13 @@ declare(strict_types=1);
  * One of the callers of a test that uses ConcurrentCallers:
  * concurrent-post.php <path> <subject> <advisory lock> <claims as JSON> [<body as JSON> [<idempotency key>]].
  * A sensitive body arrives on stdin. The caller boots the test kernel, waits until the lock is released, sends the POST with an access token of the subject and
- * prints the status, the Idempotency-Replayed header and the body of the answer as JSON.
+ * prints the status, the Idempotency-Replayed header and the body of the answer as JSON. It records its spans in memory.
  */
 
 use Doctrine\Persistence\ManagerRegistry;
 use GardenManager\Identity\Kernel;
 use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
+use GardenManager\Platform\Observability\Testing\RecordedSpans;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
 use Symfony\Component\Dotenv\Dotenv;
 use Symfony\Component\HttpFoundation\Request;
@@ -34,6 +35,8 @@ if (!is_string($path) || !is_string($subject) || !is_string($lock) || 1 !== preg
 }
 
 new Dotenv()->bootEnv($project . '/.env');
+// A request that writes to the outbox needs the span of its server.
+$spans = RecordedSpans::start();
 $kernel = new Kernel('test', true);
 $kernel->boot();
 $doctrine = $kernel->getContainer()->get('doctrine');
@@ -68,3 +71,4 @@ echo json_encode([
     'body' => $response->getContent(),
 ], JSON_THROW_ON_ERROR);
 $kernel->terminate($request, $response);
+$spans->stop();

@@ -152,7 +152,7 @@ final class ConsumerKernelTest extends TestCase
     /**
      * @return list<list<mixed>>
      */
-    private function samples(Ulid $tenant): array
+    private function samples(?Ulid $tenant): array
     {
         OutboxTable::begin($this->app, $tenant);
         try {
@@ -165,7 +165,7 @@ final class ConsumerKernelTest extends TestCase
     /**
      * @return list<mixed>
      */
-    private function inbox(Ulid $tenant): array
+    private function inbox(?Ulid $tenant): array
     {
         OutboxTable::begin($this->app, $tenant);
         try {

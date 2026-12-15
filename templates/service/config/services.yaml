@@ -36,6 +36,9 @@ when@test:
         GardenManager\Skeleton\Tests\Fixture\Outbox\WriteSampleCommandHandler:
             autowire: true
             autoconfigure: true
+        GardenManager\Skeleton\Tests\Fixture\Outbox\EmitScopedEventCommandHandler:
+            autowire: true
+            autoconfigure: true
         GardenManager\Skeleton\Tests\Fixture\Outbox\OutboxProbeController:
             autowire: true
             tags: [controller.service_arguments]

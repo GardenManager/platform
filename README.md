@@ -79,6 +79,7 @@ Follow [First cell operator](docs/runbooks/cell-bootstrap.md) for private issuan
 | `make test-kafka` | Start the `events` profile in a private Compose project, check that `kafka-init` created the topics and restores a setting changed by hand, topic updates, refusal of partition changes, of a malformed catalog and of unknown topics, that the topics and a CLI message survive a restart, and the message in Kafbat UI. Remove the project and its volume on exit |
 | `make test-relay` | Run two outbox relays against a private broker, PostgreSQL and VictoriaMetrics: one leader and the takeover after a kill, the order of each aggregate, a late commit, a stopped broker and the rising lag, a kill between delivery and mark, and SIGTERM with deliveries outstanding. Remove the project and its volumes on exit |
 | `make test-consumer` | Run consumers against a private broker, PostgreSQL, VictoriaMetrics and VictoriaTraces: each event once in its tenant and the trace of its producer, a duplicate, a retry that the later versions wait for, a write into another tenant refused, dead letters, a killed member, SIGTERM with a record in process, retries longer than `max.poll.interval.ms`, inbox pruning and the metrics. Remove the project and its volumes on exit |
+| `make test-identity-events` | Create an organization and a tenant as `alice` through the API, kill the relay between delivery and mark, let `identity-relay` publish the three events again and check that a consumer handles each once, in its tenant or in none and in the trace of its request. Leaves `identity` and `identity-relay` running |
 | `make test-events` | Validate [event contracts](docs/conventions/events.md), examples and AsyncAPI, run the tests of the checker and the messaging tests, PostgreSQL started first, and check against `base=<revision>` (default merge base with `origin/main`) that the schemas stay compatible, every topic stays and every event version stays on its topic |
 | `make test-kafka-client` | Compare direct rdkafka with Koco on a private broker. Check failed delivery, a mid-batch kill, in-place retry, trace headers, SIGTERM and group offsets after restart. Manual only |
 | `make test-infra` | Check the databases and roles, and reach PostgreSQL, Valkey and Mailpit from a container of the PHP development image |
@@ -175,10 +176,10 @@ Start the local broker and the read-only UI with Traefik; `kafka-init` creates t
 
 ```bash
 make up profiles="core events"
-docker compose --profile events exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe
+docker compose --profile core --profile events exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe
 ```
 
-Open [Kafbat UI](https://kafka.gm.localtest.me) and select **local → Topics → audit.events.v1 → Messages**. For the broker alone, run `docker compose --profile events up -d --wait`; Kafbat UI then runs too but publishes no port, so only Traefik of the `core` profile reaches it. Only containers on the Compose network can connect to `kafka:9092`. To send a sample to the broker and check the UI without adding records to your development topics, run `make test-kafka` in a separate, temporary stack.
+Open [Kafbat UI](https://kafka.gm.localtest.me) and select **local → Topics → audit.events.v1 → Messages**. For the broker alone, run `docker compose --profile core --profile events up -d --wait kafka kafka-init kafka-ui`; the relays of `events` extend their services of `core`, so Compose needs both profiles to read the project. Kafbat UI publishes no port, so only Traefik of the `core` profile reaches it. Only containers on the Compose network can connect to `kafka:9092`. To send a sample to the broker and check the UI without adding records to your development topics, run `make test-kafka` in a separate, temporary stack.
 
 Run `make test-kafka-client` to reproduce the [client comparison](docs/versions.md#kafka-client-probe). The runner builds a CLI image, starts its own broker and removes the private stack on exit. Each expected `Killed` line comes from interrupting a producer during a delivery callback.
 

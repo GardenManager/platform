@@ -52,13 +52,14 @@ final readonly class EventDecoder
             throw InvalidRecord::schemaInvalid($type, $violations);
         }
         $version = $known->aggregateversion ?? null;
+        $tenant = $known->tenant ?? null;
         $onBehalfOf = $known->onbehalfof ?? null;
         $data = $known->data ?? null;
 
         return new ConsumedEvent(
             Ulid::fromString(self::text($known, 'id')),
             $type,
-            Ulid::fromString(self::text($known, 'tenant')),
+            is_string($tenant) ? Ulid::fromString($tenant) : null,
             Ulid::fromString(self::text($known, 'subject')),
             is_int($version) ? $version : 0,
             self::text($known, 'actor'),

@@ -5,7 +5,7 @@ tenants AS (
     SELECT c.oid, n.nspname, c.relname, format('%I.%I', n.nspname, c.relname) AS label,
            c.relrowsecurity, c.relforcerowsecurity, a.attnotnull, pg_get_expr(d.adbin, d.adrelid) AS tenant_default,
            coalesce(e.rule, 'standard') AS rule,
-           CASE WHEN e.rule = 'nullable-idempotency-key'
+           CASE WHEN e.rule IN ('nullable-idempotency-key', 'nullable-tenant')
                THEN $expr$(NOT (tenant_id IS DISTINCT FROM (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))$expr$
                ELSE $expr$(tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)$expr$
            END AS predicate
@@ -71,12 +71,13 @@ violations AS (
 
     UNION ALL
     SELECT label || ': expected PRIMARY KEY ' ||
-           CASE rule WHEN 'tenant-root' THEN '(tenant_id)' WHEN 'nullable-idempotency-key' THEN '(id)'
+           CASE WHEN rule = 'tenant-root' THEN '(tenant_id)' WHEN rule IN ('nullable-idempotency-key', 'nullable-tenant') THEN '(id)'
                      ELSE '(tenant_id, id) with any required partition columns' END
     FROM keys
     WHERE pk IS NULL OR CASE rule
         WHEN 'tenant-root' THEN pk <> ARRAY['tenant_id']
         WHEN 'nullable-idempotency-key' THEN pk <> ARRAY['id']
+        WHEN 'nullable-tenant' THEN pk <> ARRAY['id']
         ELSE pk[1:2] <> ARRAY['tenant_id', 'id'] OR NOT pk[3:] <@ partition_cols
     END
 
@@ -96,6 +97,14 @@ violations AS (
         SELECT FROM unique_keys u WHERE u.indrelid = t.oid AND u.indnullsnotdistinct AND u.full_index
           AND u.cols = ARRAY['tenant_id', 'principal', 'idempotency_key']
     )
+
+    UNION ALL
+    SELECT label || ': expected nullable tenant_id'
+    FROM tenants WHERE rule = 'nullable-tenant' AND attnotnull
+    UNION ALL
+    SELECT format('%s: UNIQUE index %I must be NULLS NOT DISTINCT', t.label, u.relname)
+    FROM tenants t JOIN unique_keys u ON u.indrelid = t.oid
+    WHERE t.rule = 'nullable-tenant' AND NOT u.indisprimary AND NOT u.indnullsnotdistinct
 
     UNION ALL
     SELECT format('%s: FOREIGN KEY %I to %s must map %s', label, conname, target,
