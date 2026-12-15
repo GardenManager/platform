@@ -55,6 +55,9 @@ final readonly class GardenProblemTypes implements ProblemTypes
 - Without a presentation, the rule of the status applies: `plant-name-taken`, a 409, is a toast. `season-closed`
   shows as an error page, whose status follows the table above: 500 for a 409.
 - A type belongs to one module. A type registered twice fails at the first failure that `web` presents.
+- The types that a shared package answers in every service API belong to the `Error` module, in
+  `PlatformProblemTypes`: `event-too-large`, a 422 of the outbox, shows at the form with `problem.event_too_large` of
+  `error`.
 
 ## Where it shows
 

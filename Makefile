@@ -218,7 +218,7 @@ test-kafka: .env ## Check the topics kafka-init creates and restores, topic upda
 	@sh tests/kafka/check.sh
 
 .PHONY: test-relay
-test-relay: .env ## Check the outbox relay in a private stack: one leader of two and the takeover after a kill, the order of each aggregate, a late commit, a stopped broker and the lag meanwhile, a kill between produce and mark, and SIGTERM with deliveries outstanding
+test-relay: .env ## Check the outbox relay in a private stack: one leader of two and the takeover after a kill, the order of each aggregate, a late commit, an event as long as the emitter's limit, a stopped broker and the lag meanwhile, a kill between produce and mark, and SIGTERM with deliveries outstanding
 	@$(QA_RUN) tools/qa install packages/platform-messaging
 	@sh tests/relay/check.sh
 
