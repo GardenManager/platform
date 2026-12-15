@@ -67,6 +67,27 @@ final readonly class RecordedMetrics
     }
 
     /**
+     * The data points of the last export of the metric $name, with their attributes.
+     *
+     * @return list<array{value: float|int, attributes: array<string, mixed>}>
+     */
+    public function points(string $name): array
+    {
+        $points = [];
+        foreach ($this->exporter->collect() as $metric) {
+            if ($metric->name !== $name || !($metric->data instanceof Gauge || $metric->data instanceof Sum)) {
+                continue;
+            }
+            $points = [];
+            foreach ($metric->data->dataPoints as $point) {
+                $points[] = ['value' => $point->value, 'attributes' => $point->attributes->toArray()];
+            }
+        }
+
+        return $points;
+    }
+
+    /**
      * The last exported value of the metric $name, or null when it was never exported.
      */
     public function last(string $name): float|int|null
