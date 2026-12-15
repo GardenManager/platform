@@ -16,6 +16,7 @@ use GardenManager\Audit\Tests\Fixture\Http\TestUser;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Uid\Ulid;
@@ -142,6 +143,7 @@ final class AuditEntriesApiTest extends WebTestCase
         yield 'from, inclusive' => [['from' => self::at(2)->format(DATE_RFC3339)], ['other-delete', 'service-membership', 'other-update']];
         yield 'to, exclusive' => [['to' => self::at(3)->format(DATE_RFC3339)], ['other-update', 'actor-create']];
         yield 'from and to in another zone' => [['from' => self::at(2)->setTimezone(new DateTimeZone('+05:30'))->format(DATE_RFC3339), 'to' => self::at(3, 0, 0, 1)->format('Y-m-d\TH:i:s\Z')], ['service-membership', 'other-update']];
+        yield 'from in a zone beyond the offsets PostgreSQL takes' => [['from' => self::at(2)->setTimezone(new DateTimeZone('+16:00'))->format(DATE_RFC3339)], ['other-delete', 'service-membership', 'other-update']];
         yield 'from in the next month' => [['from' => StoredAuditEntries::month(1)->format(DATE_RFC3339)], ['other-delete']];
         yield 'every filter' => [[
             'actor' => self::OTHER_ACTOR,
@@ -192,15 +194,49 @@ final class AuditEntriesApiTest extends WebTestCase
         yield 'a time with a fraction' => [['from' => '2026-12-01T00:00:00.5Z'], 422, 'validation-failed', 'from'];
         yield 'a month that does not exist' => [['from' => '2026-13-01T00:00:00Z'], 422, 'validation-failed', 'from'];
         yield 'a day that does not exist' => [['to' => '2026-02-30T00:00:00Z'], 422, 'validation-failed', 'to'];
+        yield 'an offset of a day' => [['from' => '2026-12-01T00:00:00+24:00'], 422, 'validation-failed', 'from'];
+        yield 'an offset beyond an hour of a day' => [['from' => '2026-12-01T00:00:00+99:99'], 422, 'validation-failed', 'from'];
+        yield 'the year 0' => [['from' => '0000-01-01T00:00:00Z'], 422, 'validation-failed', 'from'];
+        yield 'a year 0 in UTC' => [['from' => '0001-01-01T00:30:00+01:00'], 422, 'validation-failed', 'from'];
+        yield 'a year after 9999 in UTC' => [['to' => '9999-12-31T23:00:00-05:00'], 422, 'validation-failed', 'to'];
         yield 'a range that ends where it starts' => [['from' => '2026-12-01T00:00:00Z', 'to' => '2026-12-01T01:00:00+01:00'], 422, 'validation-failed', 'to'];
         yield 'a range that ends before it starts' => [['from' => '2026-12-02T00:00:00Z', 'to' => '2026-12-01T00:00:00Z'], 422, 'validation-failed', 'to'];
         yield 'no entries on a page' => [['limit' => '0'], 422, 'validation-failed', 'limit'];
         yield 'more entries than a page holds' => [['limit' => '101'], 422, 'validation-failed', 'limit'];
         yield 'a limit that is no number' => [['limit' => 'ten'], 422, 'validation-failed', 'limit'];
         yield 'a cursor that the list did not give' => [['cursor' => 'garbage'], 400, 'cursor-invalid', null];
+        yield 'a cursor before 1970' => [['cursor' => rtrim(strtr(base64_encode('a-99999999999.' . new Ulid()), '+/', '-_'), '=')], 400, 'cursor-invalid', null];
         yield 'a cursor of another list' => [['cursor' => rtrim(strtr(base64_encode('a' . new Ulid()), '+/', '-_'), '=')], 400, 'cursor-invalid', null];
         yield 'two cursors' => [['cursor' => ['a', 'b']], 400, 'cursor-invalid', null];
         yield 'a parameter that the list does not take' => [['resource' => 'identity.tenant'], 400, 'bad-request', null];
+    }
+
+    #[TestWith(['actor=', 'actor'])]
+    #[TestWith(['resourceType=', 'resourceType'])]
+    #[TestWith(['resourceId=', 'resourceId'])]
+    #[TestWith(['resourceId', 'resourceId'])]
+    #[TestWith(['action=', 'action'])]
+    #[TestWith(['from=', 'from'])]
+    #[TestWith(['to', 'to'])]
+    #[TestWith(['limit=', 'limit'])]
+    public function testAnEmptyValueIsAProblemThatNamesItsParameter(string $query, string $parameter): void
+    {
+        $problem = self::call($this->client, 'GET', sprintf('/v1/tenants/%s/audit-entries?%s', $this->tenant, $query), $this->token);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame('validation-failed', $problem['type'] ?? null);
+        $violations = $problem['violations'] ?? null;
+        self::assertIsArray($violations);
+        $parameters = array_map(static fn(mixed $violation): string => is_array($violation) && is_string($violation['propertyPath'] ?? null) ? $violation['propertyPath'] : self::fail('A violation names its parameter.'), $violations);
+        self::assertSame([$parameter], array_values(array_unique($parameters)));
+    }
+
+    public function testAnEmptyCursorIsAnInvalidCursor(): void
+    {
+        $problem = self::call($this->client, 'GET', sprintf('/v1/tenants/%s/audit-entries?cursor=', $this->tenant), $this->token);
+
+        self::assertResponseStatusCodeSame(400);
+        self::assertSame('cursor-invalid', $problem['type'] ?? null);
     }
 
     public function testFollowingTheNextCursorsListsEveryEntryOnceNewestFirstWhileEntriesAreAppended(): void

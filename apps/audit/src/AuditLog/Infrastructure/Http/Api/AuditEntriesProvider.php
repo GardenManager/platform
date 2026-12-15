@@ -9,6 +9,7 @@ use ApiPlatform\Metadata\QueryParameter;
 use ApiPlatform\State\ProviderInterface;
 use ApiPlatform\Validator\Exception\ValidationException;
 use DateTimeImmutable;
+use DateTimeZone;
 use GardenManager\Audit\AuditLog\Application\Query\ListAuditEntriesQuery;
 use GardenManager\Audit\AuditLog\Domain\Enum\AuditAction;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\AuditEntryFilter;
@@ -68,9 +69,12 @@ final readonly class AuditEntriesProvider implements ProviderInterface
     }
 
     /**
+     * The instants of the range in UTC.
+     *
      * @return array{from: DateTimeImmutable|null, to: DateTimeImmutable|null}
      *
-     * @throws ValidationException when an instant does not exist or the range does not end after it starts
+     * @throws ValidationException when an instant does not exist or falls outside the years 1 to 9999 in UTC, or the
+     *                             range does not end after it starts
      */
     private static function timeRange(?string $from, ?string $to): array
     {
@@ -80,13 +84,14 @@ final readonly class AuditEntriesProvider implements ProviderInterface
                 return null;
             }
             $instant = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:sP', $value);
-            if (false === $instant || false !== DateTimeImmutable::getLastErrors()) {
+            $utc = false === $instant || false !== DateTimeImmutable::getLastErrors() ? null : $instant->setTimezone(new DateTimeZone('UTC'));
+            if (null === $utc || (int) $utc->format('Y') < 1 || (int) $utc->format('Y') > 9999) {
                 $violations->add(new ConstraintViolation('This value is not a valid datetime.', null, [], $value, $name, $value, code: DateTime::INVALID_DATE_ERROR));
 
                 return null;
             }
 
-            return $instant;
+            return $utc;
         };
         $range = ['from' => $instant('from', $from), 'to' => $instant('to', $to)];
         if (null !== $range['from'] && null !== $range['to'] && $range['from'] >= $range['to']) {

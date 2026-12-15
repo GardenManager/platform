@@ -38,6 +38,13 @@ final class AuditEntryCursorTest extends TestCase
         self::assertSame([self::TIME, self::ENTRY], [$decoded->before?->occurredAt->format(DATE_RFC3339), (string) $decoded->before?->id]);
     }
 
+    public function testTheLastSecondOf9999IsATimeOfACursor(): void
+    {
+        $position = new AuditEntryPosition(new DateTimeImmutable('9999-12-31T23:59:59Z'), Ulid::fromString(self::ENTRY));
+
+        self::assertSame('9999-12-31T23:59:59+00:00', AuditEntryCursor::decode(AuditEntryCursor::after($position))->after?->occurredAt->format(DATE_RFC3339));
+    }
+
     public function testTheTimeOfACursorIsTheInstantWhateverTheZoneOfThePosition(): void
     {
         $position = new AuditEntryPosition(new DateTimeImmutable('2026-12-15T12:30:15+02:00'), Ulid::fromString(self::ENTRY));
@@ -72,6 +79,8 @@ final class AuditEntryCursorTest extends TestCase
         yield 'a time that is no number' => [self::encode('a' . self::TIME . '.' . self::ENTRY)];
         yield 'an id in lower case' => [self::encode('a' . $time . '.' . strtolower(self::ENTRY))];
         yield 'an id that is no ULID' => [self::encode('a' . $time . '.' . '81KCF8Y6K2V4N9R7T5W3X1Z0AB')];
+        yield 'a time before 1970' => [self::encode('a-' . $time . '.' . self::ENTRY)];
+        yield 'a time after 9999' => [self::encode('a253402300800.' . self::ENTRY)];
         yield 'something after the id' => [self::encode('a' . $time . '.' . self::ENTRY . '.')];
     }
 

@@ -32,7 +32,7 @@ use Symfony\Component\Validator\Constraints as Assert;
                     schema: ['type' => 'string', 'pattern' => self::ACTOR, 'maxLength' => 255],
                     description: 'Only the changes of this principal: user:<principal id> or service:<name>.',
                     required: false,
-                    constraints: [new Assert\Sequentially([new Assert\Length(max: 255), new Assert\Regex(self::ACTOR_REGEX)])],
+                    constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Length(max: 255), new Assert\Regex(self::ACTOR_REGEX)])],
                 ),
                 'action' => new QueryParameter(
                     schema: ['type' => 'string', 'enum' => self::ACTIONS],
@@ -44,25 +44,25 @@ use Symfony\Component\Validator\Constraints as Assert;
                     schema: ['type' => 'string', 'pattern' => self::RESOURCE_TYPE, 'maxLength' => 255],
                     description: 'Only the changes of resources of this type, <service>.<resource>, such as identity.tenant.',
                     required: false,
-                    constraints: [new Assert\Sequentially([new Assert\Length(max: 255), new Assert\Regex(self::RESOURCE_TYPE_REGEX)])],
+                    constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Length(max: 255), new Assert\Regex(self::RESOURCE_TYPE_REGEX)])],
                 ),
                 'resourceId' => new QueryParameter(
                     schema: ['type' => 'string', 'pattern' => self::RESOURCE_ID],
                     description: 'Only the changes of the resource with this id, a ULID or a UUID.',
                     required: false,
-                    constraints: [new Assert\Regex(self::RESOURCE_ID_REGEX)],
+                    constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Regex(self::RESOURCE_ID_REGEX)])],
                 ),
                 'from' => new QueryParameter(
                     schema: ['type' => 'string', 'format' => 'date-time', 'pattern' => self::INSTANT],
                     description: 'Only the changes from this instant on, RFC 3339 to the second.',
                     required: false,
-                    constraints: [new Assert\Regex(self::INSTANT_REGEX)],
+                    constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Regex(self::INSTANT_REGEX)])],
                 ),
                 'to' => new QueryParameter(
                     schema: ['type' => 'string', 'format' => 'date-time', 'pattern' => self::INSTANT],
                     description: 'Only the changes before this instant, RFC 3339 to the second; after from.',
                     required: false,
-                    constraints: [new Assert\Regex(self::INSTANT_REGEX)],
+                    constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Regex(self::INSTANT_REGEX)])],
                 ),
                 'limit' => new QueryParameter(
                     schema: ['type' => 'integer', 'minimum' => 1, 'maximum' => ListAuditEntriesQuery::MAX_LIMIT, 'default' => ListAuditEntriesQuery::DEFAULT_LIMIT],
@@ -90,7 +90,7 @@ final readonly class AuditEntriesResource
     public const string ACTOR = '^(user:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|service:[a-z][a-z0-9-]*)$';
     public const string RESOURCE_TYPE = '^[a-z][a-z0-9-]*[.][a-z][a-z0-9-]*$';
     public const string RESOURCE_ID = '^([0-7][0-9A-HJKMNP-TV-Z]{25}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$';
-    public const string INSTANT = '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:[0-9]{2})$';
+    public const string INSTANT = '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$';
     private const string ACTOR_REGEX = '/' . self::ACTOR . '/D';
     private const string RESOURCE_TYPE_REGEX = '/' . self::RESOURCE_TYPE . '/D';
     private const string RESOURCE_ID_REGEX = '/' . self::RESOURCE_ID . '/D';

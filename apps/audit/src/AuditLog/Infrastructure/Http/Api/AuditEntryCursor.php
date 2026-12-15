@@ -9,14 +9,16 @@ use GardenManager\Audit\AuditLog\Domain\ValueObject\AuditEntryPosition;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * The opaque cursor of a page of an audit log: base64url of "a" or "b", the Unix time of the change and the ULID of the
- * entry the page starts after or ends before.
+ * The opaque cursor of a page of an audit log: base64url of "a" or "b", the Unix time of the change, from 1970 to 9999,
+ * and the ULID of the entry the page starts after or ends before.
  */
 final readonly class AuditEntryCursor
 {
     private const string AFTER = 'a';
     private const string BEFORE = 'b';
-    private const string POSITION = '/^([ab])(-?[0-9]{1,12})[.]([0-7][0-9A-HJKMNP-TV-Z]{25})$/D';
+    private const string POSITION = '/^([ab])([0-9]{1,12})[.]([0-7][0-9A-HJKMNP-TV-Z]{25})$/D';
+    // 9999-12-31T23:59:59Z
+    private const int LAST_SECOND = 253402300799;
 
     private function __construct(
         public ?AuditEntryPosition $after,
@@ -39,7 +41,7 @@ final readonly class AuditEntryCursor
     public static function decode(string $cursor): self
     {
         $decoded = 1 === preg_match('/^[A-Za-z0-9_-]+$/D', $cursor) ? base64_decode(strtr($cursor, '-_', '+/'), true) : false;
-        if (!is_string($decoded) || 1 !== preg_match(self::POSITION, $decoded, $match)) {
+        if (!is_string($decoded) || 1 !== preg_match(self::POSITION, $decoded, $match) || (int) $match[2] > self::LAST_SECOND) {
             throw InvalidCursor::of($cursor);
         }
         $occurredAt = DateTimeImmutable::createFromFormat('U', $match[2]);
