@@ -6,13 +6,16 @@ namespace GardenManager\Skeleton\Example\Domain\Entity;
 
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
+use GardenManager\Platform\Audit\Attribute as Audit;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Tenant data: its key starts with the tenant, as every key and unique constraint of a tenant table does.
+ * Tenant data: its key starts with the tenant, as every key and unique constraint of a tenant table does. Every command
+ * that creates, changes or deletes one records an audit event of its tenant.
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'example')]
+#[Audit\Audited('skeleton.example')]
 final class Example
 {
     public function __construct(

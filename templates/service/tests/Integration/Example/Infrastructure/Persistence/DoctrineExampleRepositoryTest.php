@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Skeleton\Tests\Integration\Example\Infrastructure\Persistence;
 
 use Doctrine\ORM\EntityManagerInterface;
+use GardenManager\Platform\Audit\Testing\CommandFlush;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
 use GardenManager\Skeleton\Example\Domain\Entity\Example;
@@ -40,7 +41,7 @@ final class DoctrineExampleRepositoryTest extends KernelTestCase
     {
         $example = new Example($this->tenantId, new Ulid(), 'Rose bed');
         $this->repository()->add($example);
-        $this->entityManager()->flush();
+        CommandFlush::run(self::getContainer());
         $this->entityManager()->clear();
 
         $found = $this->repository()->get($example->tenantId(), $example->id());
@@ -53,7 +54,7 @@ final class DoctrineExampleRepositoryTest extends KernelTestCase
     {
         $example = new Example($this->tenantId, new Ulid(), 'Rose bed');
         $this->repository()->add($example);
-        $this->entityManager()->flush();
+        CommandFlush::run(self::getContainer());
 
         $this->expectException(ExampleNotFound::class);
         $this->repository()->get(new Ulid(), $example->id());
@@ -69,7 +70,7 @@ final class DoctrineExampleRepositoryTest extends KernelTestCase
         $this->repository()->add(new Example(new Ulid(), new Ulid(), 'Rose bed'));
 
         $this->expectExceptionMessageIsOrContains('new row violates row-level security policy for table "example"');
-        $this->entityManager()->flush();
+        CommandFlush::run(self::getContainer());
     }
 
     private function context(): TenantContext
