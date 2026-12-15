@@ -1,0 +1,78 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Platform\Observability\Testing;
+
+use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
+use OpenTelemetry\API\Instrumentation\Configurator;
+use OpenTelemetry\Context\ScopeInterface;
+use OpenTelemetry\SDK\Metrics\Data\Gauge;
+use OpenTelemetry\SDK\Metrics\Data\Sum;
+use OpenTelemetry\SDK\Metrics\MeterProviderInterface;
+use OpenTelemetry\SDK\Metrics\MetricExporter\InMemoryExporter;
+
+/**
+ * Records metrics in memory for a test, with the meter provider of Telemetry: a metric shows up once the code under
+ * test flushes, as it reaches the Collector in a long-running command. A meter provider hands out no-op meters while
+ * OTEL_SDK_DISABLED is set, as in the qa container, so the recording turns the SDK on until stop().
+ */
+final readonly class RecordedMetrics
+{
+    private const string DISABLED = 'OTEL_SDK_DISABLED';
+
+    private function __construct(
+        private InMemoryExporter $exporter,
+        private MeterProviderInterface $provider,
+        private ScopeInterface $scope,
+        private string|false $disabled,
+    ) {}
+
+    public static function start(): self
+    {
+        $disabled = getenv(self::DISABLED);
+        putenv(self::DISABLED . '=false');
+        $exporter = new InMemoryExporter();
+        $provider = Telemetry::meterProvider($exporter);
+        $scope = Configurator::create()->withMeterProvider($provider)->activate();
+
+        return new self($exporter, $provider, $scope, $disabled);
+    }
+
+    public function stop(): void
+    {
+        $this->scope->detach();
+        $this->provider->shutdown();
+        putenv(false === $this->disabled ? self::DISABLED : self::DISABLED . '=' . $this->disabled);
+    }
+
+    /**
+     * The values of the metric $name in the order they were exported.
+     *
+     * @return list<float|int>
+     */
+    public function values(string $name): array
+    {
+        $values = [];
+        foreach ($this->exporter->collect() as $metric) {
+            if ($metric->name !== $name || !($metric->data instanceof Gauge || $metric->data instanceof Sum)) {
+                continue;
+            }
+            foreach ($metric->data->dataPoints as $point) {
+                $values[] = $point->value;
+            }
+        }
+
+        return $values;
+    }
+
+    /**
+     * The last exported value of the metric $name, or null when it was never exported.
+     */
+    public function last(string $name): float|int|null
+    {
+        $values = $this->values($name);
+
+        return [] === $values ? null : array_last($values);
+    }
+}
