@@ -6,7 +6,7 @@ set -u
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 fixtures="$root/tests/ci/fixtures"
 failures=0
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
 ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-messaging packages/platform-observability packages/platform-security packages/platform-unused tools'
 
 ok() { printf 'ok    %s\n' "$*"; }
@@ -83,38 +83,43 @@ apps/identity/composer.lock' \
     expect 'an app directory without a composer.json runs no project' \
         'apps/empty/.gitkeep' \
         '' 'cross-cutting test-isolation'
-    expect 'an event contract runs every app, the contract check, the outbox tests of the generated service and the relay check' \
+    expect 'an event contract runs every app, the contract check, the outbox tests of the generated service and the relay and consumer checks' \
         'contracts/events/tenant-created.json' \
-        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-events test-relay'
+        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-events test-relay test-consumer'
     expect 'the event check runs itself' \
         'tests/events/check.sh' \
         '' 'cross-cutting test-isolation test-events'
-    expect 'the messaging package runs itself, the outbox tests of the generated service and the event and relay checks' \
+    expect 'the messaging package runs itself, the outbox tests of the generated service and the event, relay and consumer checks' \
         'packages/platform-messaging/src/Relay/Relay.php' \
-        'packages/platform-messaging' 'cross-cutting test-isolation test-new-service test-events test-relay'
-    expect 'a package the messaging package requires runs both and the relay check' \
+        'packages/platform-messaging' 'cross-cutting test-isolation test-new-service test-events test-relay test-consumer'
+    expect 'a package the messaging package requires runs both and the relay and consumer checks' \
         'packages/platform-observability/src/OpenTelemetry/Telemetry.php' \
-        'packages/platform-messaging packages/platform-observability' 'cross-cutting test-isolation test-new-service test-relay'
+        'packages/platform-messaging packages/platform-observability' 'cross-cutting test-isolation test-new-service test-relay test-consumer'
 }
 
 check_shared() {
     echo '== Shared paths'
     expect 'the FrankenPHP base images run every project and the image checks' \
         'docker/frankenphp/Dockerfile' \
-        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets test-rls test-relay'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets test-rls test-relay test-consumer'
     expect 'compose.yaml runs every project and the image checks' \
         'compose.yaml' \
         "$ALL_PROJECTS" "$CHECKS"
-    expect 'the Kafka catalog runs the app checks, the outbox tests of the generated service, the broker and the relay check' \
+    expect 'the Kafka catalog runs the app checks, the outbox tests of the generated service, the broker and the relay and consumer checks' \
         'contracts/events/topics.csv' \
-        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-kafka test-events test-relay'
-    expect 'the topic tool, which kafka-init runs, runs the broker and the relay check' \
+        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-kafka test-events test-relay test-consumer'
+    expect 'the topic tool, which kafka-init runs, runs the broker and the relay and consumer checks' \
         'docker/kafka/topics.sh' \
-        '' 'cross-cutting test-isolation test-kafka test-relay'
+        '' 'cross-cutting test-isolation test-kafka test-relay test-consumer'
     expect 'the relay check runs itself' \
         'tests/relay/check.sh
 tests/relay/compose.yaml' \
         '' 'cross-cutting test-isolation test-relay'
+    expect 'the consumer check runs itself' \
+        'tests/consumer/check.sh
+tests/consumer/check.php
+tests/consumer/compose.yaml' \
+        '' 'cross-cutting test-isolation test-consumer'
     expect 'the Kafka check runs itself' \
         'tests/kafka/check.sh' \
         '' 'cross-cutting test-isolation test-kafka'
@@ -203,9 +208,9 @@ check_checks() {
     expect 'the generator runs the tools and the new-service check' \
         'tools/new-service' \
         'tools' 'cross-cutting test-isolation test-new-service'
-    expect 'PostgreSQL runs the infrastructure, new-service and relay checks' \
+    expect 'PostgreSQL runs the infrastructure, new-service, relay and consumer checks' \
         'docker/postgres/init.sh' \
-        '' 'cross-cutting test-isolation test-infra test-new-service test-rls test-relay'
+        '' 'cross-cutting test-isolation test-infra test-new-service test-rls test-relay test-consumer'
     expect 'a QA fixture runs the QA toolchain check only' \
         'tests/qa/fixtures/valid/apps/demo/src/Kernel.php' \
         '' 'cross-cutting test-isolation test-qa'
@@ -243,9 +248,9 @@ tests/conformance/profiles/hydra.env' \
     expect 'the telemetry check runs itself' \
         'tests/obs/check-obs.php' \
         '' 'cross-cutting test-isolation test-obs'
-    expect 'the Collector runs the telemetry check and the relay check, whose metrics pass it' \
+    expect 'the Collector runs the telemetry check and the relay and consumer checks, whose metrics pass it' \
         'docker/otel-collector/config.yaml' \
-        '' 'cross-cutting test-isolation test-obs test-relay'
+        '' 'cross-cutting test-isolation test-obs test-relay test-consumer'
     expect 'Grafana runs the telemetry check only' \
         'docker/grafana/provisioning/datasources/datasources.yaml' \
         '' 'cross-cutting test-isolation test-obs'

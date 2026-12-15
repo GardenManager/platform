@@ -1,0 +1,70 @@
+# The consumers of make test-consumer: the fixture kernel of platform-messaging on platform_test, with the private
+# broker, Collector, VictoriaMetrics and VictoriaTraces of tests/consumer/check.sh. Paths are relative to the
+# repository root.
+services:
+  # Private to the check, so it can run next to the development stack.
+  postgres:
+    ports: !reset []
+
+  consumer-a:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [events]
+    init: true
+    user: "${HOST_UID:?copy HOST_UID from .env.dist to .env}:${HOST_GID:?copy HOST_GID from .env.dist to .env}"
+    stop_grace_period: 30s
+    depends_on:
+      postgres-init:
+        condition: service_healthy
+      kafka-init:
+        condition: service_healthy
+    working_dir: /srv/gm/packages/platform-messaging
+    entrypoint: ["dev-entrypoint", "php", "tests/Fixture/Consumer/console.php", "events:consume"]
+    healthcheck:
+      disable: true
+    environment: &consumer-environment
+      PLATFORM_TEST_DATABASE_URL: postgresql://platform_app:${POSTGRES_PASSWORD}@postgres:5432/platform_test?serverVersion=19.0&charset=utf8
+      PLATFORM_TEST_SYSTEM_DATABASE_URL: postgresql://platform_system:${POSTGRES_PASSWORD}@postgres:5432/platform_test?serverVersion=19.0&charset=utf8
+      KAFKA_BROKERS: kafka:9092
+      CONSUMER_SESSION_TIMEOUT: "10000"
+      LOG_LEVEL: debug
+      OTEL_SERVICE_NAME: consumer-check
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_TIMEOUT: "1000"
+      OTEL_LOGS_EXPORTER: none
+    volumes:
+      - ./packages:/srv/gm/packages:ro
+      - ./contracts/events:/srv/gm/contracts/events:ro
+
+  consumer-b:
+    extends: consumer-a
+
+  # Leaves its group when a handler blocks for longer than max.poll.interval.ms.
+  consumer-impatient:
+    extends: consumer-a
+    environment:
+      CONSUMER_MAX_POLL_INTERVAL: "7000"
+      CONSUMER_SESSION_TIMEOUT: "6000"
+
+  # Produces records, reads the topics, the tables, VictoriaMetrics and VictoriaTraces for check.sh.
+  consumer-check:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [events]
+    user: "${HOST_UID}:${HOST_GID}"
+    working_dir: /srv/gm/packages/platform-messaging
+    entrypoint: ["php", "/srv/gm/tests/consumer/check.php"]
+    environment:
+      <<: *consumer-environment
+      PLATFORM_TEST_OWNER_DATABASE_URL: postgresql://platform_owner:${POSTGRES_PASSWORD}@postgres:5432/platform_test?serverVersion=19.0&charset=utf8
+      METRICS_URL: http://victoria-metrics:8428
+      TRACES_URL: http://victoria-traces:10428
+      STATE_DIR: /state
+    volumes:
+      - ./packages:/srv/gm/packages:ro
+      - ./contracts/events:/srv/gm/contracts/events:ro
+      - ./tests/consumer:/srv/gm/tests/consumer:ro
+      - ${CONSUMER_STATE:-./var/consumer}:/state

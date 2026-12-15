@@ -38,26 +38,53 @@ function addVersion(directory) {
 }
 
 const message = api => api.channels.audit.messages.sample;
+const deadLetter = { $ref: '#/components/messages/deadLetter' };
+
+// Adds the topic audit.extra.v1, which carries audit.sample.recorded.v2, and its dead letters unless asked otherwise.
+function addTopic(directory, { deadLetters = true } = {}) {
+    addVersion(directory);
+    appendTopic(directory, 'audit.extra.v1,3,604800000,delete');
+    if (deadLetters) appendTopic(directory, 'audit.extra.v1.dlq,3,1209600000,delete');
+    edit(directory, 'asyncapi.json', api => {
+        const extra = structuredClone(message(api));
+        extra.name = 'audit.sample.recorded.v2';
+        extra.payload.schema.$ref = './' + sample.replace('.v1', '.v2') + '.schema.json';
+        api.channels.extra = { address: 'audit.extra.v1', messages: { sample: extra } };
+        if (deadLetters) api.channels.extraDeadLetters = { address: 'audit.extra.v1.dlq', messages: { deadLetter } };
+    });
+}
 
 test('the contracts pass against themselves and against a revision without contracts', async () => {
     await check(copy(), copy());
     await check(copy(), fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-')));
 });
 
-test('a new topic, a new retention and a renamed channel key pass', async () => {
+test('a new topic with its dead letters, a new retention and a renamed channel key pass', async () => {
     const current = copy();
-    appendTopic(current, 'audit.extra.v1.dlq,3,1209600000,delete');
+    addTopic(current);
     const csv = path.join(current, 'topics.csv');
     fs.writeFileSync(csv, fs.readFileSync(csv, 'utf8').replace('audit.events.v1,3,604800000,', 'audit.events.v1,3,86400000,'));
     edit(current, 'asyncapi.json', api => {
-        api.channels = { auditEvents: api.channels.audit, ...api.channels, extra: { address: 'audit.extra.v1.dlq' } };
+        api.channels = { auditEvents: api.channels.audit, ...api.channels };
         delete api.channels.audit;
+    });
+    await check(current, copy());
+});
+
+test('a description of the dead-letter headers may change', async () => {
+    const current = copy();
+    edit(current, 'dead-letter.headers.schema.json', schema => {
+        schema.properties['dlq-reason'].description = 'Why the consumer refused the record.';
     });
     await check(current, copy());
 });
 
 const failures = {
     'a missing envelope': [/Missing envelope schema/, current => fs.rmSync(path.join(current, 'envelope.schema.json'))],
+    'missing dead-letter headers': [/Missing dead-letter headers schema/, current => fs.rmSync(path.join(current, 'dead-letter.headers.schema.json'))],
+    'changed dead-letter headers': [/dead-letter.headers.schema.json: only descriptions/, current => edit(current, 'dead-letter.headers.schema.json', schema => {
+        schema.required = schema.required.filter(header => header !== 'dlq-group');
+    })],
     'another JSON Schema draft': [/must declare JSON Schema Draft 7/, current => edit(current, sample + '.schema.json', schema => {
         schema.$schema = 'http://json-schema.org/draft-04/schema#';
     })],
@@ -112,6 +139,38 @@ const failures = {
     'a channel without messages': [/No messages on audit.events.v1/, current => edit(current, 'asyncapi.json', api => {
         delete api.channels.audit.messages;
     })],
+    'a topic without dead letters': [/No dead-letter channel for audit.extra.v1/, current => addTopic(current, { deadLetters: false })],
+    'dead letters of no topic': [/audit.other.v1.dlq: no topic whose dead letters it holds/, current => {
+        appendTopic(current, 'audit.other.v1.dlq,3,1209600000,delete');
+        edit(current, 'asyncapi.json', api => {
+            api.channels.other = { address: 'audit.other.v1.dlq', messages: { deadLetter } };
+        });
+    }],
+    'a dead-letter channel without the deadLetter message': [/audit.events.v1.dlq: a dead-letter channel carries only the deadLetter message/, current => edit(current, 'asyncapi.json', api => {
+        delete api.channels.auditDeadLetters.messages;
+    })],
+    'an event on a dead-letter channel': [/audit.events.v1.dlq: a dead-letter channel carries only the deadLetter message/, current => edit(current, 'asyncapi.json', api => {
+        api.channels.auditDeadLetters.messages.sample = structuredClone(message(api));
+    })],
+    'the deadLetter message on an event channel': [/audit.events.v1: only a dead-letter channel carries the deadLetter message/, current => edit(current, 'asyncapi.json', api => {
+        api.channels.audit.messages.deadLetter = deadLetter;
+    })],
+    'a missing deadLetter message': [/Missing the deadLetter message of the components/, current => edit(current, 'asyncapi.json', api => {
+        delete api.components;
+        delete api.channels.auditDeadLetters.messages;
+    })],
+    'a deadLetter message of another name': [/deadLetter: name/, current => edit(current, 'asyncapi.json', api => {
+        api.components.messages.deadLetter.name = 'audit.sample.failed.v1';
+    })],
+    'a deadLetter message with other headers': [/deadLetter: headers/, current => edit(current, 'asyncapi.json', api => {
+        api.components.messages.deadLetter.headers = { type: 'object' };
+    })],
+    'a deadLetter message with a payload schema': [/deadLetter: the payload is the original record/, current => edit(current, 'asyncapi.json', api => {
+        api.components.messages.deadLetter.payload = { type: 'string' };
+    })],
+    'a deadLetter message with a key that is not a string': [/deadLetter: key type/, current => edit(current, 'asyncapi.json', api => {
+        api.components.messages.deadLetter.bindings.kafka.key = { type: 'integer' };
+    })],
     'a message of an unknown type': [/Unknown event: audit.sample.noted.v1/, current => edit(current, 'asyncapi.json', api => {
         message(api).name = 'audit.sample.noted.v1';
     })],
@@ -128,7 +187,7 @@ const failures = {
         message(api).bindings.kafka.key.format = 'uri';
     })],
     'a schema without a message': [/AsyncAPI must reference every event schema/, addVersion],
-    'a removed baseline topic': [/Removed topic: audit.events.v1.dlq/, current => {
+    'a removed dead-letter topic': [/No dead-letter channel for audit.events.v1/, current => {
         const csv = path.join(current, 'topics.csv');
         fs.writeFileSync(csv, fs.readFileSync(csv, 'utf8').replace(/^audit\.events\.v1\.dlq,.*\n/m, ''));
         edit(current, 'asyncapi.json', api => {
@@ -146,14 +205,22 @@ const failures = {
     'an event version moved to another topic': [/audit.sample.recorded.v1 left audit.events.v1/, current => {
         addVersion(current);
         appendTopic(current, 'audit.records.v1,3,604800000,delete');
+        appendTopic(current, 'audit.records.v1.dlq,3,1209600000,delete');
         edit(current, 'asyncapi.json', api => {
             const moved = structuredClone(message(api));
             message(api).name = 'audit.sample.recorded.v2';
             message(api).payload.schema.$ref = './' + sample.replace('.v1', '.v2') + '.schema.json';
             api.channels.records = { address: 'audit.records.v1', messages: { sample: moved } };
+            api.channels.recordsDeadLetters = { address: 'audit.records.v1.dlq', messages: { deadLetter } };
         });
     }],
 };
+
+test('rejects a removed baseline topic', async () => {
+    const baseline = copy();
+    addTopic(baseline);
+    await assert.rejects(check(copy(), baseline), /Removed topic: audit.extra.v1/);
+});
 
 for (const [name, [error, change]] of Object.entries(failures)) {
     test('rejects ' + name, async () => {

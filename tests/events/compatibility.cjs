@@ -1,5 +1,10 @@
 const assert = require('node:assert/strict');
 
+const envelope = 'envelope.schema.json';
+const deadLetterHeaders = 'dead-letter.headers.schema.json';
+// Schemas of no event type, which change only in their descriptions.
+const shared = [envelope, deadLetterHeaders];
+
 // A field named "description" is part of the contract, unlike a schema annotation.
 function withoutDescriptions(schema) {
     if (typeof schema !== 'object' || schema === null) return schema;
@@ -25,7 +30,7 @@ function withoutDescriptions(schema) {
 
 function checkCompatibility(previous, current) {
     for (const [file, schema] of current) {
-        if (file === 'envelope.schema.json') continue;
+        if (shared.includes(file)) continue;
         const data = schema.properties.data;
         assert.equal(data.type, 'object', file + ': expected data object');
         assert.equal(data.additionalProperties, false, file + ': expected closed data');
@@ -36,7 +41,7 @@ function checkCompatibility(previous, current) {
         assert(current.has(file), 'Removed schema: ' + file);
         const before = withoutDescriptions(schema);
         const after = withoutDescriptions(current.get(file));
-        if (file !== 'envelope.schema.json') {
+        if (!shared.includes(file)) {
             const oldFields = before.properties.data.properties;
             const fields = after.properties.data.properties;
             for (const key of Object.keys(fields)) {
@@ -47,4 +52,4 @@ function checkCompatibility(previous, current) {
     }
 }
 
-module.exports = { checkCompatibility };
+module.exports = { checkCompatibility, deadLetterHeaders, envelope, shared };

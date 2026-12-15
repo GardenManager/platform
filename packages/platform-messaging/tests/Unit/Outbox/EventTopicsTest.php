@@ -54,6 +54,21 @@ final class EventTopicsTest extends TestCase
         self::assertSame(['one.thing.created.v1' => 'one.events.v1', 'one.thing.shared.v1' => 'one.events.v1'], EventTopics::read($this->directory));
     }
 
+    public function testTheDeadLetterChannelsCarryNoEventType(): void
+    {
+        $this->catalog([
+            'channels' => [
+                'one' => ['address' => 'one.events.v1', 'messages' => ['created' => ['name' => 'one.thing.created.v1']]],
+                'oneDeadLetters' => ['address' => 'one.events.v1.dlq', 'messages' => ['deadLetter' => ['$ref' => '#/components/messages/deadLetter']]],
+                'two' => ['address' => 'two.events.v1', 'messages' => ['created' => ['name' => 'two.thing.created.v1']]],
+                'twoDeadLetters' => ['address' => 'two.events.v1.dlq', 'messages' => ['deadLetter' => ['$ref' => '#/components/messages/deadLetter']]],
+            ],
+            'components' => ['messages' => ['deadLetter' => ['name' => 'dead-letter']]],
+        ]);
+
+        self::assertSame(['one.thing.created.v1' => 'one.events.v1', 'two.thing.created.v1' => 'two.events.v1'], EventTopics::read($this->directory));
+    }
+
     /**
      * @param array<mixed> $catalog
      */

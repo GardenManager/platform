@@ -6,10 +6,10 @@ Run `make test-events` from the repository root. It needs Docker and Git, with n
 
 1. Name the type `<service>.<aggregate>.<fact>.v<N>`. Each name starts with a lowercase ASCII letter and continues with lowercase letters, digits or hyphens. Versions start at 1.
 2. In [contracts/events](../../contracts/events/), copy the [sample schema](../../contracts/events/audit/audit.sample.recorded.v1.schema.json) and its [example](../../contracts/events/audit/audit.sample.recorded.v1.example.json) to `<service>/<type>.schema.json` and `<service>/<type>.example.json`. Set the type constant and declare the data fields. The schema validates the entire structured event through its reference to [the envelope](../../contracts/events/envelope.schema.json). A `$ref` stands alone: an object with a `$ref` has no other member anywhere in a schema file, also under `default`, `examples` or `$defs`. To constrain a referenced schema further, put both under `allOf`. Ajv in CI would apply keywords next to a `$ref`, while the PHP helper follows Draft 7 and ignores them.
-3. Add a message to the matching channel of [asyncapi.json](../../contracts/events/asyncapi.json) with the type as its name, a relative reference to the schema and a Kafka UUID key. Channel addresses match [topics.csv](../../contracts/events/topics.csv). Add a new topic and its dead-letter topic to both files together. Once on `main`, a topic and its channel stay in both files, and an event version stays on its topic. To publish on another topic, add a new version there.
+3. Add a message to the matching channel of [asyncapi.json](../../contracts/events/asyncapi.json) with the type as its name, a relative reference to the schema and a Kafka UUID key. Channel addresses match [topics.csv](../../contracts/events/topics.csv). Add a new topic and its dead-letter topic `<topic>.dlq` to both files together; the dead-letter channel carries only `{ "$ref": "#/components/messages/deadLetter" }`. Once on `main`, a topic and its channel stay in both files, and an event version stays on its topic. To publish on another topic, add a new version there.
 4. Test the producer output and give a validated example to the consumer. Run `make test-events` before opening the pull request.
 
-The audit sample exists only for contract tests. No application publishes it. The audit dead-letter channel reserves the address until the consumer runtime defines the record format.
+The audit sample exists only for contract tests. No application publishes it.
 
 ## Emit an event
 
@@ -35,6 +35,36 @@ The relay of each service, `bin/console outbox:relay`, publishes its outbox to K
 - **Duplicates.** When a relay dies after the broker confirmed a record and before it marked the row, the next leader publishes that record again. Consumers deduplicate by event id.
 
 The relay exports the gauges `outbox.lag` (seconds since the oldest unpublished event was written), `outbox.unpublished` and `outbox.leader` over OTLP. Run `make test-relay` to check the relay against a real broker, PostgreSQL and VictoriaMetrics.
+
+## Consume events
+
+A service consumes with `bin/console events:consume`, which its `platform_messaging.consumer` configures: the `brokers`, the consumer `group`, named `<service>.<consumer>`, and the `topics` it reads. Run more containers of it to share the partitions of the topics; each processes one record at a time. The consumer needs `platform_persistence.system_connection`, through which it prunes the inbox.
+
+```php
+use GardenManager\Platform\Messaging\Consumer\AsEventHandler;
+use GardenManager\Platform\Messaging\Consumer\ConsumedEvent;
+use GardenManager\Platform\Messaging\Consumer\EventHandler;
+
+#[AsEventHandler('identity.tenant.created.v1')]
+final readonly class TenantCreatedHandler implements EventHandler
+{
+    public function handle(ConsumedEvent $event): void
+    {
+        // $event->tenantId, $event->aggregateId, $event->aggregateVersion, $event->data
+    }
+}
+```
+
+- **Once per event.** The handler runs in the tenant transaction of the tenant of the event, on the tenant connection, so row-level security holds it to that tenant. The same transaction records the event id in the `inbox` table of the service template. A second delivery of the event finds it there and the handler does not run again. A handler never reaches the system connection; the container refuses to build if one does.
+- **Order.** The consumer commits the offset after a record only once its transaction committed. A failed attempt runs again in place, so no later record of its partition, and of its aggregate, overtakes it. Meanwhile the consumer pauses its partitions and keeps polling, which keeps it in its group however long the retries take.
+- **Retries.** The pause doubles from `backoff` (1 s) up to `max_backoff` (30 s). A transient failure, of the database or one the handler marks with `TransientFailure`, runs again for as long as it takes. Any other failure runs again until the handler failed on `attempts` (5) attempts.
+- **Dead letters.** A record that is no JSON object with a type, an event its schema refuses, an event whose handler failed on every attempt, and one the handler refuses with `UnprocessableEvent` go to `<topic>.dlq`. The value, the key and the headers of the record stay unchanged, and the consumer adds the `dlq-` headers of [dead-letter.headers.schema.json](../../contracts/events/dead-letter.headers.schema.json): the origin topic, partition and offset, the group, the reason, the error, the first line of its message and the attempts. The lines after it, where PostgreSQL puts the values of a row, stay in the logs. To replay a dead letter, produce its value, key and original headers to the topic in `dlq-topic`.
+- **Types.** An event of a type without a handler is skipped. A handler takes the events of one type, which needs a schema in the contracts and a channel among the topics of the consumer. The consumer projects the data of an event onto the fields its own schema declares before it validates the event, as `EventContract::consume()` does, so it accepts the new optional fields of a newer producer.
+- **Traces.** Each record is processed in a consumer span whose parent is the `traceparent` of its event, so the trace of a request continues in the consumers of its events.
+- **Shutdown.** SIGTERM finishes and commits the record in process, and the consumer leaves its group. A record that waits for another attempt stays uncommitted and comes again. Run the container with `init: true`.
+- **Inbox retention.** The consumer deletes the inbox rows older than `inbox.retention` (30 days), a batch at a time.
+
+The consumer exports the counters `consumer.processed` (by `outcome`: handled, duplicate or ignored), `consumer.retried` and `consumer.dead_lettered` (by `reason`), and the gauge `consumer.lag` of each partition, over OTLP. Run `make test-consumer` to check it against a real broker, PostgreSQL, VictoriaMetrics and VictoriaTraces.
 
 ## Structured JSON
 
@@ -66,6 +96,6 @@ $contract->assertProduced(json_decode($emittedJson, flags: JSON_THROW_ON_ERROR))
 $contract->consume($contract->example(), $handler);
 ```
 
-A producer must declare every emitted field. An older consumer projects `data` onto its known fields before validating and calling the handler. It still validates all required fields and the entire envelope. The helper is for tests and does not send records or commit offsets.
+A producer must declare every emitted field. An older consumer projects `data` onto its known fields before validating and calling the handler. It still validates all required fields and the entire envelope. The consumer runtime does the same with the same code, `EventSchema`. The helper is for tests and does not send records or commit offsets.
 
 In the same version, add optional properties directly under `data.properties` or change schema descriptions. Keep the shared envelope and existing validation rules stable. For a breaking change, add a new version alongside the previous schema, example and AsyncAPI message. CI compares every existing schema with its counterpart, including optional fields and the common envelope. It also fails when a topic of the baseline leaves `topics.csv` or an event version leaves the channel address it had.

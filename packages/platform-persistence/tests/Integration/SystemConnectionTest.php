@@ -124,6 +124,13 @@ final class SystemConnectionTest extends TestCase
             ],
             sprintf('The request handler "%s" reaches the system connection', CommandHandlerWithSystemRepository::class),
         ];
+        yield 'a handler of consumed events through a repository' => [
+            [
+                SystemRepository::class => [],
+                CommandHandlerWithSystemRepository::class => ['platform_messaging.event_handler' => ['type' => 'audit.sample.recorded.v1']],
+            ],
+            sprintf('The event handler "%s" reaches the system connection', CommandHandlerWithSystemRepository::class),
+        ];
         yield 'a controller through a service closure' => [
             [ControllerWithSystemClosure::class => ['controller.service_arguments' => []]],
             sprintf('The request handler "%s" reaches the system connection', ControllerWithSystemClosure::class),

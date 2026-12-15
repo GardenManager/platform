@@ -35,4 +35,26 @@ final class RecordedMetricsTest extends TestCase
 
         self::assertInstanceOf(NoopMeterProvider::class, Globals::meterProvider());
     }
+
+    public function testThePointsOfTheLastFlushCarryTheirAttributes(): void
+    {
+        $metrics = RecordedMetrics::start();
+        try {
+            $counter = Globals::meterProvider()->getMeter('test')->createCounter('work.done');
+            self::assertSame([], $metrics->points('work.done'));
+
+            $counter->add(1, ['outcome' => 'handled']);
+            Telemetry::flush();
+            $counter->add(2, ['outcome' => 'handled']);
+            $counter->add(1, ['outcome' => 'ignored']);
+            Telemetry::flush();
+
+            self::assertSame([
+                ['value' => 3, 'attributes' => ['outcome' => 'handled']],
+                ['value' => 1, 'attributes' => ['outcome' => 'ignored']],
+            ], $metrics->points('work.done'));
+        } finally {
+            $metrics->stop();
+        }
+    }
 }

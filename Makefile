@@ -222,6 +222,11 @@ test-relay: .env ## Check the outbox relay in a private stack: one leader of two
 	@$(QA_RUN) tools/qa install packages/platform-messaging
 	@sh tests/relay/check.sh
 
+.PHONY: test-consumer
+test-consumer: .env ## Check the event consumer in a private stack: once per event in its tenant and trace, a duplicate, a retry the later records wait for, another tenant refused, dead letters, a killed member, SIGTERM with a record in process, max.poll.interval.ms, inbox pruning and metrics
+	@$(QA_RUN) tools/qa install packages/platform-messaging
+	@sh tests/consumer/check.sh
+
 .PHONY: test-events
 test-events: .env ## Check event contracts, examples, AsyncAPI and compatibility with base= (default: merge base with origin/main), then run the messaging tests with PostgreSQL
 	@sh tests/events/check.sh "$(base)"

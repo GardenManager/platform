@@ -21,7 +21,7 @@ Several of these versions are newer than most tooling and examples assume. When 
 | Temporal PHP SDK | 2.21 | Workers require RoadRunner 3; `vanta/temporal-bundle` 0.5 for Symfony |
 | ext-opentelemetry | 1.5.0 | With the SDK 1.19.0 and `opentelemetry-auto-symfony` 1.7.2; see [Observability](#observability) |
 | Monolog | 3.13.0 | With MonologBundle 4.1.0; JSON lines on the standard output and OTLP log records, see [Logs](#logs) |
-| Kafka client | ext-rdkafka 6.0.5 | Patched to build on PHP 8.6; librdkafka 2.8.0 from Debian 13. [Direct producer and consumer loops](#kafka-client-probe); the [outbox relay](#outbox-relay) is the first. Koco 0.19 is a test dependency only |
+| Kafka client | ext-rdkafka 6.0.5 | Patched to build on PHP 8.6; librdkafka 2.8.0 from Debian 13. [Direct producer and consumer loops](#kafka-client-probe): the [outbox relay](#outbox-relay) and the [consumer runtime](#consumer-runtime). Koco 0.19 is a test dependency only |
 
 ## FrankenPHP base images
 
@@ -244,6 +244,31 @@ The owner decided on 2026-12-15: the relay publishes in the order of a `position
 - librdkafka 2.8.0 warns at start that `enable.gapless.guarantee` is experimental, and on a fresh broker the idempotent producer retries its producer id while the transaction coordinator loads.
 - `extends` of Compose merges the `profiles` of the service it extends: the relay of the template overrides them with `!override [events]`, or it would start with `core` and depend on `kafka-init`, which `core` does not define.
 - After `docker compose unpause` the broker stays unhealthy until its next health check, and `docker compose start` of a service that depends on it waits for it; the check starts the relays with `up --no-deps`.
+
+## Consumer runtime
+
+Verified on 2026-12-15 by `GM-68` with ext-rdkafka 6.0.5 and librdkafka 2.8.0 against Apache Kafka 4.3.2, PostgreSQL 19.0, the Collector 0.167.0, VictoriaMetrics 1.158.0 and VictoriaTraces 0.13.0, on PHP 8.6.0 ZTS with `pcntl`. `make test-consumer` runs the consumer of `platform-messaging` in its fixture kernel.
+
+The owner decided on 2026-12-15: a dead letter is the original record unchanged, its value, key and headers, with `dlq-` headers that one shared `deadLetter` message of the AsyncAPI catalog declares for every dead-letter channel, frozen like the envelope; a failed attempt is retried in place while the consumer pauses its partitions and keeps polling, a transient failure without limit and any other five times before the record is dead-lettered; the runtime lives in `platform-messaging`, the service template gets the inbox but no consumer service, and `make test-consumer` runs in CI; the consumer prunes the inbox after 30 days through the system connection; `SystemConnectionPass` refuses an event handler that reaches the system connection; an event of a type without a handler is skipped.
+
+| Setting | Value | Why |
+|---|---|---|
+| `enable.auto.commit`, `enable.auto.offset.store` | `false` | Only a processed record is committed, synchronously and after its transaction |
+| `auto.offset.reset` | `earliest` | A new group reads the whole retention of its topics |
+| `partition.assignment.strategy` | `range,roundrobin` | The default of librdkafka, pinned: the rebalance callback serves the eager protocol with `assign()` |
+| Dead letters: `enable.idempotence`, `acks`, `message.timeout.ms`, `partitioner` | `true`, `all`, 10 s, `murmur2_random` | A dead letter that times out is sent again; it is keyed as the record it carries |
+| Attempts, backoff, maximum backoff, poll, metrics | 5, 1 s, 30 s, 500 ms, 5 s | `platform_messaging.consumer`; the check uses 5, 100 ms, 1 s, 200 ms and 1 s |
+| Inbox retention, prune interval, prune batch | 30 days, 1 h, 1000 rows | The check uses 1 day, 1 s and 2 rows |
+
+### Surprises
+
+- The `KafkaConsumer` of ext-rdkafka 6.0.5 has no `seek()`. Pausing a partition drops what librdkafka fetched for it, and resuming fetches from the record after the last one the consumer received, so the consumer keeps the record it retries in memory instead of seeking back to it.
+- The extension does not define `RD_KAFKA_OFFSET_INVALID`; a group without a committed offset reads `-1001`.
+- librdkafka refuses a `max.poll.interval.ms` below `session.timeout.ms`, and the broker refuses a session timeout below its `group.min.session.timeout.ms`, 6 s by default; the check's impatient consumer uses 7 s and 6 s.
+- The messages of the JSON log lines are interpolated, so a check looks for the words around a placeholder, never for the placeholder.
+- The query builder of DBAL has no `ON CONFLICT`; the inbox inserts in a savepoint and takes the unique violation of a duplicate as the answer, as `identity` does for its users.
+- `Context::getRoot()` of the OpenTelemetry API is internal; the consumer extracts the parent from the current context, which holds no span between two records.
+- The `InMemoryExporter` of the SDK 1.19.0 exports the sums of counters as deltas unless it is given a temporality preference, while the OTLP exporter sends them cumulative by default; `RecordedMetrics` records them cumulative, as VictoriaMetrics receives them.
 
 ## platform-cqrs
 

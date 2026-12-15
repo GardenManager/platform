@@ -1,0 +1,24 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "Dead-letter headers",
+    "description": "The headers a consumer adds to a record it dead-letters. The value, the key and the other headers are those of the original record.",
+    "type": "object",
+    "required": [
+        "dlq-topic", "dlq-partition", "dlq-offset", "dlq-group", "dlq-reason", "dlq-error", "dlq-message",
+        "dlq-attempts", "dlq-time"
+    ],
+    "properties": {
+        "dlq-topic": { "description": "The topic of the original record.", "type": "string", "minLength": 1 },
+        "dlq-partition": { "description": "The partition of the original record.", "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+        "dlq-offset": { "description": "The offset of the original record.", "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+        "dlq-group": { "description": "The consumer group that dead-lettered the record.", "type": "string", "minLength": 1 },
+        "dlq-reason": {
+            "description": "undecodable: not a JSON object with a type. schema-invalid: refused by the schema of its type. retries-exhausted: its handler failed on every attempt. unprocessable: its handler refused it.",
+            "enum": ["undecodable", "schema-invalid", "retries-exhausted", "unprocessable"]
+        },
+        "dlq-error": { "description": "The class of the exception, or the check that refused the record.", "type": "string", "minLength": 1 },
+        "dlq-message": { "description": "The first line of the message of the error, cut to 1024 bytes.", "type": "string", "maxLength": 1024 },
+        "dlq-attempts": { "description": "How often the handler ran, 0 when the record never reached it.", "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+        "dlq-time": { "description": "When the record was dead-lettered.", "type": "string", "format": "date-time" }
+    }
+}
