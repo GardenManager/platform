@@ -9,10 +9,13 @@ declare(strict_types=1);
 //                          each request in a trace of its own, and remembers the run and its three events
 //   pending                prints the number of unpublished and of marked outbox rows of the run
 //   topic <copies>         checks the records of the run on identity.events.v1: once or twice each, valid, keyed by
-//                          their aggregate, with tenant, actor, version and the traceparent of their request
-//   effects <seconds>      waits until the consumer handled each event of the run, and checks it did so once
-//   trace                  checks the consumer span of each event of the run in VictoriaTraces: a child of the server
-//                          span of identity that wrote the event
+//                          their aggregate, with tenant, actor, version and the traceparent of their request, and
+//                          remembers the offsets of the copies
+//   effects <seconds>      waits until the group of the consumer committed past every copy of the run, then checks
+//                          one row of each event in consumer_sample and the inbox and none on identity.events.v1.dlq
+//   events                 prints the ids of the events of the run, one per line
+//   trace                  checks each consumer span of each event of the run in VictoriaTraces: a child of the
+//                          server span of identity that wrote the event
 //   remove                 deletes the membership, the tenant and the organization of the run from identity
 // with the variables of tests/identity-events/compose.yaml set. tests/identity-events/check.sh runs it.
 
@@ -32,6 +35,7 @@ require '/docker/authentik/api.php';
 require '/tests/login/web.php';
 
 const TOPIC = 'identity.events.v1';
+const DEAD_LETTERS = TOPIC . '.dlq';
 const PARTITIONS = 3;
 const CONTRACTS = '/srv/gm/contracts/events';
 const CLIENT = 'web';
@@ -134,7 +138,7 @@ function connect(string $variable): Connection
 }
 
 /**
- * @return array{organization: string, tenant: string, membership: string, principal: string, traces: array<string, string>, events: array<string, array{type: string, aggregate: string}>}
+ * @return array{organization: string, tenant: string, membership: string, principal: string, traces: array<string, string>, events: array<string, array{type: string, aggregate: string}>, offsets?: array<int, int>}
  */
 function run(): array
 {
@@ -161,11 +165,29 @@ function outbox(Connection $identity, array $aggregates): array
 }
 
 /**
- * Every record of the topic, in the order of each partition.
+ * @param array<string, mixed> $run
+ */
+function remember(array $run): void
+{
+    file_put_contents(env('STATE_DIR') . '/run.json', json_encode($run, JSON_THROW_ON_ERROR));
+}
+
+/**
+ * The id of the event a record carries, in RFC 4122 form, or '' for a record that is no event.
+ *
+ * @param array<string, mixed> $event
+ */
+function event_id(array $event): string
+{
+    return isset($event['id']) && is_string($event['id']) && Ulid::isValid($event['id']) ? Ulid::fromString($event['id'])->toRfc4122() : '';
+}
+
+/**
+ * Every record of a topic, in the order of each partition.
  *
  * @return list<array{partition: int, offset: int, key: ?string, headers: array<string, string>, event: array<string, mixed>}>
  */
-function records(): array
+function records(string $topic = TOPIC): array
 {
     $conf = new Conf();
     $conf->set('bootstrap.servers', env('KAFKA_BROKERS'));
@@ -175,7 +197,7 @@ function records(): array
     $consumer = new KafkaConsumer($conf);
     $partitions = [];
     for ($partition = 0; $partition < PARTITIONS; ++$partition) {
-        $partitions[] = new TopicPartition(TOPIC, $partition, RD_KAFKA_OFFSET_BEGINNING);
+        $partitions[] = new TopicPartition($topic, $partition, RD_KAFKA_OFFSET_BEGINNING);
     }
     $consumer->assign($partitions);
     $records = [];
@@ -255,14 +277,14 @@ switch ($action) {
         $types = array_column($events, 'type');
         sort($types);
         expect([MEMBERSHIP, ORGANIZATION, TENANT] === $types, 'The outbox of identity does not hold the three events of the run: ' . json_encode($types));
-        file_put_contents(env('STATE_DIR') . '/run.json', json_encode([
+        remember([
             'organization' => $organization,
             'tenant' => $tenant,
             'membership' => $membership,
             'principal' => $principal,
             'traces' => $traces,
             'events' => $events,
-        ], JSON_THROW_ON_ERROR));
+        ]);
         printf("alice created the organization %s and the tenant %s; the outbox holds their three events.\n", $organization, $tenant);
         break;
 
@@ -278,12 +300,14 @@ switch ($action) {
         $run = run();
         $tenant = $run['tenant'];
         $seen = [];
+        $offsets = [];
         foreach (records() as $record) {
             $event = $record['event'];
-            $id = isset($event['id']) && is_string($event['id']) ? Ulid::fromString($event['id'])->toRfc4122() : '';
+            $id = event_id($event);
             if (!isset($run['events'][$id])) {
                 continue;
             }
+            $offsets[$record['partition']] = max($offsets[$record['partition']] ?? 0, $record['offset'] + 1);
             $expected = $run['events'][$id];
             $type = $expected['type'];
             try {
@@ -320,6 +344,8 @@ switch ($action) {
                 fail(sprintf('The topic has %d records of the %s event %s, expected %s.', $seen[$id] ?? 0, $expected['type'], $id, $copies));
             }
         }
+        $run['offsets'] = $offsets;
+        remember($run);
         printf("The topic has each of the three events of the run %s, valid, keyed by its aggregate, in the trace of its request.\n", $copies);
         break;
 
@@ -327,8 +353,31 @@ switch ($action) {
         $seconds = (int) ($argv[2] ?? 60);
         $run = run();
         $ids = array_keys($run['events']);
-        wait_until($seconds, static fn(): bool => count(handled('consumer_sample', $ids)) >= count($ids), "The consumer did not handle the three events of the run within $seconds s.");
-        sleep(2);
+        $wanted = $run['offsets'] ?? fail('The offsets of the copies were not read.');
+        $conf = new Conf();
+        $conf->set('bootstrap.servers', env('KAFKA_BROKERS'));
+        $conf->set('group.id', env('CONSUMER_GROUP'));
+        $observer = new KafkaConsumer($conf);
+        $committed = [];
+        wait_until($seconds, static function () use ($observer, $wanted, &$committed): bool {
+            $committed = [];
+            foreach ($observer->getCommittedOffsets(array_map(static fn(int $partition): TopicPartition => new TopicPartition(TOPIC, $partition), array_keys($wanted)), 10_000) as $partition) {
+                $committed[$partition->getPartition()] = $partition->getOffset();
+            }
+            foreach ($wanted as $partition => $offset) {
+                if (($committed[$partition] ?? -1) < $offset) {
+                    return false;
+                }
+            }
+
+            return true;
+        }, sprintf('The consumer did not commit past the copies of the run %s within %d s: %s.', json_encode($wanted), $seconds, json_encode($committed)));
+        $observer->close();
+        foreach (records(DEAD_LETTERS) as $record) {
+            if (isset($run['events'][event_id($record['event'])])) {
+                fail(sprintf('The consumer dead-lettered the event %s: %s.', event_id($record['event']), $record['headers']['dlq-reason'] ?? 'no reason'));
+            }
+        }
         $tenant = Ulid::fromString($run['tenant'])->toRfc4122();
         foreach (['consumer_sample', 'inbox'] as $table) {
             $rows = handled($table, $ids);
@@ -345,40 +394,50 @@ switch ($action) {
                 }
             }
         }
-        echo "The consumer handled each event of the run once, in its tenant or in none, though the topic holds two of each.\n";
+        echo "The consumer committed past both copies of each event of the run, dead-lettered none and handled each once, in its tenant or in none.\n";
+        break;
+
+    case 'events':
+        foreach (array_keys(run()['events']) as $id) {
+            echo Ulid::fromString($id)->toBase32(), "\n";
+        }
         break;
 
     case 'trace':
         $run = run();
+        $parents = static fn(array $span): array => array_column(array_filter($span['references'] ?? [], static fn(array $reference): bool => 'CHILD_OF' === $reference['refType']), 'spanID');
+        $tag = static fn(array $span, string $key): mixed => array_column($span['tags'] ?? [], 'value', 'key')[$key] ?? null;
         foreach (handled('consumer_sample', array_keys($run['events'])) as $row) {
             $type = $run['events'][$row['id']]['type'];
+            $eventId = Ulid::fromString($row['id'])->toBase32();
             [, $traceId, $parentId] = explode('-', ORGANIZATION === $type ? $run['traces']['organization'] : $run['traces']['tenant']);
             if ($row['trace_id'] !== $traceId) {
-                fail(sprintf('The %s event %s was handled in the trace %s, not %s.', $type, $row['id'], $row['trace_id'], $traceId));
+                fail(sprintf('The %s event %s was handled in the trace %s, not %s.', $type, $eventId, $row['trace_id'], $traceId));
             }
             $spans = [];
             $processes = [];
-            wait_until(30, static function () use ($traceId, &$spans, &$processes): bool {
+            $consumers = [];
+            wait_until(30, static function () use ($traceId, $eventId, $tag, &$spans, &$processes, &$consumers): bool {
                 $answer = @file_get_contents(env('TRACES_URL') . '/select/jaeger/api/traces/' . $traceId);
                 $body = false === $answer ? null : json_decode($answer, true);
                 $trace = is_array($body) ? $body['data'][0] ?? null : null;
                 $spans = is_array($trace) ? $trace['spans'] ?? [] : [];
                 $processes = is_array($trace) ? $trace['processes'] ?? [] : [];
+                $consumers = array_values(array_filter($spans, static fn(array $span): bool => 'process ' . TOPIC === $span['operationName'] && $eventId === $tag($span, 'cloudevents.event_id')));
 
-                return [] !== array_filter($spans, static fn(array $span): bool => 'process ' . TOPIC === $span['operationName']);
-            }, "VictoriaTraces holds no consumer span in the trace $traceId.");
-            $servers = array_values(array_filter($spans, static fn(array $span): bool => 'identity' === ($processes[$span['processID']]['serviceName'] ?? null)
-                && [$parentId] === array_column(array_filter($span['references'] ?? [], static fn(array $reference): bool => 'CHILD_OF' === $reference['refType']), 'spanID')));
+                return count($consumers) >= 2;
+            }, "VictoriaTraces holds no consumer span of each copy of the event $eventId in the trace $traceId.");
+            $servers = array_values(array_filter($spans, static fn(array $span): bool => 'identity' === ($processes[$span['processID']]['serviceName'] ?? null) && [$parentId] === $parents($span)));
             if (1 !== count($servers)) {
                 fail(sprintf('The trace %s has %d server spans of identity under the request of the check.', $traceId, count($servers)));
             }
-            $consumers = array_filter($spans, static fn(array $span): bool => 'process ' . TOPIC === $span['operationName']
-                && [$servers[0]['spanID']] === array_column(array_filter($span['references'] ?? [], static fn(array $reference): bool => 'CHILD_OF' === $reference['refType']), 'spanID'));
-            if ([] === $consumers) {
-                fail(sprintf('No consumer span of the trace %s is a child of the server span %s of identity.', $traceId, $servers[0]['spanID']));
+            foreach ($consumers as $span) {
+                if ([$servers[0]['spanID']] !== $parents($span)) {
+                    fail(sprintf('The consumer span %s of the event %s is a child of %s, not of the server span %s of identity.', $span['spanID'], $eventId, json_encode($parents($span)), $servers[0]['spanID']));
+                }
             }
         }
-        echo "The consumer handled each event of the run in a span whose parent is the server span of identity that wrote it.\n";
+        echo "Each copy of each event of the run was consumed in a span whose parent is the server span of identity that wrote the event.\n";
         break;
 
     case 'remove':
