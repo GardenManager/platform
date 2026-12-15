@@ -28,10 +28,10 @@ final class InMemoryOutbox implements OutboxRepository
     /** @var Closure(): void|null runs before each read of the backlog */
     public ?Closure $beforeBacklog = null;
 
-    public function add(int $position, DateTimeImmutable $createdAt, string $topic = 'audit.events.v1', ?Ulid $aggregate = null, string $padding = ''): PendingEvent
+    public function add(int $position, DateTimeImmutable $createdAt, string $topic = 'audit.events.v1', ?Ulid $aggregate = null): PendingEvent
     {
         $id = new Ulid();
-        $event = new PendingEvent($position, $id->toRfc4122(), $topic, ($aggregate ?? new Ulid())->toRfc4122(), '{"id":"' . $id->toBase32() . '","padding":"' . $padding . '"}', '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01', $createdAt);
+        $event = new PendingEvent($position, $id->toRfc4122(), $topic, ($aggregate ?? new Ulid())->toRfc4122(), '{"id":"' . $id->toBase32() . '"}', '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01', $createdAt);
         $this->events[$position] = $event;
 
         return $event;

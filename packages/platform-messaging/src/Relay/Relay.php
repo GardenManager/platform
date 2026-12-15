@@ -144,11 +144,12 @@ final class Relay implements ResetInterface
         $failures = array_filter($reports, static fn(int $error): bool => 0 !== $error);
         if ([] !== $failures) {
             ksort($failures);
-            $first = array_key_first($failures);
-            $failed = array_values(array_filter($events, static fn(PendingEvent $event): bool => isset($failures[$event->position])));
-            $firstFailed = array_find($failed, static fn(PendingEvent $event): bool => $event->position === $first);
-            // The broker refuses a whole batch, so the record too large for it may be any of them.
-            $largest = array_reduce($failed, static fn(?PendingEvent $largest, PendingEvent $event): PendingEvent => null === $largest || strlen($event->payload) > strlen($largest->payload) ? $event : $largest);
+            $purges = [RD_KAFKA_RESP_ERR__PURGE_QUEUE, RD_KAFKA_RESP_ERR__PURGE_INFLIGHT];
+            $refusals = array_filter($failures, static fn(int $error): bool => !in_array($error, $purges, true));
+            $named = [] === $refusals ? $failures : $refusals;
+            $first = array_key_first($named);
+            $refusedEvents = array_filter($events, static fn(PendingEvent $event): bool => isset($refusals[$event->position]));
+            $firstFailed = array_find($events, static fn(PendingEvent $event): bool => $event->position === $first);
             $this->logger->warning('The broker confirmed {confirmed} of {sent} outbox events; the others stay unpublished.', [
                 'confirmed' => count($confirmed),
                 'sent' => count($reports),
@@ -157,10 +158,8 @@ final class Relay implements ResetInterface
                 'position' => $first,
                 'event_id' => $firstFailed?->id,
                 'topic' => $firstFailed?->topic,
-                'error' => rd_kafka_err2str($failures[$first]),
-                'largest_position' => $largest?->position,
-                'largest_event_id' => $largest?->id,
-                'largest_bytes' => null === $largest ? null : strlen($largest->payload),
+                'error' => rd_kafka_err2str($named[$first]),
+                'topics' => array_values(array_unique(array_map(static fn(PendingEvent $event): string => $event->topic, $refusedEvents))),
             ]);
         }
         if ($refused || [] !== $failures) {

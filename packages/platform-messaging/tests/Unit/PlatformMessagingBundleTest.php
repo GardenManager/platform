@@ -71,11 +71,13 @@ final class PlatformMessagingBundleTest extends TestCase
         $this->load(['relay' => ['brokers' => 'kafka:9092', 'producer' => ['queue.buffering.max.kbytes' => $kilobytes]]] + $config);
     }
 
-    public function testAQueueThatTakesARecordOfTheLargestEventIsAccepted(): void
+    #[TestWith(['257'])]
+    #[TestWith(['%env(RELAY_QUEUE_KILOBYTES)%'])]
+    public function testAQueueThatTakesARecordOfTheLargestEventIsAccepted(string $kilobytes): void
     {
-        $container = $this->load(['relay' => ['brokers' => 'kafka:9092', 'producer' => ['queue.buffering.max.kbytes' => '257']]]);
+        $container = $this->load(['relay' => ['brokers' => 'kafka:9092', 'producer' => ['queue.buffering.max.kbytes' => $kilobytes]]]);
 
-        self::assertSame(['bootstrap.servers' => 'kafka:9092', 'queue.buffering.max.kbytes' => '257'], $container->getDefinition(KafkaPublisher::class)->getArgument(0));
+        self::assertSame(['bootstrap.servers' => 'kafka:9092', 'queue.buffering.max.kbytes' => $kilobytes], $container->getDefinition(KafkaPublisher::class)->getArgument(0));
     }
 
     #[TestWith([1023])]

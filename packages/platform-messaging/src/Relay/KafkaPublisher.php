@@ -70,7 +70,8 @@ final class KafkaPublisher implements Publisher, ResetInterface
 
     /**
      * Refuses settings with which the producer would not take a record of the largest event: message.max.bytes, which
-     * follows from it, and a queue.buffering.max.kbytes too small for the record.
+     * follows from it, and a queue.buffering.max.kbytes too small for the record. A value that is no number yet, such
+     * as an environment placeholder while the container is built, is checked once it is one.
      *
      * @param array<array-key, mixed> $settings
      */
@@ -81,7 +82,7 @@ final class KafkaPublisher implements Publisher, ResetInterface
         }
         $queue = $settings['queue.buffering.max.kbytes'] ?? null;
         $least = (int) ceil(($maxEventBytes + self::RECORD_HEADROOM) / 1024);
-        if (null !== $queue && (!is_numeric($queue) || (int) $queue < $least)) {
+        if (is_numeric($queue) && (int) $queue < $least) {
             throw new InvalidArgumentException(sprintf('queue.buffering.max.kbytes must be at least %d to take a record of the largest event, %d bytes.', $least, $maxEventBytes));
         }
     }

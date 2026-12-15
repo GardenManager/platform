@@ -123,21 +123,18 @@ final class RelayTest extends TestCase
                 'event_id' => $events[2]->id,
                 'topic' => 'identity.events.v1',
                 'error' => 'Broker: Message size too large',
-                'largest_position' => 2,
-                'largest_event_id' => $events[2]->id,
-                'largest_bytes' => strlen($events[2]->payload),
+                'topics' => ['identity.events.v1'],
             ],
         ]], array_values(array_filter($this->logger->records, static fn(array $record): bool => 'warning' === $record['level'])));
     }
 
-    public function testABatchTheBrokerRefusesNamesItsFirstAndItsLargestEvent(): void
+    public function testAWarningNamesTheFirstEventTheBrokerRefusedAndNotOneThatWasOnlyPurged(): void
     {
-        $events = [];
-        foreach ([1 => '', 2 => str_repeat('x', 5000), 3 => ''] as $position => $padding) {
-            $events[$position] = $this->outbox->add($position, $this->clock->now(), padding: $padding);
-            $this->publisher->errors[$position] = RD_KAFKA_RESP_ERR_MSG_SIZE_TOO_LARGE;
-        }
-        // The reports of the whole batch arrive together, as from a broker that refuses its request.
+        $this->outbox->add(1, $this->clock->now(), topic: 'audit.events.v1');
+        $refused = $this->outbox->add(2, $this->clock->now(), topic: 'identity.events.v1');
+        $this->outbox->add(3, $this->clock->now(), topic: 'identity.events.v1');
+        $this->publisher->errors = [1 => RD_KAFKA_RESP_ERR__PURGE_QUEUE, 2 => RD_KAFKA_RESP_ERR_MSG_SIZE_TOO_LARGE, 3 => RD_KAFKA_RESP_ERR_MSG_SIZE_TOO_LARGE];
+        // The reports of the whole batch arrive together, as after a refused request and the purge that follows it.
         $this->publisher->down(100);
         $this->stopWhenPublished();
 
@@ -150,12 +147,13 @@ final class RelayTest extends TestCase
         self::assertSame([
             'confirmed' => 0,
             'sent' => 3,
-            'position' => 1,
-            'event_id' => $events[1]->id,
-            'largest_position' => 2,
-            'largest_event_id' => $events[2]->id,
-            'largest_bytes' => strlen($events[2]->payload),
-        ], array_intersect_key($warning['context'], array_flip(['confirmed', 'sent', 'position', 'event_id', 'largest_position', 'largest_event_id', 'largest_bytes'])));
+            'errors' => ['Local: Purged in queue', 'Broker: Message size too large'],
+            'position' => 2,
+            'event_id' => $refused->id,
+            'topic' => 'identity.events.v1',
+            'error' => 'Broker: Message size too large',
+            'topics' => ['identity.events.v1'],
+        ], array_diff_key($warning['context'], ['abandoned' => true]));
     }
 
     public function testNothingIsMarkedWhileTheBrokerIsDownAndTheLagRises(): void
