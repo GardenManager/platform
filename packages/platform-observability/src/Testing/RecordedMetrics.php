@@ -11,6 +11,7 @@ use OpenTelemetry\SDK\Metrics\Data\Gauge;
 use OpenTelemetry\SDK\Metrics\Data\Sum;
 use OpenTelemetry\SDK\Metrics\MeterProviderInterface;
 use OpenTelemetry\SDK\Metrics\MetricExporter\InMemoryExporter;
+use OpenTelemetry\SDK\Metrics\TemporalityPreference;
 
 /**
  * Records metrics in memory for a test, with the meter provider of Telemetry: a metric shows up once the code under
@@ -32,7 +33,8 @@ final readonly class RecordedMetrics
     {
         $disabled = getenv(self::DISABLED);
         putenv(self::DISABLED . '=false');
-        $exporter = new InMemoryExporter();
+        // Cumulative sums, as the OTLP exporter sends them by default.
+        $exporter = new InMemoryExporter(temporality: TemporalityPreference::cumulative());
         $provider = Telemetry::meterProvider($exporter);
         $scope = Configurator::create()->withMeterProvider($provider)->activate();
 
@@ -69,7 +71,7 @@ final readonly class RecordedMetrics
     /**
      * The data points of the last export of the metric $name, with their attributes.
      *
-     * @return list<array{value: float|int, attributes: array<string, mixed>}>
+     * @return list<array{value: float|int, attributes: array<array-key, mixed>}>
      */
     public function points(string $name): array
     {
