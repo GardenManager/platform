@@ -223,8 +223,9 @@ test-relay: .env ## Check the outbox relay in a private stack: one leader of two
 	@sh tests/relay/check.sh
 
 .PHONY: test-events
-test-events: .env ## Check event contracts, examples, AsyncAPI and compatibility with base= (default: merge base with origin/main)
+test-events: .env ## Check event contracts, examples, AsyncAPI and compatibility with base= (default: merge base with origin/main), then run the messaging tests with PostgreSQL
 	@sh tests/events/check.sh "$(base)"
+	@$(QA_DATABASE)
 	@$(QA_RUN) tools/qa install packages/platform-messaging
 	@$(QA_RUN) sh -ec 'cd packages/platform-messaging && php vendor/bin/phpunit'
 
