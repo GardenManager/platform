@@ -234,6 +234,8 @@ The owner decided on 2026-12-15: the relay publishes in the order of a `position
 | Batch, poll, lock retry, shutdown, metrics | 500 rows, 250 ms, 1 s, 10 s, 5 s | `platform_messaging.relay`; the check uses 50 rows, 100 ms, 0.5 s, 5 s and 1 s |
 | TCP keepalives of the lock session | 10 s idle, 5 s interval, 3 probes | PostgreSQL notices a relay whose host vanished within about 25 s and releases its lock; a killed process releases it at once |
 | `message.max.bytes` | `platform_messaging.max_event_bytes` + 1024 | The producer takes every event the emitter stores. librdkafka 2.8.0 counts 197 bytes beside the event for the aggregate key, the two headers and the framing, and checks the size when a record is queued, before it reaches a broker. It accepts a `message.max.bytes` below the default `batch.size` of 1000000 (GM-122) |
+| `platform_messaging.max_event_bytes` | 262144 by default, 1024 to 983040 | The largest event, and a dead-letter copy of it with its `dlq-` headers, stay within the default `message.max.bytes` of librdkafka, 1000000, which the consumer's producer of dead letters keeps; the broker's default `message.max.bytes`, 1048588, which every topic of the catalog takes, is larger still (GM-122) |
+| `queue.buffering.max.kbytes` | at least the record of the largest event | A record larger than the whole queue of librdkafka is refused with `Local: Queue full` on every attempt, which the relay would take for a full queue and retry for ever (GM-122) |
 
 ### Surprises
 
