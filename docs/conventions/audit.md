@@ -1,0 +1,77 @@
+# Audit of data changes
+
+Every creation, change and deletion of tenant data reaches the audit log with its values before and after. `packages/platform-audit` records each one in the transaction of its command as the event `audit.data.changed.v1` on `audit.events.v1`, through the outbox of the service, so an audit event exists exactly when the change was committed. The `audit` service stores the events of every service in its `audit_entry` table.
+
+## Mark every entity
+
+Every Doctrine entity of a service declares whether its changes are audited, with the attributes of `GardenManager\Platform\Audit\Attribute`, imported `as Audit`:
+
+```php
+use Doctrine\ORM\Mapping as ORM;
+use GardenManager\Platform\Audit\Attribute as Audit;
+
+#[ORM\Entity]
+#[ORM\Table(name: 'tenant')]
+#[Audit\Audited('identity.tenant')]
+final class Tenant
+{
+    private function __construct(
+        // …
+        #[ORM\Column(type: Types::STRING, length: 255)]
+        #[Audit\Mask]
+        private string $name,
+        // …
+        #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
+        #[Audit\Exclude]
+        private DateTimeImmutable $updatedAt,
+    ) {}
+}
+
+#[ORM\Entity]
+#[ORM\Table(name: 'organization')]
+#[Audit\NotAudited(reason: 'An organization belongs to no tenant, and the audit log holds the entries of a tenant only.')]
+final class Organization {}
+```
+
+- `#[Audit\Audited('<service>.<resource>')]` names the resource type, such as `identity.tenant`: lowercase letters, digits and hyphens on both sides of the dot. `#[Audit\NotAudited(reason: '…')]` says why an entity is not audited.
+- The PHPStan rule `platformAudit.entityAudit` of `packages/platform-audit/extension.neon`, which every service and the template include, refuses an entity that declares neither or both, a blank reason, a resource type of another form, `#[Audit\Exclude]` or `#[Audit\Mask]` outside an audited entity or both on one property, and a property of an audited entity whose name contains `mail` without one of them.
+- An audited entity is tenant data. It maps its tenant to the column `tenant_id`, as a field or an owning to-one association, and has one identifier besides the tenant, or the tenant itself as its identifier, as the `tenant` of `identity` does. The audit log holds the entries of a tenant only: data of the cell, such as an organization or the record of a user, is not audited until a log of the cell exists.
+- `#[Audit\Exclude]` leaves a property out of every audit event; a change of excluded properties alone records nothing. `#[Audit\Mask]` records `"[masked]"` in place of a value other than null, so the log shows that the property was set or changed, by whom and when, but not to what. Events carry identifiers: a person is referenced by the principal id, and a property that may hold personal data is masked or excluded. A sign-up names a tenant after the display name or the email of its user, so the name of a tenant is masked.
+- Domain may use the attributes: `deptrac.base.php` allows `GardenManager\Platform\Audit\Attribute` beside the tenancy attributes.
+
+## What an audit event holds
+
+| Where | What |
+|---|---|
+| `tenant`, `actor`, `onbehalfof`, `traceparent`, `time` | The envelope of the outbox: the tenant of the resource, the principal of the command, the user a service acted for, and the trace of the request |
+| `data.action` | `create`, `update` or `delete` |
+| `data.resourceType` | The resource type of the entity, `<service>.<resource>` |
+| `data.resourceId` | The identifier of the resource in its lowercase RFC 4122 form, a ULID or a UUID |
+| `data.before`, `data.after` | The values of the recorded fields by field: for a creation `{}` and every field after, for a change only the changed fields on both sides, for a deletion every field the entity was loaded with and `{}` after |
+| `subject`, `aggregateversion` | The audit event itself, version 1, also the Kafka key; not the resource |
+
+- The fields are the mapped fields and owning to-one associations of the entity, but its identifier and its tenant, which `resourceId` and `tenant` carry. An association is recorded by the identifier of its entity, which has to be a single one: an association to an entity keyed by its tenant and an id fails the flush, so exclude it until the audit records such keys. A to-many association is not recorded; an owning many-to-many association is excluded, or the flush fails.
+- A ULID is in its canonical form, any other UID in its RFC 4122 form, a backed enum by its value, a `date` as `Y-m-d`, a `time` as `H:i:s`, any other point in time in RFC 3339 in UTC to the second, as the platform stores it. Any other object fails the flush; exclude or mask its property.
+- A change compares the values before masking, so a masked field that changed is recorded, as `"[masked]"` on both sides.
+- Each audit event is an aggregate of its own, because the outbox refuses a second event of one version of an aggregate, which the domain events of the same entity already use. The events of one resource therefore have no order between them on the topic; their `time` and their ids order them. The source is `urn:gm:audit`; the service that made the change is the first part of the resource type.
+
+## When it is recorded
+
+- `AuditListener` reads the creations, changes and deletions of the audited entities when a flush begins (`onFlush`) and records them once the flush has written them (`postFlush`), in the transaction of the command. A flush that fails records nothing, and a command that fails later rolls its audit events back with its changes.
+- `FlushInCommand`, a middleware of `command.bus` right after `CommandScope`, flushes the entity manager when the handler returns, so that the changes are recorded in the scope of their command; a handler need not flush. The flush of `doctrine_transaction` comes after `CommandScope` and finds nothing left. A handler that dispatches another command flushes its own changes first, or they are recorded as those of the other command.
+- A flush outside a command that changes an audited entity fails, since the outbox needs the command, its principal and a trace. A test that changes audited entities without a command, such as the test of a repository or a fixture, runs them through `CommandFlush::run()` of `GardenManager\Platform\Audit\Testing`, inside the transaction it began: it flushes in the scope of a command of the service `test`, or of the principal it is given, under a span of its own when none is active.
+- An audit event longer than `platform_messaging.max_event_bytes` fails its command with `EventTooLarge`, as any event does, so no change commits without its audit event.
+
+## Record a change without the entity manager
+
+A command handler that changes data without the entity manager records the change itself with `AuditEmitter`:
+
+```php
+$this->audit->updated($tenantId, 'garden.sensor', $sensorId, ['reading' => 1], ['reading' => 2]);
+```
+
+`created()`, `updated()` and `deleted()` take the tenant, the resource type, the identifier and the values by field, in the forms above or as the objects they come from. `updated()` names the same fields before and after, at least one. The emitter refuses a resource type of another form and a field whose name contains `mail` with a value other than null or `AuditEmitter::MASKED`.
+
+## Consume audit events
+
+Deduplicate by the id of the event, not by its subject, which is the event itself. Every audit event has a tenant, and `before` and `after` are objects, empty for a creation and a deletion. The test environment of every service validates each audit event against [its schema](../../contracts/events/audit/audit.data.changed.v1.schema.json) before the outbox takes it.
