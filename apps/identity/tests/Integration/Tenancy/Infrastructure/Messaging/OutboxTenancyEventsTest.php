@@ -10,6 +10,7 @@ use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\FailAfterTenantInsert;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
+use GardenManager\Platform\Audit\AuditEmitter;
 use GardenManager\Platform\Messaging\Testing\EventContract;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
 use OpenTelemetry\API\Trace\SpanKind;
@@ -149,8 +150,8 @@ final class OutboxTenancyEventsTest extends WebTestCase
         self::assertSame(self::EMAIL, $organization[0]['name'] ?? null);
         self::assertSame(self::EMAIL, TenancyRows::tenantsOf($organization[0]['id'])[0]['name'] ?? null);
 
-        $events = $this->events();
-        self::assertCount(3, $events);
+        $events = TenancyRows::eventsOf(self::principalIdOf($this->subject));
+        self::assertSame([OutboxTenancyEvents::ORGANIZATION_CREATED, OutboxTenancyEvents::TENANT_CREATED, OutboxTenancyEvents::MEMBERSHIP_CREATED, AuditEmitter::TYPE, AuditEmitter::TYPE], array_column($events, 'type'));
         foreach ($events as $event) {
             self::assertStringNotContainsString('@', $event['payload'], $event['type']);
         }
@@ -195,7 +196,7 @@ final class OutboxTenancyEventsTest extends WebTestCase
      */
     private function events(): array
     {
-        return TenancyRows::eventsOf(self::principalIdOf($this->subject));
+        return TenancyRows::eventsOf(self::principalIdOf($this->subject), 'identity.events.v1');
     }
 
     /**

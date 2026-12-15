@@ -196,7 +196,7 @@ make migrate service=garden    # applies new migrations as garden_owner without 
 make qa service=garden         # checks it
 ```
 
-The generated service is a Symfony 8.2 and API Platform 5 application in FrankenPHP worker mode. It answers at `https://api.gm.localtest.me/<name>/`: the API in plain JSON under `/v1`, `/health/live` and `/health/ready` outside it, and every error as an RFC 9457 problem in `application/problem+json`. It connects to its database as its `app` role, to Valkey and to Mailpit; migrations run in a separate container as the `owner` role. Its `Example` module shows the shape of a module with a command, a query, persistence, an API resource and their tests; replace it with the service's own modules. The Dockerfile builds a `dev` and a `prod` target from the repository root.
+The generated service is a Symfony 8.2 and API Platform 5 application in FrankenPHP worker mode. It answers at `https://api.gm.localtest.me/<name>/`: the API in plain JSON under `/v1`, `/health/live` and `/health/ready` outside it, and every error as an RFC 9457 problem in `application/problem+json`. It connects to its database as its `app` role, to Valkey and to Mailpit; migrations run in a separate container as the `owner` role. Its `Example` module shows the shape of a module with a command, a query, persistence, an API resource and their tests; replace it with the service's own modules. Every Doctrine entity of a service is marked audited or not: a command that creates, changes or deletes an audited entity writes an audit event of its tenant to `audit.events.v1`, as [Audit of data changes](docs/conventions/audit.md) describes. The Dockerfile builds a `dev` and a `prod` target from the repository root.
 
 ### Compose profiles
 

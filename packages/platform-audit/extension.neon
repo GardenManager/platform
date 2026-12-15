@@ -1,0 +1,3 @@
+# Architecture rules for the Doctrine entities of a project that uses platform-audit.
+rules:
+    - GardenManager\Platform\Audit\PHPStan\AuditedEntityRule

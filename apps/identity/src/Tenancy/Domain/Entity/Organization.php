@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tenancy\Domain\Entity;
 use DateTimeImmutable;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
+use GardenManager\Platform\Audit\Attribute as Audit;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
@@ -16,6 +17,7 @@ use Symfony\Component\Uid\Uuid;
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'organization')]
+#[Audit\NotAudited(reason: 'An organization belongs to no tenant, and the audit log holds the entries of a tenant only.')]
 #[ORM\UniqueConstraint(name: 'organization_personal_principal_id', columns: ['personal_principal_id'])]
 final class Organization
 {

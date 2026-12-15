@@ -6,6 +6,7 @@ use ApiPlatform\Symfony\Bundle\ApiPlatformBundle;
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Doctrine\Bundle\MigrationsBundle\DoctrineMigrationsBundle;
 use GardenManager\Platform\Api\PlatformApiBundle;
+use GardenManager\Platform\Audit\PlatformAuditBundle;
 use GardenManager\Platform\Cqrs\PlatformCqrsBundle;
 use GardenManager\Platform\Messaging\PlatformMessagingBundle;
 use GardenManager\Platform\Observability\PlatformObservabilityBundle;
@@ -30,4 +31,5 @@ return [
     PlatformTenancyBundle::class => ['all' => true],
     PlatformPersistenceBundle::class => ['all' => true],
     PlatformMessagingBundle::class => ['all' => true],
+    PlatformAuditBundle::class => ['all' => true],
 ];

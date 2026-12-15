@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace GardenManager\Skeleton\Tests\Integration\Example\Infrastructure\Http\Api;
 
+use Doctrine\DBAL\Connection;
+use GardenManager\Platform\Audit\AuditEmitter;
+use GardenManager\Platform\Observability\Testing\RecordedSpans;
+use GardenManager\Platform\Persistence\TenantTransaction;
+use GardenManager\Platform\Tenancy\TenantContext;
+use GardenManager\Skeleton\Example\Domain\Entity\Example;
 use GardenManager\Skeleton\Example\Infrastructure\Http\Api\CreateExampleProcessor;
 use GardenManager\Skeleton\Example\Infrastructure\Http\Api\ExampleProvider;
 use GardenManager\Skeleton\Example\Infrastructure\Http\Api\ExampleResource;
@@ -15,8 +21,26 @@ use Symfony\Component\Uid\Ulid;
 #[CoversClass(CreateExampleProcessor::class)]
 #[CoversClass(ExampleProvider::class)]
 #[CoversClass(ExampleResource::class)]
+#[CoversClass(Example::class)]
 final class ExampleApiTest extends WebTestCase
 {
+    private ?RecordedSpans $spans = null;
+
+    /**
+     * Creating an example writes its audit event, which needs the span of the request.
+     */
+    protected function setUp(): void
+    {
+        $this->spans = RecordedSpans::start();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->spans?->stop();
+        $this->spans = null;
+        parent::tearDown();
+    }
+
     public function testCreatesAnExampleAndReadsItBack(): void
     {
         $client = self::createClient();
@@ -35,6 +59,37 @@ final class ExampleApiTest extends WebTestCase
 
         self::assertResponseIsSuccessful();
         self::assertSame($created, $this->json($client));
+    }
+
+    public function testCreatingAnExampleRecordsItsAuditEventInItsTenant(): void
+    {
+        $client = self::createClient();
+        $tenantId = new Ulid();
+
+        $created = $this->post($client, '/v1/tenants/' . $tenantId . '/examples', '{"name": "Rose bed"}');
+        self::assertIsString($created['id'] ?? null);
+
+        $context = self::getContainer()->get(TenantContext::class);
+        $transaction = self::getContainer()->get(TenantTransaction::class);
+        $connection = self::getContainer()->get(Connection::class);
+        self::assertInstanceOf(TenantContext::class, $context);
+        self::assertInstanceOf(TenantTransaction::class, $transaction);
+        self::assertInstanceOf(Connection::class, $connection);
+        $context->reset();
+        $context->enter($tenantId);
+        $payloads = $transaction->run(static fn(): array => $connection->fetchFirstColumn('SELECT payload FROM outbox WHERE type = ?', [AuditEmitter::TYPE]), readOnly: true);
+        $context->reset();
+        self::assertCount(1, $payloads);
+        self::assertIsString($payloads[0]);
+        $event = json_decode($payloads[0], true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($event);
+        self::assertSame([
+            'action' => 'create',
+            'resourceType' => 'skeleton.example',
+            'resourceId' => Ulid::fromString($created['id'])->toRfc4122(),
+            'before' => [],
+            'after' => ['name' => 'Rose bed'],
+        ], $event['data'] ?? null);
     }
 
     public function testAnExampleOfAnotherTenantIsAProblem(): void

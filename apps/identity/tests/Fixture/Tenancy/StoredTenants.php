@@ -11,6 +11,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\User\Domain\Persistence\UserRepository;
+use GardenManager\Platform\Audit\Testing\CommandFlush;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
 use PHPUnit\Framework\Assert;
@@ -20,7 +21,7 @@ use Symfony\Component\Uid\Uuid;
 
 /**
  * Stores a tenant of its own organization in the status a test asks for, with the owner membership of a user when one
- * is named, committed in the tenant's own transaction.
+ * is named, committed in the tenant's own transaction with the audit events of a command of the service test.
  */
 final class StoredTenants
 {
@@ -53,14 +54,13 @@ final class StoredTenants
         $context->reset();
         $context->enter($tenant->tenantId());
         try {
-            $transaction->run(static function () use ($entityManager, $organization, $tenant, $owner, $now): void {
+            $transaction->run(static fn() => CommandFlush::run($container, static function () use ($entityManager, $organization, $tenant, $owner, $now): void {
                 $entityManager->persist($organization);
                 $entityManager->persist($tenant);
                 if (null !== $owner) {
                     $entityManager->persist(Membership::owner($tenant, Membership::newId(), $owner, $now));
                 }
-                $entityManager->flush();
-            });
+            }));
         } finally {
             $entityManager->clear();
             $context->reset();

@@ -61,16 +61,17 @@ final class TenancyRows
     }
 
     /**
-     * The outbox events whose actor is the user $principalId, in the order they were written.
+     * The outbox events whose actor is the user $principalId, of the topic $topic or of every topic, in the order they
+     * were written.
      *
      * @return list<array{tenant_id: ?string, aggregatetype: string, aggregateid: string, aggregate_version: int, type: string, topic: string, traceparent: string, payload: string}>
      */
-    public static function eventsOf(Uuid $principalId): array
+    public static function eventsOf(Uuid $principalId, ?string $topic = null): array
     {
         /** @var list<array{tenant_id: ?string, aggregatetype: string, aggregateid: string, aggregate_version: int, type: string, topic: string, traceparent: string, payload: string}> */
         return self::read(
-            "SELECT tenant_id, aggregatetype, aggregateid, aggregate_version, type, topic, traceparent, payload FROM outbox WHERE payload->>'actor' = ? ORDER BY position",
-            ['user:' . $principalId->toRfc4122()],
+            "SELECT tenant_id, aggregatetype, aggregateid, aggregate_version, type, topic, traceparent, payload FROM outbox WHERE payload->>'actor' = ? AND topic = coalesce(?, topic) ORDER BY position",
+            ['user:' . $principalId->toRfc4122(), $topic],
         );
     }
 
@@ -88,7 +89,7 @@ final class TenancyRows
     }
 
     /**
-     * @param list<string> $parameters
+     * @param list<?string> $parameters
      *
      * @return list<array<string, mixed>>
      */

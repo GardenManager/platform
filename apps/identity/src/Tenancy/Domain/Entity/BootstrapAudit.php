@@ -7,11 +7,13 @@ namespace GardenManager\Identity\Tenancy\Domain\Entity;
 use DateTimeImmutable;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
+use GardenManager\Platform\Audit\Attribute as Audit;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 #[ORM\Entity]
 #[ORM\Table(name: 'bootstrap_audit')]
+#[Audit\NotAudited(reason: 'The local audit of the bootstrap of the cell, which belongs to no tenant.')]
 final class BootstrapAudit
 {
     #[ORM\Id]

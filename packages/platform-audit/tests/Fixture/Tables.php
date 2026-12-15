@@ -1,0 +1,175 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Platform\Audit\Tests\Fixture;
+
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Schema\Column;
+use Doctrine\DBAL\Schema\ForeignKeyConstraint;
+use Doctrine\DBAL\Schema\Index;
+use Doctrine\DBAL\Schema\PrimaryKeyConstraint;
+use Doctrine\DBAL\Schema\Table;
+use Doctrine\DBAL\Tools\DsnParser;
+use Doctrine\DBAL\Types\Types;
+use LogicException;
+
+/**
+ * The tables of the audit fixtures in platform_test, created again by platform_owner: the outbox of the service
+ * template, the gardens, which belong to no tenant, the beds, a tenant table, and their neighbouring gardens.
+ * platform_system reads them past row-level security.
+ */
+final class Tables
+{
+    public static function create(): void
+    {
+        $owner = self::connect('PLATFORM_TEST_OWNER_DATABASE_URL');
+        try {
+            $platform = $owner->getDatabasePlatform();
+            foreach ([
+                'DROP TABLE IF EXISTS audit_bed_neighbour',
+                'DROP TABLE IF EXISTS audit_bed',
+                'DROP TABLE IF EXISTS audit_garden',
+                'DROP TABLE IF EXISTS outbox',
+                ...$platform->getCreateTableSQL(self::outbox()),
+                'ALTER TABLE outbox ALTER COLUMN position SET GENERATED ALWAYS',
+                'ALTER TABLE outbox ADD CONSTRAINT outbox_aggregate_version UNIQUE NULLS NOT DISTINCT (tenant_id, aggregateid, aggregate_version)',
+                ...self::policy('outbox', 'IS NOT DISTINCT FROM'),
+                'REVOKE UPDATE, DELETE ON outbox FROM platform_app',
+                ...$platform->getCreateTableSQL(self::gardens()),
+                ...$platform->getCreateTableSQL(self::beds()),
+                ...self::policy('audit_bed', '='),
+                ...$platform->getCreateTableSQL(self::neighbours()),
+                ...self::policy('audit_bed_neighbour', '='),
+            ] as $statement) {
+                $owner->executeStatement($statement);
+            }
+        } finally {
+            $owner->close();
+        }
+    }
+
+    /**
+     * platform_system, which bypasses row-level security.
+     */
+    public static function system(): Connection
+    {
+        return self::connect('PLATFORM_TEST_SYSTEM_DATABASE_URL');
+    }
+
+    private static function outbox(): Table
+    {
+        return Table::editor()
+            ->setUnquotedName('outbox')
+            ->setColumns(
+                Column::editor()->setUnquotedName('tenant_id')->setTypeName(Types::GUID)->setNotNull(false)->create(),
+                Column::editor()->setUnquotedName('id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('position')->setTypeName(Types::BIGINT)->setAutoincrement(true)->create(),
+                Column::editor()->setUnquotedName('aggregatetype')->setTypeName(Types::STRING)->setLength(255)->create(),
+                Column::editor()->setUnquotedName('aggregateid')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('aggregate_version')->setTypeName(Types::INTEGER)->create(),
+                Column::editor()->setUnquotedName('type')->setTypeName(Types::STRING)->setLength(255)->create(),
+                Column::editor()->setUnquotedName('topic')->setTypeName(Types::STRING)->setLength(249)->create(),
+                Column::editor()->setUnquotedName('payload')->setTypeName(Types::JSON)->create(),
+                Column::editor()->setUnquotedName('traceparent')->setTypeName(Types::STRING)->setLength(55)->create(),
+                Column::editor()->setUnquotedName('created_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->create(),
+                Column::editor()->setUnquotedName('published_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->setNotNull(false)->create(),
+            )
+            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create())
+            ->setIndexes(Index::editor()->setUnquotedName('outbox_pending')->setUnquotedColumnNames('position')->setPredicate('published_at IS NULL')->create())
+            ->create();
+    }
+
+    private static function gardens(): Table
+    {
+        return Table::editor()
+            ->setUnquotedName('audit_garden')
+            ->setColumns(
+                Column::editor()->setUnquotedName('id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('name')->setTypeName(Types::STRING)->setLength(255)->create(),
+            )
+            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create())
+            ->create();
+    }
+
+    private static function beds(): Table
+    {
+        return Table::editor()
+            ->setUnquotedName('audit_bed')
+            ->setColumns(
+                Column::editor()->setUnquotedName('tenant_id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('garden_id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('name')->setTypeName(Types::STRING)->setLength(255)->create(),
+                Column::editor()->setUnquotedName('status')->setTypeName(Types::STRING)->setLength(16)->create(),
+                Column::editor()->setUnquotedName('planted_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->create(),
+                Column::editor()->setUnquotedName('gardener_id')->setTypeName(Types::GUID)->setNotNull(false)->create(),
+                Column::editor()->setUnquotedName('notes')->setTypeName(Types::TEXT)->setNotNull(false)->create(),
+                Column::editor()->setUnquotedName('label')->setTypeName(Types::STRING)->setLength(255)->setNotNull(false)->create(),
+                Column::editor()->setUnquotedName('lock_code')->setTypeName(Types::STRING)->setLength(64)->setNotNull(false)->create(),
+                Column::editor()->setUnquotedName('contact_email')->setTypeName(Types::STRING)->setLength(320)->setNotNull(false)->create(),
+            )
+            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('tenant_id', 'id')->create())
+            ->setForeignKeyConstraints(
+                ForeignKeyConstraint::editor()
+                    ->setUnquotedName('audit_bed_garden')
+                    ->setUnquotedReferencingColumnNames('garden_id')
+                    ->setUnquotedReferencedTableName('audit_garden')
+                    ->setUnquotedReferencedColumnNames('id')
+                    ->create(),
+            )
+            ->create();
+    }
+
+    private static function neighbours(): Table
+    {
+        return Table::editor()
+            ->setUnquotedName('audit_bed_neighbour')
+            ->setColumns(
+                Column::editor()->setUnquotedName('tenant_id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('bed_id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('garden_id')->setTypeName(Types::GUID)->create(),
+            )
+            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('tenant_id', 'bed_id', 'garden_id')->create())
+            ->setForeignKeyConstraints(
+                ForeignKeyConstraint::editor()
+                    ->setUnquotedName('audit_bed_neighbour_bed')
+                    ->setUnquotedReferencingColumnNames('tenant_id', 'bed_id')
+                    ->setUnquotedReferencedTableName('audit_bed')
+                    ->setUnquotedReferencedColumnNames('tenant_id', 'id')
+                    ->create(),
+                ForeignKeyConstraint::editor()
+                    ->setUnquotedName('audit_bed_neighbour_garden')
+                    ->setUnquotedReferencingColumnNames('garden_id')
+                    ->setUnquotedReferencedTableName('audit_garden')
+                    ->setUnquotedReferencedColumnNames('id')
+                    ->create(),
+            )
+            ->create();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function policy(string $table, string $comparison): array
+    {
+        $tenant = "NULLIF(current_setting('app.tenant_id', true), '')::uuid";
+
+        return [
+            sprintf('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', $table),
+            sprintf('ALTER TABLE %s FORCE ROW LEVEL SECURITY', $table),
+            sprintf('CREATE POLICY tenant_isolation ON %1$s USING (tenant_id %2$s %3$s) WITH CHECK (tenant_id %2$s %3$s)', $table, $comparison, $tenant),
+        ];
+    }
+
+    private static function connect(string $variable): Connection
+    {
+        $url = getenv($variable);
+        if (!is_string($url) || '' === $url) {
+            throw new LogicException(sprintf('%s is not set; run the tests through make test.', $variable));
+        }
+
+        return DriverManager::getConnection(new DsnParser(['postgresql' => 'pdo_pgsql'])->parse($url));
+    }
+}

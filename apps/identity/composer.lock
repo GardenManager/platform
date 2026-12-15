@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "983a97dc31a5773c8a6f67f7ec9d525a",
+    "content-hash": "103b8a6b69c440f66cd880bb46d11f8d",
     "packages": [
         {
             "name": "api-platform/documentation",
@@ -2461,6 +2461,55 @@
                 "AGPL-3.0-only"
             ],
             "description": "Problem details, health endpoints, idempotency keys and the core exception type of the service APIs",
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
+            "name": "garden-manager/platform-audit",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../../packages/platform-audit"
+            },
+            "require": {
+                "doctrine/doctrine-bundle": "^3.4.2",
+                "doctrine/orm": "^3.8",
+                "garden-manager/platform-api": "dev-main",
+                "garden-manager/platform-cqrs": "dev-main",
+                "garden-manager/platform-messaging": "dev-main",
+                "garden-manager/platform-observability": "dev-main",
+                "garden-manager/platform-persistence": "dev-main",
+                "garden-manager/platform-tenancy": "dev-main",
+                "open-telemetry/api": "^1.13",
+                "php": ">=8.6",
+                "psr/container": "^2.0",
+                "symfony/config": "^8.2.1",
+                "symfony/dependency-injection": "^8.2.1",
+                "symfony/http-kernel": "^8.2.1",
+                "symfony/messenger": "^8.2.1",
+                "symfony/service-contracts": "^3.8.1",
+                "symfony/uid": "^8.2.1"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^13.5",
+                "symfony/framework-bundle": "^8.2.1"
+            },
+            "type": "symfony-bundle",
+            "autoload": {
+                "psr-4": {
+                    "GardenManager\\Platform\\Audit\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "GardenManager\\Platform\\Audit\\Tests\\": "tests/"
+                }
+            },
+            "license": [
+                "AGPL-3.0-only"
+            ],
+            "description": "Audit events of the data changes of a command, through the transactional outbox",
             "transport-options": {
                 "relative": true
             }
@@ -12431,6 +12480,7 @@
     "minimum-stability": "stable",
     "stability-flags": {
         "garden-manager/platform-api": 20,
+        "garden-manager/platform-audit": 20,
         "garden-manager/platform-cqrs": 20,
         "garden-manager/platform-messaging": 20,
         "garden-manager/platform-observability": 20,

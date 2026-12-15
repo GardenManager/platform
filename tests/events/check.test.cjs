@@ -83,12 +83,13 @@ const setVersion = (directory, version) => edit(directory, 'asyncapi.json', api 
     api.info.version = version;
 });
 
-// Removes audit.events.v1 with its dead letters and makes the tenant of every event optional.
+// Removes audit.events.v1 with its dead letters, moves its events to identity.events.v1 and makes the actor of every
+// event optional.
 function breakContracts(directory) {
     const csv = path.join(directory, 'topics.csv');
     fs.writeFileSync(csv, fs.readFileSync(csv, 'utf8').replace(/^audit\.events\.v1(\.dlq)?,.*\n/gm, ''));
     edit(directory, 'asyncapi.json', api => {
-        api.channels.identity.messages.sample = message(api);
+        Object.assign(api.channels.identity.messages, api.channels.audit.messages);
         delete api.channels.audit;
         delete api.channels.auditDeadLetters;
     });
