@@ -17,15 +17,21 @@ use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 
 /**
- * Refuses to build a container in which a request handler reaches the system connection: a controller, an argument
- * of a controller action, an API Platform provider or processor, or a handler of the command or query bus. It follows
- * every reference of a tagged request handler, lazy ones included, every service of a service locator on the way, and
- * the eager references of any other service, an argument of a controller action included: its arguments, method
- * calls, properties, factory and configurator, but not a service closure or a tagged iterator.
+ * Refuses to build a container in which a request or event handler reaches the system connection: a controller, an
+ * argument of a controller action, an API Platform provider or processor, a handler of the command or query bus, or
+ * a handler of consumed events. It follows every reference of a tagged handler, lazy ones included, every service of a
+ * service locator on the way, and the eager references of any other service, an argument of a controller action
+ * included: its arguments, method calls, properties, factory and configurator, but not a service closure or a tagged
+ * iterator.
  */
 final class SystemConnectionPass implements CompilerPassInterface
 {
-    private const array HANDLER_TAGS = ['controller.service_arguments', 'api_platform.state_provider', 'api_platform.state_processor'];
+    private const array HANDLER_TAGS = [
+        'controller.service_arguments' => 'The request handler "%s"',
+        'api_platform.state_provider' => 'The request handler "%s"',
+        'api_platform.state_processor' => 'The request handler "%s"',
+        'platform_messaging.event_handler' => 'The event handler "%s"',
+    ];
     private const string MESSAGE_HANDLER_TAG = 'messenger.message_handler';
     /**
      * The buses of platform-cqrs, which handle the commands and queries of a request.
@@ -53,9 +59,9 @@ final class SystemConnectionPass implements CompilerPassInterface
     private function handlers(ContainerBuilder $container): array
     {
         $handlers = [];
-        foreach (self::HANDLER_TAGS as $tag) {
+        foreach (self::HANDLER_TAGS as $tag => $description) {
             foreach (array_keys($container->findTaggedServiceIds($tag)) as $id) {
-                $handlers[$id] = [sprintf('The request handler "%s"', $id), true];
+                $handlers[$id] = [sprintf($description, $id), true];
             }
         }
         foreach ($container->findTaggedServiceIds(self::MESSAGE_HANDLER_TAG) as $id => $tags) {
