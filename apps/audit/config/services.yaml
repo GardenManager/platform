@@ -21,16 +21,21 @@ services:
     GardenManager\Platform\Api\Health\Check\DatabaseCheck: ~
     GardenManager\Platform\Api\Health\Check\RedisCheck: ~
 
-# Until the OpenFGA checker, the API authenticator and a source of the tenant statuses exist, prod denies every
-# permission, authenticates no request and knows no tenant.
+    # The user that the access token of the request authenticates, in every environment.
+    GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal: '@GardenManager\Platform\Cqrs\Authorization\AuthenticatedPrincipal'
+
+# Until the OpenFGA checker and a source of the tenant statuses exist, prod denies every permission and knows no
+# tenant.
 when@prod:
     services:
         GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\DenyingPermissionChecker'
-        GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal: '@GardenManager\Platform\Cqrs\Authorization\NoAuthentication'
         GardenManager\Platform\Tenancy\Status\TenantStatuses: '@GardenManager\Platform\Tenancy\Status\UnknownTenantStatuses'
 
+# A test grants each permission it needs.
 when@test:
     services:
+        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\InMemoryPermissionChecker'
+        GardenManager\Platform\Security\Testing\StubOidcProvider: ~
         GardenManager\Platform\Messaging\Outbox\RepresentedUser:
             class: GardenManager\Audit\Tests\Fixture\Outbox\SampleRepresentation
         GardenManager\Audit\Tests\Fixture\Outbox\WriteSampleCommandHandler:

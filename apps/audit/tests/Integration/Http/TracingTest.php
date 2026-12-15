@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Audit\Tests\Integration\Http;
 
 use GardenManager\Audit\Kernel;
+use GardenManager\Audit\Tests\Fixture\Http\TestUser;
 use GardenManager\Platform\Observability\Testing\RecordedSpans;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\SDK\Trace\SpanDataInterface;
@@ -40,7 +41,12 @@ final class TracingTest extends WebTestCase
 
     public function testARequestContinuesTheTraceItCarriesWithItsCommandAndQueries(): void
     {
-        $this->client->request('POST', '/v1/tenants/' . new Ulid() . '/outbox-probe', server: [
+        $tenant = new Ulid();
+        $user = TestUser::create();
+        TestUser::allow(self::getContainer(), $user->principal, 'can_write_samples', $tenant);
+
+        $this->client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe', server: [
+            'HTTP_AUTHORIZATION' => 'Bearer ' . $user->accessToken,
             'HTTP_TRACEPARENT' => '00-' . self::TRACE_ID . '-' . self::PARENT_ID . '-01',
         ]);
 
@@ -57,6 +63,7 @@ final class TracingTest extends WebTestCase
         foreach ($spans as $span) {
             self::assertSame(self::TRACE_ID, $span->getTraceId());
         }
+        self::assertStringNotContainsString($user->accessToken, $this->spans->dump());
         self::assertStringNotContainsString($sample->toRfc4122(), $this->spans->dump(), 'the parameters of a query are not recorded');
         self::assertStringNotContainsString($sample->toBase32(), $this->spans->dump(), 'the parameters of a query are not recorded');
     }

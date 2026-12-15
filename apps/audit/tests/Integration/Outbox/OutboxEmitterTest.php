@@ -7,6 +7,7 @@ namespace GardenManager\Audit\Tests\Integration\Outbox;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use GardenManager\Audit\Tests\Fixture\Http\TestUser;
 use GardenManager\Audit\Tests\Fixture\Outbox\EmitScopedEventCommand;
 use GardenManager\Audit\Tests\Fixture\Outbox\EmitScopedEventCommandHandler;
 use GardenManager\Audit\Tests\Fixture\Outbox\WriteSampleCommand;
@@ -46,9 +47,12 @@ final class OutboxEmitterTest extends WebTestCase
     {
         $client = self::createClient();
         $tenant = new Ulid();
+        $user = TestUser::create();
+        TestUser::allow(self::getContainer(), $user->principal, 'can_write_samples', $tenant);
         $spans = RecordedSpans::start();
         try {
             $client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe', server: [
+                'HTTP_AUTHORIZATION' => 'Bearer ' . $user->accessToken,
                 'HTTP_TRACEPARENT' => '00-' . self::TRACE . '-' . self::PARENT . '-01',
             ]);
             self::assertResponseIsSuccessful();
@@ -84,7 +88,7 @@ final class OutboxEmitterTest extends WebTestCase
         self::assertIsString($event->id);
         self::assertSame($row['id'] ?? null, Ulid::fromString($event->id)->toRfc4122());
         self::assertSame($tenant->toBase32(), $event->tenant);
-        self::assertSame('user:' . DevelopmentPrincipal::ID, $event->actor);
+        self::assertSame((string) $user->principal, $event->actor);
         self::assertObjectNotHasProperty('onbehalfof', $event);
         self::assertSame($traceparent, $event->traceparent);
         self::assertSame($id, $event->subject);
@@ -169,9 +173,13 @@ final class OutboxEmitterTest extends WebTestCase
     {
         $client = self::createClient();
         $tenant = new Ulid();
+        $user = TestUser::create();
+        TestUser::allow(self::getContainer(), $user->principal, 'can_write_samples', $tenant);
         $spans = RecordedSpans::start();
         try {
-            $client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe?reason=' . OutboxEmitter::DEFAULT_MAX_EVENT_BYTES);
+            $client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe?reason=' . OutboxEmitter::DEFAULT_MAX_EVENT_BYTES, server: [
+                'HTTP_AUTHORIZATION' => 'Bearer ' . $user->accessToken,
+            ]);
         } finally {
             $spans->stop();
         }
@@ -251,6 +259,7 @@ final class OutboxEmitterTest extends WebTestCase
     public function testMissingSpanAbortsTheCommand(): void
     {
         $tenant = $this->enterTenant();
+        TestUser::allow(self::getContainer(), Principal::service('probe'), 'can_write_samples', $tenant);
         $this->expectExceptionMessageIsOrContains('valid trace context');
         $this->service(CommandBus::class)->dispatch(new WriteSampleCommand(Principal::service('probe'), $tenant, new Ulid()));
     }
@@ -416,6 +425,9 @@ final class OutboxEmitterTest extends WebTestCase
 
     private function dispatch(Command $command): void
     {
+        if ($command instanceof WriteSampleCommand) {
+            TestUser::allow(self::getContainer(), $command->principal, 'can_write_samples', $command->tenantId);
+        }
         $scope = Span::wrap(SpanContext::create(self::TRACE, self::PARENT))->activate();
         try {
             $this->service(CommandBus::class)->dispatch($command);
