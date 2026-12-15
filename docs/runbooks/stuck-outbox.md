@@ -2,8 +2,8 @@
 
 The relay of a service publishes its outbox in the order of `position` and never skips a row, because a later version
 of an aggregate must not overtake an earlier one. When the producer or the broker refuses a row, the relay retries it
-about once a second, and no later row of the service is published, in any tenant. This runbook finds the row and its
-cause, and lists the ways out with what each means for the order of the aggregate.
+about once a second, and no later row of the service is published, in any tenant. This runbook finds the cause, and
+the row when one is at fault, and lists the ways out with what each means for the order of the aggregate.
 
 [Event contracts](../conventions/events.md#publish-the-outbox) describes the relay.
 
@@ -32,7 +32,7 @@ The log of the leading relay tells the cases apart. In development: `make logs s
 | Log line | Level | What happened |
 |---|---|---|
 | `The Kafka producer refused an outbox event.` | error | librdkafka refused the record before sending it. The line names that record: its `position`, `event_id` and `topic`, and the exception its error. |
-| `The broker confirmed <n> of <m> outbox events; the others stay unpublished.` | warning | The broker, or librdkafka after sending, refused records. The broker refuses a whole batch of a partition, so every record of the batch fails, and the one it could not take may be any of them. The line names the first failed record (`position`, `event_id`, `topic`, `error`) and the largest (`largest_position`, `largest_event_id`, `largest_bytes`). |
+| `The broker confirmed <n> of <m> outbox events; the others stay unpublished.` | warning | The broker, or librdkafka after sending, refused records. The broker refuses a produce request of a partition as a whole, and its size limit applies to the batch, so a refusal does not single out a record. The line names the first refused record (`position`, `event_id`, `topic`, `error`) and the `topics` of all of them; the records librdkafka only purged afterwards (`Local: Purged in queue`) do not count. |
 | `The Kafka producer reported Local: Fatal error: …` | warning | Comes with a refused batch: the gapless guarantee stops the producer rather than let a later record through. The relay starts a new one. Read the warning line about the batch. |
 | `The Kafka producer reported <error>: <reason>` with another error, such as `Local: Broker transport failure` or `Local: All broker connections are down` | warning | The broker cannot be reached. Nothing is refused: the relay waits and publishes everything once the broker is back. No row is stuck. |
 | `The outbox relay lost its database connection.` | error | The relay cannot reach PostgreSQL. It takes the lock again once it can. |
@@ -56,17 +56,8 @@ Which row blocks depends on the log line:
   FROM outbox WHERE published_at IS NULL ORDER BY position LIMIT 1;
   ```
 
-- **The warning line with `Broker: Message size too large`.** The row of its `largest_position`, which the broker could
-  not take. The first failed row only shared its batch. To see the largest rows waiting for the topic:
-
-  ```sql
-  SELECT position, id, tenant_id, type, aggregateid, aggregate_version, octet_length(payload::text) AS bytes
-  FROM outbox WHERE published_at IS NULL AND topic = '<topic>'
-  ORDER BY octet_length(payload::text) DESC LIMIT 5;
-  ```
-
-- **The warning line with another error.** The error concerns the topic or the cluster, not one row; the row of its
-  `position` waits first.
+- **The warning line.** No row is at fault: the topic or the cluster refuses what the relay sends, a batch at a time,
+  however small its records. The row of its `position` is where the relay goes on once the cause is fixed.
 
 The later versions of the same aggregate, which must wait for it:
 
@@ -83,7 +74,7 @@ Use `NULL` for the tenant of a fact of the cell.
 | Error | Cause | Fix |
 |---|---|---|
 | `Broker: Message size too large` in the error line | The row is larger than the relay's producer takes, `platform_messaging.max_event_bytes` plus the headroom. The emitter refuses such an event, so the row was written under a higher limit, which was lowered before the outbox drained, before the limit existed, or by hand. | Set `max_event_bytes` of the service to at least `bytes` again and restart its relays; lower it once the outbox has drained. The setting goes up to 983040 bytes: only a change of the row, option 2 below, moves a longer one. |
-| `Broker: Message size too large` in the warning line | The topic or the broker takes less than the relay's producer: `max.message.bytes` of the topic or `message.max.bytes` of the broker was set below the largest record by hand. The catalog never sets either, and the broker's default, 1048588 bytes, takes the largest event the emitter allows. | Remove the override of the topic with `kafka-configs.sh --bootstrap-server <brokers> --alter --entity-type topics --entity-name <topic> --delete-config max.message.bytes`, or raise the broker's setting. |
+| `Broker: Message size too large` in the warning line | The topic or the broker takes less than a batch of the relay's producer, which goes up to its `message.max.bytes`, `max_event_bytes` plus the headroom: `max.message.bytes` of the topic or `message.max.bytes` of the broker was set lower by hand. Several small records can exceed it together. The catalog never sets either, and the broker's default, 1048588 bytes, takes the largest batch the relay sends. | Remove the override of the topic with `kafka-configs.sh --bootstrap-server <brokers> --alter --entity-type topics --entity-name <topic> --delete-config max.message.bytes`, or raise the broker's setting, to at least `max_event_bytes` plus 1024. No change of a row helps. |
 | `Local: Unknown topic` or `Broker: Unknown topic or partition` | The topic of the row does not exist: it is missing from the catalog, or the catalog was not applied. | Add the topic to `contracts/events/topics.csv` and apply it; in development `make topics`. |
 | `Broker: Topic authorization failed`, `Broker: Cluster authorization failed` | The broker refuses the credentials of the relay. | Fix the ACLs or the `platform_messaging.relay.producer` settings of the service. |
 
@@ -94,10 +85,9 @@ A relay retries the row on its own. Only a changed setting of the relay needs a 
 1. **Fix the cause.** Change the setting, the topic or the broker, as the table says. The row and every later row are
    published in the order of their positions, and the order of each aggregate holds. Every consumer sees every
    version; the ones that waited arrive late. Take this way whenever there is one.
-2. **Change the row by hand,** only when the cause cannot be fixed, such as an event no broker setting of the cell can
-   take. Make sure it is the row the cause names, as *Find the row* tells: after a refusal of the broker, the largest
-   of its batch, not the first. This breaks the guarantees of the outbox, so it needs the owner's approval for that
-   row. Run it as the `system` role in one transaction, and keep the row's `SELECT` output in the incident record. The
+2. **Change the row by hand,** only when the cause is the row and cannot be fixed otherwise: a row the error line
+   names that is longer than 983040 bytes, which no setting of the relay takes. A refusal of the broker is never one
+   of them. This breaks the guarantees of the outbox, so it needs the owner's approval for that row. Run it as the `system` role in one transaction, and keep the row's `SELECT` output in the incident record. The
    payload holds identifiers only.
    - **Delete the row.** The event is lost: no consumer sees that version, and the next version of the aggregate
      arrives after a gap in `aggregateversion`. A consumer whose state depends on every version is wrong from then on
