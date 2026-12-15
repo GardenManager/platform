@@ -84,6 +84,9 @@ final readonly class AuditedEntity
             if ($field === $tenantField || $metadata->isIdentifier($field) || self::excluded($class, $field)) {
                 continue;
             }
+            if ($metadata->hasAssociation($field) && $entityManager->getClassMetadata($metadata->getAssociationTargetClass($field))->isIdentifierComposite) {
+                throw new LogicException(sprintf('The audit records an association by the single identifier of its entity, which %s::$%s has not; exclude it.', $class->getName(), $field));
+            }
             $recorded[$field] = self::masked($class, $field);
         }
 
@@ -188,18 +191,13 @@ final readonly class AuditedEntity
     }
 
     /**
-     * The value of a field itself, or the identifier of the entity of an association, which has a single one.
+     * The value of a field itself, or the identifier of the entity of an association.
      */
     private function identifier(string $field, mixed $value): mixed
     {
-        if (!is_object($value) || !$this->metadata->hasAssociation($field)) {
-            return $value;
-        }
-        if ($this->entityManager->getClassMetadata($value::class)->isIdentifierComposite) {
-            throw new LogicException(sprintf('The audit records an association by the single identifier of its entity, which %s::$%s has not; exclude it.', $this->metadata->getName(), $field));
-        }
-
-        return $this->entityManager->getUnitOfWork()->getSingleIdentifierValue($value);
+        return is_object($value) && $this->metadata->hasAssociation($field)
+            ? $this->entityManager->getUnitOfWork()->getSingleIdentifierValue($value)
+            : $value;
     }
 
     /**

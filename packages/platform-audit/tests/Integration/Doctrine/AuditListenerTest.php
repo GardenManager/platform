@@ -241,11 +241,15 @@ final class AuditListenerTest extends KernelTestCase
         });
     }
 
-    public function testAnAssociationToAnEntityKeyedByItsTenantAndAnIdFailsTheFlush(): void
+    public function testAnAssociationToAnEntityKeyedByItsTenantAndAnIdFailsTheFlushAlsoWithoutAValue(): void
     {
-        $this->assertRefused('The audit records an association by the single identifier of its entity, which ' . Seedling::class . '::$bed has not; exclude it.', function (): void {
+        $message = 'The audit records an association by the single identifier of its entity, which ' . Seedling::class . '::$bed has not; exclude it.';
+        $this->assertRefused($message, function (): void {
             $bed = $this->entityManager()->getReference(Bed::class, ['tenantId' => $this->tenantId, 'id' => new Ulid()]) ?? throw new LogicException('No such bed.');
             $this->entityManager()->persist(new Seedling($this->tenantId, new Ulid(), $bed));
+        });
+        $this->assertRefused($message, function (): void {
+            $this->entityManager()->persist(new Seedling($this->tenantId, new Ulid()));
         });
     }
 
