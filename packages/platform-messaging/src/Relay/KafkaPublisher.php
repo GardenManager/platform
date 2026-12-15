@@ -32,6 +32,11 @@ final class KafkaPublisher implements Publisher, ResetInterface
         'partitioner' => 'murmur2_random',
     ];
 
+    /**
+     * Settings the relay owns as well: the brokers come from their own option, and a report for every delivery.
+     */
+    public const array RESERVED = ['bootstrap.servers' => true, 'delivery.report.only.error' => true];
+
     private const string CONTENT_TYPE = 'application/cloudevents+json; charset=UTF-8';
     private const int ABANDON_MILLISECONDS = 1000;
 

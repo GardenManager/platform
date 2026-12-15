@@ -55,7 +55,10 @@ final class OutboxTable
             ->setUniqueConstraints(
                 UniqueConstraint::editor()->setUnquotedName('outbox_aggregate_version')->setUnquotedColumnNames('tenant_id', 'aggregateid', 'aggregate_version')->create(),
             )
-            ->setIndexes(Index::editor()->setUnquotedName('outbox_pending')->setUnquotedColumnNames('position')->setPredicate('published_at IS NULL')->create())
+            ->setIndexes(
+                Index::editor()->setUnquotedName('outbox_pending')->setUnquotedColumnNames('position')->setPredicate('published_at IS NULL')->create(),
+                Index::editor()->setUnquotedName('outbox_published')->setUnquotedColumnNames('position')->setPredicate('published_at IS NOT NULL')->create(),
+            )
             ->create();
 
         $owner = self::connect('PLATFORM_TEST_OWNER_DATABASE_URL');

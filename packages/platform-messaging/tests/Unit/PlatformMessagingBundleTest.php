@@ -70,12 +70,20 @@ final class PlatformMessagingBundleTest extends TestCase
     #[TestWith(['message.timeout.ms'])]
     #[TestWith(['partitioner'])]
     #[TestWith(['bootstrap.servers'])]
+    #[TestWith(['delivery.report.only.error'])]
     public function testTheSettingsTheRelayDependsOnCannotBeChanged(string $setting): void
     {
         $this->expectException(InvalidConfigurationException::class);
         $this->expectExceptionMessageIsOrContains('The relay sets');
 
         $this->load(['relay' => ['brokers' => 'kafka:9092', 'producer' => [$setting => '1']]]);
+    }
+
+    public function testABatchFitsTheParametersOfOneStatement(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+
+        $this->load(['relay' => ['brokers' => 'kafka:9092', 'batch_size' => 10001]]);
     }
 
     public function testTheRelayNeedsBrokers(): void

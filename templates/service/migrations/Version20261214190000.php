@@ -43,7 +43,10 @@ final class Version20261214190000 extends AbstractMigration
             ->setUniqueConstraints(
                 UniqueConstraint::editor()->setUnquotedName('outbox_aggregate_version')->setUnquotedColumnNames('tenant_id', 'aggregateid', 'aggregate_version')->create(),
             )
-            ->setIndexes(Index::editor()->setUnquotedName('outbox_pending')->setUnquotedColumnNames('position')->setPredicate('published_at IS NULL')->create())
+            ->setIndexes(
+                Index::editor()->setUnquotedName('outbox_pending')->setUnquotedColumnNames('position')->setPredicate('published_at IS NULL')->create(),
+                Index::editor()->setUnquotedName('outbox_published')->setUnquotedColumnNames('position')->setPredicate('published_at IS NOT NULL')->create(),
+            )
             ->create();
 
         foreach ($this->platform->getCreateTableSQL($table) as $sql) {
