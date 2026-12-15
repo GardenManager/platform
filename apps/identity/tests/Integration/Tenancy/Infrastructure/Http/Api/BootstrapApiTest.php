@@ -11,6 +11,7 @@ use GardenManager\Identity\Tenancy\Infrastructure\Console\BootstrapCellCommand;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\RedeemBootstrapTokenProcessor;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\ConcurrentCallers;
+use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
@@ -29,6 +30,7 @@ final class BootstrapApiTest extends WebTestCase
 {
     use ApiRequests;
     use ConcurrentCallers;
+    use RecordsSpans;
     use SelfSignUp;
 
     private const string PATH = '/v1/me/redeem-bootstrap-token';

@@ -10,5 +10,11 @@
         "table": "idempotency_key",
         "rule": "nullable-idempotency-key",
         "reason": "Requests outside a tenant also need replay protection. A surrogate id allows a null tenant, with null-safe isolation and uniqueness per tenant, principal and key."
+    },
+    {
+        "schema": "public",
+        "table": "outbox",
+        "rule": "nullable-tenant",
+        "reason": "The creation of an organization is a fact of the cell, which belongs to no tenant. Its event waits in the outbox without one, which only a transaction outside every tenant sees."
     }
 ]

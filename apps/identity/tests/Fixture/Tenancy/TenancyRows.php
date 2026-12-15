@@ -10,8 +10,8 @@ use PHPUnit\Framework\Assert;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The organizations, tenants and memberships of identity_test as its system role reads them, past row-level security,
- * for the tests that count what a request created.
+ * The organizations, tenants, memberships and outbox events of identity_test as its system role reads them, past
+ * row-level security, for the tests that count what a request created.
  */
 final class TenancyRows
 {
@@ -58,6 +58,20 @@ final class TenancyRows
     public static function organizations(): int
     {
         return self::count('organization');
+    }
+
+    /**
+     * The outbox events whose actor is the user $principalId, in the order they were written.
+     *
+     * @return list<array{tenant_id: ?string, aggregatetype: string, aggregateid: string, aggregate_version: int, type: string, topic: string, traceparent: string, payload: string}>
+     */
+    public static function eventsOf(Uuid $principalId): array
+    {
+        /** @var list<array{tenant_id: ?string, aggregatetype: string, aggregateid: string, aggregate_version: int, type: string, topic: string, traceparent: string, payload: string}> */
+        return self::read(
+            "SELECT tenant_id, aggregatetype, aggregateid, aggregate_version, type, topic, traceparent, payload FROM outbox WHERE payload->>'actor' = ? ORDER BY position",
+            ['user:' . $principalId->toRfc4122()],
+        );
     }
 
     public static function tenants(): int

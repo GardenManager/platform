@@ -12,6 +12,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationCreationNotAllow
 use GardenManager\Identity\Tenancy\Domain\Persistence\CellBootstrapRepository;
 use GardenManager\Identity\Tenancy\Domain\Policy\SignUpPolicy;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyEvents;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -21,12 +22,13 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(CreateOrganizationCommandHandler::class)]
 final class CreateOrganizationCommandHandlerTest extends TestCase
 {
-    public function testCreatesAnOrganizationThatIsNotPersonal(): void
+    public function testCreatesAnOrganizationThatIsNotPersonalAndReportsIt(): void
     {
         $organizations = new InMemoryOrganizationRepository();
+        $events = new RecordedTenancyEvents();
         $id = Organization::newId();
 
-        new CreateOrganizationCommandHandler($organizations, new SignUpPolicy(true), new MockClock(), self::createStub(CellBootstrapRepository::class))(
+        new CreateOrganizationCommandHandler($organizations, new SignUpPolicy(true), new MockClock(), self::createStub(CellBootstrapRepository::class), $events)(
             new CreateOrganizationCommand(Principal::user(Uuid::v4()), $id, ' Riverside Allotments ', true),
         );
 
@@ -34,13 +36,14 @@ final class CreateOrganizationCommandHandlerTest extends TestCase
         self::assertNotNull($organization);
         self::assertSame('Riverside Allotments', $organization->name());
         self::assertNull($organization->personalPrincipalId());
+        self::assertSame([['organization.created', (string) $id]], $events->recorded());
     }
 
     public function testAnInviteOnlyCellCreatesNone(): void
     {
         $this->expectException(OrganizationCreationNotAllowed::class);
 
-        new CreateOrganizationCommandHandler(new InMemoryOrganizationRepository(), new SignUpPolicy(false), new MockClock(), self::createStub(CellBootstrapRepository::class))(
+        new CreateOrganizationCommandHandler(new InMemoryOrganizationRepository(), new SignUpPolicy(false), new MockClock(), self::createStub(CellBootstrapRepository::class), new RecordedTenancyEvents())(
             new CreateOrganizationCommand(Principal::user(Uuid::v4()), Organization::newId(), 'Riverside Allotments', true),
         );
     }
@@ -49,7 +52,7 @@ final class CreateOrganizationCommandHandlerTest extends TestCase
     {
         $this->expectException(EmailNotVerified::class);
 
-        new CreateOrganizationCommandHandler(new InMemoryOrganizationRepository(), new SignUpPolicy(true), new MockClock(), self::createStub(CellBootstrapRepository::class))(
+        new CreateOrganizationCommandHandler(new InMemoryOrganizationRepository(), new SignUpPolicy(true), new MockClock(), self::createStub(CellBootstrapRepository::class), new RecordedTenancyEvents())(
             new CreateOrganizationCommand(Principal::user(Uuid::v4()), Organization::newId(), 'Riverside Allotments', false),
         );
     }

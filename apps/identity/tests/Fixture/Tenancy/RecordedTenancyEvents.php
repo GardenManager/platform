@@ -1,0 +1,42 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tests\Fixture\Tenancy;
+
+use GardenManager\Identity\Tenancy\Application\TenancyEvents;
+use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
+use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
+use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+
+/**
+ * The facts a handler reported, in order, each as its name and the id of its aggregate.
+ */
+final class RecordedTenancyEvents implements TenancyEvents
+{
+    /** @var list<array{string, string}> */
+    private array $recorded = [];
+
+    public function organizationCreated(Organization $organization): void
+    {
+        $this->recorded[] = ['organization.created', (string) $organization->id()];
+    }
+
+    public function tenantCreated(Tenant $tenant): void
+    {
+        $this->recorded[] = ['tenant.created', (string) $tenant->tenantId()];
+    }
+
+    public function membershipCreated(Membership $membership): void
+    {
+        $this->recorded[] = ['membership.created', (string) $membership->id()];
+    }
+
+    /**
+     * @return list<array{string, string}>
+     */
+    public function recorded(): array
+    {
+        return $this->recorded;
+    }
+}

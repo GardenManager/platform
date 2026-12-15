@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Http\A
 use GardenManager\Identity\Tenancy\Application\Command\CreateTenantCommandHandler;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\CreateTenantProcessor;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
+use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\FailAfterTenantInsert;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
@@ -27,6 +28,7 @@ use Symfony\Component\Uid\Uuid;
 final class TenantApiTest extends WebTestCase
 {
     use ApiRequests;
+    use RecordsSpans;
     use SelfSignUp;
 
     private KernelBrowser $client;

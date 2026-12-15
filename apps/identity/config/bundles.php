@@ -7,6 +7,7 @@ use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Doctrine\Bundle\MigrationsBundle\DoctrineMigrationsBundle;
 use GardenManager\Platform\Api\PlatformApiBundle;
 use GardenManager\Platform\Cqrs\PlatformCqrsBundle;
+use GardenManager\Platform\Messaging\PlatformMessagingBundle;
 use GardenManager\Platform\Observability\PlatformObservabilityBundle;
 use GardenManager\Platform\Persistence\PlatformPersistenceBundle;
 use GardenManager\Platform\Security\PlatformSecurityBundle;
@@ -28,4 +29,5 @@ return [
     PlatformSecurityBundle::class => ['all' => true],
     PlatformTenancyBundle::class => ['all' => true],
     PlatformPersistenceBundle::class => ['all' => true],
+    PlatformMessagingBundle::class => ['all' => true],
 ];

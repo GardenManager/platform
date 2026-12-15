@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Application\Command;
 
 use GardenManager\Identity\Tenancy\Application\PersonalPrincipal;
+use GardenManager\Identity\Tenancy\Application\TenancyEvents;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationNotFound;
@@ -25,6 +26,7 @@ final readonly class CreateTenantCommandHandler
         private MembershipRepository $memberships,
         private QueryBus $queries,
         private ClockInterface $clock,
+        private TenancyEvents $events,
     ) {}
 
     /**
@@ -37,7 +39,10 @@ final readonly class CreateTenantCommandHandler
 
         $now = $this->clock->now();
         $tenant = Tenant::provisionActive($command->tenantId, $organization, trim($command->name), $now);
+        $owner = Membership::owner($tenant, Membership::newId(), PersonalPrincipal::idOf($command->principal), $now);
         $this->tenants->add($tenant);
-        $this->memberships->add(Membership::owner($tenant, Membership::newId(), PersonalPrincipal::idOf($command->principal), $now));
+        $this->memberships->add($owner);
+        $this->events->tenantCreated($tenant);
+        $this->events->membershipCreated($owner);
     }
 }

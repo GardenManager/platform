@@ -11,6 +11,7 @@
                 "versions": {
                     "garden-manager/platform-api": "dev-main",
                     "garden-manager/platform-cqrs": "dev-main",
+                    "garden-manager/platform-messaging": "dev-main",
                     "garden-manager/platform-observability": "dev-main",
                     "garden-manager/platform-persistence": "dev-main",
                     "garden-manager/platform-security": "dev-main",
@@ -27,6 +28,7 @@
         "doctrine/orm": "^3.8",
         "garden-manager/platform-api": "dev-main",
         "garden-manager/platform-cqrs": "dev-main",
+        "garden-manager/platform-messaging": "dev-main",
         "garden-manager/platform-observability": "dev-main",
         "garden-manager/platform-persistence": "dev-main",
         "garden-manager/platform-security": "dev-main",

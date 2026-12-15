@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Http\A
 use GardenManager\Identity\Tenancy\Application\Command\SignUpCommandHandler;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\SignUpProcessor;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
+use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\FailAfterTenantInsert;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
@@ -25,6 +26,7 @@ use Symfony\Component\Uid\Uuid;
 final class SignUpApiTest extends WebTestCase
 {
     use ApiRequests;
+    use RecordsSpans;
     use SelfSignUp;
 
     public function testTheFirstSignUpCreatesOnePersonalOrganizationAndOneActiveTenant(): void
