@@ -257,7 +257,7 @@ final class OutboxEmitterTest extends WebTestCase
             $this->dispatch(new WriteSampleCommand(Principal::service('probe'), $tenant, $id));
         }
         $written = [...$this->rows($first)[1], ...$this->rows($second)[1]];
-        usort($written, static fn(array $one, array $other): int => $one['position'] <=> $other['position']);
+        usort($written, static fn(array $one, array $other): int => ($one['position'] ?? 0) <=> ($other['position'] ?? 0));
         $ids = array_column($written, 'id');
         self::assertCount(3, $ids);
 
@@ -267,11 +267,7 @@ final class OutboxEmitterTest extends WebTestCase
         self::assertSame($ids, array_map(static fn(PendingEvent $event): string => $event->id, $pending));
         self::assertSame([$aggregate->toRfc4122(), $aggregate->toRfc4122()], array_map(static fn(PendingEvent $event): string => $event->key, [$pending[0] ?? self::fail(), $pending[2] ?? self::fail()]));
         self::assertSame(['audit.events.v1'], array_values(array_unique(array_map(static fn(PendingEvent $event): string => $event->topic, $pending))));
-        $positions = array_map(static fn(PendingEvent $event): int => $event->position, $pending);
-        if ([] === $positions) {
-            self::fail('The relay read none of the events.');
-        }
-        $outbox->markPublished($positions);
+        $outbox->markPublished(array_map(static fn(PendingEvent $event): int => $event->position, $pending));
         $outbox->deletePublished();
         self::assertSame([], $this->rows($first)[1]);
         self::assertSame([], $this->rows($second)[1]);

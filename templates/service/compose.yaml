@@ -79,7 +79,8 @@ services:
   # Publishes the outbox to Kafka while it holds the leader lock; a second one would wait for the lock.
   skeleton-relay:
     extends: skeleton
-    profiles: [events]
+    # extends would add the profile of the service.
+    profiles: !override [events]
     init: true
     stop_grace_period: 30s
     depends_on:
