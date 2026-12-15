@@ -119,6 +119,27 @@ final class OutboxTable
     {
         $id = new Ulid();
         $createdAt ??= new DateTimeImmutable();
+        $app->insert('outbox', [
+            'tenant_id' => $tenant->toRfc4122(),
+            'id' => $id->toRfc4122(),
+            'aggregatetype' => 'sample',
+            'aggregateid' => $aggregate->toRfc4122(),
+            'aggregate_version' => $version,
+            'type' => self::TYPE,
+            'topic' => self::TOPIC,
+            'payload' => self::payload($id, $tenant, $aggregate, $version, $createdAt, $bytes),
+            'traceparent' => self::TRACEPARENT,
+            'created_at' => $createdAt,
+        ], ['created_at' => Types::DATETIMETZ_IMMUTABLE]);
+
+        return $id;
+    }
+
+    /**
+     * The JSON of the event that insert() stores; with $bytes, a reason in its data makes it that long.
+     */
+    public static function payload(Ulid $id, Ulid $tenant, Ulid $aggregate, int $version, DateTimeImmutable $createdAt, ?int $bytes = null): string
+    {
         $event = [
             'specversion' => '1.0',
             'type' => self::TYPE,
@@ -141,20 +162,8 @@ final class OutboxTable
             }
             $event['data']['details']['reason'] = str_repeat('x', $padding);
         }
-        $app->insert('outbox', [
-            'tenant_id' => $tenant->toRfc4122(),
-            'id' => $id->toRfc4122(),
-            'aggregatetype' => 'sample',
-            'aggregateid' => $aggregate->toRfc4122(),
-            'aggregate_version' => $version,
-            'type' => self::TYPE,
-            'topic' => self::TOPIC,
-            'payload' => json_encode($event, JSON_THROW_ON_ERROR),
-            'traceparent' => self::TRACEPARENT,
-            'created_at' => $createdAt,
-        ], ['created_at' => Types::DATETIMETZ_IMMUTABLE]);
 
-        return $id;
+        return json_encode($event, JSON_THROW_ON_ERROR);
     }
 
     /**
