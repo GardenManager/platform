@@ -25,7 +25,7 @@ $connection = DriverManager::getConnection(new DsnParser(['postgresql' => 'pdo_p
 try {
     foreach ([
         ...$connection->fetchFirstColumn("SELECT format('DROP POLICY %I ON %I', policyname, tablename) FROM pg_policies WHERE schemaname = 'public'"),
-        ...$connection->fetchFirstColumn("SELECT format('DROP FUNCTION %s', p.oid::regprocedure) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'"),
+        ...$connection->fetchFirstColumn("SELECT format('DROP ROUTINE %s', p.oid::regprocedure) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'"),
     ] as $drop) {
         if (is_string($drop)) {
             $connection->executeStatement($drop);

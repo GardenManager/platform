@@ -80,8 +80,15 @@ final class Version20261215160000 extends AbstractMigration
             DECLARE
                 first_day date := date_trunc('month', any_day)::date;
                 partition_name text := 'audit_entry_' || to_char(first_day, 'YYYY_MM');
+                existing regclass;
             BEGIN
-                IF to_regclass('public.' || quote_ident(partition_name)) IS NOT NULL THEN
+                -- A concurrent call waits here and then finds the partition; reads and inserts go on.
+                LOCK TABLE public.audit_entry IN SHARE UPDATE EXCLUSIVE MODE;
+                existing := to_regclass('public.' || quote_ident(partition_name));
+                IF existing IS NOT NULL THEN
+                    IF NOT EXISTS (SELECT FROM pg_inherits WHERE inhrelid = existing AND inhparent = 'public.audit_entry'::regclass) THEN
+                        RAISE EXCEPTION 'public.% exists but is no partition of public.audit_entry', partition_name;
+                    END IF;
                     RETURN partition_name;
                 END IF;
                 EXECUTE format(

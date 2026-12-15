@@ -28,6 +28,9 @@ final class AuditEntryTableTest extends KernelTestCase
     private const string ACTOR = 'user:41f00e5b-bb1e-517f-a24b-23cabd50aa4a';
     private const string FUTURE_DAY = '2099-03-17';
     private const string FUTURE_PARTITION = 'audit_entry_2099_03';
+    private const string STRAY_PARTITION = 'audit_entry_2099_06';
+    private const string CONCURRENT_PARTITION = 'audit_entry_2099_07';
+    private const int WAIT_SECONDS = 30;
 
     public function testTheMigrationCreatesThePartitionsOfTheCurrentAndTheNextMonth(): void
     {
@@ -160,6 +163,8 @@ final class AuditEntryTableTest extends KernelTestCase
     {
         $owner = self::connect('MIGRATIONS_DATABASE_URL');
         try {
+            // UTC+14: the months of the partition stay those of UTC.
+            $owner->executeStatement("SET timezone = 'Pacific/Kiritimati'");
             self::assertSame(self::FUTURE_PARTITION, $owner->fetchOne('SELECT audit_entry_create_partition(?)', [self::FUTURE_DAY]));
             self::assertSame(self::FUTURE_PARTITION, $owner->fetchOne('SELECT audit_entry_create_partition(?)', ['2099-03-31']), 'the partition exists already');
             self::assertSame([true, true], $owner->fetchNumeric('SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = ?::regclass', [self::FUTURE_PARTITION]));
@@ -185,6 +190,46 @@ final class AuditEntryTableTest extends KernelTestCase
         } finally {
             $owner->executeStatement('DROP TABLE IF EXISTS ' . self::FUTURE_PARTITION);
             $owner->close();
+        }
+    }
+
+    public function testATableOfThePartitionNameThatIsNoPartitionIsRefused(): void
+    {
+        $owner = self::connect('MIGRATIONS_DATABASE_URL');
+        try {
+            $owner->executeStatement('CREATE TABLE ' . self::STRAY_PARTITION . ' (id uuid)');
+
+            $this->assertRefused('P0001', static fn(): mixed => $owner->fetchOne('SELECT audit_entry_create_partition(?)', ['2099-06-15']), 'a table that is no partition');
+            self::assertSame(0, $owner->fetchOne('SELECT count(*) FROM pg_inherits WHERE inhrelid = ?::regclass', [self::STRAY_PARTITION]));
+        } finally {
+            $owner->executeStatement('DROP TABLE IF EXISTS ' . self::STRAY_PARTITION);
+            $owner->close();
+        }
+    }
+
+    public function testACallDuringTheCreationOfThePartitionWaitsForItAndReturnsIt(): void
+    {
+        $first = self::connect('MIGRATIONS_DATABASE_URL');
+        $caller = null;
+        try {
+            $first->beginTransaction();
+            self::assertSame(self::CONCURRENT_PARTITION, $first->fetchOne('SELECT audit_entry_create_partition(?)', ['2099-07-15']));
+            $caller = self::startCreatePartition('2099-07-20');
+            self::assertTrue(self::blocksAnotherSession($first), 'the second call waits for the first');
+            $first->commit();
+            $output = self::finish($caller);
+            $caller = null;
+
+            self::assertSame(self::CONCURRENT_PARTITION, $output);
+        } finally {
+            if ($first->isTransactionActive()) {
+                $first->rollBack();
+            }
+            if (null !== $caller) {
+                self::finish($caller);
+            }
+            $first->executeStatement('DROP TABLE IF EXISTS ' . self::CONCURRENT_PARTITION);
+            $first->close();
         }
     }
 
@@ -265,6 +310,47 @@ final class AuditEntryTableTest extends KernelTestCase
         }
 
         return [$partitions[0], $partitions[1]];
+    }
+
+    /**
+     * @return array{process: resource, stdout: resource}
+     */
+    private static function startCreatePartition(string $day): array
+    {
+        $script = dirname(__DIR__, 2) . '/Fixture/AuditEntry/create-partition.php';
+        $environment = ['APP_ENV' => 'test'] + getenv();
+        $process = proc_open([PHP_BINARY, $script, $day], [1 => ['pipe', 'w']], $pipes, null, $environment);
+        if (!is_resource($process) || !is_resource($pipes[1] ?? null)) {
+            throw new RuntimeException('The second caller did not start.');
+        }
+
+        return ['process' => $process, 'stdout' => $pipes[1]];
+    }
+
+    /**
+     * @param array{process: resource, stdout: resource} $caller
+     */
+    private static function finish(array $caller): string
+    {
+        $output = (string) stream_get_contents($caller['stdout']);
+        fclose($caller['stdout']);
+        proc_close($caller['process']);
+
+        return $output;
+    }
+
+    private static function blocksAnotherSession(Connection $connection): bool
+    {
+        $deadline = time() + self::WAIT_SECONDS;
+        do {
+            $blocked = $connection->fetchOne('SELECT count(*) FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))');
+            if (is_int($blocked) && 0 < $blocked) {
+                return true;
+            }
+            usleep(50_000);
+        } while (time() < $deadline);
+
+        return false;
     }
 
     private static function partitionOf(DateTimeImmutable $day): string
