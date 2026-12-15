@@ -410,6 +410,26 @@ final class ConsumerTest extends TestCase
         ], $this->metrics->points(ConsumerMetrics::LAG));
     }
 
+    public function testAPartitionThatWentToAnotherMemberLeavesTheLag(): void
+    {
+        $this->source->lag = [['topic' => OutboxTable::TOPIC, 'partition' => 0, 'records' => 3], ['topic' => OutboxTable::TOPIC, 'partition' => 1, 'records' => 7]];
+        $this->source->onReceive = function (ScriptedSource $source): void {
+            if (1 === $source->receives) {
+                self::assertCount(2, $this->metrics->points(ConsumerMetrics::LAG));
+                $source->lag = [['topic' => OutboxTable::TOPIC, 'partition' => 0, 'records' => 0]];
+                $this->clock->sleep(2);
+            } else {
+                $this->consumer->stop();
+            }
+        };
+
+        $this->consumer->run();
+
+        self::assertSame([
+            ['value' => 0, 'attributes' => ['messaging.consumer.group.name' => 'audit.ingest', 'messaging.destination.name' => OutboxTable::TOPIC, 'messaging.destination.partition.id' => '0']],
+        ], $this->metrics->points(ConsumerMetrics::LAG));
+    }
+
     private static function failing(ConsumedEvent $event, int $attempt): never
     {
         throw new RuntimeException(sprintf('Attempt %d of %s fails.', $attempt, $event->type));
