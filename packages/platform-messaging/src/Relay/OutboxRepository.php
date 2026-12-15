@@ -7,7 +7,8 @@ namespace GardenManager\Platform\Messaging\Relay;
 use GardenManager\Platform\Tenancy\Attribute\CrossTenant;
 
 /**
- * The outbox of every tenant of the service, as the relay reads and clears it.
+ * The outbox of every tenant of the service and its facts of the cell, which have none, as the relay reads and clears
+ * it.
  */
 interface OutboxRepository
 {

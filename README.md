@@ -176,10 +176,10 @@ Start the local broker and the read-only UI with Traefik; `kafka-init` creates t
 
 ```bash
 make up profiles="core events"
-docker compose --profile events exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe
+docker compose --profile core --profile events exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe
 ```
 
-Open [Kafbat UI](https://kafka.gm.localtest.me) and select **local → Topics → audit.events.v1 → Messages**. For the broker alone, run `docker compose --profile events up -d --wait`; Kafbat UI then runs too but publishes no port, so only Traefik of the `core` profile reaches it. Only containers on the Compose network can connect to `kafka:9092`. To send a sample to the broker and check the UI without adding records to your development topics, run `make test-kafka` in a separate, temporary stack.
+Open [Kafbat UI](https://kafka.gm.localtest.me) and select **local → Topics → audit.events.v1 → Messages**. For the broker alone, run `docker compose --profile core --profile events up -d --wait kafka kafka-init kafka-ui`; the relays of `events` extend their services of `core`, so Compose needs both profiles to read the project. Kafbat UI publishes no port, so only Traefik of the `core` profile reaches it. Only containers on the Compose network can connect to `kafka:9092`. To send a sample to the broker and check the UI without adding records to your development topics, run `make test-kafka` in a separate, temporary stack.
 
 Run `make test-kafka-client` to reproduce the [client comparison](docs/versions.md#kafka-client-probe). The runner builds a CLI image, starts its own broker and removes the private stack on exit. Each expected `Killed` line comes from interrupting a producer during a delivery callback.
 

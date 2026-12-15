@@ -11,7 +11,7 @@ use GardenManager\Platform\Persistence\System\SystemConnection;
 use LogicException;
 
 /**
- * The outbox table on the system connection, which row-level security lets see the rows of every tenant.
+ * The outbox table on the system connection, which row-level security lets see the rows of every tenant and of none.
  */
 final readonly class DbalOutboxRepository implements OutboxRepository
 {
