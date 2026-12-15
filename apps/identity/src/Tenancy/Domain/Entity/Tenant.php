@@ -9,6 +9,7 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Domain\Exception\TenantStatusTransitionNotAllowed;
+use GardenManager\Platform\Audit\Attribute as Audit;
 use Symfony\Component\Uid\Ulid;
 
 /**
@@ -17,6 +18,7 @@ use Symfony\Component\Uid\Ulid;
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'tenant')]
+#[Audit\Audited('identity.tenant')]
 final class Tenant
 {
     private function __construct(
@@ -27,12 +29,14 @@ final class Tenant
         #[ORM\JoinColumn(nullable: false)]
         private Organization $organization,
         #[ORM\Column(type: Types::STRING, length: 255)]
+        #[Audit\Mask]
         private string $name,
         #[ORM\Column(type: Types::STRING, length: 16, enumType: TenantStatus::class)]
         private TenantStatus $status,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
         private DateTimeImmutable $createdAt,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
+        #[Audit\Exclude]
         private DateTimeImmutable $updatedAt,
     ) {}
 

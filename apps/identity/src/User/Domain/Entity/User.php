@@ -7,6 +7,7 @@ namespace GardenManager\Identity\User\Domain\Entity;
 use DateTimeImmutable;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
+use GardenManager\Platform\Audit\Attribute as Audit;
 use Symfony\Component\Uid\Uuid;
 
 /**
@@ -15,6 +16,7 @@ use Symfony\Component\Uid\Uuid;
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'app_user')]
+#[Audit\NotAudited(reason: 'The record of a user belongs to no tenant, and the audit log holds the entries of a tenant only.')]
 final class User
 {
     public function __construct(

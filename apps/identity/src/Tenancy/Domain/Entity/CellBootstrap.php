@@ -9,11 +9,13 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use DomainException;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvalidBootstrapToken;
+use GardenManager\Platform\Audit\Attribute as Audit;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 #[ORM\Entity]
 #[ORM\Table(name: 'cell_bootstrap')]
+#[Audit\NotAudited(reason: 'The bootstrap of the cell belongs to no tenant; bootstrap_audit records it.')]
 #[ORM\UniqueConstraint(name: 'one_cell', columns: ['singleton'])]
 #[ORM\Index(name: 'cell_operator', columns: ['operator_id'])]
 final class CellBootstrap

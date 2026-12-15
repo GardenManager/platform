@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use GardenManager\Identity\Tenancy\Domain\Enum\MembershipRole;
+use GardenManager\Platform\Audit\Attribute as Audit;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
@@ -16,6 +17,7 @@ use Symfony\Component\Uid\Uuid;
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'membership')]
+#[Audit\Audited('identity.membership')]
 #[ORM\UniqueConstraint(name: 'membership_tenant_user', columns: ['tenant_id', 'user_id'])]
 #[ORM\Index(name: 'membership_user', columns: ['user_id'])]
 final class Membership

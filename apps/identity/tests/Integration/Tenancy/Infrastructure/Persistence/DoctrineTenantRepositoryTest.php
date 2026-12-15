@@ -12,6 +12,7 @@ use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Infrastructure\Persistence\DoctrineOrganizationRepository;
 use GardenManager\Identity\Tenancy\Infrastructure\Persistence\DoctrineTenantRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
+use GardenManager\Platform\Audit\Testing\CommandFlush;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -99,7 +100,7 @@ final class DoctrineTenantRepositoryTest extends KernelTestCase
 
     private function flushAndClear(): void
     {
-        $this->entityManager()->flush();
+        CommandFlush::run(self::getContainer());
         $this->entityManager()->clear();
     }
 
