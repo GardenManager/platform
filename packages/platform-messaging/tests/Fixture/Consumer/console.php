@@ -7,4 +7,5 @@ use Symfony\Bundle\FrameworkBundle\Console\Application;
 
 require dirname(__DIR__, 3) . '/vendor/autoload.php';
 
-exit(new Application(new ConsumerKernel())->run());
+// The console of ConsumerKernel, with the topics of CONSUMER_TOPICS and the recorded types of CONSUMER_RECORDED.
+exit(new Application(ConsumerKernel::fromEnvironment())->run());

@@ -18,6 +18,7 @@ use Symfony\Component\Uid\Ulid;
 final class InboxTest extends KernelTestCase
 {
     private const string TYPE = 'audit.sample.recorded.v1';
+    private const string CELL_TYPE = 'identity.organization.created.v1';
 
     public function testAnEventIsClaimedOnceAndOnlyItsTenantSeesIt(): void
     {
@@ -29,6 +30,30 @@ final class InboxTest extends KernelTestCase
         self::assertSame([true, false], $claims);
         self::assertSame([[$id->toRfc4122(), self::TYPE]], $this->rows($tenant));
         self::assertSame([], $this->rows(new Ulid()));
+    }
+
+    public function testAFactOfTheCellIsClaimedOnceWithoutATenantAndOnlyOutsideEveryTenantSeesIt(): void
+    {
+        $id = new Ulid();
+
+        $claims = $this->outsideTenants(fn(): array => [$this->inbox()->claimTenantLess($id, self::CELL_TYPE), $this->inbox()->claimTenantLess($id, self::CELL_TYPE)]);
+
+        self::assertSame([true, false], $claims);
+        $connection = $this->service(Connection::class);
+        self::assertContains([null, $id->toRfc4122()], $this->outsideTenants(static fn(): array => $connection->fetchAllNumeric('SELECT tenant_id, id FROM inbox')));
+        self::assertSame([], $this->rows(new Ulid()));
+    }
+
+    public function testATenantCannotClaimAFactOfTheCell(): void
+    {
+        $tenant = new Ulid();
+        try {
+            $this->inTenant($tenant, fn(): bool => $this->inbox()->claimTenantLess(new Ulid(), self::CELL_TYPE));
+            self::fail('A tenant claimed a fact of the cell.');
+        } catch (DriverException $exception) {
+            self::assertSame('42501', $exception->getSQLState());
+        }
+        self::assertSame([], $this->rows($tenant));
     }
 
     public function testAClaimRollsBackWithItsTransaction(): void
@@ -100,6 +125,25 @@ final class InboxTest extends KernelTestCase
         $context = $this->service(TenantContext::class);
         $context->reset();
         $context->enter($tenant);
+        try {
+            return $this->service(TenantTransaction::class)->run($work);
+        } finally {
+            $context->reset();
+        }
+    }
+
+    /**
+     * @template T
+     *
+     * @param callable(): T $work
+     *
+     * @return T
+     */
+    private function outsideTenants(callable $work): mixed
+    {
+        $context = $this->service(TenantContext::class);
+        $context->reset();
+        $context->enterTenantLess('The inbox test', 'It claims the facts of the cell.');
         try {
             return $this->service(TenantTransaction::class)->run($work);
         } finally {

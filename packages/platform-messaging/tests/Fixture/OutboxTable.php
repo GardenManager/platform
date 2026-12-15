@@ -11,7 +11,6 @@ use Doctrine\DBAL\Schema\Column;
 use Doctrine\DBAL\Schema\Index;
 use Doctrine\DBAL\Schema\PrimaryKeyConstraint;
 use Doctrine\DBAL\Schema\Table;
-use Doctrine\DBAL\Schema\UniqueConstraint;
 use Doctrine\DBAL\Tools\DsnParser;
 use Doctrine\DBAL\Types\Types;
 use GardenManager\Platform\Persistence\System\SystemConnection;
@@ -22,7 +21,7 @@ use Throwable;
 
 /**
  * The outbox of the service template in platform_test, created by platform_owner, written by platform_app in a
- * tenant transaction and read by platform_system, as in a service.
+ * tenant transaction, or outside every tenant for an event of no tenant, and read by platform_system, as in a service.
  */
 final class OutboxTable
 {
@@ -38,7 +37,7 @@ final class OutboxTable
         $table = Table::editor()
             ->setUnquotedName('outbox')
             ->setColumns(
-                Column::editor()->setUnquotedName('tenant_id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('tenant_id')->setTypeName(Types::GUID)->setNotNull(false)->create(),
                 Column::editor()->setUnquotedName('id')->setTypeName(Types::GUID)->create(),
                 Column::editor()->setUnquotedName('position')->setTypeName(Types::BIGINT)->setAutoincrement(true)->create(),
                 Column::editor()->setUnquotedName('aggregatetype')->setTypeName(Types::STRING)->setLength(255)->create(),
@@ -51,10 +50,7 @@ final class OutboxTable
                 Column::editor()->setUnquotedName('created_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->create(),
                 Column::editor()->setUnquotedName('published_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->setNotNull(false)->create(),
             )
-            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('tenant_id', 'id')->create())
-            ->setUniqueConstraints(
-                UniqueConstraint::editor()->setUnquotedName('outbox_aggregate_version')->setUnquotedColumnNames('tenant_id', 'aggregateid', 'aggregate_version')->create(),
-            )
+            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create())
             ->setIndexes(
                 Index::editor()->setUnquotedName('outbox_pending')->setUnquotedColumnNames('position')->setPredicate('published_at IS NULL')->create(),
                 Index::editor()->setUnquotedName('outbox_published')->setUnquotedColumnNames('position')->setPredicate('published_at IS NOT NULL')->create(),
@@ -68,12 +64,13 @@ final class OutboxTable
                 'DROP TABLE IF EXISTS outbox',
                 ...$platform->getCreateTableSQL($table),
                 'ALTER TABLE outbox ALTER COLUMN position SET GENERATED ALWAYS',
+                'ALTER TABLE outbox ADD CONSTRAINT outbox_aggregate_version UNIQUE NULLS NOT DISTINCT (tenant_id, aggregateid, aggregate_version)',
                 'ALTER TABLE outbox ENABLE ROW LEVEL SECURITY',
                 'ALTER TABLE outbox FORCE ROW LEVEL SECURITY',
                 <<<'SQL'
                     CREATE POLICY tenant_isolation ON outbox
-                        USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
-                        WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+                        USING (tenant_id IS NOT DISTINCT FROM NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+                        WITH CHECK (tenant_id IS NOT DISTINCT FROM NULLIF(current_setting('app.tenant_id', true), '')::uuid)
                     SQL,
                 'REVOKE UPDATE, DELETE ON outbox FROM platform_app',
             ] as $statement) {
@@ -106,12 +103,12 @@ final class OutboxTable
     }
 
     /**
-     * Begins a tenant transaction on $app, as the middleware of the tenant connection does.
+     * Begins a tenant transaction on $app, or one outside every tenant, as the middleware of the tenant connection does.
      */
-    public static function begin(Connection $app, Ulid $tenant): void
+    public static function begin(Connection $app, ?Ulid $tenant): void
     {
         $app->beginTransaction();
-        $app->executeQuery("SELECT set_config('app.tenant_id', ?, true)", [$tenant->toRfc4122()]);
+        $app->executeQuery("SELECT set_config('app.tenant_id', ?, true)", [$tenant?->toRfc4122() ?? '']);
     }
 
     /**

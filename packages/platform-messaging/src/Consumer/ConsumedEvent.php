@@ -8,14 +8,15 @@ use stdClass;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * An event that passed the schema of its type, with its data projected onto the fields that schema declares.
+ * An event that passed the schema of its type, with its data projected onto the fields that schema declares. A fact of
+ * the cell has no tenant.
  */
 final readonly class ConsumedEvent
 {
     public function __construct(
         public Ulid $id,
         public string $type,
-        public Ulid $tenantId,
+        public ?Ulid $tenantId,
         public Ulid $aggregateId,
         public int $aggregateVersion,
         public string $actor,

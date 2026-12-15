@@ -17,7 +17,7 @@ final class Version20261215120000 extends AbstractMigration
 {
     public function getDescription(): string
     {
-        return 'Record consumed events in the tenant inbox';
+        return 'Record consumed events in the inbox, of a tenant or of no tenant';
     }
 
     public function up(Schema $schema): void
@@ -25,12 +25,12 @@ final class Version20261215120000 extends AbstractMigration
         $table = Table::editor()
             ->setUnquotedName('inbox')
             ->setColumns(
-                Column::editor()->setUnquotedName('tenant_id')->setTypeName(UlidType::NAME)->create(),
+                Column::editor()->setUnquotedName('tenant_id')->setTypeName(UlidType::NAME)->setNotNull(false)->create(),
                 Column::editor()->setUnquotedName('id')->setTypeName(UlidType::NAME)->create(),
                 Column::editor()->setUnquotedName('type')->setTypeName(Types::STRING)->setLength(255)->create(),
                 Column::editor()->setUnquotedName('processed_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->create(),
             )
-            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('tenant_id', 'id')->create())
+            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create())
             ->setIndexes(
                 Index::editor()->setUnquotedName('inbox_processed')->setUnquotedColumnNames('processed_at')->create(),
             )
@@ -41,10 +41,11 @@ final class Version20261215120000 extends AbstractMigration
         }
         $this->addSql('ALTER TABLE inbox ENABLE ROW LEVEL SECURITY');
         $this->addSql('ALTER TABLE inbox FORCE ROW LEVEL SECURITY');
+        // An event of no tenant, a fact of the cell, shows only outside every tenant.
         $this->addSql(<<<'SQL'
             CREATE POLICY tenant_isolation ON inbox
-                USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
-                WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+                USING (tenant_id IS NOT DISTINCT FROM NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+                WITH CHECK (tenant_id IS NOT DISTINCT FROM NULLIF(current_setting('app.tenant_id', true), '')::uuid)
             SQL);
         // Only the consumer, as the system role, deletes an event past the retention.
         $this->addSql('REVOKE UPDATE, DELETE ON inbox FROM skeleton_app');

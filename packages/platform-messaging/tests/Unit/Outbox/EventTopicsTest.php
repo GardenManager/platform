@@ -14,6 +14,13 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(EventTopics::class)]
 final class EventTopicsTest extends TestCase
 {
+    public const array CATALOG = [
+        'audit.sample.recorded.v1' => 'audit.events.v1',
+        'identity.membership.created.v1' => 'identity.events.v1',
+        'identity.organization.created.v1' => 'identity.events.v1',
+        'identity.tenant.created.v1' => 'identity.events.v1',
+    ];
+
     private string $directory;
 
     protected function setUp(): void
@@ -30,11 +37,11 @@ final class EventTopicsTest extends TestCase
         rmdir($this->directory);
     }
 
-    public function testTheCatalogOfTheRepositoryPutsTheSampleOnTheAuditTopic(): void
+    public function testTheCatalogOfTheRepositoryPutsTheSampleOnTheAuditTopicAndTheFactsOfIdentityOnItsOwn(): void
     {
         $topics = EventTopics::read(dirname(__DIR__, 5) . '/contracts/events');
 
-        self::assertSame(['audit.sample.recorded.v1' => 'audit.events.v1'], $topics);
+        self::assertSame(self::CATALOG, $topics);
         self::assertSame('audit.events.v1', new EventTopics($topics)->of('audit.sample.recorded.v1'));
     }
 

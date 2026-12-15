@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Outbox;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Types\Types;
@@ -28,11 +29,59 @@ final readonly class OutboxEmitter
         private ?string $contracts = null,
     ) {}
 
-    /** @param array<string, mixed> $data nested objects as associative arrays or stdClass, an empty one as stdClass only */
+    /**
+     * Emits an event of the tenant of the TenantContext.
+     *
+     * @param array<string, mixed> $data nested objects as associative arrays or stdClass, an empty one as stdClass only
+     */
     public function emit(string $type, Ulid $aggregateId, int $aggregateVersion, array $data): Ulid
     {
+        return $this->write(fn(): Ulid => $this->tenants->tenantId(), $type, $aggregateId, $aggregateVersion, $data);
+    }
+
+    /**
+     * Emits an event of the tenant $tenantId, also from outside any tenant, as the command that creates the tenant does;
+     * inside a tenant only an event of that tenant.
+     *
+     * @param array<string, mixed> $data nested objects as associative arrays or stdClass, an empty one as stdClass only
+     */
+    public function emitIn(Ulid $tenantId, string $type, Ulid $aggregateId, int $aggregateVersion, array $data): Ulid
+    {
+        return $this->write(function () use ($tenantId): Ulid {
+            $current = $this->tenants->current();
+            if (null !== $current && !$current->equals($tenantId)) {
+                throw new LogicException(sprintf('An event of the tenant %s cannot be emitted inside the tenant %s.', $tenantId, $current));
+            }
+
+            return $tenantId;
+        }, $type, $aggregateId, $aggregateVersion, $data);
+    }
+
+    /**
+     * Emits a fact of the cell, which belongs to no tenant, from outside every tenant.
+     *
+     * @param array<string, mixed> $data nested objects as associative arrays or stdClass, an empty one as stdClass only
+     */
+    public function emitWithoutTenant(string $type, Ulid $aggregateId, int $aggregateVersion, array $data): Ulid
+    {
+        return $this->write(function (): null {
+            $current = $this->tenants->current();
+            if (null !== $current) {
+                throw new LogicException(sprintf('A fact of the cell cannot be emitted inside the tenant %s.', $current));
+            }
+
+            return null;
+        }, $type, $aggregateId, $aggregateVersion, $data);
+    }
+
+    /**
+     * @param Closure(): ?Ulid     $tenantOf
+     * @param array<string, mixed> $data
+     */
+    private function write(Closure $tenantOf, string $type, Ulid $aggregateId, int $aggregateVersion, array $data): Ulid
+    {
         $actor = $this->commands->actor();
-        $tenant = $this->tenants->tenantId();
+        $tenant = $tenantOf();
         if (preg_match('/^([a-z][a-z0-9-]*)[.]([a-z][a-z0-9-]*)[.][a-z][a-z0-9-]*[.]v[1-9][0-9]*$/D', $type, $parts) !== 1) {
             throw new InvalidArgumentException('Invalid versioned event type.');
         }
@@ -52,12 +101,14 @@ final readonly class OutboxEmitter
             'id' => $id->toBase32(),
             'time' => $now->format(DATE_RFC3339),
             'datacontenttype' => 'application/json',
-            'tenant' => $tenant->toBase32(),
-            'actor' => (string) $actor,
-            'aggregateversion' => $aggregateVersion,
-            'traceparent' => $traceparent,
-            'data' => (object) $data,
         ];
+        if (null !== $tenant) {
+            $event->tenant = $tenant->toBase32();
+        }
+        $event->actor = (string) $actor;
+        $event->aggregateversion = $aggregateVersion;
+        $event->traceparent = $traceparent;
+        $event->data = (object) $data;
         if ($actor->type === PrincipalType::Service) {
             $user = $this->representedUser?->forService($actor);
             if ($user !== null) {
@@ -75,7 +126,7 @@ final readonly class OutboxEmitter
         }
 
         $this->connection->insert('outbox', [
-            'tenant_id' => $tenant->toRfc4122(),
+            'tenant_id' => $tenant?->toRfc4122(),
             'id' => $id->toRfc4122(),
             'aggregatetype' => $parts[2],
             'aggregateid' => $event->subject,
