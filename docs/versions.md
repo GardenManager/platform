@@ -268,6 +268,7 @@ The owner decided on 2026-12-15: a dead letter is the original record unchanged,
 - The messages of the JSON log lines are interpolated, so a check looks for the words around a placeholder, never for the placeholder.
 - The query builder of DBAL has no `ON CONFLICT`; the inbox inserts in a savepoint and takes the unique violation of a duplicate as the answer, as `identity` does for its users.
 - `Context::getRoot()` of the OpenTelemetry API is internal; the consumer extracts the parent from the current context, which holds no span between two records.
+- The `InMemoryExporter` of the SDK 1.19.0 exports the sums of counters as deltas unless it is given a temporality preference, while the OTLP exporter sends them cumulative by default; `RecordedMetrics` records them cumulative, as VictoriaMetrics receives them.
 
 ## platform-cqrs
 
