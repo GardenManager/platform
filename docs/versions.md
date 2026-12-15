@@ -240,6 +240,10 @@ The owner decided on 2026-12-15: the relay publishes in the order of a `position
 - In the `test` environment the JSON lines of the logs go to `CapturedLog`, so the fixture kernel of the relay check runs in `dev`.
 - A command that the console registers without a description is built by `bin/console list`; the relay command carries its description in its tag, so that listing the commands of a container without `DATABASE_SYSTEM_URL` does not build the system connection.
 - `docker compose pause` of the broker leaves the produce requests of the relay outstanding, which `make test-relay` uses for SIGTERM with deliveries in flight.
+- `flush()` of librdkafka sends what is queued at once, past `linger.ms`; the relay polls after each send and flushes only to wait.
+- librdkafka 2.8.0 warns at start that `enable.gapless.guarantee` is experimental, and on a fresh broker the idempotent producer retries its producer id while the transaction coordinator loads.
+- `extends` of Compose merges the `profiles` of the service it extends: the relay of the template overrides them with `!override [events]`, or it would start with `core` and depend on `kafka-init`, which `core` does not define.
+- After `docker compose unpause` the broker stays unhealthy until its next health check, and `docker compose start` of a service that depends on it waits for it; the check starts the relays with `up --no-deps`.
 
 ## platform-cqrs
 

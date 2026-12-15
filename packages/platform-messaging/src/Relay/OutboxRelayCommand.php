@@ -10,7 +10,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
- * The worker of the outbox relay: it runs until SIGTERM or SIGINT, then finishes the batch in hand and exits.
+ * The worker of the outbox relay: it runs until SIGTERM or SIGINT, then waits for the reports of what it sent and exits.
  */
 final class OutboxRelayCommand extends Command implements SignalableCommandInterface
 {
