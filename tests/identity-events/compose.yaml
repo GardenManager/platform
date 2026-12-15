@@ -1,0 +1,102 @@
+# The services of make test-identity-events next to identity and identity-relay of the stack. Paths are relative to the
+# repository root.
+services:
+  # The outbox relay of platform-messaging on the outbox of identity, which kills its own process between the delivery
+  # reports and the mark; it takes the leader lock of identity-relay, whose database it shares.
+  identity-relay-faulty:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [events]
+    init: true
+    user: "${HOST_UID:?copy HOST_UID from .env.dist to .env}:${HOST_GID:?copy HOST_GID from .env.dist to .env}"
+    depends_on:
+      postgres-init:
+        condition: service_healthy
+      kafka-init:
+        condition: service_healthy
+    working_dir: /srv/gm/packages/platform-messaging
+    entrypoint: ["dev-entrypoint", "php", "tests/Fixture/Relay/console.php", "outbox:relay"]
+    healthcheck:
+      disable: true
+    environment:
+      # The fixture kernel names its connections after platform_test; here they reach the database of identity.
+      PLATFORM_TEST_DATABASE_URL: postgresql://identity_app:${POSTGRES_PASSWORD}@postgres:5432/identity?serverVersion=19.0&charset=utf8
+      PLATFORM_TEST_SYSTEM_DATABASE_URL: postgresql://identity_system:${POSTGRES_PASSWORD}@postgres:5432/identity?serverVersion=19.0&charset=utf8
+      KAFKA_BROKERS: kafka:9092
+      RELAY_FAULT: kill-before-mark
+      LOG_LEVEL: debug
+      OTEL_SDK_DISABLED: "true"
+    volumes:
+      - ./packages:/srv/gm/packages:ro
+      - ./contracts/events:/srv/gm/contracts/events:ro
+
+  # A consumer of identity.events.v1 built on the consumer runtime: the fixture kernel of platform-messaging, whose
+  # recording handler writes a row of consumer_sample in platform_test for each event of the three identity types.
+  identity-events-consumer:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [events]
+    init: true
+    user: "${HOST_UID}:${HOST_GID}"
+    stop_grace_period: 30s
+    depends_on:
+      postgres-init:
+        condition: service_healthy
+      kafka-init:
+        condition: service_healthy
+    working_dir: /srv/gm/packages/platform-messaging
+    entrypoint: ["dev-entrypoint", "php", "tests/Fixture/Consumer/console.php", "events:consume"]
+    healthcheck:
+      disable: true
+    environment: &consumer-environment
+      PLATFORM_TEST_DATABASE_URL: postgresql://platform_app:${POSTGRES_PASSWORD}@postgres:5432/platform_test?serverVersion=19.0&charset=utf8
+      PLATFORM_TEST_SYSTEM_DATABASE_URL: postgresql://platform_system:${POSTGRES_PASSWORD}@postgres:5432/platform_test?serverVersion=19.0&charset=utf8
+      KAFKA_BROKERS: kafka:9092
+      CONSUMER_GROUP: ${IDENTITY_EVENTS_GROUP:-identity-events-check}
+      CONSUMER_TOPICS: identity.events.v1
+      CONSUMER_RECORDED: identity.organization.created.v1,identity.tenant.created.v1,identity.membership.created.v1
+      LOG_LEVEL: debug
+      OTEL_SERVICE_NAME: identity-events-consumer
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_TIMEOUT: "1000"
+      OTEL_LOGS_EXPORTER: none
+    volumes:
+      - ./packages:/srv/gm/packages:ro
+      - ./contracts/events:/srv/gm/contracts/events:ro
+
+  # Signs alice in at authentik, creates an organization and a tenant through the API and reads the outbox of
+  # identity, the topic, the tables of the consumer and VictoriaTraces for check.sh.
+  identity-events-check:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [events]
+    user: "${HOST_UID}:${HOST_GID}"
+    working_dir: /srv/gm/packages/platform-messaging
+    environment:
+      <<: *consumer-environment
+      PLATFORM_TEST_OWNER_DATABASE_URL: postgresql://platform_owner:${POSTGRES_PASSWORD}@postgres:5432/platform_test?serverVersion=19.0&charset=utf8
+      IDENTITY_SYSTEM_DATABASE_URL: postgresql://identity_system:${POSTGRES_PASSWORD}@postgres:5432/identity?serverVersion=19.0&charset=utf8
+      AUTHENTIK_URL: https://auth.gm.localtest.me
+      API_URL: https://api.gm.localtest.me
+      DEV_USER_PASSWORD: ${DEV_USER_PASSWORD}
+      WEB_OIDC_CLIENT_SECRET: ${WEB_OIDC_CLIENT_SECRET}
+      CELL_NAMESPACE: ${CELL_NAMESPACE}
+      TRACES_URL: http://victoria-traces:10428
+      STATE_DIR: /state
+    volumes:
+      - ./packages:/srv/gm/packages:ro
+      - ./contracts/events:/srv/gm/contracts/events:ro
+      - ./tests/identity-events:/srv/gm/tests/identity-events:ro
+      - ./tests/login:/tests/login:ro
+      - ./docker/authentik:/docker/authentik:ro
+      - ${IDENTITY_EVENTS_STATE:-./var/identity-events}:/state
+      - type: bind
+        source: ./docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false

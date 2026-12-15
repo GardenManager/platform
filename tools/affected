@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -91,6 +91,12 @@ classify() {
         contracts/events/* | packages/platform-messaging/* | tests/consumer/* | docker/kafka/* | docker/postgres/* | \
         docker/frankenphp/* | docker/otel-collector/*) turn_on test-consumer ;;
     esac
+    # The identity events check runs identity with authentik and Kafka, the relay and the consumer of
+    # platform-messaging, the Collector, VictoriaTraces and the sign-in of the login check.
+    case $1 in
+        apps/identity/* | contracts/events/* | tests/identity-events/* | tests/login/* | docker/authentik/* | \
+        docker/kafka/* | docker/postgres/* | docker/frankenphp/* | docker/otel-collector/*) turn_on test-identity-events ;;
+    esac
     # The outbox tests of the generated service validate against the event contracts.
     case $1 in
         contracts/events/*) turn_on test-new-service ;;
@@ -116,7 +122,7 @@ classify() {
         contracts/events/topics.csv) select_every_app; turn_on test-kafka ;;
         contracts/*) select_every_app ;;
         tests/kafka/* | docker/kafka/*) turn_on test-kafka ;;
-        tests/relay/* | tests/consumer/*) ;;
+        tests/relay/* | tests/consumer/* | tests/identity-events/*) ;;
         templates/* | tests/template/*) turn_on test-new-service ;;
         tests/rls/*) turn_on test-rls ;;
         tests/qa/*) turn_on test-qa ;;
@@ -275,6 +281,9 @@ EOF
             fi
             if [ -n "$changed_packages" ] && requires_changed_package packages/platform-messaging; then
                 turn_on test-relay test-consumer
+            fi
+            if [ -n "$changed_packages" ] && requires_changed_package apps/identity; then
+                turn_on test-identity-events
             fi
             ;;
     esac
