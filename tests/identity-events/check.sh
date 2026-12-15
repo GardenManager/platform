@@ -86,7 +86,9 @@ ok 'identity-relay published the three events again and cleared them'
 
 step 'One effect per event, in the trace of its request'
 check effects 60
-for event in $(check events | tr -d '\r'); do
+events=$(check events | tr -d '\r')
+[ "$(printf '%s\n' "$events" | grep -c .)" = 3 ] || fail "the run has no three events: $events"
+for event in $events; do
     compose logs --no-color --no-log-prefix identity-events-consumer | grep -F "The inbox already holds the event $event;" >/dev/null \
         || fail "the consumer did not absorb the second copy of the event $event in its inbox"
 done

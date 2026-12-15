@@ -117,8 +117,17 @@ test('a breaking change fails without a new catalog version', async () => {
     await assert.rejects(check(current, copy()), /Removed topic: audit.events.v1/);
 });
 
+test('a breaking change passes when it raises the version by its numbers, not by its text', async () => {
+    const baseline = copy();
+    setVersion(baseline, '0.9.0');
+    const current = copy();
+    breakContracts(current);
+    setVersion(current, '0.10.0');
+    await check(current, baseline);
+});
+
 test('the catalog version never goes down, also within 0.x', async () => {
-    for (const [from, to] of [['1.0.0', '0.9.0'], ['0.3.0', '0.2.0']]) {
+    for (const [from, to] of [['1.0.0', '0.9.0'], ['0.3.0', '0.2.0'], ['0.10.0', '0.9.0']]) {
         const baseline = copy();
         setVersion(baseline, from);
         const current = copy();

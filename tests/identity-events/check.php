@@ -50,12 +50,15 @@ function fail(string $message): never
     exit(1);
 }
 
-function wait_until(int $seconds, callable $condition, string $failure): void
+/**
+ * @param string|Closure(): string $failure the message, or what builds it once the time is up
+ */
+function wait_until(int $seconds, callable $condition, string|Closure $failure): void
 {
     $deadline = microtime(true) + $seconds;
     while (!$condition()) {
         if (microtime(true) > $deadline) {
-            fail($failure);
+            fail(is_string($failure) ? $failure : $failure());
         }
         usleep(250_000);
     }
@@ -371,7 +374,9 @@ switch ($action) {
             }
 
             return true;
-        }, sprintf('The consumer did not commit past the copies of the run %s within %d s: %s.', json_encode($wanted), $seconds, json_encode($committed)));
+        }, static function () use ($wanted, $seconds, &$committed): string {
+            return sprintf('The consumer did not commit past the copies of the run %s within %d s: %s.', json_encode($wanted), $seconds, json_encode($committed));
+        });
         $observer->close();
         foreach (records(DEAD_LETTERS) as $record) {
             if (isset($run['events'][event_id($record['event'])])) {
