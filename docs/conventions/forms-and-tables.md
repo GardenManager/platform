@@ -130,8 +130,8 @@ page as a `CursorPage`.
 ### The source
 
 A `TableSource` in the `Infrastructure` of the module names itself with `#[AsTaggedItem('<module>.<list>')]` and gives
-the caption of the table, its columns, the default order and the page of an order and a cursor. A `Column` has the
-member of a row it shows, a translatable header and whether the list sorts by it.
+the caption of the table, its columns, the default order and the page of an order, a cursor and the parameters of the
+page. A `Column` has the member of a row it shows, a translatable header and whether the list sorts by it.
 
 ```php
 #[AsTaggedItem('garden.plants')]
@@ -155,7 +155,7 @@ final readonly class Plants implements TableSource
         return new Sort('name');
     }
 
-    public function page(Sort $sort, ?string $cursor): CursorPage
+    public function page(Sort $sort, ?string $cursor, array $parameters): CursorPage
     {
         return $this->api->page('v1/plants', ['query' => ['sort' => $sort->value(), 'cursor' => $cursor]]);
     }
@@ -192,6 +192,29 @@ final readonly class Plants implements TableSource
   rendered; `<twig:block>` is.
 - `loading="defer"` renders `DesignSystem:TableSkeleton` first and loads the rows after the page; while the table
   renders again, the skeleton takes the place of the rows.
+
+### Parameters and filters
+
+A page gives the source what selects its list with `:parameters`, a hash of strings, such as the tenant of the page and
+the filters of a form. The table keeps them, unchanged and signed, across its re-renders, and `page()` receives them with
+every page: a re-render answers on `/_live`, which belongs to no tenant, so a list of a tenant takes the tenant from its
+parameters, never from the request.
+
+```twig
+<twig:DesignSystem:DataTable source="garden.plants" :parameters="{tenant: tenant.id ~ '', zone: zone}" />
+```
+
+- A filter is a Symfony form type of the module with the method `GET`, without CSRF and with `allow_extra_fields`, so
+  the query of the page holds the filters next to `sort` and `cursor`; submitting it is a visit of Turbo Drive to the
+  first page of the new filters. Its fields are named as the query parameters of the list API, and the Stimulus
+  controller `query-form` on the form leaves the empty fields out of the URL.
+- The controller of the page submits the form, created without a name, with the request (`$form->submit([])` when the
+  query holds none of its fields, which `handleRequest()` then leaves unsubmitted) and reads the page of the table
+  through `FormSubmission`, so that a filter the API refuses shows at its field. Its API client keeps the page it read
+  for the rest of the request, so the table renders it without a second call. When the form or the call fails, the page
+  shows the form and an error state in place of the table, with the status of `FormSubmission::status()`.
+- The links of the rows that filter the list, such as a click on a name, are built by the source from the parameters,
+  as the source of `AuditLog` does; a link to a filter keeps the other filters and starts at the first page.
 
 ### Access
 

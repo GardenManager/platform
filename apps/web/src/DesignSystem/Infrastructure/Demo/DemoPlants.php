@@ -48,8 +48,13 @@ final readonly class DemoPlants implements TableSource
         return new Sort('name');
     }
 
-    public function page(Sort $sort, ?string $cursor): CursorPage
+    /**
+     * The plants of one zone when the page gives the parameter zone.
+     */
+    public function page(Sort $sort, ?string $cursor, array $parameters): CursorPage
     {
-        return new ApiClient($this->client)->page('v1/plants', ['query' => array_filter(['sort' => $sort->value(), 'cursor' => $cursor], static fn(?string $value): bool => null !== $value)]);
+        $query = ['sort' => $sort->value(), 'zone' => $parameters['zone'] ?? null, 'cursor' => $cursor];
+
+        return new ApiClient($this->client)->page('v1/plants', ['query' => array_filter($query, static fn(?string $value): bool => null !== $value)]);
     }
 }

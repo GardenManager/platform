@@ -22,8 +22,8 @@ use Symfony\UX\TwigComponent\Attribute\PostMount;
 /**
  * A table of the rows of a TableSource, page by page: sortable headers, the previous and the next page by cursor, an
  * empty state and a skeleton while it loads. The sort and the cursor are in the URL of the page, so a reload shows the
- * same view; a change of the sort starts at the first page again. The template is
- * components/DesignSystem/DataTable.html.twig.
+ * same view; a change of the sort starts at the first page again. The parameters of the page reach the source with
+ * every page. The template is components/DesignSystem/DataTable.html.twig.
  */
 #[WorkerState(reason: 'Twig creates a separate, non-shared Live Component for each table.')]
 abstract class CursorTable
@@ -41,6 +41,14 @@ abstract class CursorTable
     /** The cursor of the page; null for the first page. */
     #[LiveProp(writable: true, url: true)]
     public ?string $cursor = null;
+
+    /**
+     * What the page gives the source, such as its tenant or the filters of a form, which a re-render cannot change.
+     *
+     * @var array<string, string>
+     */
+    #[LiveProp]
+    public array $parameters = [];
 
     private ?CursorPage $page = null;
 
@@ -112,7 +120,7 @@ abstract class CursorTable
 
     public function page(): CursorPage
     {
-        return $this->page ??= $this->tableSource()->page($this->order(), $this->cursor);
+        return $this->page ??= $this->tableSource()->page($this->order(), $this->cursor, $this->parameters);
     }
 
     /**

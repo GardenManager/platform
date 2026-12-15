@@ -42,7 +42,7 @@ final readonly class MyTenantsTable implements TableSource
         return new Sort('name');
     }
 
-    public function page(Sort $sort, ?string $cursor): CursorPage
+    public function page(Sort $sort, ?string $cursor, array $parameters): CursorPage
     {
         $tenants = $this->api->myTenants($cursor);
 
