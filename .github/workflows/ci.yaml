@@ -35,6 +35,7 @@ jobs:
       test-relay: ${{ steps.affected.outputs.test-relay }}
       test-consumer: ${{ steps.affected.outputs.test-consumer }}
       test-identity-events: ${{ steps.affected.outputs.test-identity-events }}
+      test-audit-consumer: ${{ steps.affected.outputs.test-audit-consumer }}
       test-events: ${{ steps.affected.outputs.test-events }}
       test-login: ${{ steps.affected.outputs.test-login }}
       test-obs: ${{ steps.affected.outputs.test-obs }}
@@ -231,6 +232,22 @@ jobs:
           job: test-identity-events
       - run: make build service="frankenphp-dev qa identity" cache=gha
       - run: make test-identity-events
+
+  test-audit-consumer:
+    name: test-audit-consumer
+    needs: plan
+    if: needs.plan.outputs.test-audit-consumer == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          job: test-audit-consumer
+      - run: make build service="frankenphp-dev qa audit" cache=gha
+      - run: make test-audit-consumer
 
   test-events:
     name: test-events
@@ -430,7 +447,7 @@ jobs:
   # The required check. A skipped job counts as passed; a failed or cancelled one fails it.
   ci:
     name: ci
-    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-ci, conventions]
+    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-ci, conventions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
