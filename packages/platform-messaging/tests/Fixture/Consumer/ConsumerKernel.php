@@ -14,8 +14,9 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 /**
  * A service with only an inbox in platform_test and the consumer of the sample events, which make test-consumer runs:
- * the group of CONSUMER_GROUP, the broker of KAFKA_BROKERS, max.poll.interval.ms of CONSUMER_MAX_POLL_INTERVAL, the
- * system connection as platform_system, short pauses and a retention of one day pruned every second.
+ * the group of CONSUMER_GROUP, the broker of KAFKA_BROKERS, max.poll.interval.ms and session.timeout.ms of
+ * CONSUMER_MAX_POLL_INTERVAL and CONSUMER_SESSION_TIMEOUT, the system connection as platform_system, short pauses
+ * and a retention of one day pruned every second.
  */
 final class ConsumerKernel extends Kernel
 {
@@ -53,7 +54,8 @@ final class ConsumerKernel extends Kernel
     {
         $container->parameters()
             ->set('consumer.group', 'consumer-check')
-            ->set('consumer.max_poll_interval', '300000');
+            ->set('consumer.max_poll_interval', '300000')
+            ->set('consumer.session_timeout', '45000');
         $container->extension('framework', ['secret' => 'platform-messaging', 'test' => 'test' === $this->environment]);
         $container->extension('doctrine', ['dbal' => ['url' => '%env(PLATFORM_TEST_DATABASE_URL)%']]);
         $container->extension('platform_persistence', ['system_connection' => ['url' => '%env(PLATFORM_TEST_SYSTEM_DATABASE_URL)%']]);
@@ -66,7 +68,10 @@ final class ConsumerKernel extends Kernel
             'poll_timeout' => 200,
             'metrics_interval' => 1000,
             'inbox' => ['retention' => 1, 'prune_interval' => 1000, 'prune_batch' => 2],
-            'settings' => ['max.poll.interval.ms' => '%env(default:consumer.max_poll_interval:CONSUMER_MAX_POLL_INTERVAL)%'],
+            'settings' => [
+                'max.poll.interval.ms' => '%env(default:consumer.max_poll_interval:CONSUMER_MAX_POLL_INTERVAL)%',
+                'session.timeout.ms' => '%env(default:consumer.session_timeout:CONSUMER_SESSION_TIMEOUT)%',
+            ],
         ]]);
         $container->services()->set(SampleHandler::class)
             ->autoconfigure()

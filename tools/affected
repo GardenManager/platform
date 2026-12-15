@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -86,6 +86,11 @@ classify() {
         contracts/events/* | packages/platform-messaging/* | tests/relay/* | docker/kafka/* | docker/postgres/* | \
         docker/frankenphp/* | docker/otel-collector/*) turn_on test-relay ;;
     esac
+    # The consumer check runs the consumer of platform-messaging with kafka-init, PostgreSQL and the Collector.
+    case $1 in
+        contracts/events/* | packages/platform-messaging/* | tests/consumer/* | docker/kafka/* | docker/postgres/* | \
+        docker/frankenphp/* | docker/otel-collector/*) turn_on test-consumer ;;
+    esac
     # The outbox tests of the generated service validate against the event contracts.
     case $1 in
         contracts/events/*) turn_on test-new-service ;;
@@ -111,7 +116,7 @@ classify() {
         contracts/events/topics.csv) select_every_app; turn_on test-kafka ;;
         contracts/*) select_every_app ;;
         tests/kafka/* | docker/kafka/*) turn_on test-kafka ;;
-        tests/relay/*) ;;
+        tests/relay/* | tests/consumer/*) ;;
         templates/* | tests/template/*) turn_on test-new-service ;;
         tests/rls/*) turn_on test-rls ;;
         tests/qa/*) turn_on test-qa ;;
@@ -269,7 +274,7 @@ EOF
                 turn_on test-assets
             fi
             if [ -n "$changed_packages" ] && requires_changed_package packages/platform-messaging; then
-                turn_on test-relay
+                turn_on test-relay test-consumer
             fi
             ;;
     esac
