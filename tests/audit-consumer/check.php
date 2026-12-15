@@ -204,15 +204,19 @@ function dead_letters(array $records): array
  */
 function committed(array $partitions): array
 {
-    $conf = new Conf();
-    $conf->set('bootstrap.servers', (string) getenv('KAFKA_BROKERS'));
-    $conf->set('group.id', GROUP);
-    $observer = new KafkaConsumer($conf);
+    // One observer per process: ext-rdkafka 6.0.5 often crashes at the exit of a process that created many consumers.
+    static $observer = null;
+    if (null === $observer) {
+        $conf = new Conf();
+        $conf->set('bootstrap.servers', (string) getenv('KAFKA_BROKERS'));
+        $conf->set('group.id', GROUP);
+        $observer = new KafkaConsumer($conf);
+        register_shutdown_function($observer->close(...));
+    }
     $committed = [];
     foreach ($observer->getCommittedOffsets(array_map(static fn(int $partition): TopicPartition => new TopicPartition(TOPIC, $partition), $partitions), 10_000) as $partition) {
         $committed[$partition->getPartition()] = $partition->getOffset();
     }
-    $observer->close();
 
     return $committed;
 }
