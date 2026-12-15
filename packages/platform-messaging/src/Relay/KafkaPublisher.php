@@ -72,7 +72,8 @@ final class KafkaPublisher implements Publisher, ResetInterface
 
     public function wait(int $milliseconds): array
     {
-        if (null !== $this->producer && [] !== $this->outstanding) {
+        // A flush sends what is queued at once, past linger.ms, so a wait of 0 only serves the reports that arrived.
+        if (null !== $this->producer && [] !== $this->outstanding && $milliseconds > 0) {
             $this->producer->flush($milliseconds);
         } elseif (null !== $this->producer) {
             $this->producer->poll(0);
