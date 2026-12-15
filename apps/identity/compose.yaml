@@ -50,6 +50,7 @@ services:
     volumes:
       - ./:/srv/gm/apps/identity
       - ../../packages:/srv/gm/packages:ro
+      - ../../contracts/events:/srv/gm/contracts/events:ro
       - type: bind
         source: ../../docker/certs/rootCA.pem
         target: /usr/local/share/mkcert/rootCA.pem
@@ -90,3 +91,27 @@ services:
       LOG_LEVEL: warning
     labels:
       traefik.enable: "false"
+
+  # Publishes the outbox to Kafka while it holds the leader lock; a second one would wait for the lock.
+  identity-relay:
+    extends: identity
+    # extends would add the profile of the service.
+    profiles: !override [events]
+    init: true
+    stop_grace_period: 30s
+    depends_on: !override
+      postgres-init:
+        condition: service_healthy
+      kafka-init:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    entrypoint: ["dev-entrypoint", "php", "bin/console", "outbox:relay"]
+    environment:
+      # The relay holds its leader lock on this connection, which must reach PostgreSQL without a pooler.
+      DATABASE_SYSTEM_URL: postgresql://identity_system:${POSTGRES_PASSWORD}@postgres:5432/identity?serverVersion=19.0&charset=utf8
+      KAFKA_BROKERS: kafka:9092
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      disable: true

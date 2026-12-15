@@ -3,7 +3,8 @@ set -eu
 
 COMPOSE_PROJECT_NAME="gm-kafka-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
 export COMPOSE_PROJECT_NAME
-export COMPOSE_PROFILES=events
+# The relays of events extend their services of core, so loading the project needs both.
+export COMPOSE_PROFILES=core,events
 catalog=$(mktemp)
 
 cleanup() {
@@ -30,7 +31,7 @@ ui() {
     broker wget -T 15 -qO- "http://kafka-ui:8080/api/clusters$1"
 }
 
-if ! docker compose --profile events up -d --wait --wait-timeout 180; then
+if ! docker compose up -d --wait --wait-timeout 180 kafka kafka-init kafka-ui; then
     docker compose logs >&2
     exit 1
 fi
@@ -96,7 +97,7 @@ printf '%s\n' "$result" | grep -F 'undefined.topic not present in metadata'
 
 # The topics and the record survive a restart that keeps the volume.
 docker compose down
-if ! docker compose --profile events up -d --wait --wait-timeout 180; then
+if ! docker compose up -d --wait --wait-timeout 180 kafka kafka-init kafka-ui; then
     docker compose logs >&2
     exit 1
 fi
