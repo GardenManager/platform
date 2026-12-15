@@ -17,7 +17,7 @@
             "enum": ["undecodable", "schema-invalid", "retries-exhausted", "unprocessable"]
         },
         "dlq-error": { "description": "The class of the exception, or the check that refused the record.", "type": "string", "minLength": 1 },
-        "dlq-message": { "description": "The message of the error, cut to 1024 bytes.", "type": "string", "maxLength": 1024 },
+        "dlq-message": { "description": "The first line of the message of the error, cut to 1024 bytes.", "type": "string", "maxLength": 1024 },
         "dlq-attempts": { "description": "How often the handler ran, 0 when the record never reached it.", "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
         "dlq-time": { "description": "When the record was dead-lettered.", "type": "string", "format": "date-time" }
     }

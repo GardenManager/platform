@@ -28,6 +28,7 @@ final readonly class DeadLetter
 
     /**
      * The headers of the dead letter of $record: its own, then those of contracts/events/dead-letter.headers.schema.json.
+     * The message keeps its first line only: PostgreSQL puts the values of a row on the lines after it.
      *
      * @return array<string, string>
      */
@@ -41,7 +42,7 @@ final readonly class DeadLetter
             'dlq-group' => $this->group,
             'dlq-reason' => $this->reason->value,
             'dlq-error' => $this->error,
-            'dlq-message' => mb_strcut($this->message, 0, self::MESSAGE_BYTES, 'UTF-8'),
+            'dlq-message' => mb_strcut(explode("\n", $this->message, 2)[0], 0, self::MESSAGE_BYTES, 'UTF-8'),
             'dlq-attempts' => (string) $this->attempts,
             'dlq-time' => $this->time->format(DATE_RFC3339_EXTENDED),
         ];

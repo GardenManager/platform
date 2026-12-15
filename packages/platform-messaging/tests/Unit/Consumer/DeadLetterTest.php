@@ -42,6 +42,14 @@ final class DeadLetterTest extends TestCase
         self::assertTrue(new Validator()->validate((object) $headers, $schema)->isValid());
     }
 
+    public function testTheMessageKeepsItsFirstLineWithoutTheValuesOfTheRow(): void
+    {
+        $message = "SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint \"person_email\"\nDETAIL:  Key (email)=(someone@example.com) already exists.";
+        $letter = new DeadLetter(DeadLetterReason::RetriesExhausted, \Doctrine\DBAL\Exception\UniqueConstraintViolationException::class, $message, 5, 'audit.ingest', new DateTimeImmutable());
+
+        self::assertSame('SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint "person_email"', $letter->headers(new Record('audit.events.v1', 0, 0, null, null))['dlq-message'] ?? null);
+    }
+
     public function testAMessageIsCutToItsLimitWithoutBreakingACharacter(): void
     {
         $letter = new DeadLetter(DeadLetterReason::SchemaInvalid, 'schema', str_repeat('é', 1000), 0, 'audit.ingest', new DateTimeImmutable());
