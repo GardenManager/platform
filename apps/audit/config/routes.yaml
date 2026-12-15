@@ -1,0 +1,15 @@
+# Traefik routes /audit/ on the API host here and strips the prefix; X-Forwarded-Prefix carries it.
+api_platform:
+    resource: .
+    type: api_platform
+    prefix: /v1
+
+platform_api_health:
+    resource: .
+    type: platform_api_health
+
+when@test:
+    outbox_probe:
+        path: /v1/tenants/{tenantId}/outbox-probe
+        methods: [POST]
+        controller: GardenManager\Audit\Tests\Fixture\Outbox\OutboxProbeController

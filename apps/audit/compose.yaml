@@ -1,0 +1,101 @@
+# The audit service; the root compose.yaml includes it with the root .env, not the Symfony .env here.
+services:
+  audit:
+    build:
+      context: ../..
+      dockerfile: apps/audit/Dockerfile
+      target: dev
+      additional_contexts:
+        base-dev: service:frankenphp-dev
+        base-prod: service:frankenphp-prod
+    profiles: [core]
+    user: "${HOST_UID:?copy HOST_UID from .env.dist to .env}:${HOST_GID:?copy HOST_GID from .env.dist to .env}"
+    depends_on:
+      postgres-init:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://audit_app:${POSTGRES_PASSWORD}@postgres:5432/audit?serverVersion=19.0&charset=utf8
+      # Read when the autoloader loads platform-observability, before the Symfony .env.
+      OTEL_SERVICE_NAME: audit
+      OTEL_RESOURCE_ATTRIBUTES: service.namespace=garden-manager,deployment.environment.name=development
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_TIMEOUT: "1000"
+      OTEL_PROPAGATORS: tracecontext
+      OTEL_TRACES_SAMPLER: parentbased_always_on
+      # none where a log shipper already collects the standard output.
+      OTEL_LOGS_EXPORTER: otlp
+      FRANKENPHP_CONFIG: |
+        worker {
+            file ./public/index.php
+            watch ./src/**/*.php
+            watch ./config/**/*.{php,yaml}
+            watch ../../packages/*/src/**/*.php
+        }
+    volumes:
+      - ./:/srv/gm/apps/audit
+      - ../../packages:/srv/gm/packages:ro
+      - ../../contracts/events:/srv/gm/contracts/events:ro
+      - type: bind
+        source: ../../docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.audit.rule: Host(`api.gm.localtest.me`) && PathPrefix(`/audit/`)
+      traefik.http.routers.audit.middlewares: audit-prefix
+      traefik.http.middlewares.audit-prefix.stripprefix.prefixes: /audit
+      traefik.http.services.audit.loadbalancer.server.port: "8080"
+    healthcheck:
+      # The body too: in dev, a fatal error at boot answers 200 with the error page.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/live | grep -q '\"status\":\"pass\"'"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+
+  # Runs the console with the owner role, for the migrations; `make up`, `make migrate` and `make migrate-diff` start it.
+  audit-migrate:
+    extends: audit
+    scale: 0
+    entrypoint: ["dev-entrypoint", "php", "bin/console"]
+    command: ["list"]
+    environment:
+      DATABASE_URL: postgresql://audit_owner:${POSTGRES_PASSWORD}@postgres:5432/audit?serverVersion=19.0&charset=utf8
+      OTEL_SDK_DISABLED: "true"
+      LOG_LEVEL: warning
+    labels:
+      traefik.enable: "false"
+
+  # Publishes the outbox to Kafka while it holds the leader lock; a second one would wait for the lock.
+  audit-relay:
+    extends: audit
+    # extends would add the profile of the service.
+    profiles: !override [events]
+    init: true
+    stop_grace_period: 30s
+    depends_on:
+      postgres-init:
+        condition: service_healthy
+      kafka-init:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    entrypoint: ["dev-entrypoint", "php", "bin/console", "outbox:relay"]
+    environment:
+      # The relay holds its leader lock on this connection, which must reach PostgreSQL without a pooler.
+      DATABASE_SYSTEM_URL: postgresql://audit_system:${POSTGRES_PASSWORD}@postgres:5432/audit?serverVersion=19.0&charset=utf8
+      KAFKA_BROKERS: kafka:9092
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      disable: true

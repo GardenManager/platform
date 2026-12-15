@@ -1,0 +1,17 @@
+# The build context is the repository root; only the service, the shared packages and the event contracts enter it.
+*
+!apps/audit/
+!packages/
+!contracts/events/
+**/vendor/
+**/var/
+**/.env.local
+**/.env.*.local
+**/*.pem
+**/*.key
+apps/audit/.env.dev
+apps/audit/.env.test
+apps/audit/config/reference.php
+apps/audit/config/schema.json
+apps/audit/tests/
+packages/*/tests/

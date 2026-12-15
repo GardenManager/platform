@@ -1,0 +1,44 @@
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    GardenManager\Audit\:
+        resource: '../src/'
+        exclude:
+            - '../src/Kernel.php'
+            - '../src/*/Application/Command/*Command.php'
+            - '../src/*/Application/Query/*Query.php'
+            - '../src/*/Application/{Dto,View}/'
+            - '../src/*/Domain/{Entity,Enum,Exception,ValueObject}/'
+            - '../src/*/Infrastructure/Http/Api/*Resource.php'
+
+    Redis:
+        class: Redis
+        factory: ['Symfony\Component\Cache\Adapter\RedisAdapter', 'createConnection']
+        arguments: ['%env(REDIS_URL)%', { lazy: true }]
+
+    GardenManager\Platform\Api\Health\Check\DatabaseCheck: ~
+    GardenManager\Platform\Api\Health\Check\RedisCheck: ~
+
+# Until the OpenFGA checker, the API authenticator and a source of the tenant statuses exist, prod denies every
+# permission, authenticates no request and knows no tenant.
+when@prod:
+    services:
+        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\DenyingPermissionChecker'
+        GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal: '@GardenManager\Platform\Cqrs\Authorization\NoAuthentication'
+        GardenManager\Platform\Tenancy\Status\TenantStatuses: '@GardenManager\Platform\Tenancy\Status\UnknownTenantStatuses'
+
+when@test:
+    services:
+        GardenManager\Platform\Messaging\Outbox\RepresentedUser:
+            class: GardenManager\Audit\Tests\Fixture\Outbox\SampleRepresentation
+        GardenManager\Audit\Tests\Fixture\Outbox\WriteSampleCommandHandler:
+            autowire: true
+            autoconfigure: true
+        GardenManager\Audit\Tests\Fixture\Outbox\EmitScopedEventCommandHandler:
+            autowire: true
+            autoconfigure: true
+        GardenManager\Audit\Tests\Fixture\Outbox\OutboxProbeController:
+            autowire: true
+            tags: [controller.service_arguments]
