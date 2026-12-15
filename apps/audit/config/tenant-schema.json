@@ -1,0 +1,14 @@
+[
+    {
+        "schema": "public",
+        "table": "outbox",
+        "rule": "nullable-tenant",
+        "reason": "A fact of the cell, such as the creation of an organization, belongs to no tenant. Its event waits in the outbox without one, which only a transaction outside every tenant sees."
+    },
+    {
+        "schema": "public",
+        "table": "inbox",
+        "rule": "nullable-tenant",
+        "reason": "A consumer records a fact of the cell, which belongs to no tenant, without one; only a transaction outside every tenant sees the row."
+    }
+]
