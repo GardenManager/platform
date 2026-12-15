@@ -167,7 +167,8 @@ function records(string $topic): array
  */
 function metric(string $query): array
 {
-    $answer = file_get_contents(getenv('METRICS_URL') . '/api/v1/query?' . http_build_query(['query' => $query]));
+    // Without latency_offset an instant query hides the samples of the last 30 s and answers older ones.
+    $answer = file_get_contents(getenv('METRICS_URL') . '/api/v1/query?' . http_build_query(['query' => $query, 'latency_offset' => '1ms']));
     $body = false === $answer ? null : json_decode($answer, true, flags: JSON_THROW_ON_ERROR);
     $samples = [];
     foreach (is_array($body) ? $body['data']['result'] ?? [] : [] as $result) {
