@@ -98,10 +98,11 @@ final class RelayTest extends TestCase
     public function testAFailedReportEndsTheBatchAndTheEventIsSentAgainAfterARestart(): void
     {
         $aggregate = new Ulid();
+        $events = [];
         foreach ([1, 2, 3] as $position) {
-            $this->outbox->add($position, $this->clock->now(), aggregate: $aggregate);
+            $events[$position] = $this->outbox->add($position, $this->clock->now(), topic: 'identity.events.v1', aggregate: $aggregate);
         }
-        $this->publisher->errors[2] = RD_KAFKA_RESP_ERR__MSG_TIMED_OUT;
+        $this->publisher->errors[2] = RD_KAFKA_RESP_ERR_MSG_SIZE_TOO_LARGE;
         $this->stopWhenPublished();
 
         $this->relay->run();
@@ -110,7 +111,20 @@ final class RelayTest extends TestCase
         self::assertSame([1, 2, 3], $this->outbox->marked);
         // One restart after the failure, one when the relay stops.
         self::assertSame(2, $this->publisher->restarts);
-        self::assertCount(1, $this->logger->messages('warning'));
+        self::assertSame([[
+            'level' => 'warning',
+            'message' => 'The broker confirmed {confirmed} of {sent} outbox events; the others stay unpublished.',
+            'context' => [
+                'confirmed' => 1,
+                'sent' => 2,
+                'errors' => ['Broker: Message size too large'],
+                'abandoned' => false,
+                'position' => 2,
+                'event_id' => $events[2]->id,
+                'topic' => 'identity.events.v1',
+                'error' => 'Broker: Message size too large',
+            ],
+        ]], array_values(array_filter($this->logger->records, static fn(array $record): bool => 'warning' === $record['level'])));
     }
 
     public function testNothingIsMarkedWhileTheBrokerIsDownAndTheLagRises(): void
@@ -220,8 +234,9 @@ final class RelayTest extends TestCase
 
     public function testAnEventTheProducerRefusesStaysUnpublishedUntilItIsAccepted(): void
     {
+        $events = [];
         foreach ([1, 2, 3] as $position) {
-            $this->outbox->add($position, $this->clock->now());
+            $events[$position] = $this->outbox->add($position, $this->clock->now());
         }
         $this->publisher->refusals[2] = true;
         $this->stopWhenPublished();
@@ -231,6 +246,9 @@ final class RelayTest extends TestCase
         self::assertSame([1, 2, 3], $this->publisher->sent);
         self::assertSame([1, 2, 3], $this->outbox->marked);
         self::assertSame(['The Kafka producer refused an outbox event.'], $this->logger->messages('error'));
+        $refusal = array_find($this->logger->records, static fn(array $record): bool => 'error' === $record['level']);
+        self::assertNotNull($refusal);
+        self::assertSame(['position' => 2, 'event_id' => $events[2]->id, 'topic' => 'audit.events.v1'], array_diff_key($refusal['context'], ['exception' => true]));
     }
 
     public function testResetLetsTheRelayRunAgain(): void
