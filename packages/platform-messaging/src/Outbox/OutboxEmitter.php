@@ -23,6 +23,7 @@ final readonly class OutboxEmitter
         private CommandScope $commands,
         private TenantContext $tenants,
         private EventTrace $trace,
+        private EventTopics $topics,
         private ?RepresentedUser $representedUser = null,
         private ?string $contracts = null,
     ) {}
@@ -38,6 +39,7 @@ final readonly class OutboxEmitter
         if ($aggregateVersion < 1 || $aggregateVersion > 2147483647) {
             throw new InvalidArgumentException('Expected a positive CloudEvents integer for the aggregate version.');
         }
+        $topic = $this->topics->of($type);
 
         $traceparent = $this->trace->traceparent();
         $id = new Ulid();
@@ -79,6 +81,7 @@ final readonly class OutboxEmitter
             'aggregateid' => $event->subject,
             'aggregate_version' => $aggregateVersion,
             'type' => $type,
+            'topic' => $topic,
             'payload' => $payload,
             'traceparent' => $traceparent,
             'created_at' => $now,

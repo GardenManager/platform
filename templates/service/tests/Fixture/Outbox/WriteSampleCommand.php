@@ -21,5 +21,6 @@ final readonly class WriteSampleCommand implements Command
         public bool $replaceTransaction = false,
         public bool $nested = false,
         public bool $details = false,
+        public bool $repeat = false,
     ) {}
 }

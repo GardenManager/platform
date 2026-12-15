@@ -1,6 +1,6 @@
 {
     "name": "garden-manager/platform-messaging",
-    "description": "Transactional outbox and CloudEvents contract checks",
+    "description": "Transactional outbox, its Kafka relay and CloudEvents contract checks",
     "license": "AGPL-3.0-only",
     "type": "symfony-bundle",
     "repositories": [
@@ -21,6 +21,8 @@
     ],
     "require": {
         "php": ">=8.6",
+        "ext-pcntl": "*",
+        "ext-rdkafka": "*",
         "doctrine/dbal": "^4.6",
         "garden-manager/platform-api": "dev-main",
         "garden-manager/platform-cqrs": "dev-main",
@@ -30,6 +32,10 @@
         "open-telemetry/api": "^1.13",
         "open-telemetry/context": "^1.7",
         "opis/json-schema": "^2.6.3",
+        "psr/log": "^3.0.2",
+        "symfony/clock": "^8.2",
+        "symfony/config": "^8.2.1",
+        "symfony/console": "^8.2.1",
         "symfony/dependency-injection": "^8.2.1",
         "symfony/http-foundation": "^8.2.1",
         "symfony/http-kernel": "^8.2.1",

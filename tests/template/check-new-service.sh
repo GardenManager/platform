@@ -108,20 +108,21 @@ else
     printf '%s\n' "$output" | tail -n 60 | indent
 fi
 
-# Three dependencies on RdKafka: one in the class-level handler, two in the method-level one.
+# Four dependencies: one on RdKafka in the class-level handler, two in the method-level one, and one on the relay.
 kafka="apps/$name/src/Example/Infrastructure/Kafka"
 rule=phpat.testCommandHandlersCannotPublishDirectlyToKafka
 mkdir -p "$kafka"
 cp tests/template/fixtures/kafka/*.php "$kafka/"
 if output=$(make stan service="$name" 2>&1); then
-    fail "make stan service=$name accepts command handlers that use RdKafka"
-elif printf '%s\n' "$output" | grep -qF '[ERROR] Found 3 errors' \
-    && [ "$(printf '%s\n' "$output" | grep -cF "$rule")" -eq 3 ] \
+    fail "make stan service=$name accepts command handlers that use RdKafka or the relay"
+elif printf '%s\n' "$output" | grep -qF '[ERROR] Found 4 errors' \
+    && [ "$(printf '%s\n' "$output" | grep -cF "$rule")" -eq 4 ] \
     && printf '%s\n' "$output" | grep -qF ProducingCommandHandler.php \
-    && printf '%s\n' "$output" | grep -qF ProducingMethodHandler.php; then
+    && printf '%s\n' "$output" | grep -qF ProducingMethodHandler.php \
+    && printf '%s\n' "$output" | grep -qF RelayingCommandHandler.php; then
     ok "make stan service=$name rejects the command handlers of tests/template/fixtures/kafka with $rule"
 else
-    fail "make stan service=$name does not reject only the RdKafka dependencies of the command handlers"
+    fail "make stan service=$name does not reject only the Kafka dependencies of the command handlers"
     printf '%s\n' "$output" | tail -n 40 | indent
 fi
 rm -rf "$kafka"
