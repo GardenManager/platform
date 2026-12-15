@@ -2519,6 +2519,8 @@
             },
             "require": {
                 "doctrine/dbal": "^4.6",
+                "ext-pcntl": "*",
+                "ext-rdkafka": "*",
                 "garden-manager/platform-api": "dev-main",
                 "garden-manager/platform-cqrs": "dev-main",
                 "garden-manager/platform-observability": "dev-main",
@@ -2528,6 +2530,10 @@
                 "open-telemetry/context": "^1.7",
                 "opis/json-schema": "^2.6.3",
                 "php": ">=8.6",
+                "psr/log": "^3.0.2",
+                "symfony/clock": "^8.2",
+                "symfony/config": "^8.2.1",
+                "symfony/console": "^8.2.1",
                 "symfony/dependency-injection": "^8.2.1",
                 "symfony/http-foundation": "^8.2.1",
                 "symfony/http-kernel": "^8.2.1",
@@ -2552,7 +2558,7 @@
             "license": [
                 "AGPL-3.0-only"
             ],
-            "description": "Transactional outbox and CloudEvents contract checks",
+            "description": "Transactional outbox, its Kafka relay and CloudEvents contract checks",
             "transport-options": {
                 "relative": true
             }
