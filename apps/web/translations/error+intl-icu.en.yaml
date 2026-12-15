@@ -12,3 +12,5 @@ toast:
 page:
     reference: 'Reference: {trace_id}'
     home: 'Go to the start page'
+problem:
+    event_too_large: 'This is too much to save at once. Please try again with less.'

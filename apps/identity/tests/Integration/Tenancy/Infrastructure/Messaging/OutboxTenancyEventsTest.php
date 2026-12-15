@@ -203,6 +203,8 @@ final class OutboxTenancyEventsTest extends WebTestCase
      */
     private function assertEvent(array $row, string $type, ?string $tenantId, string $aggregateId, string $traceparent): stdClass
     {
+        // The outbox keeps the JSON text the emitter encoded, which the relay publishes unchanged.
+        self::assertStringStartsWith('{"specversion":"1.0","type":"' . $type . '","source":"urn:gm:identity",', $row['payload']);
         $event = json_decode($row['payload'], flags: JSON_THROW_ON_ERROR);
         self::assertInstanceOf(stdClass::class, $event);
         new EventContract(dirname(__DIR__, 7) . '/contracts/events', $type)->assertProduced($event);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Relay;
 
+use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use RdKafka\Conf;
 use RdKafka\Exception as KafkaException;
@@ -15,7 +16,8 @@ use Symfony\Contracts\Service\ResetInterface;
 /**
  * An idempotent librdkafka producer: every event is a record of the topic of its row, keyed by its aggregate, with
  * the trace context of its command in the traceparent header. The opaque of a record is the position of its row, which
- * matches the delivery report to the row.
+ * matches the delivery report to the row. Its message.max.bytes takes an event of the emitter's limit with its key,
+ * headers and framing.
  */
 final class KafkaPublisher implements Publisher, ResetInterface
 {
@@ -33,9 +35,15 @@ final class KafkaPublisher implements Publisher, ResetInterface
     ];
 
     /**
-     * Settings the relay owns as well: the brokers come from their own option, and a report for every delivery.
+     * Settings the relay owns as well: the brokers come from their own option, a report for every delivery, and the
+     * largest record, which follows from platform_messaging.max_event_bytes.
      */
-    public const array RESERVED = ['bootstrap.servers' => true, 'delivery.report.only.error' => true];
+    public const array RESERVED = ['bootstrap.servers' => true, 'delivery.report.only.error' => true, 'message.max.bytes' => true];
+
+    /**
+     * Room for the key, the headers and the framing of a record beside its event.
+     */
+    public const int RECORD_HEADROOM = 1024;
 
     private const string CONTENT_TYPE = 'application/cloudevents+json; charset=UTF-8';
     private const int ABANDON_MILLISECONDS = 1000;
@@ -49,12 +57,35 @@ final class KafkaPublisher implements Publisher, ResetInterface
     private array $reports = [];
 
     /**
-     * @param array<string, string> $settings librdkafka settings, bootstrap.servers among them, without those of SETTINGS
+     * @param array<string, string> $settings     librdkafka settings, bootstrap.servers among them, without those of SETTINGS
+     * @param int                   $maxEventBytes the largest event the emitter stores
      */
     public function __construct(
         private readonly array $settings,
+        private readonly int $maxEventBytes,
         private readonly LoggerInterface $logger,
-    ) {}
+    ) {
+        self::assertTakes($settings, $maxEventBytes);
+    }
+
+    /**
+     * Refuses settings with which the producer would not take a record of the largest event: message.max.bytes, which
+     * follows from it, and a queue.buffering.max.kbytes too small for the record. A value that is no number yet, such
+     * as an environment placeholder while the container is built, is checked once it is one.
+     *
+     * @param array<array-key, mixed> $settings
+     */
+    public static function assertTakes(array $settings, int $maxEventBytes): void
+    {
+        if (isset($settings['message.max.bytes'])) {
+            throw new InvalidArgumentException('The relay derives message.max.bytes from the largest event.');
+        }
+        $queue = $settings['queue.buffering.max.kbytes'] ?? null;
+        $least = (int) ceil(($maxEventBytes + self::RECORD_HEADROOM) / 1024);
+        if (is_numeric($queue) && (int) $queue < $least) {
+            throw new InvalidArgumentException(sprintf('queue.buffering.max.kbytes must be at least %d to take a record of the largest event, %d bytes.', $least, $maxEventBytes));
+        }
+    }
 
     public function send(PendingEvent $event): void
     {
@@ -124,7 +155,8 @@ final class KafkaPublisher implements Publisher, ResetInterface
     private function open(): Producer
     {
         $conf = new Conf();
-        foreach ([...$this->settings, ...self::SETTINGS] as $name => $value) {
+        $settings = [...$this->settings, ...self::SETTINGS, 'message.max.bytes' => (string) ($this->maxEventBytes + self::RECORD_HEADROOM)];
+        foreach ($settings as $name => $value) {
             $conf->set($name, $value);
         }
         $conf->setDrMsgCb(function (Producer $producer, Message $message): void {

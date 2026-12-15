@@ -108,7 +108,7 @@ final class Relay implements ResetInterface
             try {
                 $this->publisher->send($event);
             } catch (PublishFailed $exception) {
-                $this->logger->error('The Kafka producer refused an outbox event.', ['exception' => $exception, 'event_id' => $event->id, 'topic' => $event->topic]);
+                $this->logger->error('The Kafka producer refused an outbox event.', ['exception' => $exception, 'position' => $event->position, 'event_id' => $event->id, 'topic' => $event->topic]);
                 $refused = true;
                 break;
             }
@@ -143,11 +143,23 @@ final class Relay implements ResetInterface
         }
         $failures = array_filter($reports, static fn(int $error): bool => 0 !== $error);
         if ([] !== $failures) {
+            ksort($failures);
+            $purges = [RD_KAFKA_RESP_ERR__PURGE_QUEUE, RD_KAFKA_RESP_ERR__PURGE_INFLIGHT];
+            $refusals = array_filter($failures, static fn(int $error): bool => !in_array($error, $purges, true));
+            $named = [] === $refusals ? $failures : $refusals;
+            $first = array_key_first($named);
+            $refusedEvents = array_filter($events, static fn(PendingEvent $event): bool => isset($refusals[$event->position]));
+            $firstFailed = array_find($events, static fn(PendingEvent $event): bool => $event->position === $first);
             $this->logger->warning('The broker confirmed {confirmed} of {sent} outbox events; the others stay unpublished.', [
                 'confirmed' => count($confirmed),
                 'sent' => count($reports),
                 'errors' => array_values(array_unique(array_map(rd_kafka_err2str(...), $failures))),
                 'abandoned' => $abandoned,
+                'position' => $first,
+                'event_id' => $firstFailed?->id,
+                'topic' => $firstFailed?->topic,
+                'error' => rd_kafka_err2str($named[$first]),
+                'topics' => array_values(array_unique(array_map(static fn(PendingEvent $event): string => $event->topic, $refusedEvents))),
             ]);
         }
         if ($refused || [] !== $failures) {

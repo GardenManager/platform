@@ -11,6 +11,7 @@ use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Message\Command;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
+use GardenManager\Platform\Messaging\Outbox\EventTooLarge;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
 use GardenManager\Platform\Messaging\Relay\OutboxRepository;
 use GardenManager\Platform\Messaging\Relay\PendingEvent;
@@ -136,6 +137,51 @@ final class OutboxEmitterTest extends WebTestCase
             'resourceId' => $id->toBase32(),
             'details' => (object) ['reason' => 'Nested sample', 'labels' => ['first', 'second']],
         ], $event->data);
+    }
+
+    public function testAnEventOfTheLargestSizeIsStoredAsTheJsonItWasEncodedTo(): void
+    {
+        $reason = $this->reasonOfTheLargestEvent();
+        $tenant = $this->enterTenant();
+        $this->dispatch(new WriteSampleCommand(Principal::service('probe'), $tenant, new Ulid(), reason: str_repeat('x', $reason)));
+        [, $events] = $this->rows($tenant);
+        self::assertCount(1, $events);
+        $payload = $events[0]['payload'] ?? null;
+        self::assertIsString($payload);
+        self::assertSame(OutboxEmitter::DEFAULT_MAX_EVENT_BYTES, strlen($payload));
+        self::assertStringStartsWith('{"specversion":"1.0","type":"' . self::TYPE . '","source":"urn:gm:audit","subject":', $payload);
+    }
+
+    public function testALargerEventFailsTheCommandAndCommitsNeitherTheStateNorTheEvent(): void
+    {
+        $reason = $this->reasonOfTheLargestEvent() + 1;
+        $tenant = $this->enterTenant();
+        try {
+            $this->dispatch(new WriteSampleCommand(Principal::service('probe'), $tenant, new Ulid(), reason: str_repeat('x', $reason)));
+            self::fail('The outbox took an event larger than the limit.');
+        } catch (EventTooLarge $exception) {
+            self::assertSame(['event_type' => self::TYPE, 'bytes' => OutboxEmitter::DEFAULT_MAX_EVENT_BYTES + 1, 'limit' => OutboxEmitter::DEFAULT_MAX_EVENT_BYTES], $exception->context());
+        }
+        self::assertSame([[], []], $this->rows($tenant));
+    }
+
+    public function testARequestWhoseEventIsTooLargeIsTheProblemEventTooLargeAndCommitsNothing(): void
+    {
+        $client = self::createClient();
+        $tenant = new Ulid();
+        $spans = RecordedSpans::start();
+        try {
+            $client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe?reason=' . OutboxEmitter::DEFAULT_MAX_EVENT_BYTES);
+        } finally {
+            $spans->stop();
+        }
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertResponseHeaderSame('Content-Type', 'application/problem+json');
+        $problem = json_decode((string) $client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($problem);
+        self::assertSame(['event-too-large', 'Event too large', 422], [$problem['type'] ?? null, $problem['title'] ?? null, $problem['status'] ?? null]);
+        self::assertSame([[], []], $this->rows($tenant));
     }
 
     public function testTheAppRoleCannotChangeOrDeleteAnEvent(): void
@@ -347,6 +393,20 @@ final class OutboxEmitterTest extends WebTestCase
         $application = new Application(self::$kernel ?? self::fail('No kernel.'));
 
         self::assertSame('outbox:relay', $application->find('outbox:relay')->getName());
+    }
+
+    /**
+     * The length of the reason that makes the event of a new sample of the principal probe exactly as long as the limit.
+     */
+    private function reasonOfTheLargestEvent(): int
+    {
+        $tenant = $this->enterTenant();
+        $this->dispatch(new WriteSampleCommand(Principal::service('probe'), $tenant, new Ulid(), reason: ''));
+        $payload = $this->rows($tenant)[1][0]['payload'] ?? null;
+        self::assertIsString($payload);
+        $this->service(TenantContext::class)->reset();
+
+        return OutboxEmitter::DEFAULT_MAX_EVENT_BYTES - strlen($payload);
     }
 
     private function emitOutsideCommand(): Ulid

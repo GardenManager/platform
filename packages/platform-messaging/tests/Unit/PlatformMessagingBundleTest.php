@@ -17,6 +17,7 @@ use GardenManager\Platform\Messaging\Relay\KafkaPublisher;
 use GardenManager\Platform\Messaging\Relay\OutboxRelayCommand;
 use GardenManager\Platform\Messaging\Relay\Relay;
 use GardenManager\Platform\Messaging\Tests\Unit\Outbox\EventTopicsTest;
+use InvalidArgumentException;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -41,7 +42,51 @@ final class PlatformMessagingBundleTest extends TestCase
     #[TestWith(['prod', null])]
     public function testOnlyTheTestEnvironmentChecksTheEventsAgainstTheirContracts(string $environment, ?string $contracts): void
     {
-        self::assertSame($contracts, $this->load(environment: $environment)->getDefinition(OutboxEmitter::class)->getArgument(6));
+        self::assertSame($contracts, $this->load(environment: $environment)->getDefinition(OutboxEmitter::class)->getArgument(7));
+    }
+
+    /**
+     * @param array<string, int> $config
+     */
+    #[TestWith([[], OutboxEmitter::DEFAULT_MAX_EVENT_BYTES])]
+    #[TestWith([['max_event_bytes' => 65536], 65536])]
+    public function testTheEmitterAndTheProducerOfTheRelayTakeTheSameLargestEvent(array $config, int $largest): void
+    {
+        $container = $this->load(['relay' => ['brokers' => 'kafka:9092']] + $config);
+
+        self::assertSame($largest, $container->getDefinition(OutboxEmitter::class)->getArgument(5));
+        self::assertSame($largest, $container->getDefinition(KafkaPublisher::class)->getArgument(1));
+    }
+
+    /**
+     * @param array<string, int> $config
+     */
+    #[TestWith([['max_event_bytes' => 262144], '256'])]
+    #[TestWith([['max_event_bytes' => 65536], '64'])]
+    public function testTheQueueOfTheProducerTakesARecordOfTheLargestEvent(array $config, string $kilobytes): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageIsOrContains('queue.buffering.max.kbytes must be at least');
+
+        $this->load(['relay' => ['brokers' => 'kafka:9092', 'producer' => ['queue.buffering.max.kbytes' => $kilobytes]]] + $config);
+    }
+
+    #[TestWith(['257'])]
+    #[TestWith(['%env(RELAY_QUEUE_KILOBYTES)%'])]
+    public function testAQueueThatTakesARecordOfTheLargestEventIsAccepted(string $kilobytes): void
+    {
+        $container = $this->load(['relay' => ['brokers' => 'kafka:9092', 'producer' => ['queue.buffering.max.kbytes' => $kilobytes]]]);
+
+        self::assertSame(['bootstrap.servers' => 'kafka:9092', 'queue.buffering.max.kbytes' => $kilobytes], $container->getDefinition(KafkaPublisher::class)->getArgument(0));
+    }
+
+    #[TestWith([1023])]
+    #[TestWith([983041])]
+    public function testTheLargestEventStaysWithinWhatTheBrokerAndTheTopicsAccept(int $largest): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+
+        $this->load(['max_event_bytes' => $largest]);
     }
 
     public function testAMissingCatalogStopsTheContainer(): void
@@ -78,6 +123,7 @@ final class PlatformMessagingBundleTest extends TestCase
     #[TestWith(['partitioner'])]
     #[TestWith(['bootstrap.servers'])]
     #[TestWith(['delivery.report.only.error'])]
+    #[TestWith(['message.max.bytes'])]
     public function testTheSettingsTheRelayDependsOnCannotBeChanged(string $setting): void
     {
         $this->expectException(InvalidConfigurationException::class);

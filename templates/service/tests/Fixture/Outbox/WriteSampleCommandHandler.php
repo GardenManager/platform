@@ -31,6 +31,9 @@ final readonly class WriteSampleCommandHandler
         if ($command->details) {
             $data['details'] = ['reason' => 'Nested sample', 'labels' => ['first', 'second']];
         }
+        if (null !== $command->reason) {
+            $data['details'] = ['reason' => $command->reason];
+        }
         if ($command->invalid) {
             $data['unexpected'] = true;
         }

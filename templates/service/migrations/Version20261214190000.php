@@ -33,7 +33,7 @@ final class Version20261214190000 extends AbstractMigration
                 Column::editor()->setUnquotedName('aggregate_version')->setTypeName(Types::INTEGER)->create(),
                 Column::editor()->setUnquotedName('type')->setTypeName(Types::STRING)->setLength(255)->create(),
                 Column::editor()->setUnquotedName('topic')->setTypeName(Types::STRING)->setLength(249)->create(),
-                Column::editor()->setUnquotedName('payload')->setTypeName(Types::JSONB)->create(),
+                Column::editor()->setUnquotedName('payload')->setTypeName(Types::JSON)->create(),
                 Column::editor()->setUnquotedName('traceparent')->setTypeName(Types::STRING)->setLength(55)->create(),
                 Column::editor()->setUnquotedName('created_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->create(),
                 Column::editor()->setUnquotedName('published_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->setNotNull(false)->create(),

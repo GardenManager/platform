@@ -17,17 +17,31 @@ use LogicException;
 use stdClass;
 use Symfony\Component\Uid\Ulid;
 
+/**
+ * Stores the events of a command in the outbox of its service, in the transaction of the command, as the JSON that the
+ * relay publishes unchanged; an event longer than the limit fails the command with EventTooLarge.
+ */
 final readonly class OutboxEmitter
 {
+    public const int DEFAULT_MAX_EVENT_BYTES = 262144;
+
+    /**
+     * @param int $maxEventBytes the largest encoded event, which the relay's producer is configured to take
+     */
     public function __construct(
         private Connection $connection,
         private CommandScope $commands,
         private TenantContext $tenants,
         private EventTrace $trace,
         private EventTopics $topics,
+        private int $maxEventBytes = self::DEFAULT_MAX_EVENT_BYTES,
         private ?RepresentedUser $representedUser = null,
         private ?string $contracts = null,
-    ) {}
+    ) {
+        if ($maxEventBytes < 1) {
+            throw new InvalidArgumentException('The largest event must be at least one byte.');
+        }
+    }
 
     /**
      * Emits an event of the tenant of the TenantContext.
@@ -116,6 +130,9 @@ final readonly class OutboxEmitter
             }
         }
         $payload = json_encode($event, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+        if (strlen($payload) > $this->maxEventBytes) {
+            throw new EventTooLarge($type, strlen($payload), $this->maxEventBytes);
+        }
         if ($this->contracts !== null) {
             // The contract checks the stored JSON, in which nested data fields are objects.
             $stored = json_decode($payload, flags: JSON_THROW_ON_ERROR);
