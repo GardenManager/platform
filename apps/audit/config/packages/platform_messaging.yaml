@@ -1,3 +1,7 @@
 platform_messaging:
     relay:
         brokers: '%env(KAFKA_BROKERS)%'
+    consumer:
+        brokers: '%env(KAFKA_BROKERS)%'
+        group: audit.entries
+        topics: [audit.events.v1]

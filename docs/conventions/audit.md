@@ -1,6 +1,6 @@
 # Audit of data changes
 
-Every creation, change and deletion of tenant data reaches the audit log with its values before and after. `packages/platform-audit` records each one in the transaction of its command as the event `audit.data.changed.v1` on `audit.events.v1`, through the outbox of the service, so an audit event exists exactly when the change was committed. The consumer of the `audit` service is to store the events of every service in its `audit_entry` table; until it exists, they stay on the topic.
+Every creation, change and deletion of tenant data reaches the audit log with its values before and after. `packages/platform-audit` records each one in the transaction of its command as the event `audit.data.changed.v1` on `audit.events.v1`, through the outbox of the service, so an audit event exists exactly when the change was committed. `audit-consumer` of the `audit` service records each one as an entry of the audit log of its tenant in `audit_entry`.
 
 ## Mark every entity
 
@@ -43,7 +43,7 @@ final class Organization {}
 
 | Where | What |
 |---|---|
-| `tenant`, `actor`, `onbehalfof`, `traceparent`, `time` | The envelope of the outbox: the tenant of the resource, the principal of the command, the user a service acted for, and the trace of the request |
+| `tenant`, `actor`, `onbehalfof`, `traceparent`, `time` | The envelope of the outbox: the tenant of the resource, the principal of the command, the user a service acted for, the trace of the request and the time of the change, which the schema requires |
 | `data.action` | `create`, `update` or `delete` |
 | `data.resourceType` | The resource type of the entity, `<service>.<resource>` |
 | `data.resourceId` | The identifier of the resource in its lowercase RFC 4122 form, a ULID or a UUID |
@@ -74,4 +74,12 @@ $this->audit->updated($tenantId, 'garden.sensor', $sensorId, ['reading' => 1], [
 
 ## Consume audit events
 
-Deduplicate by the id of the event, not by its subject, a ULID of its own that matches neither the event id nor the resource. Every audit event has a tenant, and `before` and `after` are objects, empty for a creation and a deletion. The test environment of every service validates each audit event against [its schema](../../contracts/events/audit/audit.data.changed.v1.schema.json) before the outbox takes it.
+Deduplicate by the id of the event, not by its subject, a ULID of its own that matches neither the event id nor the resource. Every audit event has a tenant and a time, and `before` and `after` are objects, empty for a creation and a deletion. The test environment of every service validates each audit event against [its schema](../../contracts/events/audit/audit.data.changed.v1.schema.json) before the outbox takes it.
+
+`audit-consumer`, the consumer of the group `audit.entries` in the `events` profile, reads `audit.events.v1` and records each audit event once:
+
+- `DataChangedHandler` of the `AuditLog` module translates the event into `RecordAuditEntryCommand` on `command.bus`, as the service `audit`, with `#[NoPermissionRequired]`: the command that made the change checked its permission. Its handler appends an `AuditEntry`, which is `#[NotAudited]`, in the tenant transaction of the event, in which the inbox claims the event.
+- An entry holds the tenant, the actor and `onbehalfof` of the envelope, the action, the resource type and id, the values before and after, none for an empty side, the `time` of the event as `occurred_at`, the event id as `source_event_id` and the trace id of the `traceparent`, so that it leads to the trace of the request that made the change. Its own id is a new ULID.
+- A delivery again finds the event in the inbox and records nothing. Once the inbox forgot the event, after 30 days, its entry refuses a second one: the unique index on `(tenant_id, source_event_id, occurred_at)` fails the attempts, and the record ends on the dead-letter topic.
+- An event of a month without its partition fails with SQLSTATE 23514 on every attempt and is dead-lettered after the fifth, with the SQLSTATE in `dlq-message`; replay it once the partition exists. While the database is unavailable the consumer retries in place and commits nothing.
+- `consumer.processed` with the outcome `handled` of the group `audit.entries` counts the entries it recorded, `consumer.dead_lettered` the dead letters and `consumer.lag` what waits. `make test-audit-consumer` checks it against a real broker and PostgreSQL.

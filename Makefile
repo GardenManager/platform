@@ -232,6 +232,11 @@ test-identity-events: .env $(ROOT_CA) ## Check the events of identity from the A
 	@$(QA_RUN) tools/qa install apps/identity packages/platform-messaging
 	@sh tests/identity-events/check.sh
 
+.PHONY: test-audit-consumer
+test-audit-consumer: .env $(ROOT_CA) ## Check audit-consumer in a private stack: it waits for the migrations, one entry per audit event in its tenant and trace, a delivery again, dead letters of invalid records and of a month without a partition, PostgreSQL stopped and the order afterwards, and its metrics
+	@$(QA_RUN) tools/qa install apps/audit
+	@sh tests/audit-consumer/check.sh
+
 .PHONY: test-events
 test-events: .env ## Check event contracts, examples, AsyncAPI and compatibility with base= (default: merge base with origin/main), then run the messaging tests with PostgreSQL
 	@sh tests/events/check.sh "$(base)"

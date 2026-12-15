@@ -1,0 +1,28 @@
+# The client of make test-audit-consumer, beside audit-consumer of apps/audit and the private broker, PostgreSQL,
+# Collector and VictoriaMetrics of tests/audit-consumer/check.sh. Paths are relative to the repository root.
+services:
+  # Private to the check, so it can run next to the development stack.
+  postgres:
+    ports: !reset []
+
+  # Produces audit events, reads the audit log, the topics, the offsets of the group and VictoriaMetrics.
+  audit-consumer-check:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [events]
+    user: "${HOST_UID:?copy HOST_UID from .env.dist to .env}:${HOST_GID:?copy HOST_GID from .env.dist to .env}"
+    working_dir: /srv/gm/apps/audit
+    entrypoint: ["php", "/srv/gm/tests/audit-consumer/check.php"]
+    environment:
+      DATABASE_SYSTEM_URL: postgresql://audit_system:${POSTGRES_PASSWORD}@postgres:5432/audit?serverVersion=19.0&charset=utf8
+      KAFKA_BROKERS: kafka:9092
+      METRICS_URL: http://victoria-metrics:8428
+      STATE_DIR: /state
+      OTEL_SDK_DISABLED: "true"
+    volumes:
+      - ./apps/audit:/srv/gm/apps/audit:ro
+      - ./packages:/srv/gm/packages:ro
+      - ./contracts/events:/srv/gm/contracts/events:ro
+      - ./tests/audit-consumer:/srv/gm/tests/audit-consumer:ro
+      - ${AUDIT_CONSUMER_STATE:-./var/audit-consumer}:/state

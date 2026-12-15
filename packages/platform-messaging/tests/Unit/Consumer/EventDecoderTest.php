@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Tests\Unit\Consumer;
 
+use DateTimeZone;
 use GardenManager\Platform\Messaging\Consumer\ConsumedEvent;
 use GardenManager\Platform\Messaging\Consumer\DeadLetterReason;
 use GardenManager\Platform\Messaging\Consumer\EventDecoder;
@@ -49,8 +50,24 @@ final class EventDecoderTest extends TestCase
         self::assertSame('service:consumer-check', $event->actor);
         self::assertSame('user:41f00e5b-bb1e-517f-a24b-23cabd50aa4a', $event->onBehalfOf);
         self::assertSame(OutboxTable::TRACEPARENT, $event->traceparent);
+        self::assertSame('2026-12-15T10:00:00+00:00', $event->time?->format(DATE_RFC3339));
         self::assertEquals((object) ['resourceId' => $aggregate->toBase32()], $event->data);
         self::assertSame($record, $event->record);
+    }
+
+    #[TestWith(['2026-12-15T10:00:00Z', '2026-12-15T10:00:00.000000'])]
+    #[TestWith(['2026-12-15T11:30:00+01:30', '2026-12-15T10:00:00.000000'])]
+    #[TestWith(['2026-12-15t09:59:59.25z', '2026-12-15T09:59:59.250000'])]
+    public function testTheTimeOfTheEnvelopeIsItsInstant(string $time, string $utc): void
+    {
+        $event = $this->decode(Samples::record(0, changes: ['time' => $time]));
+
+        self::assertSame($utc, $event->time?->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u'));
+    }
+
+    public function testAnEventWithoutATimeHasNone(): void
+    {
+        self::assertNull($this->decode(Samples::record(0, changes: ['time' => null]))->time);
     }
 
     public function testTheDataFieldsOfANewerProducerThatTheSchemaDoesNotDeclareAreLeftOut(): void

@@ -1,0 +1,118 @@
+#!/bin/sh
+# make test-audit-consumer: checks audit-consumer of apps/audit in a private Compose project with PostgreSQL, Kafka,
+# the Collector and VictoriaMetrics: it waits for the migrations of audit before it joins its group; each audit event
+# becomes one entry of its tenant with the values and the trace id of its event; a delivery again records nothing; a
+# record that is no valid audit event and an event of a month without a partition go to the dead-letter topic while
+# the later events are recorded; while PostgreSQL is stopped the group commits nothing, and once it is back every entry
+# is recorded in the order of its offset; the metrics of the group. Removes the project and its volumes on exit.
+set -eu
+
+COMPOSE_PROJECT_NAME="gm-audit-consumer-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
+COMPOSE_FILE=compose.yaml:tests/audit-consumer/compose.yaml
+COMPOSE_PROFILES=core,events,obs
+AUDIT_CONSUMER_STATE=$(mktemp -d)
+export COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES AUDIT_CONSUMER_STATE
+
+cleanup() {
+    status=$?
+    if [ "$status" -ne 0 ]; then
+        docker compose logs --no-color audit-consumer kafka-init >&2 || true
+    fi
+    docker compose down --volumes --remove-orphans --timeout 5
+    rm -rf "$AUDIT_CONSUMER_STATE"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+step() { printf '\n== %s\n' "$*"; }
+fail() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
+ok() { printf 'ok    %s\n' "$*"; }
+check() { docker compose run --rm --no-deps -T audit-consumer-check "$@"; }
+logs() { docker compose logs --no-color --no-log-prefix audit-consumer; }
+logged() { logs | grep -qF "$1"; }
+failed_attempts() { logs | grep -F 'failed on attempt' || true; }
+exit_code() { docker inspect --format '{{.State.ExitCode}}' "$(docker compose ps --all --quiet audit-consumer)"; }
+running() {
+    if docker compose ps --all --status exited --services | grep -qx audit-consumer; then
+        fail "audit-consumer exited with $(exit_code)"
+    fi
+}
+assigned() { running && logged 'The event consumer was assigned'; }
+
+wait_for() {
+    seconds=$1
+    description=$2
+    shift 2
+    deadline=$(($(date +%s) + seconds))
+    until "$@"; do
+        [ "$(date +%s)" -lt "$deadline" ] || fail "$description within ${seconds} s"
+        sleep 1
+    done
+}
+
+step 'Start'
+docker compose build --quiet audit-consumer audit-consumer-check
+if ! docker compose up --detach --wait --wait-timeout 300 postgres postgres-init kafka kafka-init otel-collector victoria-metrics; then
+    sh docker/init-logs.sh postgres-init kafka-init
+    fail 'the data services start'
+fi
+
+step 'The consumer waits for the migrations of audit'
+docker compose up --detach --no-deps audit-consumer
+wait_for 60 'audit-consumer reports that it waits for the migrations' logged 'waits until the migrations of audit are applied'
+sleep 5
+running
+if logged 'The event consumer joined the group'; then
+    fail 'audit-consumer joined its group before the migrations were applied'
+fi
+docker compose run --rm --no-deps audit-migrate doctrine:migrations:migrate --no-interaction
+wait_for 120 'audit-consumer is assigned the partitions after the migrations' assigned
+ok 'audit-consumer joined its group once the migrations were applied'
+
+step 'Each event one entry of its tenant, in the trace of its request'
+check produce changes changes
+check entries changes 60
+check committed changes 30
+ok 'creations, changes, deletions and a change by a service for a user in two tenants, each one entry'
+
+step 'An event delivered again'
+check produce twice twice
+check committed twice 60
+check entries twice 5
+logged 'The inbox already holds the event' || fail 'audit-consumer did not report the second delivery'
+ok 'the second delivery of an event recorded no second entry'
+
+step 'Records that are no valid audit events'
+check produce invalid invalid
+check committed invalid 60
+check entries invalid 30
+check unrecorded invalid
+check dead-letters invalid
+ok 'an audit event without a time and a value that is no JSON are dead letters, and the next event is recorded'
+
+step 'An event of a month without a partition'
+check produce unpartitioned unpartitioned
+check committed unpartitioned 90
+check entries unpartitioned 30
+check unrecorded unpartitioned
+check dead-letters unpartitioned
+ok 'the event failed on five attempts with SQLSTATE 23514 and is a dead letter, and the next event is recorded'
+
+step 'PostgreSQL stopped'
+before=$(failed_attempts | wc -l)
+docker compose stop --timeout 10 postgres
+check produce outage ordered 6
+check uncommitted outage 15
+running
+[ "$(failed_attempts | wc -l)" -gt "$before" ] || fail 'audit-consumer did not retry while PostgreSQL was stopped'
+docker compose start postgres
+check entries outage 120
+check ordered outage
+check committed outage 30
+if failed_attempts | tail -n "+$((before + 1))" | grep -vqF '"transient":true'; then
+    fail 'audit-consumer counted a failure while PostgreSQL was stopped that was not transient'
+fi
+ok 'while PostgreSQL was stopped the group committed nothing, and afterwards every entry was recorded in order'
+
+step 'Metrics'
+check metrics
