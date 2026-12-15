@@ -43,31 +43,42 @@ The relay exports the gauges `outbox.lag` (seconds since the oldest unpublished 
 
 A service consumes with `bin/console events:consume`, which its `platform_messaging.consumer` configures: the `brokers`, the consumer `group`, named `<service>.<consumer>`, and the `topics` it reads. Run more containers of it to share the partitions of the topics; each processes one record at a time. The consumer needs `platform_persistence.system_connection`, through which it prunes the inbox.
 
+A handler that changes data translates its event into a command and dispatches it on `command.bus`, as an API Platform processor translates a request, with the principal of its own service; the command declares its permission as any command does. `audit` records its entries this way:
+
 ```php
+use GardenManager\Platform\Cqrs\Authorization\Principal;
+use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Messaging\Consumer\AsEventHandler;
 use GardenManager\Platform\Messaging\Consumer\ConsumedEvent;
 use GardenManager\Platform\Messaging\Consumer\EventHandler;
 
-#[AsEventHandler('identity.tenant.created.v1')]
-final readonly class TenantCreatedHandler implements EventHandler
+#[AsEventHandler('audit.data.changed.v1')]
+final readonly class DataChangedHandler implements EventHandler
 {
+    public function __construct(private CommandBus $commands) {}
+
     public function handle(ConsumedEvent $event): void
     {
-        // $event->tenantId, $event->aggregateId, $event->aggregateVersion, $event->data
+        // $event->id, $event->tenantId, $event->aggregateId, $event->aggregateVersion, $event->actor,
+        // $event->onBehalfOf, $event->traceparent, $event->time, $event->data
+        $this->commands->dispatch(new RecordAuditEntryCommand(Principal::service('audit'), /* … */));
     }
 }
 ```
+
+The consumer of a service runs in a container of its own in the `events` profile, `<service>-consumer`, which extends the service, as `audit-consumer` does. `make up` applies the migrations after it starts the containers, so the container waits until `doctrine:migrations:up-to-date` passes before it runs `events:consume`: a missing table is no transient failure and would dead-letter the events.
 
 - **Once per event.** The handler runs in the tenant transaction of the tenant of the event, on the tenant connection, so row-level security holds it to that tenant; a fact of the cell, which has no tenant, runs in a transaction outside every tenant, and `$event->tenantId` is null. The same transaction records the event id in the `inbox` table of the service template, without a tenant for a fact of the cell. A second delivery of the event finds it there and the handler does not run again. A handler never reaches the system connection; the container refuses to build if one does.
 - **Order.** The consumer commits the offset after a record only once its transaction committed. A failed attempt runs again in place, so no later record of its partition, and of its aggregate, overtakes it. Meanwhile the consumer pauses its partitions and keeps polling, which keeps it in its group however long the retries take.
 - **Retries.** The pause doubles from `backoff` (1 s) up to `max_backoff` (30 s). A transient failure, of the database or one the handler marks with `TransientFailure`, runs again for as long as it takes. Any other failure runs again until the handler failed on `attempts` (5) attempts.
 - **Dead letters.** A record that is no JSON object with a type, an event its schema refuses, an event whose handler failed on every attempt, and one the handler refuses with `UnprocessableEvent` go to `<topic>.dlq`. The value, the key and the headers of the record stay unchanged, and the consumer adds the `dlq-` headers of [dead-letter.headers.schema.json](../../contracts/events/dead-letter.headers.schema.json): the origin topic, partition and offset, the group, the reason, the error, the first line of its message and the attempts. The lines after it, where PostgreSQL puts the values of a row, stay in the logs. To replay a dead letter, produce its value, key and original headers to the topic in `dlq-topic`.
+- **Time.** `$event->time` is the `time` of the envelope, null where the schema of the type leaves it out; a type whose consumer needs it requires it, as `audit.data.changed.v1` does.
 - **Types.** An event of a type without a handler is skipped. A handler takes the events of one type, which needs a schema in the contracts and a channel among the topics of the consumer. The consumer projects the data of an event onto the fields its own schema declares before it validates the event, as `EventContract::consume()` does, so it accepts the new optional fields of a newer producer.
 - **Traces.** Each record is processed in a consumer span whose parent is the `traceparent` of its event, so the trace of a request continues in the consumers of its events.
 - **Shutdown.** SIGTERM finishes and commits the record in process, and the consumer leaves its group. A record that waits for another attempt stays uncommitted and comes again. Run the container with `init: true`.
 - **Inbox retention.** The consumer deletes the inbox rows older than `inbox.retention` (30 days), a batch at a time.
 
-The consumer exports the counters `consumer.processed` (by `outcome`: handled, duplicate or ignored), `consumer.retried` and `consumer.dead_lettered` (by `reason`), and the gauge `consumer.lag` of each partition, over OTLP. Run `make test-consumer` to check it against a real broker, PostgreSQL, VictoriaMetrics and VictoriaTraces.
+The consumer exports the counters `consumer.processed` (by `outcome`: handled, duplicate or ignored), `consumer.retried` and `consumer.dead_lettered` (by `reason`), and the gauge `consumer.lag` of each partition, over OTLP, each with the group. Run `make test-consumer` to check it against a real broker, PostgreSQL, VictoriaMetrics and VictoriaTraces, and `make test-audit-consumer` for the consumer of `audit`.
 
 ## Structured JSON
 
@@ -82,7 +93,7 @@ The Kafka value is one [CloudEvents 1.0 JSON object](https://github.com/cloudeve
 | `onbehalfof` | Only for a service acting for a user. Use `user:<principal UUIDv5>`. Omit for a service acting alone. |
 | `aggregateversion` | Positive CloudEvents integer after the change |
 | `traceparent` | [W3C trace context](https://www.w3.org/TR/trace-context/) version 00, with nonzero trace and parent IDs. The relay also sends it as the `traceparent` header of the record. |
-| `time`, `datacontenttype` | Optional RFC 3339 timestamp and optional `application/json` |
+| `time`, `datacontenttype` | RFC 3339 timestamp, which the schema of a type may require, as `audit.data.changed.v1` does, and optional `application/json` |
 | `data` | A closed JSON object defined by the event type. Declare `properties` explicitly, using `{}` when there are no fields. |
 
 [CloudEvents context attribute names](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md#attribute-naming-convention) accept only lowercase ASCII letters and digits. The project terms `on_behalf_of` and aggregate version therefore appear as `onbehalfof` and `aggregateversion`.
