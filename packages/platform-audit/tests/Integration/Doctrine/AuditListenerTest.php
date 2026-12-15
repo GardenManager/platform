@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Audit\Tests\Integration\Doctrine;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Platform\Audit\AuditEmitter;
@@ -11,6 +12,7 @@ use GardenManager\Platform\Audit\Doctrine\AuditedEntity;
 use GardenManager\Platform\Audit\Doctrine\AuditListener;
 use GardenManager\Platform\Audit\Doctrine\PendingChange;
 use GardenManager\Platform\Audit\Messenger\FlushInCommand;
+use GardenManager\Platform\Audit\Testing\CommandFlush;
 use GardenManager\Platform\Audit\Tests\Fixture\AuditKernel;
 use GardenManager\Platform\Audit\Tests\Fixture\Command\ChangeBed;
 use GardenManager\Platform\Audit\Tests\Fixture\Command\PlantBed;
@@ -19,6 +21,10 @@ use GardenManager\Platform\Audit\Tests\Fixture\Command\RemoveBed;
 use GardenManager\Platform\Audit\Tests\Fixture\Entity\Bed;
 use GardenManager\Platform\Audit\Tests\Fixture\Entity\BedStatus;
 use GardenManager\Platform\Audit\Tests\Fixture\Entity\Garden;
+use GardenManager\Platform\Audit\Tests\Fixture\Entity\Reading;
+use GardenManager\Platform\Audit\Tests\Fixture\Entity\Seedling;
+use GardenManager\Platform\Audit\Tests\Fixture\Entity\Shed;
+use GardenManager\Platform\Audit\Tests\Fixture\Entity\TaggedPlot;
 use GardenManager\Platform\Audit\Tests\Fixture\Tables;
 use GardenManager\Platform\Audit\Values;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
@@ -115,6 +121,7 @@ final class AuditListenerTest extends KernelTestCase
                 'gardenerId' => $gardener->toRfc4122(),
                 'notes' => 'Raised',
                 'label' => AuditEmitter::MASKED,
+                'contactEmail' => null,
                 'garden' => $this->gardenId->toBase32(),
             ],
         ], $row['data']);
@@ -177,6 +184,71 @@ final class AuditListenerTest extends KernelTestCase
         }
     }
 
+    public function testAFieldThatMayHoldAnEmailAddressIsRecordedMaskedOrEmpty(): void
+    {
+        $bedId = new Ulid();
+        $this->dispatch($this->plant($bedId));
+        $this->dispatch(new ChangeBed($this->principal, $this->tenantId, $bedId, contactEmail: 'jo@example.com'));
+        $this->dispatch(new ChangeBed($this->principal, $this->tenantId, $bedId, contactEmail: 'kim@example.com'));
+
+        $events = $this->events();
+        self::assertCount(3, $events);
+        $created = $events[0]['data']->after;
+        self::assertInstanceOf(stdClass::class, $created);
+        self::assertTrue(property_exists($created, 'contactEmail'));
+        self::assertNull($created->contactEmail);
+        self::assertEquals([(object) ['contactEmail' => null], (object) ['contactEmail' => AuditEmitter::MASKED]], [$events[1]['data']->before, $events[1]['data']->after]);
+        self::assertEquals([(object) ['contactEmail' => AuditEmitter::MASKED], (object) ['contactEmail' => AuditEmitter::MASKED]], [$events[2]['data']->before, $events[2]['data']->after]);
+        foreach ($events as $event) {
+            self::assertStringNotContainsString('@', $event['payload']);
+        }
+    }
+
+    public function testAnExcludedManyToManyIsNeitherRecordedNorRefused(): void
+    {
+        $bedId = new Ulid();
+        $this->dispatch($this->plant($bedId));
+
+        $this->dispatch(new ChangeBed($this->principal, $this->tenantId, $bedId, neighbourId: $this->otherGardenId));
+
+        $events = $this->events();
+        self::assertCount(1, $events);
+        self::assertSame('create', $events[0]['data']->action);
+        self::assertStringNotContainsString('neighbours', $events[0]['payload']);
+        self::assertSame(1, $this->rows('audit_bed_neighbour'));
+    }
+
+    public function testAnOwningManyToManyThatIsNotExcludedFailsTheFlush(): void
+    {
+        $this->assertRefused('The audit records no many-to-many association, such as ' . TaggedPlot::class . '::$gardens; exclude it.', function (): void {
+            $plot = new TaggedPlot(new Ulid(), $this->tenantId);
+            $plot->gardens->add($this->entityManager()->getReference(Garden::class, $this->gardenId) ?? throw new LogicException('No such garden.'));
+            $this->entityManager()->persist($plot);
+        });
+    }
+
+    public function testAnAuditedEntityWithoutATenantFailsTheFlush(): void
+    {
+        $this->assertRefused('The audited entity ' . Shed::class . ' maps no tenant to the column tenant_id.', function (): void {
+            $this->entityManager()->persist(new Shed(new Ulid()));
+        });
+    }
+
+    public function testAnAuditedEntityWithTwoIdentifiersBesidesItsTenantFailsTheFlush(): void
+    {
+        $this->assertRefused('The audited entity ' . Reading::class . ' has more than one identifier besides its tenant.', function (): void {
+            $this->entityManager()->persist(new Reading($this->tenantId, new Ulid(), new Ulid()));
+        });
+    }
+
+    public function testAnAssociationToAnEntityKeyedByItsTenantAndAnIdFailsTheFlush(): void
+    {
+        $this->assertRefused('The audit records an association by the single identifier of its entity, which ' . Seedling::class . '::$bed has not; exclude it.', function (): void {
+            $bed = $this->entityManager()->getReference(Bed::class, ['tenantId' => $this->tenantId, 'id' => new Ulid()]) ?? throw new LogicException('No such bed.');
+            $this->entityManager()->persist(new Seedling($this->tenantId, new Ulid(), $bed));
+        });
+    }
+
     public function testADeletionRecordsTheFieldsItHadBeforeAndNothingAfter(): void
     {
         $bedId = new Ulid();
@@ -198,6 +270,7 @@ final class AuditListenerTest extends KernelTestCase
                 'gardenerId' => null,
                 'notes' => 'Raised',
                 'label' => null,
+                'contactEmail' => null,
                 'garden' => $this->gardenId->toBase32(),
             ],
             'after' => new stdClass(),
@@ -273,9 +346,25 @@ final class AuditListenerTest extends KernelTestCase
         self::assertSame([1, 1], array_column($events, 'aggregate_version'));
     }
 
+    /**
+     * Flushes $changes in the scope of a command and expects the audit to refuse them with $message, committing nothing.
+     */
+    private function assertRefused(string $message, Closure $changes): void
+    {
+        try {
+            $this->inTenant(function () use ($changes): void {
+                CommandFlush::run(self::getContainer(), $changes, $this->principal);
+            });
+            self::fail('The flush was not refused.');
+        } catch (LogicException $exception) {
+            self::assertSame($message, $exception->getMessage());
+        }
+        self::assertSame([], $this->events());
+    }
+
     private function plant(Ulid $bedId, ?Uuid $gardenerId = null, ?string $notes = null, ?string $label = null, ?string $lockCode = null, bool $fail = false): PlantBed
     {
-        return new PlantBed($this->principal, $this->tenantId, $bedId, $this->gardenId, 'North bed', new DateTimeImmutable(self::PLANTED_AT), $gardenerId, $notes, $label, $lockCode, $fail);
+        return new PlantBed($this->principal, $this->tenantId, $bedId, $this->gardenId, 'North bed', new DateTimeImmutable(self::PLANTED_AT), $gardenerId, $notes, $label, $lockCode, fail: $fail);
     }
 
     private function dispatch(Command $command): void
@@ -368,9 +457,14 @@ final class AuditListenerTest extends KernelTestCase
 
     private function beds(): int
     {
+        return $this->rows('audit_bed');
+    }
+
+    private function rows(string $table): int
+    {
         $system = Tables::system();
         try {
-            $count = $system->createQueryBuilder()->select('count(*)')->from('audit_bed')->executeQuery()->fetchOne();
+            $count = $system->createQueryBuilder()->select('count(*)')->from($table)->executeQuery()->fetchOne();
             self::assertIsInt($count);
 
             return $count;

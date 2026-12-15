@@ -37,7 +37,7 @@ final class AuditEmitterTest extends KernelTestCase
         }
     }
 
-    public function testRefusesAFieldThatMayHoldAnEmailAddressUnlessItIsMaskedOrEmpty(): void
+    public function testRefusesAFieldThatMayHoldAnEmailAddressWithItsValue(): void
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessageIsOrContains('The field contactEmail may hold an email address, which no event carries; mask or exclude it.');

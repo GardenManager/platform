@@ -24,7 +24,7 @@ final readonly class AuditEmitter
     public const string MASKED = '[masked]';
 
     /**
-     * The version of the aggregate of an audit event, which is the event itself.
+     * The version of the aggregate of an audit event, a ULID of its own per event.
      */
     private const int VERSION = 1;
 

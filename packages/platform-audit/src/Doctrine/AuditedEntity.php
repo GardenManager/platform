@@ -92,7 +92,7 @@ final readonly class AuditedEntity
 
     public function tenantId(object $entity): Ulid
     {
-        $tenant = $this->identifier($this->metadata->getFieldValue($entity, $this->tenantField));
+        $tenant = $this->identifier($this->tenantField, $this->metadata->getFieldValue($entity, $this->tenantField));
         if (!$tenant instanceof Ulid) {
             throw new LogicException(sprintf('The tenant of an audited %s is no ULID.', $this->resourceType));
         }
@@ -102,7 +102,7 @@ final readonly class AuditedEntity
 
     public function resourceId(object $entity): AbstractUid
     {
-        $id = $this->identifier($this->metadata->getFieldValue($entity, $this->idField));
+        $id = $this->identifier($this->idField, $this->metadata->getFieldValue($entity, $this->idField));
         if (!$id instanceof AbstractUid) {
             throw new LogicException(sprintf('The identifier of an audited %s is no UID.', $this->resourceType));
         }
@@ -178,7 +178,7 @@ final readonly class AuditedEntity
     private function plain(string $field, mixed $value): mixed
     {
         return $this->metadata->hasAssociation($field)
-            ? Values::of($this->identifier($value))
+            ? Values::of($this->identifier($field, $value))
             : Values::of($value, $this->metadata->getTypeOfField($field));
     }
 
@@ -188,13 +188,18 @@ final readonly class AuditedEntity
     }
 
     /**
-     * The value itself, or the identifier of the entity of an association.
+     * The value of a field itself, or the identifier of the entity of an association, which has a single one.
      */
-    private function identifier(mixed $value): mixed
+    private function identifier(string $field, mixed $value): mixed
     {
-        return is_object($value) && !$this->entityManager->getMetadataFactory()->isTransient($value::class)
-            ? $this->entityManager->getUnitOfWork()->getSingleIdentifierValue($value)
-            : $value;
+        if (!is_object($value) || !$this->metadata->hasAssociation($field)) {
+            return $value;
+        }
+        if ($this->entityManager->getClassMetadata($value::class)->isIdentifierComposite) {
+            throw new LogicException(sprintf('The audit records an association by the single identifier of its entity, which %s::$%s has not; exclude it.', $this->metadata->getName(), $field));
+        }
+
+        return $this->entityManager->getUnitOfWork()->getSingleIdentifierValue($value);
     }
 
     /**

@@ -28,6 +28,7 @@ final readonly class PlantBed implements Command
         public ?string $notes = null,
         public ?string $label = null,
         public ?string $lockCode = null,
+        public ?string $contactEmail = null,
         public bool $fail = false,
     ) {}
 }

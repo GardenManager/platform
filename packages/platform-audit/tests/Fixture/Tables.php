@@ -17,8 +17,8 @@ use LogicException;
 
 /**
  * The tables of the audit fixtures in platform_test, created again by platform_owner: the outbox of the service
- * template, the gardens, which belong to no tenant, and the beds, a tenant table. platform_system reads them past
- * row-level security.
+ * template, the gardens, which belong to no tenant, the beds, a tenant table, and their neighbouring gardens.
+ * platform_system reads them past row-level security.
  */
 final class Tables
 {
@@ -28,6 +28,7 @@ final class Tables
         try {
             $platform = $owner->getDatabasePlatform();
             foreach ([
+                'DROP TABLE IF EXISTS audit_bed_neighbour',
                 'DROP TABLE IF EXISTS audit_bed',
                 'DROP TABLE IF EXISTS audit_garden',
                 'DROP TABLE IF EXISTS outbox',
@@ -39,6 +40,8 @@ final class Tables
                 ...$platform->getCreateTableSQL(self::gardens()),
                 ...$platform->getCreateTableSQL(self::beds()),
                 ...self::policy('audit_bed', '='),
+                ...$platform->getCreateTableSQL(self::neighbours()),
+                ...self::policy('audit_bed_neighbour', '='),
             ] as $statement) {
                 $owner->executeStatement($statement);
             }
@@ -105,11 +108,39 @@ final class Tables
                 Column::editor()->setUnquotedName('notes')->setTypeName(Types::TEXT)->setNotNull(false)->create(),
                 Column::editor()->setUnquotedName('label')->setTypeName(Types::STRING)->setLength(255)->setNotNull(false)->create(),
                 Column::editor()->setUnquotedName('lock_code')->setTypeName(Types::STRING)->setLength(64)->setNotNull(false)->create(),
+                Column::editor()->setUnquotedName('contact_email')->setTypeName(Types::STRING)->setLength(320)->setNotNull(false)->create(),
             )
             ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('tenant_id', 'id')->create())
             ->setForeignKeyConstraints(
                 ForeignKeyConstraint::editor()
                     ->setUnquotedName('audit_bed_garden')
+                    ->setUnquotedReferencingColumnNames('garden_id')
+                    ->setUnquotedReferencedTableName('audit_garden')
+                    ->setUnquotedReferencedColumnNames('id')
+                    ->create(),
+            )
+            ->create();
+    }
+
+    private static function neighbours(): Table
+    {
+        return Table::editor()
+            ->setUnquotedName('audit_bed_neighbour')
+            ->setColumns(
+                Column::editor()->setUnquotedName('tenant_id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('bed_id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('garden_id')->setTypeName(Types::GUID)->create(),
+            )
+            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('tenant_id', 'bed_id', 'garden_id')->create())
+            ->setForeignKeyConstraints(
+                ForeignKeyConstraint::editor()
+                    ->setUnquotedName('audit_bed_neighbour_bed')
+                    ->setUnquotedReferencingColumnNames('tenant_id', 'bed_id')
+                    ->setUnquotedReferencedTableName('audit_bed')
+                    ->setUnquotedReferencedColumnNames('tenant_id', 'id')
+                    ->create(),
+                ForeignKeyConstraint::editor()
+                    ->setUnquotedName('audit_bed_neighbour_garden')
                     ->setUnquotedReferencingColumnNames('garden_id')
                     ->setUnquotedReferencedTableName('audit_garden')
                     ->setUnquotedReferencedColumnNames('id')

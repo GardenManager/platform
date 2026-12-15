@@ -31,6 +31,7 @@ final readonly class PlantBedHandler
             $command->notes,
             $command->label,
             $command->lockCode,
+            $command->contactEmail,
         ));
         if ($command->fail) {
             $this->entityManager->flush();

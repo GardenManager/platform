@@ -24,6 +24,10 @@ final readonly class ChangeBedHandler
         $bed->notes = $command->notes ?? $bed->notes;
         $bed->label = $command->label ?? $bed->label;
         $bed->lockCode = $command->lockCode ?? $bed->lockCode;
+        $bed->contactEmail = $command->contactEmail ?? $bed->contactEmail;
+        if (null !== $command->neighbourId) {
+            $bed->neighbours->add($this->entityManager->getReference(Garden::class, $command->neighbourId) ?? throw new LogicException('No such garden.'));
+        }
         if (null !== $command->gardenId) {
             $bed->garden = $this->entityManager->getReference(Garden::class, $command->gardenId) ?? throw new LogicException('No such garden.');
         }

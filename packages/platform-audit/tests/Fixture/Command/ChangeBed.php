@@ -11,7 +11,7 @@ use GardenManager\Platform\Cqrs\Message\Command;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Changes the fields of a bed that are given; its handler leaves the flush to the bus.
+ * Changes the fields of a bed that are given and adds a neighbouring garden; its handler leaves the flush to the bus.
  */
 #[RequiresPermission('can_manage_beds')]
 final readonly class ChangeBed implements Command
@@ -26,5 +26,7 @@ final readonly class ChangeBed implements Command
         public ?string $notes = null,
         public ?string $label = null,
         public ?string $lockCode = null,
+        public ?string $contactEmail = null,
+        public ?Ulid $neighbourId = null,
     ) {}
 }

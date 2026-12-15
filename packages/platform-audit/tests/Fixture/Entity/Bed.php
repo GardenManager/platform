@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Audit\Tests\Fixture\Entity;
 
 use DateTimeImmutable;
+use Doctrine\Common\Collections\ArrayCollection;
+use Doctrine\Common\Collections\Collection;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use GardenManager\Platform\Audit\Attribute as Audit;
@@ -19,6 +21,15 @@ use Symfony\Component\Uid\Uuid;
 #[Audit\Audited('garden.bed')]
 final class Bed
 {
+    /** @var Collection<int, Garden> */
+    #[ORM\ManyToMany(targetEntity: Garden::class)]
+    #[ORM\JoinTable(name: 'audit_bed_neighbour')]
+    #[ORM\JoinColumn(name: 'tenant_id', referencedColumnName: 'tenant_id')]
+    #[ORM\JoinColumn(name: 'bed_id', referencedColumnName: 'id')]
+    #[ORM\InverseJoinColumn(name: 'garden_id', referencedColumnName: 'id')]
+    #[Audit\Exclude]
+    public Collection $neighbours;
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(type: 'ulid')]
@@ -45,5 +56,10 @@ final class Bed
         #[ORM\Column(type: Types::STRING, length: 64, nullable: true)]
         #[Audit\Exclude]
         public ?string $lockCode = null,
-    ) {}
+        #[ORM\Column(type: Types::STRING, length: 320, nullable: true)]
+        #[Audit\Mask]
+        public ?string $contactEmail = null,
+    ) {
+        $this->neighbours = new ArrayCollection();
+    }
 }
