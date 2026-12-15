@@ -91,6 +91,43 @@ services:
     labels:
       traefik.enable: "false"
 
+  # Keeps the partitions of the audit log ahead and drops those past the retention, once the migrations are applied and
+  # then every hour, as the owner role: the one container besides audit-migrate with its credentials.
+  audit-partitions:
+    extends: audit
+    init: true
+    stop_grace_period: 30s
+    depends_on: !override
+      postgres-init:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    entrypoint:
+      - dev-entrypoint
+      - sh
+      - -ec
+      - |
+        migrated() { OTEL_SDK_DISABLED=true php bin/console doctrine:migrations:up-to-date > /tmp/up-to-date.log 2>&1; }
+        if ! migrated; then
+            echo 'The partition job waits until the migrations of audit are applied:' >&2
+            cat /tmp/up-to-date.log >&2
+            until migrated; do sleep 2; done
+        fi
+        while :; do
+            php bin/console audit:partitions:maintain || echo 'The partition job failed; it runs again in an hour.' >&2
+            sleep 3600 & wait $$!
+        done
+    environment:
+      DATABASE_URL: postgresql://audit_owner:${POSTGRES_PASSWORD}@postgres:5432/audit?serverVersion=19.0&charset=utf8
+      AUDIT_PARTITIONS_AHEAD_MONTHS: ${AUDIT_PARTITIONS_AHEAD_MONTHS:?copy AUDIT_PARTITIONS_AHEAD_MONTHS from .env.dist to .env}
+      AUDIT_RETENTION_MONTHS: ${AUDIT_RETENTION_MONTHS:?copy AUDIT_RETENTION_MONTHS from .env.dist to .env}
+      # Without the host and process attributes every run reports to the same series of its metrics.
+      OTEL_PHP_DETECTORS: none
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      disable: true
+
   # Publishes the outbox to Kafka while it holds the leader lock; a second one would wait for the lock.
   audit-relay:
     extends: audit
