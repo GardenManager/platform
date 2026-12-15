@@ -83,3 +83,35 @@ Deduplicate by the id of the event, not by its subject, a ULID of its own that m
 - A delivery again finds the event in the inbox and records nothing. Once the inbox forgot the event, after 30 days, its entry refuses a second one: the unique index on `(tenant_id, source_event_id, occurred_at)` fails the attempts, and the record ends on the dead-letter topic.
 - An event of a month without its partition fails with SQLSTATE 23514 on every attempt and is dead-lettered after the fifth, with the SQLSTATE in `dlq-message`; replay it once the partition exists. While the database is unavailable the consumer retries in place and commits nothing.
 - `consumer.processed` with the outcome `handled` of the group `audit.entries` counts the entries it recorded, `consumer.dead_lettered` the dead letters and `consumer.lag` what waits. `make test-audit-consumer` checks it against a real broker and PostgreSQL.
+
+## Read the audit log
+
+`GET /v1/tenants/{tenantId}/audit-entries` of `audit`, at `https://api.gm.localtest.me/audit/v1/tenants/{tenantId}/audit-entries` through Traefik, answers a page of the audit log of the tenant of the URL to a caller with an access token and the permission `can_view_audit_log` on that tenant; `ListAuditEntriesQuery` declares it. Until the checker of OpenFGA exists, `dev` allows it to everyone and `prod` to no one; the tests of `audit` grant it with `InMemoryPermissionChecker`. Without a token the answer is a 401 `unauthenticated` problem, without the permission a 403 `permission-denied`.
+
+```json
+{
+    "items": [
+        {
+            "id": "01KCF8Y6K2V4N9R7T5W3X1Z0AB",
+            "occurredAt": "2026-12-15T10:30:15Z",
+            "actor": "service:identity",
+            "onBehalfOf": "user:41f00e5b-bb1e-517f-a24b-23cabd50aa4a",
+            "action": "update",
+            "resourceType": "identity.tenant",
+            "resourceId": "019b1a8a-5af2-5b89-e922-56e2f16de83f",
+            "before": {"status": "active"},
+            "after": {"status": "suspended"},
+            "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+        }
+    ],
+    "next": "YTE3OTczMzA2MTUuMDFLQ0Y4WTZLMlY0TjlSN1Q1VzNYMVowQUI",
+    "previous": null
+}
+```
+
+- The entries come newest first by the time of the change, `occurredAt`, and within a second by their id; an event that arrived late or was replayed shows at the time of its change, not of its arrival. The time is RFC 3339 in UTC to the second, the resource id the RFC 4122 form of the audit event, and an empty side of the values, before a creation or after a deletion, is `null`.
+- The query parameters filter, and every filter given must match: `actor`, the principal who acted (`user:<principal id>` or `service:<name>`, not the user a service acted for), `action` (`create`, `update`, `delete`), `resourceType` (`<service>.<resource>`), `resourceId`, a ULID or a UUID, `from`, the first instant, and `to`, the instant after the last, both RFC 3339 to the second with a zone, in the years 1 to 9999 in UTC, `to` after `from`. An empty value is invalid. `limit` is the size of a page, 1 to 100, 50 by default.
+- `next` and `previous` are opaque cursors, `null` at the ends: send one back as `cursor` with the same filters and `limit`. A cursor holds the place of an entry, so following `next` lists every entry once while entries are appended; those appended newer than the first page show on a new first page.
+- An invalid value is a 422 `validation-failed` problem whose violations name the parameter in `propertyPath`, a parameter the list does not take a 400 `bad-request`, a cursor the list did not give a 400 `cursor-invalid`.
+- A time range, and the cursor of a page, bound `occurred_at`, so PostgreSQL reads only the partitions of those months; without a range the first page reads every partition. The indexes serve the time, the actor and the resource; `action` has none, so a filter on it alone reads the entries of the tenant in those partitions until the page is full, all of them when few match.
+- [`contracts/openapi/audit.json`](../../contracts/openapi/audit.json) is the contract, which `OpenApiContractTest` of `audit` compares with the export and validates the answers of the API against.

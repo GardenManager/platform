@@ -11,19 +11,23 @@ use GardenManager\Platform\Cqrs\PlatformCqrsBundle;
 use GardenManager\Platform\Messaging\PlatformMessagingBundle;
 use GardenManager\Platform\Observability\PlatformObservabilityBundle;
 use GardenManager\Platform\Persistence\PlatformPersistenceBundle;
+use GardenManager\Platform\Security\PlatformSecurityBundle;
 use GardenManager\Platform\Tenancy\PlatformTenancyBundle;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\MonologBundle\MonologBundle;
+use Symfony\Bundle\SecurityBundle\SecurityBundle;
 
 return [
     FrameworkBundle::class => ['all' => true],
     MonologBundle::class => ['all' => true],
+    SecurityBundle::class => ['all' => true],
     DoctrineBundle::class => ['all' => true],
     DoctrineMigrationsBundle::class => ['all' => true],
     ApiPlatformBundle::class => ['all' => true],
     PlatformApiBundle::class => ['all' => true],
     PlatformCqrsBundle::class => ['all' => true],
     PlatformObservabilityBundle::class => ['all' => true],
+    PlatformSecurityBundle::class => ['all' => true],
     PlatformTenancyBundle::class => ['all' => true],
     PlatformPersistenceBundle::class => ['all' => true],
     PlatformMessagingBundle::class => ['all' => true],

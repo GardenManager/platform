@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Audit\Tests\Integration\Http;
 
 use GardenManager\Audit\Kernel;
+use GardenManager\Audit\Tests\Fixture\Http\TestUser;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Platform\Observability\Testing\RecordedLogs;
 use GardenManager\Platform\Observability\Testing\RecordedSpans;
@@ -46,7 +47,10 @@ final class StructuredLogsTest extends WebTestCase
     public function testEveryLineOfARequestIsJsonWithTheFourFieldsAndEveryRecordReachesOtlpInItsTrace(): void
     {
         $tenant = (string) new Ulid();
+        $user = TestUser::create();
+        TestUser::allow(self::getContainer(), $user->principal, 'can_write_samples', Ulid::fromString($tenant));
         $this->client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe', server: [
+            'HTTP_AUTHORIZATION' => 'Bearer ' . $user->accessToken,
             'HTTP_TRACEPARENT' => '00-' . self::TRACE_ID . '-00f067aa0ba902b7-01',
         ]);
 
@@ -60,10 +64,13 @@ final class StructuredLogsTest extends WebTestCase
             self::assertSame(self::TRACE_ID, $record['trace_id']);
             self::assertIsString($record['span_id']);
             self::assertContains($record['tenant_id'], [null, $tenant]);
-            self::assertNull($record['principal_id'], 'the service authenticates no request');
+            self::assertContains($record['principal_id'], [null, $user->principal->id]);
         }
         self::assertNull($records[0]['tenant_id'], 'the tenant is resolved after routing');
         self::assertContains($tenant, array_column($records, 'tenant_id'));
+        self::assertNull($records[0]['principal_id'], 'nothing is authenticated before the firewall');
+        self::assertContains($user->principal->id, array_column($records, 'principal_id'));
+        self::assertStringNotContainsString($user->accessToken, CapturedLog::output());
         $exported = $this->logs->records();
         self::assertSame(array_column($records, 'message'), array_map(static fn($record): mixed => $record->getBody(), $exported));
         foreach ($exported as $record) {

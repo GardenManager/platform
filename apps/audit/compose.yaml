@@ -17,10 +17,18 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+      authentik-init:
+        condition: service_healthy
       otel-collector:
         condition: service_started
     environment:
       DATABASE_URL: postgresql://audit_app:${POSTGRES_PASSWORD}@postgres:5432/audit?serverVersion=19.0&charset=utf8
+      OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL:?copy OIDC_DISCOVERY_URL from .env.dist to .env}
+      OIDC_ISSUER: ${OIDC_ISSUER:?copy OIDC_ISSUER from .env.dist to .env}
+      OIDC_AUDIENCES: ${OIDC_AUDIENCES:?copy OIDC_AUDIENCES from .env.dist to .env}
+      OIDC_SUBJECT_CLAIM: ${OIDC_SUBJECT_CLAIM:?copy OIDC_SUBJECT_CLAIM from .env.dist to .env}
+      OIDC_ACCESS_TOKEN_HANDLER: ${OIDC_ACCESS_TOKEN_HANDLER:?copy OIDC_ACCESS_TOKEN_HANDLER from .env.dist to .env}
+      CELL_NAMESPACE: ${CELL_NAMESPACE:?copy CELL_NAMESPACE from .env.dist to .env}
       # Read when the autoloader loads platform-observability, before the Symfony .env.
       OTEL_SERVICE_NAME: audit
       OTEL_RESOURCE_ATTRIBUTES: service.namespace=garden-manager,deployment.environment.name=development
@@ -69,6 +77,13 @@ services:
     scale: 0
     entrypoint: ["dev-entrypoint", "php", "bin/console"]
     command: ["list"]
+    depends_on: !override
+      postgres-init:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
     environment:
       DATABASE_URL: postgresql://audit_owner:${POSTGRES_PASSWORD}@postgres:5432/audit?serverVersion=19.0&charset=utf8
       OTEL_SDK_DISABLED: "true"
@@ -83,7 +98,7 @@ services:
     profiles: !override [events]
     init: true
     stop_grace_period: 30s
-    depends_on:
+    depends_on: !override
       postgres-init:
         condition: service_healthy
       kafka-init:
@@ -107,7 +122,7 @@ services:
     profiles: !override [events]
     init: true
     stop_grace_period: 30s
-    depends_on:
+    depends_on: !override
       postgres-init:
         condition: service_healthy
       kafka-init:
