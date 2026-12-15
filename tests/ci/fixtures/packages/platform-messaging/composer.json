@@ -1,0 +1,8 @@
+{
+    "name": "garden-manager/platform-messaging",
+    "type": "library",
+    "require": {
+        "php": ">=8.6",
+        "garden-manager/platform-observability": "dev-main"
+    }
+}

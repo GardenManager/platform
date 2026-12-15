@@ -7,7 +7,7 @@ root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 fixtures="$root/tests/ci/fixtures"
 failures=0
 CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
-ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-security packages/platform-unused tools'
+ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-messaging packages/platform-observability packages/platform-security packages/platform-unused tools'
 
 ok() { printf 'ok    %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
@@ -89,9 +89,12 @@ apps/identity/composer.lock' \
     expect 'the event check runs itself' \
         'tests/events/check.sh' \
         '' 'cross-cutting test-isolation test-events'
-    expect 'removing the messaging package still runs the event and relay checks' \
-        'packages/platform-messaging/composer.json' \
-        "$ALL_PROJECTS" 'cross-cutting test-isolation test-new-service test-events test-relay'
+    expect 'the messaging package runs itself, the outbox tests of the generated service and the event and relay checks' \
+        'packages/platform-messaging/src/Relay/Relay.php' \
+        'packages/platform-messaging' 'cross-cutting test-isolation test-new-service test-events test-relay'
+    expect 'a package the messaging package requires runs both and the relay check' \
+        'packages/platform-observability/src/OpenTelemetry/Telemetry.php' \
+        'packages/platform-messaging packages/platform-observability' 'cross-cutting test-isolation test-new-service test-relay'
 }
 
 check_shared() {
