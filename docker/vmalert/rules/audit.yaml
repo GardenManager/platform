@@ -1,0 +1,22 @@
+# The alerts of the audit service, in the rule format of Prometheus. docs/runbooks/audit-partitions.md handles them.
+groups:
+  - name: audit
+    rules:
+      # The partition job records audit.partitions.ahead after every run, also a dry run.
+      - alert: AuditPartitionMissing
+        expr: 'last_over_time({__name__="audit.partitions.ahead"}[3h]) < 1'
+        labels:
+          severity: critical
+        annotations:
+          summary: The audit log has no partition for the next month.
+          description: >-
+            The last run reported {{ $value }} months with a partition after the current one. An audit event of a month
+            without a partition is dead-lettered with SQLSTATE 23514.
+          runbook: docs/runbooks/audit-partitions.md
+      - alert: AuditPartitionJobSilent
+        expr: 'absent_over_time({__name__="audit.partitions.ahead"}[3h])'
+        labels:
+          severity: warning
+        annotations:
+          summary: The partition job of the audit log reported no run for 3 hours.
+          runbook: docs/runbooks/audit-partitions.md

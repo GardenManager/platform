@@ -4,7 +4,7 @@
 #   events    Kafka, kafka-init, which applies the topic catalog, Kafbat UI, the outbox relays and the consumers
 #   authz     OpenFGA
 #   temporal  Temporal, its UI and the workers
-#   obs       VictoriaMetrics, VictoriaLogs, VictoriaTraces, Grafana
+#   obs       VictoriaMetrics, vmalert, VictoriaLogs, VictoriaTraces, Grafana
 
 include:
   - path: apps/web/compose.yaml
@@ -297,6 +297,30 @@ services:
       - victoria-metrics-data:/storage
     healthcheck:
       test: ["CMD", "/victoria-metrics-prod", "-healthcheck", "-httpListenAddr=:8428"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Evaluates the alert rules of docker/vmalert/rules against VictoriaMetrics and writes their state back to it as the
+  # series ALERTS; without a notifier an alert shows there and in the vmalert API only.
+  vmalert:
+    image: victoriametrics/vmalert:v1.158.0@sha256:1c6ba1e3f3e627f8220f5e694ee15882958c0369b14bf2affc0d5058479950f1
+    profiles: [obs]
+    depends_on:
+      victoria-metrics:
+        condition: service_healthy
+    command:
+      - -rule=/etc/vmalert/rules/*.yaml
+      - -datasource.url=http://victoria-metrics:8428
+      - -remoteWrite.url=http://victoria-metrics:8428
+      - -remoteRead.url=http://victoria-metrics:8428
+      - -notifier.blackhole
+      - -evaluationInterval=15s
+      - -httpListenAddr=:8880
+    volumes:
+      - ./docker/vmalert/rules:/etc/vmalert/rules:ro
+    healthcheck:
+      test: ["CMD", "/vmalert-prod", "-healthcheck", "-httpListenAddr=:8880"]
       interval: 5s
       timeout: 3s
       retries: 10
