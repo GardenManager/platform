@@ -54,13 +54,13 @@ use Symfony\Component\Validator\Constraints as Assert;
                 ),
                 'from' => new QueryParameter(
                     schema: ['type' => 'string', 'format' => 'date-time', 'pattern' => self::INSTANT],
-                    description: 'Only the changes from this instant on, RFC 3339 to the second.',
+                    description: 'Only the changes from this instant on, RFC 3339 to the second, in the years 1 to 9999 in UTC.',
                     required: false,
                     constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Regex(self::INSTANT_REGEX)])],
                 ),
                 'to' => new QueryParameter(
                     schema: ['type' => 'string', 'format' => 'date-time', 'pattern' => self::INSTANT],
-                    description: 'Only the changes before this instant, RFC 3339 to the second; after from.',
+                    description: 'Only the changes before this instant, RFC 3339 to the second, in the years 1 to 9999 in UTC; after from.',
                     required: false,
                     constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Regex(self::INSTANT_REGEX)])],
                 ),

@@ -122,7 +122,7 @@
                     {
                         "name": "from",
                         "in": "query",
-                        "description": "Only the changes from this instant on, RFC 3339 to the second.",
+                        "description": "Only the changes from this instant on, RFC 3339 to the second, in the years 1 to 9999 in UTC.",
                         "required": false,
                         "deprecated": false,
                         "schema": {
@@ -136,7 +136,7 @@
                     {
                         "name": "to",
                         "in": "query",
-                        "description": "Only the changes before this instant, RFC 3339 to the second; after from.",
+                        "description": "Only the changes before this instant, RFC 3339 to the second, in the years 1 to 9999 in UTC; after from.",
                         "required": false,
                         "deprecated": false,
                         "schema": {
