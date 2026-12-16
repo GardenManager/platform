@@ -47,7 +47,7 @@ final readonly class DemoHarvests implements TableSource
         return new Sort('harvestedOn', descending: true);
     }
 
-    public function page(Sort $sort, ?string $cursor): CursorPage
+    public function page(Sort $sort, ?string $cursor, array $parameters): CursorPage
     {
         return new ApiClient($this->client)->page('v1/harvests', ['query' => array_filter(['sort' => $sort->value(), 'cursor' => $cursor], static fn(?string $value): bool => null !== $value)]);
     }

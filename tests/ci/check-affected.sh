@@ -7,7 +7,7 @@ root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 fixtures="$root/tests/ci/fixtures"
 failures=0
 CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
-ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-messaging packages/platform-observability packages/platform-security packages/platform-unused tools'
+ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-audit packages/platform-cqrs packages/platform-messaging packages/platform-observability packages/platform-security packages/platform-unused tools'
 
 ok() { printf 'ok    %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
@@ -52,9 +52,9 @@ expect() {
 
 check_projects() {
     echo '== Projects'
-    expect 'a change in audit runs audit and the audit consumer check' \
+    expect 'a change in audit runs audit, the audit consumer check and the browser suite' \
         'apps/audit/src/Log/Domain/Entry.php' \
-        'apps/audit' 'cross-cutting test-isolation test-audit-consumer'
+        'apps/audit' 'cross-cutting test-isolation test-audit-consumer test-e2e'
     expect 'a change in identity runs identity and the login and conformance checks' \
         'apps/identity/src/Tenancy/Domain/Tenant.php' \
         'apps/identity' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-identity-events'
@@ -83,12 +83,15 @@ apps/identity/composer.lock' \
     expect 'an app directory without a composer.json runs no project' \
         'apps/empty/.gitkeep' \
         '' 'cross-cutting test-isolation'
-    expect 'an event contract runs every app, the contract check, the outbox tests of the generated service and the relay and consumer checks' \
+    expect 'an event contract runs every app, the contract check, the outbox tests of the generated service, the relay and consumer checks and the browser suite' \
         'contracts/events/tenant-created.json' \
-        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-events test-relay test-consumer test-identity-events test-audit-consumer'
+        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-events test-relay test-consumer test-identity-events test-audit-consumer test-e2e'
     expect 'the event check runs itself' \
         'tests/events/check.sh' \
         '' 'cross-cutting test-isolation test-events'
+    expect 'a package that only audit requires runs audit, the audit consumer check and the browser suite' \
+        'packages/platform-audit/src/AuditListener.php' \
+        'apps/audit packages/platform-audit' 'cross-cutting test-isolation test-new-service test-audit-consumer test-e2e'
     expect 'the messaging package runs itself, the outbox tests of the generated service and the event, relay and consumer checks' \
         'packages/platform-messaging/src/Relay/Relay.php' \
         'packages/platform-messaging' 'cross-cutting test-isolation test-new-service test-events test-relay test-consumer'
@@ -105,12 +108,12 @@ check_shared() {
     expect 'compose.yaml runs every project and the image checks' \
         'compose.yaml' \
         "$ALL_PROJECTS" "$CHECKS"
-    expect 'the Kafka catalog runs the app checks, the outbox tests of the generated service, the broker and the relay and consumer checks' \
+    expect 'the Kafka catalog runs the app checks, the outbox tests of the generated service, the broker, the relay and consumer checks and the browser suite' \
         'contracts/events/topics.csv' \
-        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-kafka test-events test-relay test-consumer test-identity-events test-audit-consumer'
-    expect 'the topic tool, which kafka-init runs, runs the broker and the relay and consumer checks' \
+        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-kafka test-events test-relay test-consumer test-identity-events test-audit-consumer test-e2e'
+    expect 'the topic tool, which kafka-init runs, runs the broker, the relay and consumer checks and the browser suite' \
         'docker/kafka/topics.sh' \
-        '' 'cross-cutting test-isolation test-kafka test-relay test-consumer test-identity-events test-audit-consumer'
+        '' 'cross-cutting test-isolation test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-e2e'
     expect 'the relay check runs itself' \
         'tests/relay/check.sh
 tests/relay/compose.yaml' \
@@ -169,19 +172,19 @@ check_checks() {
     echo '== Checks'
     expect 'a migration of a service other than identity runs the schema guard' \
         'apps/audit/migrations/Version20261214000000.php' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-e2e'
     expect 'a migration in a new app runs the guard before the app is known' \
         'apps/next/migrations/Version20261214000000.php' \
         '' 'cross-cutting test-isolation test-rls'
     expect 'the migration rule takes precedence over the Markdown exclusion' \
         'apps/audit/migrations/README.md' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-e2e'
     expect 'Doctrine migration configuration runs the guard' \
         'apps/audit/config/packages/doctrine_migrations.yaml' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-e2e'
     expect 'the app Compose file runs the guard' \
         'apps/audit/compose.yaml' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-e2e'
     expect 'the environment defaults run every project and check' \
         '.env.dist' \
         "$ALL_PROJECTS" "$CHECKS"
@@ -218,9 +221,9 @@ check_checks() {
     expect 'the generator runs the tools and the new-service check' \
         'tools/new-service' \
         'tools' 'cross-cutting test-isolation test-new-service'
-    expect 'PostgreSQL runs the infrastructure, new-service, relay and consumer checks' \
+    expect 'PostgreSQL runs the infrastructure, new-service, relay and consumer checks and the browser suite' \
         'docker/postgres/init.sh' \
-        '' 'cross-cutting test-isolation test-infra test-new-service test-rls test-relay test-consumer test-identity-events test-audit-consumer'
+        '' 'cross-cutting test-isolation test-infra test-new-service test-rls test-relay test-consumer test-identity-events test-audit-consumer test-e2e'
     expect 'a QA fixture runs the QA toolchain check only' \
         'tests/qa/fixtures/valid/apps/demo/src/Kernel.php' \
         '' 'cross-cutting test-isolation test-qa'
@@ -258,12 +261,12 @@ tests/conformance/profiles/hydra.env' \
     expect 'the telemetry check runs itself' \
         'tests/obs/check-obs.php' \
         '' 'cross-cutting test-isolation test-obs'
-    expect 'the Collector runs the telemetry check and the relay and consumer checks, whose metrics pass it' \
+    expect 'the Collector runs the telemetry check, the relay and consumer checks, whose metrics pass it, and the browser suite' \
         'docker/otel-collector/config.yaml' \
-        '' 'cross-cutting test-isolation test-obs test-relay test-consumer test-identity-events test-audit-consumer'
-    expect 'Grafana runs the telemetry check only' \
+        '' 'cross-cutting test-isolation test-obs test-relay test-consumer test-identity-events test-audit-consumer test-e2e'
+    expect 'Grafana runs the telemetry check and the browser suite, which opens a trace in it' \
         'docker/grafana/provisioning/datasources/datasources.yaml' \
-        '' 'cross-cutting test-isolation test-obs'
+        '' 'cross-cutting test-isolation test-obs test-e2e'
     expect 'the assets check runs itself' \
         'tests/assets/check-assets.sh' \
         '' 'cross-cutting test-isolation test-assets'

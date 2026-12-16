@@ -2,6 +2,7 @@
     "type": "project",
     "require": {
         "php": ">=8.6",
-        "garden-manager/platform-api": "dev-main"
+        "garden-manager/platform-api": "dev-main",
+        "garden-manager/platform-audit": "dev-main"
     }
 }

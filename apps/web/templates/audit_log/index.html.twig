@@ -1,0 +1,114 @@
+{% trans_default_domain 'audit_log' for _self %}
+{% extends 'tenancy/layout.html.twig' %}
+
+{% block title %}{{ 'page.title'|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex flex-col gap-6 p-6">
+        <header class="flex flex-col gap-2">
+            <h1 class="cn-font-heading text-2xl font-semibold">{{ 'page.title'|trans }}</h1>
+            <p class="text-muted-foreground">{{ 'page.intro'|trans }}</p>
+        </header>
+        <section class="flex flex-col gap-3" aria-labelledby="audit-log-filters-heading">
+            <h2 id="audit-log-filters-heading" class="text-lg font-semibold">{{ 'filter.heading'|trans }}</h2>
+            {{ form_start(form, {action: url, attr: {novalidate: true, class: 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3', 'data-test': 'audit-log-filters', 'data-controller': 'query-form'}}) }}
+                <div class="sm:col-span-2 lg:col-span-3">{{ form_errors(form) }}</div>
+                {{ form_row(form.actor) }}
+                {{ form_row(form.action) }}
+                {{ form_row(form.resourceType) }}
+                {{ form_row(form.resourceId) }}
+                {{ form_row(form.from) }}
+                {{ form_row(form.to) }}
+                {{ form_rest(form) }}
+                <div class="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3">
+                    <twig:ui:Button type="submit" data-test="audit-log-filter">{{ 'filter.submit'|trans }}</twig:ui:Button>
+                    {%- if filtered %}
+                        <twig:ui:Button as="a" href="{{ url }}" variant="outline" data-test="audit-log-clear">{{ 'filter.clear'|trans }}</twig:ui:Button>
+                    {%- endif %}
+                </div>
+            {{ form_end(form) }}
+        </section>
+        <section class="flex flex-col gap-3" aria-labelledby="audit-log-entries-heading">
+            <h2 id="audit-log-entries-heading" class="text-lg font-semibold">{{ 'list.heading'|trans }}</h2>
+            {%- if parameters is not null %}
+                <twig:DesignSystem:DataTable source="audit_log.entries" :parameters="parameters" data-test="audit-log-entries">
+                    <twig:block name="cell">
+                        {%- if column.name == 'occurredAt' -%}
+                            <time datetime="{{ row.occurredAtIso }}" class="whitespace-nowrap tabular-nums" data-test="entry-time" data-entry-id="{{ row.id }}">{{ row.occurredAt }}</time>
+                        {%- elseif column.name == 'actor' -%}
+                            <a href="{{ row.actorUrl }}" class="font-medium underline-offset-4 hover:underline" data-test="entry-actor" data-actor="{{ row.actor }}">
+                                {{- row.actorIsYou ? 'entry.actor.you'|trans : row.actor -}}
+                            </a>
+                            {%- if row.onBehalfOf -%}
+                                <span class="block text-xs text-muted-foreground" data-test="entry-on-behalf-of"> {{ 'entry.on_behalf_of'|trans({principal: row.onBehalfOfIsYou ? 'entry.actor.you'|trans : row.onBehalfOf}) }}</span>
+                            {%- endif -%}
+                        {%- elseif column.name == 'action' -%}
+                            <twig:ui:Badge variant="secondary" data-test="entry-action" data-action="{{ row.action }}">{{ row.actionLabel ? row.actionLabel|trans : row.action }}</twig:ui:Badge>
+                        {%- elseif column.name == 'resource' -%}
+                            <a href="{{ row.resourceUrl }}" class="flex flex-col underline-offset-4 hover:underline" data-test="entry-resource" data-resource-type="{{ row.resourceType }}">
+                                <span class="font-medium">{{ row.resourceLabel ? row.resourceLabel|trans : row.resourceType }}</span>
+                                <span class="font-mono text-xs text-muted-foreground" data-test="entry-resource-id">{{ row.resourceId }}</span>
+                            </a>
+                        {%- elseif row.fields is empty -%}
+                            <span class="text-muted-foreground">{{ 'entry.changes.none'|trans }}</span>
+                        {%- else -%}
+                            <details class="group" data-test="entry-changes">
+                                <summary class="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">
+                                    <twig:ux:icon name="lucide:chevron-right" class="size-3.5 transition-transform group-open:rotate-90" aria-hidden="true" />
+                                    {{- 'entry.changes.summary'|trans({count: row.fields|length}) -}}
+                                </summary>
+                                <table class="mt-2 w-full text-xs" data-test="entry-changes-table">
+                                    <thead>
+                                        <tr class="text-muted-foreground">
+                                            <th scope="col" class="py-1 pe-3 text-start font-medium">{{ 'entry.changes.field'|trans }}</th>
+                                            <th scope="col" class="py-1 pe-3 text-start font-medium">{{ 'entry.changes.before'|trans }}</th>
+                                            <th scope="col" class="py-1 text-start font-medium">{{ 'entry.changes.after'|trans }}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {%- for change in row.fields -%}
+                                            <tr class="border-t align-top" data-field="{{ change.field }}">
+                                                <th scope="row" class="py-1 pe-3 text-start font-mono font-normal">{{ change.field }}</th>
+                                                {%- for side in [change.before, change.after] -%}
+                                                    <td class="py-1 pe-3" data-side="{{ loop.first ? 'before' : 'after' }}">
+                                                        {%- if side is null -%}
+                                                            <span class="text-muted-foreground">{{ 'entry.value.none'|trans }}</span>
+                                                        {%- elseif side.masked -%}
+                                                            <twig:ui:Badge variant="outline">{{ 'entry.value.masked'|trans }}</twig:ui:Badge>
+                                                        {%- else -%}
+                                                            <span class="font-mono break-all whitespace-pre-wrap">{{ side.text }}</span>
+                                                        {%- endif -%}
+                                                    </td>
+                                                {%- endfor -%}
+                                            </tr>
+                                        {%- endfor -%}
+                                    </tbody>
+                                </table>
+                            </details>
+                        {%- endif -%}
+                    </twig:block>
+                    <twig:block name="row_actions">
+                        {%- if row.traceUrl -%}
+                            <twig:ui:Button as="a" href="{{ row.traceUrl }}" target="_blank" rel="noopener" size="xs" variant="ghost" data-turbo="false" data-test="entry-trace" data-trace-id="{{ row.traceId }}">
+                                <twig:ux:icon name="lucide:external-link" aria-hidden="true" />
+                                {{- 'entry.trace.link'|trans -}}
+                                <span class="sr-only">{{ 'entry.trace.new_tab'|trans }}</span>
+                            </twig:ui:Button>
+                        {%- endif -%}
+                    </twig:block>
+                    <twig:block name="empty">
+                        <twig:DesignSystem:EmptyState :title="'list.empty.title'|trans" :text="'list.empty.text'|trans" icon="lucide:scroll-text" />
+                    </twig:block>
+                </twig:DesignSystem:DataTable>
+            {%- else %}
+                <twig:DesignSystem:EmptyState :title="'list.failed.title'|trans" :text="'list.failed.text'|trans" icon="lucide:triangle-alert" data-test="audit-log-failed">
+                    {%- if filtered %}
+                        <twig:ui:Button as="a" href="{{ url }}" variant="outline" data-test="audit-log-reset">{{ 'filter.clear'|trans }}</twig:ui:Button>
+                    {%- elseif queried %}
+                        <twig:ui:Button as="a" href="{{ url }}" variant="outline" data-test="audit-log-reset">{{ 'list.newest'|trans }}</twig:ui:Button>
+                    {%- endif %}
+                </twig:DesignSystem:EmptyState>
+            {%- endif %}
+        </section>
+    </div>
+{% endblock %}

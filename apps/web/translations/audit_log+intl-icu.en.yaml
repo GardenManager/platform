@@ -1,0 +1,68 @@
+breadcrumb:
+    tenant: '{name}'
+navigation:
+    audit_log: 'Audit log'
+page:
+    title: 'Audit log'
+    intro: 'Every change to the data of this tenant: who made it, when and what changed. Times are in UTC.'
+filter:
+    heading: Filters
+    submit: Filter
+    clear: 'Clear filters'
+    actor:
+        label: Actor
+        help: 'user:<principal id> or service:<name>'
+    action:
+        label: Action
+        any: 'Any action'
+    resource_type:
+        label: 'Resource type'
+        help: 'Such as identity.tenant.'
+    resource_id:
+        label: 'Resource id'
+        help: 'A ULID or a UUID.'
+    from:
+        label: 'From (UTC)'
+        help: 'The first moment to show.'
+    to:
+        label: 'Until (UTC)'
+        help: 'The moment after the last one to show.'
+list:
+    caption: 'Audit log entries'
+    heading: Entries
+    empty:
+        title: 'No entries'
+        text: 'No change to this tenant matches the filters.'
+    failed:
+        title: 'The entries could not be listed'
+        text: 'Check the filters and try again.'
+    newest: 'Show the newest entries'
+entry:
+    occurred_at:
+        label: 'Time (UTC)'
+    actor:
+        label: Actor
+        you: You
+    on_behalf_of: 'for {principal}'
+    action:
+        label: Action
+        create: Created
+        update: Changed
+        delete: Deleted
+    resource:
+        label: Resource
+        identity_tenant: Tenant
+        identity_membership: Membership
+    changes:
+        label: Changes
+        none: 'No fields'
+        summary: '{count, plural, one {# field} other {# fields}}'
+        field: Field
+        before: Before
+        after: After
+    value:
+        none: 'Not set'
+        masked: Masked
+    trace:
+        link: Trace
+        new_tab: '(opens in a new tab)'

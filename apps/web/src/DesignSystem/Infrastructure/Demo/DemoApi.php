@@ -11,11 +11,11 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 
 /**
  * A list API in memory for the component demo, as the mock response factory of design_system.demo.client: the plants
- * of a garden page by page, an empty list of harvests, and the creation and the renaming of a plant, validated as a
- * service API validates, without storing it; the name Busy or Resting is refused with a conflict. The cursors encode an
- * offset; a real API uses keyset cursors. For the error demo, v1/failures/<failure> fails: forbidden, not-found,
- * plant-gone (a registered type), server-error, bad-gateway (no problem), timeout, unreachable, busy and resting
- * (conflicts).
+ * of a garden page by page, those of one zone with zone=<number>, an empty list of harvests, and the creation and the
+ * renaming of a plant, validated as a service API validates, without storing it; the name Busy or Resting is refused
+ * with a conflict. The cursors encode an offset; a real API uses keyset cursors. For the error demo,
+ * v1/failures/<failure> fails: forbidden, not-found, plant-gone (a registered type), server-error, bad-gateway (no
+ * problem), timeout, unreachable, busy and resting (conflicts).
  */
 #[When(env: 'dev')]
 #[When(env: 'test')]
@@ -56,7 +56,7 @@ final class DemoApi
         }
 
         return match ($method . ' ' . $path) {
-            'GET /v1/plants' => self::json(self::page(self::plants($query['sort'] ?? null), $query['cursor'] ?? null)),
+            'GET /v1/plants' => self::json(self::page(self::plants($query['sort'] ?? null, $query['zone'] ?? null), $query['cursor'] ?? null)),
             'GET /v1/harvests' => self::json(['items' => [], 'next' => null, 'previous' => null]),
             'POST /v1/plants' => self::create($options['body'] ?? null),
             default => self::problem(404, ['type' => 'not-found', 'title' => 'Not Found', 'status' => 404]),
@@ -87,11 +87,16 @@ final class DemoApi
     }
 
     /**
+     * The plants in the order of $sort, only those of the zone $zone names when it is a string.
+     *
      * @return list<array{name: string, zone: string, plantedOn: string}>
      */
-    private static function plants(mixed $sort): array
+    private static function plants(mixed $sort, mixed $zone): array
     {
         $plants = array_map(static fn(array $plant): array => ['name' => $plant[0], 'zone' => 'Zone ' . $plant[1], 'plantedOn' => $plant[2]], self::PLANTS);
+        if (is_string($zone)) {
+            $plants = array_values(array_filter($plants, static fn(array $plant): bool => 'Zone ' . $zone === $plant['zone']));
+        }
         $sort = is_string($sort) ? $sort : 'name';
         $descending = str_starts_with($sort, '-');
         $column = ltrim($sort, '-');

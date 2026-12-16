@@ -86,7 +86,11 @@ final class TenantAccessGateTest extends WebTestCase
         $this->assertTtlOfThirtyDays();
 
         self::assertSame(
-            [['/t/' . StubIdentityApi::TENANT_ID, 'Home', 'page'], ['/t/' . StubIdentityApi::TENANT_ID . '/settings', 'Settings', '']],
+            [
+                ['/t/' . StubIdentityApi::TENANT_ID, 'Home', 'page'],
+                ['/t/' . StubIdentityApi::TENANT_ID . '/audit-log', 'Audit log', ''],
+                ['/t/' . StubIdentityApi::TENANT_ID . '/settings', 'Settings', ''],
+            ],
             $page->filter('[data-test="navigation"] a[data-slot="sidebar-menu-button"]')->each(
                 static fn(Crawler $entry): array => [(string) $entry->attr('href'), trim($entry->text()), (string) $entry->attr('aria-current')],
             ),

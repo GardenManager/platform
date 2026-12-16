@@ -25,6 +25,7 @@ services:
             - '../src/DesignSystem/Application/View/'
             - '../src/Error/Application/View/'
             - '../src/Tenancy/Application/View/'
+            - '../src/AuditLog/Application/View/'
             - '../src/Error/Infrastructure/Http/PresentedApiFailure.php'
             - '../src/Translation/Infrastructure/Lint/'
 
@@ -54,11 +55,15 @@ services:
     GardenManager\Platform\ApiClient\AccessTokenSource:
         alias: GardenManager\Web\Authentication\Infrastructure\TokenStore\SessionAccessTokenSource
 
-    # Every call to the API of identity carries the access token of the session; the trace context is added by
-    # the HTTP client instrumentation of OpenTelemetry.
+    # Every call to the API of identity or audit carries the access token of the session; the trace context is added
+    # by the HTTP client instrumentation of OpenTelemetry.
     identity.client.bearer_token:
         class: GardenManager\Platform\ApiClient\Http\BearerTokenHttpClient
         decorates: identity.client
+        arguments: ['@.inner']
+    audit.client.bearer_token:
+        class: GardenManager\Platform\ApiClient\Http\BearerTokenHttpClient
+        decorates: audit.client
         arguments: ['@.inner']
 
     # TransformationFailureMessages translates the errors of values a form cannot read in the domain common.
@@ -84,6 +89,7 @@ when@test:
     services:
         GardenManager\Web\Tests\Fixture\StubOidcProvider: ~
         GardenManager\Web\Tests\Fixture\StubIdentityApi: ~
+        GardenManager\Web\Tests\Fixture\StubAuditApi: ~
         GardenManager\Web\Tests\Fixture\RecordingDemoApi: ~
         GardenManager\Web\Tests\Fixture\Tenancy\TenancyProbeController:
             autowire: true

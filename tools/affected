@@ -103,6 +103,12 @@ classify() {
         apps/audit/* | contracts/events/* | tests/audit-consumer/* | docker/kafka/* | docker/postgres/* | \
         docker/frankenphp/* | docker/otel-collector/*) turn_on test-audit-consumer ;;
     esac
+    # The browser suite runs web, identity and audit with the relays, the audit consumer, Kafka, the Collector,
+    # VictoriaTraces and Grafana.
+    case $1 in
+        apps/audit/* | contracts/events/* | docker/kafka/* | docker/postgres/* | docker/otel-collector/* | \
+        docker/grafana/*) turn_on test-e2e ;;
+    esac
     # The outbox tests of the generated service validate against the event contracts.
     case $1 in
         contracts/events/*) turn_on test-new-service ;;
@@ -292,7 +298,7 @@ EOF
                 turn_on test-identity-events
             fi
             if [ -n "$changed_packages" ] && requires_changed_package apps/audit; then
-                turn_on test-audit-consumer
+                turn_on test-audit-consumer test-e2e
             fi
             ;;
     esac

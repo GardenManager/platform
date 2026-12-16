@@ -36,9 +36,12 @@ interface TableSource
 
     /**
      * The page that $cursor names, or the first page without one, with the rows in the order of $sort, whose column
-     * is sortable.
+     * is sortable, of the list that $parameters select.
+     *
+     * @param array<string, string> $parameters what the page gave the table, such as its tenant or the filters of a
+     *                                          form; the table keeps them across its re-renders
      *
      * @throws ApiException
      */
-    public function page(Sort $sort, ?string $cursor): CursorPage;
+    public function page(Sort $sort, ?string $cursor, array $parameters): CursorPage;
 }

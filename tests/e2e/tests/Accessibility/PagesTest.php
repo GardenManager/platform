@@ -97,4 +97,22 @@ final class PagesTest extends BrowserTestCase
 
         self::assertSame([], Accessibility::violations($page));
     }
+
+    public function testTheAuditLogOfATenantAndARefusedFilterHaveNoViolations(): void
+    {
+        $page = $this->newPage(TestUser::Alice);
+        $page->goto(Environment::app());
+        $this->testId($page, 'tenant-link')->first()->click();
+        $page->waitForURL(Environment::app('/t/*'));
+        $this->testId($page, 'navigation')->getByRole('link', ['name' => 'Audit log'])->click();
+        $page->waitForURL(Environment::app('/t/*/audit-log'));
+        $found = ['audit log' => Accessibility::violations($page)];
+
+        $page->locator('#actor')->fill('nobody');
+        $this->testId($page, 'audit-log-filter')->click();
+        $this->expect($page->locator('#actor_error'))->toBeVisible();
+        $found['refused filter'] = Accessibility::violations($page);
+
+        self::assertSame([], array_filter($found));
+    }
 }

@@ -183,6 +183,20 @@ final class DataTableTest extends WebTestCase
         }
     }
 
+    public function testTheParametersOfThePageReachTheSourceWithEveryPageAndSurviveARerender(): void
+    {
+        $table = $this->createLiveComponent('DesignSystem:DemoDataTable', ['source' => 'design_system.demo_plants', 'parameters' => ['zone' => '1']], $this->browser);
+        $first = $table->render()->crawler();
+        self::assertSame(['Basil', 'Chives', 'Dill', 'Lettuce', 'Mint'], self::names($first));
+        $next = (string) $first->filter('a[rel="next"]')->attr('data-live-cursor-param');
+
+        $second = $table->call('goTo', ['cursor' => $next])->render()->crawler();
+
+        self::assertSame(['Parsley', 'Radish', 'Tomato'], self::names($second));
+        self::assertSame([['sort' => 'name', 'zone' => '1'], ['sort' => 'name', 'zone' => '1', 'cursor' => $next]], array_column(RecordingDemoApi::requests(), 'query'));
+        self::assertSame('?cursor=' . rawurlencode($next), $first->filter('a[rel="next"]')->attr('href'), 'the parameters stay out of the URL');
+    }
+
     public function testAnEmptyListShowsTheEmptyStateInsteadOfATable(): void
     {
         $harvests = $this->createLiveComponent('DesignSystem:DemoDataTable', ['source' => 'design_system.demo_harvests'], $this->browser)->render()->crawler();

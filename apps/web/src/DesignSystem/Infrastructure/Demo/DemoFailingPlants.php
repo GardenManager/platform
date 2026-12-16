@@ -44,10 +44,10 @@ final readonly class DemoFailingPlants implements TableSource
         return $this->plants->defaultSort();
     }
 
-    public function page(Sort $sort, ?string $cursor): CursorPage
+    public function page(Sort $sort, ?string $cursor, array $parameters): CursorPage
     {
         return null === $cursor
-            ? $this->plants->page($sort, null)
+            ? $this->plants->page($sort, null, $parameters)
             : new ApiClient($this->client)->page('v1/failures/server-error');
     }
 }
