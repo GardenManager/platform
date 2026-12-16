@@ -206,13 +206,15 @@ parameters, never from the request.
 
 - A filter is a Symfony form type of the module with the method `GET`, without CSRF and with `allow_extra_fields`, so
   the query of the page holds the filters next to `sort` and `cursor`; submitting it is a visit of Turbo Drive to the
-  first page of the new filters. Its fields are named as the query parameters of the list API, and the Stimulus
+  first page of the new filters. A filter the API refuses answers 422, which Turbo renders in place without changing
+  the URL, so the address and the history keep the last view that was listed. Its fields are named as the query parameters of the list API, and the Stimulus
   controller `query-form` on the form leaves the empty fields out of the URL.
 - The controller of the page submits the form, created without a name, with the request (`$form->submit([])` when the
   query holds none of its fields, which `handleRequest()` then leaves unsubmitted) and reads the page of the table
   through `FormSubmission`, so that a filter the API refuses shows at its field. Its API client keeps the page it read
   for the rest of the request, so the table renders it without a second call. When the form or the call fails, the page
-  shows the form and an error state in place of the table, with the status of `FormSubmission::status()`.
+  shows the form and an error state in place of the table, with the status of `FormSubmission::status()` and a link to
+  the page without its query.
 - The links of the rows that filter the list, such as a click on a name, are built by the source from the parameters,
   as the source of `AuditLog` does; a link to a filter keeps the other filters and starts at the first page.
 
