@@ -7,8 +7,14 @@ namespace GardenManager\Platform\Messaging\Relay;
 use DateTimeImmutable;
 use Doctrine\DBAL\Exception as DbalException;
 use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
+use OpenTelemetry\API\Trace\SpanInterface;
+use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\API\Trace\StatusCode;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Uid\Ulid;
 use Symfony\Contracts\Service\ResetInterface;
 
 /**
@@ -17,6 +23,8 @@ use Symfony\Contracts\Service\ResetInterface;
  * broker confirmed it; after a failed report the relay stops sending the batch, waits for the reports of what it sent,
  * starts a new producer and reads the outbox again. A stopping relay waits for its outstanding reports up to the
  * shutdown timeout, marks what was confirmed and gives the lock up.
+ *
+ * Each send is a producer span in the trace of its event, from the send to its delivery report.
  */
 final class Relay implements ResetInterface
 {
@@ -104,34 +112,48 @@ final class Relay implements ResetInterface
     {
         $reports = [];
         $refused = false;
-        foreach ($events as $event) {
-            try {
-                $this->publisher->send($event);
-            } catch (PublishFailed $exception) {
-                $this->logger->error('The Kafka producer refused an outbox event.', ['exception' => $exception, 'position' => $event->position, 'event_id' => $event->id, 'topic' => $event->topic]);
-                $refused = true;
-                break;
-            }
-            $arrived = $this->publisher->wait(0);
-            $reports += $arrived;
-            if ($this->stopping || self::failed($arrived)) {
-                break;
-            }
-        }
-
         $abandoned = false;
-        while ($this->publisher->outstanding() > 0) {
-            if ($this->stopping) {
-                $reports += $this->publisher->wait($this->options->shutdownTimeout);
-                $abandoned = $this->publisher->outstanding() > 0;
-                $reports += $this->publisher->abandon();
-                break;
+        /** @var array<int, SpanInterface> $spans */
+        $spans = [];
+        try {
+            foreach ($events as $event) {
+                $span = self::sendSpan($event);
+                try {
+                    $this->publisher->send($event);
+                } catch (PublishFailed $exception) {
+                    $span->recordException($exception);
+                    $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+                    $span->end();
+                    $this->logger->error('The Kafka producer refused an outbox event.', ['exception' => $exception, 'position' => $event->position, 'event_id' => $event->id, 'topic' => $event->topic]);
+                    $refused = true;
+                    break;
+                }
+                $spans[$event->position] = $span;
+                $arrived = self::reported($spans, $this->publisher->wait(0));
+                $reports += $arrived;
+                if ($this->stopping || self::failed($arrived)) {
+                    break;
+                }
             }
-            $reports += $this->publisher->wait($this->options->waitStep);
-            $this->report();
-            if (!$this->leading) {
-                $abandoned = true;
-                $reports += $this->publisher->abandon();
+
+            while ($this->publisher->outstanding() > 0) {
+                if ($this->stopping) {
+                    $reports += self::reported($spans, $this->publisher->wait($this->options->shutdownTimeout));
+                    $abandoned = $this->publisher->outstanding() > 0;
+                    $reports += self::reported($spans, $this->publisher->abandon());
+                    break;
+                }
+                $reports += self::reported($spans, $this->publisher->wait($this->options->waitStep));
+                $this->report();
+                if (!$this->leading) {
+                    $abandoned = true;
+                    $reports += self::reported($spans, $this->publisher->abandon());
+                }
+            }
+        } finally {
+            foreach ($spans as $span) {
+                $span->setStatus(StatusCode::STATUS_ERROR, 'No delivery report');
+                $span->end();
             }
         }
 
@@ -168,6 +190,52 @@ final class Relay implements ResetInterface
                 $this->pause($this->options->retryDelay);
             }
         }
+    }
+
+    /**
+     * A producer span of the send of $event, a child of the trace context of the command that emitted it.
+     */
+    private static function sendSpan(PendingEvent $event): SpanInterface
+    {
+        $id = Ulid::fromString($event->id)->toBase32();
+
+        return Globals::tracerProvider()->getTracer('garden-manager/outbox-relay')
+            ->spanBuilder('send ' . $event->topic)
+            ->setSpanKind(SpanKind::KIND_PRODUCER)
+            ->setParent(TraceContextPropagator::getInstance()->extract(['traceparent' => $event->traceparent]))
+            ->setAttribute('messaging.system', 'kafka')
+            ->setAttribute('messaging.operation.type', 'send')
+            ->setAttribute('messaging.operation.name', 'send')
+            ->setAttribute('messaging.destination.name', $event->topic)
+            ->setAttribute('messaging.kafka.message.key', $event->key)
+            ->setAttribute('messaging.message.id', $id)
+            ->setAttribute('cloudevents.event_id', $id)
+            ->startSpan();
+    }
+
+    /**
+     * Ends the spans of the reported positions, failed with the error of a failed report, and returns $reports.
+     *
+     * @param array<int, SpanInterface> $spans
+     * @param array<int, int>           $reports
+     *
+     * @return array<int, int>
+     */
+    private static function reported(array &$spans, array $reports): array
+    {
+        foreach ($reports as $position => $error) {
+            $span = $spans[$position] ?? null;
+            if (null === $span) {
+                continue;
+            }
+            if (0 !== $error) {
+                $span->setStatus(StatusCode::STATUS_ERROR, rd_kafka_err2str($error));
+            }
+            $span->end();
+            unset($spans[$position]);
+        }
+
+        return $reports;
     }
 
     /**
