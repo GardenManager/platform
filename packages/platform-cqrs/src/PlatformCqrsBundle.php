@@ -9,6 +9,7 @@ use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\DenyingPermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\InMemoryPermissionChecker;
+use GardenManager\Platform\Cqrs\Authorization\InterimPermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\NoAuthentication;
 use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\StubPermissionChecker;
@@ -37,6 +38,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
  * Likewise CurrentPrincipal defaults to DevelopmentPrincipal in the development environments only.
  * DenyingPermissionChecker and NoAuthentication are there to be aliased by an application that has
  * no real checker or authenticator yet; with SecurityBundle, AuthenticatedPrincipal by one that authenticates.
+ * InterimPermissionChecker denies like DenyingPermissionChecker unless INTERIM_ALLOW_ALL_PERMISSIONS is true.
  */
 final class PlatformCqrsBundle extends AbstractBundle
 {
@@ -81,6 +83,9 @@ final class PlatformCqrsBundle extends AbstractBundle
         $services->set(PermissionMiddleware::class)
             ->args([service(PermissionChecker::class), service(PermissionDeclarations::class)]);
         $services->set(DenyingPermissionChecker::class);
+        $container->parameters()->set('env(' . InterimPermissionChecker::SETTING . ')', 'false');
+        $services->set(InterimPermissionChecker::class)
+            ->args(['%env(bool:' . InterimPermissionChecker::SETTING . ')%', service('logger')]);
         $services->set(NoAuthentication::class);
         $bundles = $builder->getParameter('kernel.bundles');
         if (is_array($bundles) && in_array(SecurityBundle::class, $bundles, true)) {
