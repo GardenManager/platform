@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\E2e;
 
 /**
- * Creates and deletes users of the development OIDC provider through Authentik's API, with the API token of its admin.
- * Like ProviderLogin, it is provider-specific.
+ * Creates and deletes users of the OIDC provider through Authentik's API, with PROVIDER_API_TOKEN, a token allowed to
+ * manage users. Like ProviderLogin, it is provider-specific.
  */
 final class ProviderUsers
 {
@@ -56,7 +56,7 @@ final class ProviderUsers
             CURLOPT_CUSTOMREQUEST => $method,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 15,
-            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . Environment::get('AUTHENTIK_BOOTSTRAP_TOKEN'), 'Accept: application/json', 'Content-Type: application/json'],
+            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . Environment::get('PROVIDER_API_TOKEN'), 'Accept: application/json', 'Content-Type: application/json'],
         ]);
         if (null !== $json) {
             curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode($json, JSON_THROW_ON_ERROR));

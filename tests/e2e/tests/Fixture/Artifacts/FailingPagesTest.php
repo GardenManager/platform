@@ -13,6 +13,8 @@ use GardenManager\E2e\Environment;
 final class FailingPagesTest extends BrowserTestCase
 {
     public const string CONSOLE_LINE = 'a line of the fixture';
+    public const string KEPT_FILE = 'kept.json';
+    public const string KEPT_CONTENT = '{"kept":"the last content"}';
 
     public function testAnExpectationOfPlaywrightFails(): void
     {
@@ -28,6 +30,8 @@ final class FailingPagesTest extends BrowserTestCase
         $page = $this->newPage();
         $page->goto(Environment::app());
         $page->evaluate(sprintf('console.log(%s)', json_encode(self::CONSOLE_LINE, JSON_THROW_ON_ERROR)));
+        $this->keepOnFailure(self::KEPT_FILE, '{"kept":"the first content"}');
+        $this->keepOnFailure(self::KEPT_FILE, self::KEPT_CONTENT);
 
         self::fail('the fixture fails');
     }

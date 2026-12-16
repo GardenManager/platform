@@ -14,10 +14,13 @@ services:
       HOME: /tmp/e2e
       NODE_EXTRA_CA_CERTS: /usr/local/share/mkcert/rootCA.pem
       APP_URL: https://app.gm.localtest.me
-      AUTH_URL: https://auth.gm.localtest.me
+      PROVIDER_URL: https://auth.gm.localtest.me
+      # The password of alice and bob of the blueprints.
       DEV_USER_PASSWORD: ${DEV_USER_PASSWORD}
-      # Creates the new users of the tenancy tests at the provider.
-      AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN}
+      # Creates and deletes the new user of a test at the provider.
+      PROVIDER_API_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN}
+      # The Jaeger query API of VictoriaTraces through the data source proxy of Grafana, for the anonymous viewer.
+      TRACES_URL: https://grafana.gm.localtest.me/api/datasources/proxy/uid/victoria-traces
       E2E_ARTIFACTS: /artifacts
     volumes:
       - ./tests/e2e:/srv/e2e:ro

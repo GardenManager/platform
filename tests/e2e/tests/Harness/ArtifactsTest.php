@@ -11,7 +11,7 @@ final class ArtifactsTest extends TestCase
 {
     private const array FAILED_TESTS = ['testAnExpectationOfPlaywrightFails', 'testAnAssertionOfPhpunitFails', 'testAnExceptionEndsTheTest'];
 
-    public function testATestThatDoesNotPassLeavesTheArtifactsOfItsPageAndOneThatPassesNone(): void
+    public function testATestThatDoesNotPassLeavesTheArtifactsOfItsPageAndTheFilesItKeptAndOneThatPassesNone(): void
     {
         $artifacts = sprintf('%s/e2e/artifacts-check-%s', sys_get_temp_dir(), bin2hex(random_bytes(4)));
         self::assertTrue(mkdir($artifacts, 0o700, true));
@@ -27,7 +27,9 @@ final class ArtifactsTest extends TestCase
         self::assertSame($failed, self::entries($artifacts . '/FailingPagesTest'));
         foreach (self::FAILED_TESTS as $test) {
             $directory = sprintf('%s/FailingPagesTest/%s', $artifacts, $test);
-            self::assertSame(['console.log', 'page.html', 'screenshot.png', 'trace.zip', 'video.webm'], self::entries($directory), $test);
+            $kept = 'testAnAssertionOfPhpunitFails' === $test ? [FailingPagesTest::KEPT_FILE] : [];
+            $expected = ['console.log', ...$kept, 'page.html', 'screenshot.png', 'trace.zip', 'video.webm'];
+            self::assertSame($expected, self::entries($directory), $test);
             self::assertStringStartsWith("\x89PNG", self::read($directory . '/screenshot.png'));
             self::assertStringContainsString('</html>', self::read($directory . '/page.html'));
             self::assertStringContainsString('[log] ' . FailingPagesTest::CONSOLE_LINE, self::read($directory . '/console.log'));
@@ -36,6 +38,7 @@ final class ArtifactsTest extends TestCase
             self::assertStringStartsWith("PK\x03\x04", $trace, 'a ZIP archive');
             self::assertStringContainsString('trace.trace', $trace, 'with the entry of a Playwright trace');
         }
+        self::assertSame(FailingPagesTest::KEPT_CONTENT, self::read($artifacts . '/FailingPagesTest/testAnAssertionOfPhpunitFails/' . FailingPagesTest::KEPT_FILE));
     }
 
     /**

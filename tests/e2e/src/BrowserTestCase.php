@@ -18,7 +18,8 @@ use Playwright\Testing\ExpectInterface;
 /**
  * A test in a real browser at the stack. Every page is a browser context of its own, traced and recorded; when the
  * test does not pass, each page leaves its screenshot, HTML, console log, trace and video in
- * E2E_ARTIFACTS/<class>/<test>[-<page>].
+ * E2E_ARTIFACTS/<class>/<test>[-<page>], and the files the test kept with keepOnFailure() go to
+ * E2E_ARTIFACTS/<class>/<test>.
  *
  * A user signs in once per run, through the provider's sign-in page; later pages of that user start with the cookies
  * of that login. newUser() creates a user of the provider for one test, which is deleted after it.
@@ -33,6 +34,9 @@ abstract class BrowserTestCase extends TestCase
 
     /** @var list<NewUser> */
     private array $newUsers = [];
+
+    /** @var array<string, string> the content of each file kept for a failure, by name */
+    private array $kept = [];
 
     private bool $passed = false;
 
@@ -60,11 +64,34 @@ abstract class BrowserTestCase extends TestCase
         foreach ($recordings as $index => $recording) {
             $recording->finish($this->passed ? null : $this->artifacts($index));
         }
+        $kept = $this->kept;
+        $this->kept = [];
+        if (!$this->passed && [] !== $kept) {
+            $directory = $this->artifacts(0);
+            if (!is_dir($directory) && !mkdir($directory, 0o777, true) && !is_dir($directory)) {
+                throw new \RuntimeException(sprintf('cannot create %s', $directory));
+            }
+            foreach ($kept as $name => $content) {
+                file_put_contents($directory . '/' . $name, $content);
+            }
+        }
         $users = $this->newUsers;
         $this->newUsers = [];
         foreach ($users as $user) {
             ProviderUsers::delete($user);
         }
+    }
+
+    /**
+     * Keeps $content as the file $name among the artifacts of the test if it does not pass; a later call with the same
+     * name replaces it.
+     */
+    protected function keepOnFailure(string $name, string $content): void
+    {
+        if (1 !== preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*$/D', $name)) {
+            throw new \InvalidArgumentException(sprintf('%s is no file name', $name));
+        }
+        $this->kept[$name] = $content;
     }
 
     /**

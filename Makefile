@@ -19,11 +19,6 @@ EDGE_COMPOSE := $(COMPOSE) --file compose.yaml --file docker/traefik/compose.che
 INFRA_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/frankenphp/compose.check.yaml --profile core
 AUTHENTIK_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/authentik/compose.check.yaml --profile core
 LOGIN_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file tests/login/compose.yaml --profile core
-E2E_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file tests/e2e/compose.yaml --profile core
-# What the browser suite runs against: web, identity and audit, the relay of identity, Kafka and the audit consumer
-# between them, and Grafana with VictoriaTraces for the trace of an audit entry.
-E2E_PROFILES := --profile core --profile events --profile obs
-E2E_SERVICES := web identity audit identity-relay audit-consumer grafana
 # The provider profiles of make test-conformance, in tests/conformance/profiles; the first is the one of .env.dist.
 CONFORMANCE_PROFILES := authentik hydra
 # make test-authentik marks this built-in blueprint as failed before it recreates authentik-init.
@@ -301,19 +296,10 @@ test-login: .env $(ROOT_CA) ## Start web and identity, then sign in to web as al
 	exit $$status
 
 .PHONY: test-e2e
-test-e2e: .env $(ROOT_CA) ## Start web, identity and audit with the relay of identity, Kafka, the audit consumer and Grafana, then run the browser end-to-end suite of tests/e2e in its container; grep=<pattern> runs the matching tests; failed tests leave their artifacts in var/e2e
+test-e2e: .env $(ROOT_CA) ## Start web, identity and audit with the relay of identity, Kafka, the audit consumer and Grafana, then run the browser end-to-end suite of tests/e2e in its container; after it passed, require the vertical slice test to fail on the missing audit entry while the audit consumer is stopped and to pass again once it is back; grep=<pattern> runs the matching tests only; failed tests leave their artifacts in var/e2e, a failed run the logs of its containers in var/e2e/logs
 	@$(QA_RUN) tools/qa install apps/web apps/identity apps/audit tests/e2e
 	@mkdir -p var/e2e
-	@status=0; \
-	if $(COMPOSE) $(E2E_PROFILES) up --detach --wait $(E2E_SERVICES) \
-		&& $(COMPOSE) $(E2E_PROFILES) run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet \
-		&& $(COMPOSE) $(E2E_PROFILES) run --rm --no-deps audit-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then \
-		$(E2E_COMPOSE) run --rm --no-deps --build --quiet-build -T e2e php vendor/bin/phpunit $(if $(grep),--filter '$(grep)') || status=$$?; \
-	else \
-		sh docker/init-logs.sh postgres-init authentik-init kafka-init; \
-		status=1; \
-	fi; \
-	exit $$status
+	@sh tests/e2e/check.sh $(if $(grep),'$(grep)')
 
 .PHONY: test-obs
 test-obs: .env $(ROOT_CA) ## Start web, identity and the obs profile, then check the data sources of Grafana, one trace across web and identity for a login with its log lines and without a token in either, the link from a log line to its trace, the JSON lines on the standard output, the logs and metrics paths of the Collector, consecutive requests of two users on one worker thread of web, and the time tracing adds to a request
