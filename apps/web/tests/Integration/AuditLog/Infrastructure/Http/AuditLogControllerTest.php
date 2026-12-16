@@ -22,6 +22,7 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Uid\Ulid;
 use Symfony\UX\LiveComponent\Test\InteractsWithLiveComponents;
 
@@ -45,6 +46,7 @@ final class AuditLogControllerTest extends WebTestCase
     private const string BOB = 'user:6b0d3c4e-1f2a-5b3c-9d4e-5f6a7b8c9d0e';
     private const string TENANT = StubIdentityApi::TENANT_ID;
     private const string MEMBERSHIP = '01JF3Q7X8Y9Z0A1B2C3D4E5FCP';
+    private const string OTHER_TENANT = '01JF3Q7X8Y9Z0A1B2C3D4E5FDQ';
     private const string TRACE = '4bf92f3577b34da6a3ce929d0e0e4736';
     private const string PAGE = self::APP . '/t/' . self::TENANT . '/audit-log';
 
@@ -238,6 +240,37 @@ final class AuditLogControllerTest extends WebTestCase
         );
         self::assertSame([StubAuditApi::entriesUrl(self::TENANT)], array_values(array_unique(array_column(StubAuditApi::requests(), 'path'))));
         self::assertCount(0, $second->filter('a[rel="next"]'));
+    }
+
+    public function testARerenderCannotTakeTheTableToAnotherTenantOrOtherFilters(): void
+    {
+        $table = $this->createLiveComponent('DesignSystem:DataTable', [
+            'source' => 'audit_log.entries',
+            'parameters' => ['tenant' => self::TENANT, 'action' => 'create'],
+        ], $this->browser);
+        $props = json_decode((string) $table->render()->crawler()->filter('[data-live-props-value]')->attr('data-live-props-value'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($props);
+        $router = self::getContainer()->get(UrlGeneratorInterface::class);
+        self::assertInstanceOf(UrlGeneratorInterface::class, $router);
+        $live = $router->generate('ux_live_component', ['_live_component' => 'DesignSystem:DataTable']);
+        $tampered = [
+            'an update of the parameters' => ['props' => $props, 'updated' => ['parameters' => ['tenant' => self::OTHER_TENANT]]],
+            'an update of one parameter' => ['props' => $props, 'updated' => ['parameters.tenant' => self::OTHER_TENANT]],
+            'other parameters under the checksum of the page' => ['props' => [...$props, 'parameters' => ['tenant' => self::OTHER_TENANT]]],
+            'a filter dropped under the checksum of the page' => ['props' => [...$props, 'parameters' => ['tenant' => self::TENANT]]],
+        ];
+        // TestLiveComponent lets exceptions through the browser.
+        $this->browser->catchExceptions(true);
+
+        foreach ($tampered as $case => $data) {
+            StubAuditApi::start();
+            $this->browser->request('POST', self::APP . $live, ['data' => json_encode($data, JSON_THROW_ON_ERROR)]);
+
+            $status = $this->browser->getResponse()->getStatusCode();
+            self::assertGreaterThanOrEqual(400, $status, $case);
+            self::assertLessThan(500, $status, $case);
+            self::assertSame([], StubAuditApi::requests(), $case);
+        }
     }
 
     public function testAnEmptyLogShowsTheEmptyState(): void
