@@ -6,10 +6,11 @@ namespace GardenManager\E2e\Tests\Slice;
 
 use GardenManager\E2e\Arrival;
 use GardenManager\E2e\Environment;
-use GardenManager\E2e\Span;
+use GardenManager\E2e\SliceTrace;
 use GardenManager\E2e\Tests\Tenancy\TenancyTestCase;
 use GardenManager\E2e\Trace;
 use GardenManager\E2e\Traces;
+use GardenManager\E2e\TracesUnavailable;
 use Playwright\Assertions\Failure\AssertionException;
 use Playwright\Locator\LocatorInterface;
 use Playwright\Page\PageInterface;
@@ -21,8 +22,6 @@ use Playwright\Page\PageInterface;
  */
 final class VerticalSliceTest extends TenancyTestCase
 {
-    private const string AUDIT_TOPIC = 'audit.events.v1';
-
     public function testATenantCreatedInWebReachesItsAuditLogInOneTraceThroughKafka(): void
     {
         [$page] = $this->signUp($this->newUser('Jordan Example'));
@@ -36,12 +35,12 @@ final class VerticalSliceTest extends TenancyTestCase
         $traceId = (string) $link->getAttribute('data-trace-id');
         self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/D', $traceId);
         $trace = $this->slice($traceId);
-        self::assertSame([], self::gaps($trace));
+        self::assertSame([], SliceTrace::gaps($trace));
 
         $grafana = $page->context()->waitForPopup(static function () use ($link): void {
             $link->click();
         });
-        $grafana->waitForURL(self::origin((string) $link->getAttribute('href')) . '/explore?**');
+        $grafana->waitForURL(self::explore((string) $link->getAttribute('href')));
         $this->shown($grafana, $traceId);
         $this->expect($grafana->getByText('identity', ['exact' => true])->first())->toBeVisible();
         $grafana->close();
@@ -76,16 +75,24 @@ final class VerticalSliceTest extends TenancyTestCase
      */
     private function slice(string $traceId): Trace
     {
-        $gaps = ['the trace API holds none of its spans'];
+        $gaps = [];
 
         return Arrival::await(
             function () use ($traceId, &$gaps): ?Trace {
-                $trace = Traces::find($traceId);
+                try {
+                    $trace = Traces::find($traceId);
+                } catch (TracesUnavailable $unavailable) {
+                    $gaps = [$unavailable->getMessage()];
+
+                    return null;
+                }
                 if (null === $trace) {
+                    $gaps = ['the trace API holds none of its spans'];
+
                     return null;
                 }
                 $this->keepOnFailure('trace.json', $trace->json);
-                $gaps = self::gaps($trace);
+                $gaps = SliceTrace::gaps($trace);
 
                 return [] === $gaps ? $trace : null;
             },
@@ -96,83 +103,16 @@ final class VerticalSliceTest extends TenancyTestCase
     }
 
     /**
-     * What the trace lacks of the slice: the request of web to identity, the send of each audit event by
-     * identity-relay and its processing by audit-consumer, both children of the request of identity, and the entry
-     * that audit records while it processes the event.
-     *
-     * @return list<string>
+     * The pattern of the URLs of Explore of the Grafana that the trace link $href opens.
      */
-    private static function gaps(Trace $trace): array
+    private static function explore(string $href): string
     {
-        $gaps = [];
-        foreach ($trace->spans as $span) {
-            if ($trace->id !== $span->traceId) {
-                $gaps[] = sprintf('%s belongs to the trace %s', $span->describe(), $span->traceId);
-            }
-        }
-        $processes = $trace->spans('audit', 'consumer', 'process ' . self::AUDIT_TOPIC);
-        $sends = $trace->spans('identity', 'producer', 'send ' . self::AUDIT_TOPIC);
-        if ([] === $processes) {
-            $gaps[] = sprintf('no consumer span "process %s" of audit', self::AUDIT_TOPIC);
-        }
-        $processed = self::events($processes);
-        $sent = self::events($sends);
-        if ($processed !== $sent) {
-            $gaps[] = sprintf('the events of the consumer spans of audit, [%s], are not those of the producer spans "send %s" of identity, [%s]', implode(', ', $processed), self::AUDIT_TOPIC, implode(', ', $sent));
-        }
-        $requests = [];
-        foreach ([...$sends, ...$processes] as $span) {
-            $parent = null === $span->parentId ? null : $trace->span($span->parentId);
-            if (null === $parent || 'identity' !== $parent->service || 'server' !== $parent->kind()) {
-                $gaps[] = sprintf('the parent of %s is no server span of identity', $span->describe());
-            } else {
-                $requests[$parent->id] = $parent;
-            }
-        }
-        foreach ($processes as $process) {
-            $records = array_filter($trace->spans('audit', 'client', 'INSERT audit_entry'), static fn(Span $insert): bool => $trace->isBelow($insert, $process));
-            if ([] === $records) {
-                $gaps[] = sprintf('no span "INSERT audit_entry" of audit below %s', $process->describe());
-            }
-        }
-        if (count($requests) > 1) {
-            $gaps[] = sprintf('the events come from %d requests of identity', count($requests));
-        }
-        foreach ($requests as $request) {
-            $call = null === $request->parentId ? null : $trace->span($request->parentId);
-            $origin = null === $call?->parentId ? null : $trace->span($call->parentId);
-            if (null === $call || 'web' !== $call->service || 'client' !== $call->kind()
-                || null === $origin || 'web' !== $origin->service || 'server' !== $origin->kind() || null !== $origin->parentId) {
-                $gaps[] = sprintf('%s is no call of the request of web that started the trace', $request->describe());
-            }
+        $explore = strpos($href, '/explore?');
+        if (false === $explore) {
+            self::fail(sprintf('The trace link %s does not open Explore of Grafana.', $href));
         }
 
-        return $gaps;
-    }
-
-    /**
-     * The event ids of $spans, sorted.
-     *
-     * @param list<Span> $spans
-     *
-     * @return list<string>
-     */
-    private static function events(array $spans): array
-    {
-        $ids = array_map(static fn(Span $span): string => (string) $span->tag('cloudevents.event_id'), $spans);
-        sort($ids);
-
-        return $ids;
-    }
-
-    private static function origin(string $url): string
-    {
-        $parts = parse_url($url);
-        if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
-            self::fail(sprintf('The trace link %s is no absolute URL.', $url));
-        }
-
-        return sprintf('%s://%s', $parts['scheme'], $parts['host']);
+        return substr($href, 0, $explore) . '/explore?**';
     }
 
     /**
