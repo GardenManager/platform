@@ -13,12 +13,17 @@ use InvalidArgumentException;
  */
 final readonly class PartitionPolicy
 {
+    /**
+     * Each month ahead is a partition that every read of the audit log without a time range plans.
+     */
+    public const int MAX_MONTHS_AHEAD = 24;
+
     public function __construct(
         public int $monthsAhead,
         public PartitionRetention $retention,
     ) {
-        if ($monthsAhead < 1) {
-            throw new InvalidArgumentException(sprintf('The audit log has partitions at least 1 month ahead, not %d.', $monthsAhead));
+        if ($monthsAhead < 1 || $monthsAhead > self::MAX_MONTHS_AHEAD) {
+            throw new InvalidArgumentException(sprintf('The audit log has partitions 1 to %d months ahead, not %d.', self::MAX_MONTHS_AHEAD, $monthsAhead));
         }
     }
 

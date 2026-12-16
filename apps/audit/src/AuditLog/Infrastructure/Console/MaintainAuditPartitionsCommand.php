@@ -26,6 +26,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Throwable;
@@ -33,7 +34,7 @@ use Throwable;
 /**
  * Keeps a partition of the audit log for the current month and the next ones, and drops the partitions of the months
  * past the retention, each change in a transaction of its own; runs on the connection of the owner of the audit log.
- * Records the reach of the partitions in its metrics, also in a dry run.
+ * Records the reach of the partitions in its metrics, also in a dry run. The retention comes from its setting only.
  */
 #[AsCommand(name: 'audit:partitions:maintain', description: 'Create the partitions of the next months of the audit log and drop those past the retention.')]
 final readonly class MaintainAuditPartitionsCommand
@@ -60,14 +61,17 @@ final readonly class MaintainAuditPartitionsCommand
         bool $dryRun = false,
         #[Option('The months after the current one that get a partition, instead of ' . self::AHEAD_VARIABLE . '.')]
         ?string $monthsAhead = null,
-        #[Option('The months the audit log keeps an entry, instead of ' . self::RETENTION_VARIABLE . '.')]
-        ?string $retention = null,
     ): int {
         try {
-            $retentionPeriod = new PartitionRetention(self::months('--retention', $retention, self::RETENTION_VARIABLE, $this->retentionSetting));
-            $policy = new PartitionPolicy(self::months('--months-ahead', $monthsAhead, self::AHEAD_VARIABLE, $this->monthsAheadSetting), $retentionPeriod);
+            $retention = new PartitionRetention(self::months(self::RETENTION_VARIABLE, $this->retentionSetting, null, 'Set ' . self::RETENTION_VARIABLE . '.'));
+            $policy = new PartitionPolicy(
+                null === $monthsAhead
+                    ? self::months(self::AHEAD_VARIABLE, $this->monthsAheadSetting, PartitionPolicy::MAX_MONTHS_AHEAD, sprintf('Set %s or pass --months-ahead.', self::AHEAD_VARIABLE))
+                    : self::months('--months-ahead', $monthsAhead, PartitionPolicy::MAX_MONTHS_AHEAD, sprintf('Set %s or pass --months-ahead.', self::AHEAD_VARIABLE)),
+                $retention,
+            );
         } catch (InvalidArgumentException $invalid) {
-            $output->writeln($invalid->getMessage());
+            $this->refuse($output, $invalid->getMessage());
 
             return Command::FAILURE;
         }
@@ -97,7 +101,7 @@ final readonly class MaintainAuditPartitionsCommand
     {
         $partitions = $this->partitions();
         if (!$partitions->mayChange) {
-            $output->writeln('The partitions of the audit log are changed by its owner role only; connect as that role.');
+            $this->refuse($output, 'The partitions of the audit log are changed by its owner role only; connect as that role.');
 
             return false;
         }
@@ -134,7 +138,7 @@ final readonly class MaintainAuditPartitionsCommand
                 'partition' => $month->partitionName(),
                 'exception' => $failure,
             ]);
-            $output->writeln(sprintf('Failed to %s %s: %s', $verb, $month->partitionName(), $failure->getMessage()));
+            self::errors($output)->writeln(sprintf('Failed to %s %s: %s', $verb, $month->partitionName(), $failure->getMessage()));
 
             return false;
         }
@@ -148,19 +152,31 @@ final readonly class MaintainAuditPartitionsCommand
         return $this->transaction->run(fn(): AuditPartitionsView => $this->queries->ask(new ListAuditPartitionsQuery(self::principal())), readOnly: true);
     }
 
-    /**
-     * The months of an option, else of its environment variable.
-     *
-     * @throws InvalidArgumentException unless the one that is set is a whole number of at least 1
-     */
-    private static function months(string $option, ?string $value, string $variable, ?string $setting): int
+    private function refuse(OutputInterface $output, string $reason): void
     {
-        [$source, $value] = null !== $value ? [$option, $value] : [$variable, $setting];
+        $this->logger->error('The partition job refused to run: {reason}', ['reason' => $reason]);
+        self::errors($output)->writeln($reason);
+    }
+
+    private static function errors(OutputInterface $output): OutputInterface
+    {
+        return $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
+    }
+
+    /**
+     * The whole number of months of a setting or an option, from 1 to $max.
+     *
+     * @throws InvalidArgumentException with $missing when it is not set, and when it is no such number
+     */
+    private static function months(string $source, ?string $value, ?int $max, string $missing): int
+    {
         if (null === $value || '' === $value) {
-            throw new InvalidArgumentException(sprintf('Set %s or pass %s.', $variable, $option));
+            throw new InvalidArgumentException($missing);
         }
-        if (1 !== preg_match('/^[+-]?\d{1,9}$/D', $value) || (int) $value < 1) {
-            throw new InvalidArgumentException(sprintf('%s must be a whole number of months, at least 1, not "%s".', $source, $value));
+        if (1 !== preg_match('/^[+-]?\d{1,9}$/D', $value) || (int) $value < 1 || (null !== $max && (int) $value > $max)) {
+            throw new InvalidArgumentException(null === $max
+                ? sprintf('%s must be a whole number of months, at least 1, not "%s".', $source, $value)
+                : sprintf('%s must be a whole number of months from 1 to %d, not "%s".', $source, $max, $value));
         }
 
         return (int) $value;

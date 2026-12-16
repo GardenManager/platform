@@ -52,9 +52,9 @@ expect() {
 
 check_projects() {
     echo '== Projects'
-    expect 'a change in audit runs audit, the audit consumer and partitions checks and the browser suite' \
+    expect 'a change in audit runs audit, the audit consumer and partitions checks, the guard, which runs its partition job, and the browser suite' \
         'apps/audit/src/Log/Domain/Entry.php' \
-        'apps/audit' 'cross-cutting test-isolation test-audit-consumer test-audit-partitions test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-e2e'
     expect 'a change in identity runs identity and the login and conformance checks' \
         'apps/identity/src/Tenancy/Domain/Tenant.php' \
         'apps/identity' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-identity-events'

@@ -77,6 +77,8 @@ classify() {
         apps/*/config/tenant-schema.json | apps/*/config/packages/doctrine*.yaml | apps/*/compose.yaml | \
         packages/platform-persistence/* | docker/postgres/* | docker/frankenphp/* | docker/qa/* | \
         compose.yaml | .env.dist | tools/qa | tools/build | tools/affected) turn_on test-rls ;;
+        # The guard checks the partitions that the partition job of audit creates.
+        apps/audit/src/* | apps/audit/config/*) turn_on test-rls ;;
     esac
     case $1 in
         contracts/events/* | packages/platform-messaging/* | tests/events/*) turn_on test-events ;;

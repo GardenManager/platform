@@ -18,6 +18,10 @@ final readonly class DoctrineAuditPartitionRepository implements AuditPartitionR
      * queue behind it.
      */
     private const string LOCK_TIMEOUT = '5s';
+    /**
+     * The transaction-level advisory lock that serializes the changes of the partitions.
+     */
+    private const string LOCK = 'audit_entry partitions';
 
     public function __construct(
         private EntityManagerInterface $entityManager,
@@ -55,9 +59,14 @@ final readonly class DoctrineAuditPartitionRepository implements AuditPartitionR
     public function lockPartitions(): void
     {
         $connection = $this->connection();
-        $connection->executeStatement(sprintf("SET LOCAL lock_timeout = '%s'", self::LOCK_TIMEOUT));
-        // The lock audit_entry_create_partition() takes too: it conflicts with itself, not with reads and inserts.
-        $connection->executeStatement('LOCK TABLE public.audit_entry IN SHARE UPDATE EXCLUSIVE MODE');
+        $connection->createQueryBuilder()
+            ->select("set_config('lock_timeout', :timeout, true)")
+            ->setParameter('timeout', self::LOCK_TIMEOUT)
+            ->fetchOne();
+        $connection->createQueryBuilder()
+            ->select('pg_advisory_xact_lock(hashtext(:lock))')
+            ->setParameter('lock', self::LOCK)
+            ->fetchOne();
     }
 
     public function create(PartitionMonth $month): void

@@ -27,13 +27,14 @@ and in the series `ALERTS` of VictoriaMetrics, which Explore of Grafana shows at
 
 ## Find the cause
 
-The log of the job tells why it did not create the month: `make logs service=audit-partitions follow=0 tail=50`.
+The job writes why it did not create the month to its standard error and as a log line at `error`:
+`make logs service=audit-partitions follow=0 tail=50`.
 
 | Log or output | Cause | Fix |
 |---|---|---|
 | `Failed to create audit_entry_<YYYY>_<MM>: … lock timeout` | A long transaction on `audit_entry` held its lock for more than 5 seconds; creating or dropping a partition needs `ACCESS EXCLUSIVE` on the parent. | Run the job again. If it keeps failing, find the transaction with `SELECT pid, state, xact_start, query FROM pg_stat_activity WHERE datname = 'audit' ORDER BY xact_start` |
 | `The partitions of the audit log are changed by its owner role only` | The job runs with another role than `audit_owner`. | Give it the owner URL, as `audit-migrate` has |
-| `Set AUDIT_RETENTION_MONTHS …` or `… must be a whole number of months, at least 1` | The setting is missing or invalid. | Set it; the job changes nothing until it is valid |
+| `Set AUDIT_RETENTION_MONTHS.`, `Set AUDIT_PARTITIONS_AHEAD_MONTHS …` or `… must be a whole number of months …` | A setting is missing or invalid: the retention is at least 1 month, the months ahead 1 to 24. | Set it; the job changes nothing until it is valid |
 | `The partition job waits until the migrations of audit are applied` | The migrations of `audit` are not applied. | `make migrate service=audit` |
 
 ## Run it by hand
@@ -46,8 +47,13 @@ docker compose exec audit-partitions php bin/console audit:partitions:maintain -
 ```
 
 `--dry-run` lists what it would create and drop and changes nothing. Without it the job creates and drops, each partition
-in a transaction of its own; it is idempotent, so a second run changes nothing. `--months-ahead` and `--retention`
-override the settings for one run.
+in a transaction of its own; it is idempotent, so a second run changes nothing. `--months-ahead` overrides the months
+ahead for one run. The retention comes from `AUDIT_RETENTION_MONTHS` only; to see what another retention would drop,
+set it for a dry run:
+
+```bash
+docker compose exec -e AUDIT_RETENTION_MONTHS=24 audit-partitions php bin/console audit:partitions:maintain --dry-run
+```
 
 ## Replay the dead letters of a missing month
 

@@ -77,10 +77,20 @@ final class PartitionPolicyTest extends TestCase
 
     #[TestWith([0])]
     #[TestWith([-3])]
-    public function testFewerThanOneMonthAheadIsRefused(int $months): void
+    #[TestWith([25])]
+    public function testMonthsAheadOutsideOneTo24AreRefused(int $months): void
     {
         $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageIsOrContains('1 to 24 months ahead');
         new PartitionPolicy($months, new PartitionRetention(12));
+    }
+
+    public function testUpTo24MonthsAheadAreCreated(): void
+    {
+        $plan = new PartitionPolicy(24, new PartitionRetention(12))->plan([], new DateTimeImmutable('2026-12-16T10:00:00Z'));
+
+        self::assertCount(25, $plan->create);
+        self::assertSame('audit_entry_2028_12', $plan->create[24]->partitionName());
     }
 
     /**

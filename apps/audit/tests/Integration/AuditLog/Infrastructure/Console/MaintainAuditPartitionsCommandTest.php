@@ -23,6 +23,7 @@ use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Exception\InvalidOptionException;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Uid\Ulid;
 
@@ -58,6 +59,7 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         $this->owner = self::connect(self::url('MIGRATIONS_DATABASE_URL'));
         $this->partitionsBefore = $this->partitions();
         $this->owner->executeStatement('DELETE FROM audit_partition_change');
+        self::setting('AUDIT_RETENTION_MONTHS', '12');
         CapturedLog::clear();
     }
 
@@ -78,7 +80,7 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         self::mockTime('2098-11-20 08:30:00 UTC');
         $this->onlyPartitions('audit_entry_2098_11');
 
-        $first = $this->maintain(['--months-ahead' => '3', '--retention' => '12']);
+        $first = $this->maintain(['--months-ahead' => '3']);
 
         self::assertSame(Command::SUCCESS, $first->getStatusCode(), $first->getDisplay());
         self::assertSame(['audit_entry_2098_11', 'audit_entry_2098_12', 'audit_entry_2099_01', 'audit_entry_2099_02'], $this->partitions());
@@ -90,7 +92,7 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         ], $this->changes());
         $tables = $this->tables();
 
-        $second = $this->maintain(['--months-ahead' => '3', '--retention' => '12']);
+        $second = $this->maintain(['--months-ahead' => '3']);
 
         self::assertSame(Command::SUCCESS, $second->getStatusCode(), $second->getDisplay());
         self::assertSame("Every partition is in place, and none is past the retention.\n", $second->getDisplay());
@@ -132,7 +134,7 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         $tables = $this->tables();
         $metrics = RecordedMetrics::start();
         try {
-            $tester = $this->maintain(['--dry-run' => true, '--months-ahead' => '3', '--retention' => '12']);
+            $tester = $this->maintain(['--dry-run' => true, '--months-ahead' => '3']);
 
             self::assertSame(0, $metrics->last(AuditPartitionMetrics::AHEAD));
             self::assertSame(new DateTimeImmutable('2100-06-01T00:00:00Z')->getTimestamp(), $metrics->last(AuditPartitionMetrics::NEWEST));
@@ -161,7 +163,7 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         $spans = RecordedSpans::start();
         $metrics = RecordedMetrics::start();
         try {
-            $tester = $this->maintain(['--months-ahead' => '2', '--retention' => '12']);
+            $tester = $this->maintain(['--months-ahead' => '2']);
             $run = array_values(array_filter($spans->spans(), static fn(SpanDataInterface $span): bool => 'audit:partitions:maintain' === $span->getName()));
             $ahead = $metrics->last(AuditPartitionMetrics::AHEAD);
             $newest = $metrics->last(AuditPartitionMetrics::NEWEST);
@@ -198,7 +200,7 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
             // A long read of the audit log, which a new or dropped partition has to wait for.
             $reader->executeStatement('LOCK TABLE audit_entry IN ACCESS SHARE MODE');
             $started = microtime(true);
-            $blocked = $this->maintain(['--months-ahead' => '1', '--retention' => '12']);
+            $blocked = $this->maintain(['--months-ahead' => '1']);
             $waited = microtime(true) - $started;
         } finally {
             $reader->rollBack();
@@ -206,9 +208,9 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         }
 
         self::assertSame(Command::FAILURE, $blocked->getStatusCode());
-        self::assertStringContainsString('Failed to create audit_entry_2098_12: ', $blocked->getDisplay());
-        self::assertStringContainsString('Failed to drop audit_entry_2097_10: ', $blocked->getDisplay());
-        self::assertStringContainsString('lock timeout', $blocked->getDisplay());
+        self::assertStringContainsString('Failed to create audit_entry_2098_12: ', $blocked->getErrorOutput());
+        self::assertStringContainsString('Failed to drop audit_entry_2097_10: ', $blocked->getErrorOutput());
+        self::assertStringContainsString('lock timeout', $blocked->getErrorOutput());
         self::assertGreaterThan(9.5, $waited, 'each change waits 5 s');
         self::assertLessThan(30.0, $waited);
         self::assertSame($tables, $this->tables());
@@ -218,7 +220,7 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
             'The audit log partition audit_entry_2097_10 could not be changed; the next run tries again.',
         ], CapturedLog::messages('error'));
 
-        $released = $this->maintain(['--months-ahead' => '1', '--retention' => '12']);
+        $released = $this->maintain(['--months-ahead' => '1']);
 
         self::assertSame(Command::SUCCESS, $released->getStatusCode(), $released->getDisplay());
         self::assertSame(['audit_entry_2098_11', 'audit_entry_2098_12'], $this->partitions());
@@ -229,7 +231,7 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         self::mockTime('2098-11-20 08:30:00 UTC');
         $this->onlyPartitions('audit_entry_2098_11');
 
-        $tester = $this->maintain(['--months-ahead' => '3', '--retention' => '12']);
+        $tester = $this->maintain(['--months-ahead' => '3']);
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
         $exceptions = file_get_contents(dirname(__DIR__, 5) . '/config/tenant-schema.json');
@@ -269,36 +271,47 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
     }
 
     /**
-     * @param array<string, string> $input
+     * @param array<string, string>      $settings
+     * @param array<string, string|bool> $input
      */
-    #[TestWith([['--retention' => '0'], '--retention must be a whole number of months, at least 1, not "0".'])]
-    #[TestWith([['--retention' => '-12'], '--retention must be a whole number of months, at least 1, not "-12".'])]
-    #[TestWith([['--retention' => 'twelve'], '--retention must be a whole number of months, at least 1, not "twelve".'])]
-    #[TestWith([['--retention' => '1.5'], '--retention must be a whole number of months, at least 1, not "1.5".'])]
-    #[TestWith([['--retention' => ''], 'Set AUDIT_RETENTION_MONTHS or pass --retention.'])]
-    #[TestWith([['--months-ahead' => '0', '--retention' => '12'], '--months-ahead must be a whole number of months, at least 1, not "0".'])]
-    #[TestWith([['--months-ahead' => '3', 'AUDIT_RETENTION_MONTHS' => '0'], 'AUDIT_RETENTION_MONTHS must be a whole number of months, at least 1, not "0".'])]
-    #[TestWith([['--months-ahead' => '3', 'AUDIT_RETENTION_MONTHS' => '-1'], 'AUDIT_RETENTION_MONTHS must be a whole number of months, at least 1, not "-1".'])]
-    #[TestWith([['--months-ahead' => '3'], 'Set AUDIT_RETENTION_MONTHS or pass --retention.'])]
-    #[TestWith([['--retention' => '12'], 'Set AUDIT_PARTITIONS_AHEAD_MONTHS or pass --months-ahead.'])]
-    public function testAnInvalidOrMissingSettingAbortsWithAnErrorAndChangesNothing(array $input, string $error): void
+    #[TestWith([['AUDIT_RETENTION_MONTHS' => '0'], [], 'AUDIT_RETENTION_MONTHS must be a whole number of months, at least 1, not "0".'])]
+    #[TestWith([['AUDIT_RETENTION_MONTHS' => '-12'], [], 'AUDIT_RETENTION_MONTHS must be a whole number of months, at least 1, not "-12".'])]
+    #[TestWith([['AUDIT_RETENTION_MONTHS' => 'twelve'], [], 'AUDIT_RETENTION_MONTHS must be a whole number of months, at least 1, not "twelve".'])]
+    #[TestWith([['AUDIT_RETENTION_MONTHS' => '1.5'], [], 'AUDIT_RETENTION_MONTHS must be a whole number of months, at least 1, not "1.5".'])]
+    #[TestWith([['AUDIT_RETENTION_MONTHS' => ''], [], 'Set AUDIT_RETENTION_MONTHS.'])]
+    #[TestWith([[], [], 'Set AUDIT_RETENTION_MONTHS.'])]
+    #[TestWith([['AUDIT_RETENTION_MONTHS' => '0'], ['--dry-run' => true], 'AUDIT_RETENTION_MONTHS must be a whole number of months, at least 1, not "0".'])]
+    #[TestWith([['AUDIT_RETENTION_MONTHS' => '12'], [], 'Set AUDIT_PARTITIONS_AHEAD_MONTHS or pass --months-ahead.'])]
+    #[TestWith([['AUDIT_RETENTION_MONTHS' => '12', 'AUDIT_PARTITIONS_AHEAD_MONTHS' => '0'], [], 'AUDIT_PARTITIONS_AHEAD_MONTHS must be a whole number of months from 1 to 24, not "0".'])]
+    #[TestWith([['AUDIT_RETENTION_MONTHS' => '12', 'AUDIT_PARTITIONS_AHEAD_MONTHS' => '1200'], [], 'AUDIT_PARTITIONS_AHEAD_MONTHS must be a whole number of months from 1 to 24, not "1200".'])]
+    #[TestWith([['AUDIT_RETENTION_MONTHS' => '12'], ['--months-ahead' => '25'], '--months-ahead must be a whole number of months from 1 to 24, not "25".'])]
+    #[TestWith([['AUDIT_RETENTION_MONTHS' => '12'], ['--months-ahead' => '999999999'], '--months-ahead must be a whole number of months from 1 to 24, not "999999999".'])]
+    public function testAnInvalidOrMissingSettingAbortsWithAnErrorAndChangesNothing(array $settings, array $input, string $error): void
     {
         self::mockTime('2100-06-01 00:00:00 UTC');
         $this->onlyPartitions(...self::monthsFrom('2099_03', 3));
         $tables = $this->tables();
         self::setting('AUDIT_PARTITIONS_AHEAD_MONTHS', null);
         self::setting('AUDIT_RETENTION_MONTHS', null);
-        if (isset($input['AUDIT_RETENTION_MONTHS'])) {
-            self::setting('AUDIT_RETENTION_MONTHS', $input['AUDIT_RETENTION_MONTHS']);
-            unset($input['AUDIT_RETENTION_MONTHS']);
+        foreach ($settings as $name => $value) {
+            self::setting($name, $value);
         }
 
         $tester = $this->maintain($input);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertSame($error . "\n", $tester->getDisplay());
+        self::assertSame('', $tester->getDisplay());
+        self::assertSame($error . "\n", $tester->getErrorOutput());
+        self::assertSame(['The partition job refused to run: ' . $error], CapturedLog::messages('error'));
         self::assertSame($tables, $this->tables());
         self::assertSame([], $this->changes());
+    }
+
+    public function testTheRetentionComesFromItsSettingOnly(): void
+    {
+        $this->expectException(InvalidOptionException::class);
+        $this->expectExceptionMessageIsOrContains('The "--retention" option does not exist.');
+        $this->maintain(['--months-ahead' => '3', '--retention' => '1']);
     }
 
     public function testTheAppRoleIsRefusedAndChangesNothing(): void
@@ -308,10 +321,13 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         $tables = $this->tables();
 
         foreach ([[], ['--dry-run' => true]] as $options) {
-            $tester = $this->maintain(['--months-ahead' => '3', '--retention' => '12', ...$options], 'DATABASE_URL');
+            CapturedLog::clear();
+            $tester = $this->maintain(['--months-ahead' => '3', ...$options], 'DATABASE_URL');
 
+            $refusal = 'The partitions of the audit log are changed by its owner role only; connect as that role.';
             self::assertSame(Command::FAILURE, $tester->getStatusCode());
-            self::assertSame("The partitions of the audit log are changed by its owner role only; connect as that role.\n", $tester->getDisplay());
+            self::assertSame($refusal . "\n", $tester->getErrorOutput());
+            self::assertSame(['The partition job refused to run: ' . $refusal], CapturedLog::messages('error'));
         }
         self::assertSame($tables, $this->tables());
         self::assertSame([], $this->changes());
@@ -328,7 +344,7 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         self::ensureKernelShutdown();
         self::setting('DATABASE_URL', $url);
         $tester = new CommandTester(new Application(self::bootKernel())->find('audit:partitions:maintain'));
-        $tester->execute($input);
+        $tester->execute($input, ['capture_stderr_separately' => true]);
         self::ensureKernelShutdown();
         $before = $this->settingsBefore['DATABASE_URL'] ?? ['server' => null, 'env' => null];
         self::setting('DATABASE_URL', is_string($before['server']) ? $before['server'] : null, is_string($before['env']) ? $before['env'] : null);
