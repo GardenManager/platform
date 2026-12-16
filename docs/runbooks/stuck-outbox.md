@@ -37,7 +37,7 @@ The log of the leading relay tells the cases apart. In development: `make logs s
 | `The Kafka producer reported <error>: <reason>` with another error, such as `Local: Broker transport failure` or `Local: All broker connections are down` | warning | The broker cannot be reached. Nothing is refused: the relay waits and publishes everything once the broker is back. No row is stuck. |
 | `The outbox relay lost its database connection.` | error | The relay cannot reach PostgreSQL. It takes the lock again once it can. |
 
-A stuck outbox shows the same positions in an error or warning line about once a second, while `outbox.lag` rises.
+A stuck outbox shows the same positions in an error or warning line about once a second, while `outbox.lag` rises. Each attempt is also a producer span `send <topic>` in the trace of the request that wrote the event, which ends with the error of the attempt; the `trace_id` of the event's request, such as that of its audit entry, finds them in Grafana.
 
 ## Find the row
 

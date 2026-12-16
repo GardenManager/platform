@@ -5,20 +5,17 @@ declare(strict_types=1);
 namespace GardenManager\E2e\Tests\AuditLog;
 
 use GardenManager\E2e\Accessibility;
+use GardenManager\E2e\Arrival;
 use GardenManager\E2e\Environment;
 use GardenManager\E2e\Tests\Tenancy\TenancyTestCase;
-use Playwright\Assertions\Failure\AssertionException;
 use Playwright\Page\PageInterface;
 
 /**
  * The audit log of a tenant in web, which reads the changes that identity made through its outbox, Kafka and the
- * consumer of audit, and links each to its trace in Grafana.
+ * consumer of audit. The vertical slice test follows the trace link of an entry.
  */
 final class AuditLogTest extends TenancyTestCase
 {
-    /** How long a change may take from identity to the audit log. */
-    private const int ARRIVAL_SECONDS = 60;
-
     public function testTheAuditLogOfANewTenantShowsTheCreationOfTheTenantAndOfItsOwnerMembership(): void
     {
         [$page, $tenant] = $this->signUp($this->newUser('Avery Example'));
@@ -97,61 +94,24 @@ final class AuditLogTest extends TenancyTestCase
         self::assertSame($second, self::ids($page));
     }
 
-    public function testTheTraceLinkOfAnEntryOpensItsTraceInGrafana(): void
-    {
-        [$page, $tenant] = $this->signUp($this->newUser('Sasha Example'));
-        $page->goto(Environment::app('/t/' . $tenant . '/audit-log'));
-        $this->entries($page, 2);
-        $link = $page->locator('[data-test="entry-resource"][data-resource-type="identity.tenant"]')->locator('xpath=ancestor::tr[1]')->locator('[data-test="entry-trace"]');
-        $traceId = (string) $link->getAttribute('data-trace-id');
-        self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/D', $traceId);
-
-        $grafana = $page->context()->waitForPopup(static function () use ($link): void {
-            $link->click();
-        });
-
-        $grafana->waitForURL('https://grafana.gm.localtest.me/explore?**');
-        $this->trace($grafana, $traceId);
-        $this->expect($grafana->getByText('identity', ['exact' => true])->first())->toBeVisible();
-        $grafana->close();
-    }
-
     /**
-     * Reloads Explore of Grafana until the trace view shows $traceId, within ARRIVAL_SECONDS: the Collector and
-     * VictoriaTraces may store a trace after its audit entry.
-     */
-    private function trace(PageInterface $grafana, string $traceId): void
-    {
-        $deadline = time() + self::ARRIVAL_SECONDS;
-        while (true) {
-            try {
-                $this->expect($grafana->getByRole('button', ['name' => $traceId, 'exact' => true]))->toBeVisible();
-
-                return;
-            } catch (AssertionException $notYet) {
-                if (time() > $deadline) {
-                    throw $notYet;
-                }
-                $grafana->reload();
-            }
-        }
-    }
-
-    /**
-     * Reloads $page until its table shows at least $count entries and $ready holds, within ARRIVAL_SECONDS.
+     * Reloads $page until its table shows at least $count entries and $ready holds, within the arrival bound.
      *
      * @param (callable(PageInterface): bool)|null $ready
      */
     private function entries(PageInterface $page, int $count, ?callable $ready = null): void
     {
-        $deadline = time() + self::ARRIVAL_SECONDS;
-        while ($page->locator('[data-entry-id]')->count() < $count || (null !== $ready && !$ready($page))) {
-            if (time() > $deadline) {
-                self::fail(sprintf('The audit log of %s shows %d of %d entries after %d s.', $page->url(), $page->locator('[data-entry-id]')->count(), $count, self::ARRIVAL_SECONDS));
-            }
-            usleep(500_000);
-            $page->reload();
-        }
+        $attempt = 0;
+        Arrival::await(
+            static function () use ($page, $count, $ready, &$attempt): ?true {
+                if ($attempt++ > 0) {
+                    $page->reload();
+                }
+
+                return $page->locator('[data-entry-id]')->count() >= $count && (null === $ready || $ready($page)) ? true : null;
+            },
+            static fn(int $seconds): string => sprintf('The audit log of %s shows %d of %d entries after %d s.', $page->url(), $page->locator('[data-entry-id]')->count(), $count, $seconds),
+        );
     }
 
     /**

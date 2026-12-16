@@ -16,6 +16,9 @@ use Symfony\Component\Uid\Ulid;
  */
 final class InMemoryOutbox implements OutboxRepository
 {
+    public const string TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
+    public const string PARENT_ID = '00f067aa0ba902b7';
+
     /** @var array<int, PendingEvent> */
     public array $events = [];
     /** @var list<int> */
@@ -31,7 +34,7 @@ final class InMemoryOutbox implements OutboxRepository
     public function add(int $position, DateTimeImmutable $createdAt, string $topic = 'audit.events.v1', ?Ulid $aggregate = null): PendingEvent
     {
         $id = new Ulid();
-        $event = new PendingEvent($position, $id->toRfc4122(), $topic, ($aggregate ?? new Ulid())->toRfc4122(), '{"id":"' . $id->toBase32() . '"}', '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01', $createdAt);
+        $event = new PendingEvent($position, $id->toRfc4122(), $topic, ($aggregate ?? new Ulid())->toRfc4122(), '{"id":"' . $id->toBase32() . '"}', sprintf('00-%s-%s-01', self::TRACE_ID, self::PARENT_ID), $createdAt);
         $this->events[$position] = $event;
 
         return $event;

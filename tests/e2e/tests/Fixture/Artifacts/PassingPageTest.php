@@ -16,6 +16,7 @@ final class PassingPageTest extends BrowserTestCase
     {
         $page = $this->newPage();
         $page->goto(Environment::app());
+        $this->keepOnFailure(FailingPagesTest::KEPT_FILE, FailingPagesTest::KEPT_CONTENT);
 
         $this->expect($page->locator('body'))->toBeVisible();
     }

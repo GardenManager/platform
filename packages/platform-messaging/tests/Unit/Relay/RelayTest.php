@@ -14,7 +14,11 @@ use GardenManager\Platform\Messaging\Tests\Fixture\Relay\RecordingLogger;
 use GardenManager\Platform\Messaging\Tests\Fixture\Relay\ScriptedLock;
 use GardenManager\Platform\Messaging\Tests\Fixture\Relay\ScriptedPublisher;
 use GardenManager\Platform\Observability\Testing\RecordedMetrics;
+use GardenManager\Platform\Observability\Testing\RecordedSpans;
 use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\SDK\Trace\SpanDataInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -30,6 +34,7 @@ final class RelayTest extends TestCase
     private ScriptedPublisher $publisher;
     private RecordingLogger $logger;
     private RecordedMetrics $metrics;
+    private RecordedSpans $spans;
     private Relay $relay;
 
     protected function setUp(): void
@@ -40,6 +45,7 @@ final class RelayTest extends TestCase
         $this->publisher = new ScriptedPublisher($this->clock);
         $this->logger = new RecordingLogger();
         $this->metrics = RecordedMetrics::start();
+        $this->spans = RecordedSpans::start();
         $this->relay = new Relay(
             $this->lock,
             $this->outbox,
@@ -53,6 +59,7 @@ final class RelayTest extends TestCase
 
     protected function tearDown(): void
     {
+        $this->spans->stop();
         $this->metrics->stop();
     }
 
@@ -74,6 +81,116 @@ final class RelayTest extends TestCase
         self::assertSame(1, $this->metrics->values(RelayMetrics::LEADER)[0] ?? null);
         self::assertSame(0, $this->metrics->last(RelayMetrics::LEADER));
         self::assertSame(['The outbox relay took the leader lock.', 'The outbox relay stopped and released the leader lock.'], $this->logger->messages('info'));
+    }
+
+    public function testEachEventIsSentInAProducerSpanOfTheTraceOfItsEvent(): void
+    {
+        $audit = $this->outbox->add(1, $this->clock->now(), topic: 'audit.events.v1');
+        $identity = $this->outbox->add(2, $this->clock->now(), topic: 'identity.events.v1');
+        $this->stopWhenPublished();
+
+        $this->relay->run();
+
+        $spans = $this->spans->spans();
+        self::assertSame(['send audit.events.v1', 'send identity.events.v1'], array_map(static fn(SpanDataInterface $span): string => $span->getName(), $spans));
+        foreach ([$audit, $identity] as $index => $event) {
+            $span = $spans[$index] ?? null;
+            self::assertNotNull($span);
+            self::assertSame(SpanKind::KIND_PRODUCER, $span->getKind());
+            self::assertSame(InMemoryOutbox::TRACE_ID, $span->getTraceId());
+            self::assertSame(InMemoryOutbox::PARENT_ID, $span->getParentSpanId());
+            self::assertSame(StatusCode::STATUS_UNSET, $span->getStatus()->getCode());
+            $id = Ulid::fromString($event->id)->toBase32();
+            self::assertSame([
+                'messaging.system' => 'kafka',
+                'messaging.operation.type' => 'send',
+                'messaging.operation.name' => 'send',
+                'messaging.destination.name' => $event->topic,
+                'messaging.kafka.message.key' => $event->key,
+                'messaging.message.id' => $id,
+                'cloudevents.event_id' => $id,
+            ], $span->getAttributes()->toArray());
+        }
+    }
+
+    public function testTheSpanOfAFailedReportOrARefusedSendEndsWithItsError(): void
+    {
+        $events = [];
+        foreach ([1, 2, 3] as $position) {
+            $events[$position] = Ulid::fromString($this->outbox->add($position, $this->clock->now())->id)->toBase32();
+        }
+        $this->publisher->errors[2] = RD_KAFKA_RESP_ERR_MSG_SIZE_TOO_LARGE;
+        $this->publisher->refusals[3] = true;
+        $this->stopWhenPublished();
+
+        $this->relay->run();
+
+        self::assertSame([
+            [$events[1], StatusCode::STATUS_UNSET, ''],
+            [$events[2], StatusCode::STATUS_ERROR, 'Broker: Message size too large'],
+            [$events[2], StatusCode::STATUS_UNSET, ''],
+            [$events[3], StatusCode::STATUS_ERROR, 'Refused 3.'],
+            [$events[3], StatusCode::STATUS_UNSET, ''],
+        ], self::outcomes($this->spans->spans()));
+        $refusal = $this->spans->spans()[3] ?? null;
+        self::assertNotNull($refusal);
+        self::assertSame(['exception'], array_map(static fn($event): string => $event->getName(), $refusal->getEvents()));
+    }
+
+    public function testTheSpansOfAbandonedEventsEndWithThePurge(): void
+    {
+        $first = $this->outbox->add(1, $this->clock->now());
+        $second = $this->outbox->add(2, $this->clock->now());
+        $this->publisher->down();
+        $this->publisher->beforeWait = function (ScriptedPublisher $publisher): void {
+            if (2 === count($publisher->sent)) {
+                $this->relay->stop();
+            }
+        };
+
+        $this->relay->run();
+
+        self::assertSame([
+            [Ulid::fromString($first->id)->toBase32(), StatusCode::STATUS_ERROR, 'Local: Purged in queue'],
+            [Ulid::fromString($second->id)->toBase32(), StatusCode::STATUS_ERROR, 'Local: Purged in queue'],
+        ], self::outcomes($this->spans->spans()));
+    }
+
+    public function testTheSpanOfASendWithoutAReportEndsWhenItsBatchFails(): void
+    {
+        $id = Ulid::fromString($this->outbox->add(1, $this->clock->now())->id)->toBase32();
+        $this->publisher->down();
+        $failures = 1;
+        $this->publisher->beforeWait = function () use (&$failures): void {
+            if ($failures-- > 0) {
+                throw new class ('connection lost') extends RuntimeException implements DbalException {};
+            }
+            $this->relay->stop();
+        };
+
+        $this->relay->run();
+
+        self::assertSame([
+            [$id, StatusCode::STATUS_ERROR, 'No delivery report'],
+            [$id, StatusCode::STATUS_ERROR, 'Local: Purged in queue'],
+        ], self::outcomes($this->spans->spans()));
+    }
+
+    public function testTheSpanOfASendThatFailsOtherwiseEndsWithoutAReport(): void
+    {
+        $id = Ulid::fromString($this->outbox->add(1, $this->clock->now())->id)->toBase32();
+        $this->publisher->beforeSend = static function (): void {
+            throw new RuntimeException('The producer could not start.');
+        };
+
+        try {
+            $this->relay->run();
+            self::fail('The relay went on after its producer failed.');
+        } catch (RuntimeException $exception) {
+            self::assertSame('The producer could not start.', $exception->getMessage());
+        }
+
+        self::assertSame([[$id, StatusCode::STATUS_ERROR, 'No delivery report']], self::outcomes($this->spans->spans()));
     }
 
     public function testAFollowerPublishesNothingUntilItTakesTheLock(): void
@@ -224,7 +341,7 @@ final class RelayTest extends TestCase
 
     public function testARelayThatLosesTheLockAbandonsItsBatchAndFollows(): void
     {
-        $this->outbox->add(1, $this->clock->now());
+        $event = $this->outbox->add(1, $this->clock->now());
         $this->publisher->down();
         $this->publisher->beforeWait = function (): void {
             $this->lock->takeAway();
@@ -239,6 +356,7 @@ final class RelayTest extends TestCase
 
         self::assertSame([], $this->outbox->marked);
         self::assertSame(1, $this->publisher->abandoned);
+        self::assertSame([[Ulid::fromString($event->id)->toBase32(), StatusCode::STATUS_ERROR, 'Local: Purged in queue']], self::outcomes($this->spans->spans()));
         self::assertContains('The outbox relay lost the leader lock.', $this->logger->messages('warning'));
         self::assertSame(0, $this->metrics->last(RelayMetrics::LEADER));
     }
@@ -305,6 +423,18 @@ final class RelayTest extends TestCase
                 $this->relay->stop();
             }
         };
+    }
+
+    /**
+     * The event id, the status code and the status description of each span, in the order the spans ended.
+     *
+     * @param list<SpanDataInterface> $spans
+     *
+     * @return list<array{mixed, string, string}>
+     */
+    private static function outcomes(array $spans): array
+    {
+        return array_map(static fn(SpanDataInterface $span): array => [$span->getAttributes()->get('messaging.message.id'), $span->getStatus()->getCode(), $span->getStatus()->getDescription()], $spans);
     }
 
     private function seconds(DateTimeImmutable $from, DateTimeImmutable $to): float

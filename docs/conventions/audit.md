@@ -116,6 +116,7 @@ Deduplicate by the id of the event, not by its subject, a ULID of its own that m
 - A time range, and the cursor of a page, bound `occurred_at`, so PostgreSQL reads only the partitions of those months; without a range the first page reads every partition. The indexes serve the time, the actor and the resource; `action` has none, so a filter on it alone reads the entries of the tenant in those partitions until the page is full, all of them when few match.
 - [`contracts/openapi/audit.json`](../../contracts/openapi/audit.json) is the contract, which `OpenApiContractTest` of `audit` compares with the export and validates the answers of the API against.
 - `web` shows the log of a tenant at `/t/{tenant}/audit-log`, in the sidebar of every tenant page: the filters in the query of the page, 20 entries a page, the changed fields of an entry and a link to its trace in Grafana. A filter that `audit` refuses shows at its field; a 403 is the 403 page of the shell. [Forms and tables](forms-and-tables.md#parameters-and-filters) describes the filters of a table.
+- `VerticalSliceTest` of `tests/e2e` follows a new tenant from the forms of `web` through `identity`, its outbox, `identity-relay`, Kafka and `audit-consumer` to its entry on this page, and checks that the trace of the entry holds each of those steps; `make test-e2e` also requires it to fail on the missing entry while `audit-consumer` is stopped.
 
 ## Keep the partitions
 
