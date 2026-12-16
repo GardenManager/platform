@@ -226,6 +226,28 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         self::assertSame(['audit_entry_2098_11', 'audit_entry_2098_12'], $this->partitions());
     }
 
+    public function testARunWaitsForAnotherRunToChangeThePartitions(): void
+    {
+        self::mockTime('2098-11-20 08:30:00 UTC');
+        $this->onlyPartitions('audit_entry_2098_11');
+        $other = self::connect(self::url('MIGRATIONS_DATABASE_URL'));
+        try {
+            $other->beginTransaction();
+            // The lock another run holds while it changes a partition.
+            $other->fetchOne("SELECT pg_advisory_xact_lock(hashtext('audit_entry partitions'))");
+            $blocked = $this->maintain(['--months-ahead' => '1']);
+        } finally {
+            $other->rollBack();
+            $other->close();
+        }
+
+        self::assertSame(Command::FAILURE, $blocked->getStatusCode());
+        self::assertStringContainsString('Failed to create audit_entry_2098_12: ', $blocked->getErrorOutput());
+        self::assertStringContainsString('lock timeout', $blocked->getErrorOutput());
+        self::assertSame(['audit_entry_2098_11'], $this->partitions());
+        self::assertSame([], $this->changes());
+    }
+
     public function testThePartitionsItCreatesPassTheTenantSchemaGuardAndTheAppRoleOnlyReadsAndAppendsInThem(): void
     {
         self::mockTime('2098-11-20 08:30:00 UTC');

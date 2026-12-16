@@ -28,8 +28,8 @@ interface AuditPartitionRepository
     public function months(): array;
 
     /**
-     * Waits until no other transaction changes the partitions, and lets this one wait for a lock only briefly, so that
-     * the reads and inserts of the audit log are never held up for long.
+     * Waits until no other run of the partition job changes the partitions, and lets this transaction wait for a lock
+     * only briefly, so that the reads and inserts of the audit log are never held up for long.
      */
     public function lockPartitions(): void;
 

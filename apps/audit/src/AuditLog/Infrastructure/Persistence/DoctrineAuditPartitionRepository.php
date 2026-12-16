@@ -19,7 +19,7 @@ final readonly class DoctrineAuditPartitionRepository implements AuditPartitionR
      */
     private const string LOCK_TIMEOUT = '5s';
     /**
-     * The transaction-level advisory lock that serializes the changes of the partitions.
+     * The transaction-level advisory lock that makes the runs of the job change the partitions one after the other.
      */
     private const string LOCK = 'audit_entry partitions';
 
