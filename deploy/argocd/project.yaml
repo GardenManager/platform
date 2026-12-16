@@ -1,0 +1,29 @@
+# The Argo CD project of the cells: the chart of this repository, the Strimzi operator and their namespaces.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: garden-manager
+  namespace: argocd
+spec:
+  description: Garden Manager cells and the operators they need beyond the cluster's own
+  sourceRepos:
+    - https://github.com/GardenManager/platform.git
+    - https://strimzi.io/charts/
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: garden-manager
+    - server: https://kubernetes.default.svc
+      namespace: strimzi
+  # The CRDs and cluster roles of the Strimzi operator, and the namespaces the applications create.
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: apiextensions.k8s.io
+      kind: CustomResourceDefinition
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"

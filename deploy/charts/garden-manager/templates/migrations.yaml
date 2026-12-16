@@ -1,0 +1,41 @@
+{{- $root := . -}}
+{{- range $index, $service := list "identity" "audit" }}
+{{- if $index }}
+---
+{{- end }}
+# A hook of every sync, after the databases and before the workloads of the next wave, as the owner role.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $service }}-migrate
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" (printf "%s-migrate" $service)) | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    {{- include "gm.wave" 0 | nindent 4 }}
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        {{- include "gm.selector" (dict "root" $root "name" (printf "%s-migrate" $service)) | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- include "gm.podSecurity" . | nindent 6 }}
+      containers:
+        - name: migrate
+          image: {{ include "gm.image" (dict "root" $root "app" $service) }}
+          imagePullPolicy: {{ $root.Values.images.pullPolicy }}
+          command: [php, bin/console, doctrine:migrations:migrate, --no-interaction, --allow-no-migration]
+          {{- include "gm.containerSecurity" . | nindent 10 }}
+          env:
+            {{- include "gm.serviceEnv" (dict "root" $root "service" $service "role" "owner") | nindent 12 }}
+            - name: OTEL_SDK_DISABLED
+              value: "true"
+            - name: LOG_LEVEL
+              value: warning
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+{{- end }}

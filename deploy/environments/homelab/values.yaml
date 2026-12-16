@@ -1,0 +1,61 @@
+# The cell of the owner's cluster, which deploy/argocd/garden-manager.yaml deploys into the namespace garden-manager.
+
+cell:
+  name: homelab
+  namespace: f07f530f-aede-4a83-bcb6-9f40fd6ce5a5
+  selfSignup: true
+
+images:
+  tag: ""
+
+# Until GM-102 and GM-107: a test cell without authorization between its users.
+interim:
+  allowAllPermissions: true
+  allTenantsActive: true
+
+web:
+  host: gm.zolli-home.hu
+  entryPoints: [websecure]
+  clusterIssuer: letsencrypt-production
+  grafanaUrl: https://metrics.zolli-home.hu
+
+identity:
+  replicas: 2
+  relayReplicas: 2
+
+audit:
+  partitions:
+    retentionMonths: 12
+
+routeAnnotations:
+  external-dns.alpha.kubernetes.io/target: 172.20.10.30
+
+oidc:
+  discoveryUrl: https://auth.zolli-home.hu/application/o/garden-manager/.well-known/openid-configuration
+  issuer: https://auth.zolli-home.hu/application/o/garden-manager/
+  clientId: garden-manager
+
+externalSecrets:
+  store:
+    kind: ClusterSecretStore
+    name: onepassword-connect
+  oidcClientSecret: {key: authentik-oidc-clients, property: garden-manager-client-secret}
+  redisPassword: {key: redis, property: password}
+
+redis:
+  host: redis-master.cache.svc
+  database: 2
+
+postgresql:
+  storageClass: longhorn
+
+kafka:
+  storageClass: longhorn
+
+telemetry:
+  collector:
+    metricsEndpoint: http://vminsert-vm-stack.monitoring.svc:8480/insert/0/opentelemetry/v1/metrics
+  traces:
+    storageClass: longhorn
+    host: gm-traces.zolli-home.hu
+    entryPoints: [websecure]

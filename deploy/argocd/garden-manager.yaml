@@ -1,0 +1,28 @@
+# The cell of the owner's cluster: the chart of deploy/charts with the values of deploy/environments/homelab.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: garden-manager
+  namespace: argocd
+spec:
+  project: garden-manager
+  source:
+    repoURL: https://github.com/GardenManager/platform.git
+    targetRevision: main
+    path: deploy/charts/garden-manager
+    helm:
+      releaseName: garden-manager
+      valueFiles:
+        - ../../environments/homelab/values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: garden-manager
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 10
+      backoff: {duration: 10s, factor: 2, maxDuration: 5m}
+    syncOptions:
+      - CreateNamespace=true

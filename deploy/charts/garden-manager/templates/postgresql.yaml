@@ -1,0 +1,60 @@
+{{- $root := . -}}
+{{- $pg := .Values.postgresql -}}
+{{- range $index, $service := list "identity" "audit" }}
+{{- if $index }}
+---
+{{- end }}
+# The database of {{ $service }} with the roles of docker/postgres/init.sh: the owner runs the migrations, app is
+# subject to row-level security, system bypasses it; app and system get row access through the owner's default
+# privileges.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $service }}-db
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" (printf "%s-db" $service)) | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" -2 | nindent 4 }}
+spec:
+  instances: {{ $pg.instances }}
+  imageName: {{ $pg.image }}
+  storage:
+    size: {{ $pg.size }}
+    {{- with $pg.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
+  bootstrap:
+    initdb:
+      database: {{ $service }}
+      owner: {{ $service }}_owner
+      secret:
+        name: {{ $service }}-db-owner
+      # The roles exist before the grants; the managed roles below give them login, password and attributes.
+      postInitApplicationSQL:
+        - CREATE ROLE {{ $service }}_app
+        - CREATE ROLE {{ $service }}_system
+        - REVOKE ALL ON DATABASE {{ $service }} FROM PUBLIC
+        - GRANT CONNECT ON DATABASE {{ $service }} TO {{ $service }}_app, {{ $service }}_system
+        - REVOKE ALL ON SCHEMA public FROM PUBLIC
+        - GRANT USAGE ON SCHEMA public TO {{ $service }}_app, {{ $service }}_system
+        - ALTER DEFAULT PRIVILEGES FOR ROLE {{ $service }}_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {{ $service }}_app, {{ $service }}_system
+        - ALTER DEFAULT PRIVILEGES FOR ROLE {{ $service }}_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO {{ $service }}_app, {{ $service }}_system
+        - ALTER DEFAULT PRIVILEGES FOR ROLE {{ $service }}_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC
+        - REVOKE ALL ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea) FROM PUBLIC
+  managed:
+    roles:
+      - name: {{ $service }}_app
+        ensure: present
+        login: true
+        inherit: true
+        bypassrls: false
+        passwordSecret:
+          name: {{ $service }}-db-app
+      - name: {{ $service }}_system
+        ensure: present
+        login: true
+        inherit: true
+        bypassrls: true
+        passwordSecret:
+          name: {{ $service }}-db-system
+{{- end }}
