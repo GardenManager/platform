@@ -45,6 +45,7 @@ jobs:
       test-e2e: ${{ steps.affected.outputs.test-e2e }}
       test-rls: ${{ steps.affected.outputs.test-rls }}
       test-isolation: ${{ steps.affected.outputs.test-isolation }}
+      test-chart: ${{ steps.affected.outputs.test-chart }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -436,6 +437,42 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+  test-chart:
+    name: test-chart
+    needs: plan
+    if: needs.plan.outputs.test-chart == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make test-chart
+
+  # The images of the chart of deploy/charts for every commit of main, or of a branch run by hand, tagged with the
+  # commit; `make image-tag` puts one into the values of a cell. The only job that writes to the registry.
+  publish-images:
+    name: publish-images
+    needs: plan
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          job: publish-images
+      - env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s\n' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+      - run: make publish-images registry=ghcr.io/gardenmanager tag="$GITHUB_SHA" cache=gha
+
   # Runs on every change; plan runs the tools/affected of the change itself.
   test-ci:
     name: test-ci
@@ -464,7 +501,7 @@ jobs:
   # The required check. A skipped job counts as passed; a failed or cancelled one fails it.
   ci:
     name: ci
-    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-ci, conventions]
+    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, publish-images, test-ci, conventions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

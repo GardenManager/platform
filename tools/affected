@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -117,6 +117,10 @@ classify() {
         apps/audit/* | tests/audit-partitions/* | docker/vmalert/* | docker/postgres/* | docker/frankenphp/* | \
         docker/otel-collector/*) turn_on test-audit-partitions ;;
     esac
+    # The chart renders its topics from the Kafka catalog and its alerts from the rules of vmalert.
+    case $1 in
+        deploy/* | tests/chart/* | contracts/events/topics.csv | docker/vmalert/rules/*) turn_on test-chart ;;
+    esac
     # The outbox tests of the generated service validate against the event contracts.
     case $1 in
         contracts/events/*) turn_on test-new-service ;;
@@ -153,7 +157,7 @@ classify() {
         tests/obs/* | docker/otel-collector/* | docker/grafana/*) turn_on test-obs ;;
         tests/assets/*) turn_on test-assets ;;
         tests/e2e/*) turn_on test-e2e ;;
-        tests/isolation/* | tests/ci/* | tests/kafka-client/* | tests/events/* | deploy/*) ;;
+        tests/isolation/* | tests/ci/* | tests/kafka-client/* | tests/events/* | tests/chart/* | deploy/*) ;;
         docker/traefik/* | docker/mkcert/* | docker/doctor.sh | docker/check-doctor.sh) turn_on test-edge ;;
         docker/postgres/*) turn_on test-infra test-new-service ;;
         docker/authentik/*) turn_on test-new-service test-login test-obs test-conformance test-e2e ;;
@@ -180,7 +184,7 @@ classify() {
             select_project tools
             turn_on test-new-service
             ;;
-        tools/affected | tools/check-conventions | tools/check-neutrality) select_project tools ;;
+        tools/affected | tools/check-conventions | tools/check-neutrality | tools/publish-images | tools/image-tag) select_project tools ;;
         # The exported documents are checked by the tests of their apps.
         tools/openapi)
             select_project tools
