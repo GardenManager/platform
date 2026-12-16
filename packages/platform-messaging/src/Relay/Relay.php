@@ -118,9 +118,11 @@ final class Relay implements ResetInterface
         try {
             foreach ($events as $event) {
                 $span = self::sendSpan($event);
+                $spans[$event->position] = $span;
                 try {
                     $this->publisher->send($event);
                 } catch (PublishFailed $exception) {
+                    unset($spans[$event->position]);
                     $span->recordException($exception);
                     $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
                     $span->end();
@@ -128,7 +130,6 @@ final class Relay implements ResetInterface
                     $refused = true;
                     break;
                 }
-                $spans[$event->position] = $span;
                 $arrived = self::reported($spans, $this->publisher->wait(0));
                 $reports += $arrived;
                 if ($this->stopping || self::failed($arrived)) {

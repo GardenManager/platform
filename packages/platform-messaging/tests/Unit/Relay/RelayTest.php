@@ -176,6 +176,23 @@ final class RelayTest extends TestCase
         ], self::outcomes($this->spans->spans()));
     }
 
+    public function testTheSpanOfASendThatFailsOtherwiseEndsWithoutAReport(): void
+    {
+        $id = Ulid::fromString($this->outbox->add(1, $this->clock->now())->id)->toBase32();
+        $this->publisher->beforeSend = static function (): void {
+            throw new RuntimeException('The producer could not start.');
+        };
+
+        try {
+            $this->relay->run();
+            self::fail('The relay went on after its producer failed.');
+        } catch (RuntimeException $exception) {
+            self::assertSame('The producer could not start.', $exception->getMessage());
+        }
+
+        self::assertSame([[$id, StatusCode::STATUS_ERROR, 'No delivery report']], self::outcomes($this->spans->spans()));
+    }
+
     public function testAFollowerPublishesNothingUntilItTakesTheLock(): void
     {
         $this->lock->free = false;
@@ -324,7 +341,7 @@ final class RelayTest extends TestCase
 
     public function testARelayThatLosesTheLockAbandonsItsBatchAndFollows(): void
     {
-        $this->outbox->add(1, $this->clock->now());
+        $event = $this->outbox->add(1, $this->clock->now());
         $this->publisher->down();
         $this->publisher->beforeWait = function (): void {
             $this->lock->takeAway();
@@ -339,6 +356,7 @@ final class RelayTest extends TestCase
 
         self::assertSame([], $this->outbox->marked);
         self::assertSame(1, $this->publisher->abandoned);
+        self::assertSame([[Ulid::fromString($event->id)->toBase32(), StatusCode::STATUS_ERROR, 'Local: Purged in queue']], self::outcomes($this->spans->spans()));
         self::assertContains('The outbox relay lost the leader lock.', $this->logger->messages('warning'));
         self::assertSame(0, $this->metrics->last(RelayMetrics::LEADER));
     }

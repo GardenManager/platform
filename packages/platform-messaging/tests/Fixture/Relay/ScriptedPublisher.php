@@ -28,6 +28,8 @@ final class ScriptedPublisher implements Publisher
     public int $abandoned = 0;
     /** @var Closure(self): void|null runs before each wait */
     public ?Closure $beforeWait = null;
+    /** @var Closure(PendingEvent): void|null runs before each send */
+    public ?Closure $beforeSend = null;
     /** @var array<int, true> */
     private array $outstanding = [];
 
@@ -40,6 +42,9 @@ final class ScriptedPublisher implements Publisher
 
     public function send(PendingEvent $event): void
     {
+        if (null !== $this->beforeSend) {
+            ($this->beforeSend)($event);
+        }
         if (isset($this->refusals[$event->position])) {
             unset($this->refusals[$event->position]);
 
