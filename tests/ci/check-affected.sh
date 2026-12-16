@@ -7,7 +7,7 @@ root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 fixtures="$root/tests/ci/fixtures"
 failures=0
 CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
-ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-messaging packages/platform-observability packages/platform-security packages/platform-unused tools'
+ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-audit packages/platform-cqrs packages/platform-messaging packages/platform-observability packages/platform-security packages/platform-unused tools'
 
 ok() { printf 'ok    %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
@@ -89,6 +89,9 @@ apps/identity/composer.lock' \
     expect 'the event check runs itself' \
         'tests/events/check.sh' \
         '' 'cross-cutting test-isolation test-events'
+    expect 'a package that only audit requires runs audit, the audit consumer check and the browser suite' \
+        'packages/platform-audit/src/AuditListener.php' \
+        'apps/audit packages/platform-audit' 'cross-cutting test-isolation test-new-service test-audit-consumer test-e2e'
     expect 'the messaging package runs itself, the outbox tests of the generated service and the event, relay and consumer checks' \
         'packages/platform-messaging/src/Relay/Relay.php' \
         'packages/platform-messaging' 'cross-cutting test-isolation test-new-service test-events test-relay test-consumer'
