@@ -1,0 +1,21 @@
+# The client of make test-audit-partitions, beside audit-partitions of apps/audit and the private PostgreSQL,
+# Collector, VictoriaMetrics and vmalert of tests/audit-partitions/check.sh. Paths are relative to the repository root.
+services:
+  # Private to the check, so it can run next to the development stack.
+  postgres:
+    ports: !reset []
+
+  # Reads the alerts of vmalert and the metrics of VictoriaMetrics.
+  audit-partitions-check:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [obs]
+    user: "${HOST_UID:?copy HOST_UID from .env.dist to .env}:${HOST_GID:?copy HOST_GID from .env.dist to .env}"
+    entrypoint: ["php", "/srv/gm/tests/audit-partitions/check.php"]
+    environment:
+      METRICS_URL: http://victoria-metrics:8428
+      VMALERT_URL: http://vmalert:8880
+      OTEL_SDK_DISABLED: "true"
+    volumes:
+      - ./tests/audit-partitions:/srv/gm/tests/audit-partitions:ro

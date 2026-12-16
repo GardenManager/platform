@@ -18,6 +18,12 @@ services:
         factory: ['Symfony\Component\Cache\Adapter\RedisAdapter', 'createConnection']
         arguments: ['%env(REDIS_URL)%', { lazy: true }]
 
+    GardenManager\Audit\AuditLog\Infrastructure\Observability\AuditPartitionMetrics:
+        arguments:
+            $meters: !service
+                class: OpenTelemetry\API\Metrics\MeterProviderInterface
+                factory: ['OpenTelemetry\API\Globals', 'meterProvider']
+
     GardenManager\Platform\Api\Health\Check\DatabaseCheck: ~
     GardenManager\Platform\Api\Health\Check\RedisCheck: ~
 
