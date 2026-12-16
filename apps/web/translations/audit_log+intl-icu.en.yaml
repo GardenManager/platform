@@ -36,6 +36,7 @@ list:
     failed:
         title: 'The entries could not be listed'
         text: 'Check the filters and try again.'
+    newest: 'Show the newest entries'
 entry:
     occurred_at:
         label: 'Time (UTC)'

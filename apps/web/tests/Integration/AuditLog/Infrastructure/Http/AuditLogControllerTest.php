@@ -293,7 +293,7 @@ final class AuditLogControllerTest extends WebTestCase
         self::assertCount(0, $page->filter('[data-test="audit-log-entries"]'));
         $failed = $page->filter('[data-test="audit-log-failed"]');
         self::assertSame('The entries could not be listed', $failed->filter('[data-slot="empty-title"]')->text());
-        self::assertSame('/t/' . self::TENANT . '/audit-log', $failed->filter('a')->attr('href'));
+        self::assertSame('/t/' . self::TENANT . '/audit-log', $failed->filter('[data-test="audit-log-reset"]')->attr('href'));
     }
 
     public function testAnEndThatIsNotAfterTheStartShowsAtTheEnd(): void
@@ -312,6 +312,8 @@ final class AuditLogControllerTest extends WebTestCase
         self::assertSame('Enter a valid date.', $page->filter('#from_error')->text());
         self::assertSame([], StubAuditApi::requests());
         self::assertCount(1, $page->filter('[data-test="audit-log-failed"]'));
+        self::assertSame(['Clear filters', '/t/' . self::TENANT . '/audit-log'], [$page->filter('[data-test="audit-log-reset"]')->text(), $page->filter('[data-test="audit-log-reset"]')->attr('href')]);
+        self::assertSame('/t/' . self::TENANT . '/audit-log', $page->filter('[data-test="audit-log-clear"]')->attr('href'));
     }
 
     public function testACursorThatAuditDidNotGiveIsAnErrorToastOverTheEntriesNotListed(): void
@@ -323,6 +325,8 @@ final class AuditLogControllerTest extends WebTestCase
         self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
         self::assertSame([['error', 'This could not be done. Please try again.']], FlashToasts::typesAndTitles($page));
         self::assertCount(1, $page->filter('[data-test="audit-log-failed"]'));
+        self::assertSame(['Show the newest entries', '/t/' . self::TENANT . '/audit-log'], [$page->filter('[data-test="audit-log-reset"]')->text(), $page->filter('[data-test="audit-log-reset"]')->attr('href')]);
+        self::assertCount(0, $page->filter('[data-test="audit-log-clear"]'));
     }
 
     public function testAUserWithoutThePermissionGetsTheForbiddenPageOfTheShellInsteadOfTheTable(): void

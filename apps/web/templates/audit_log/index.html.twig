@@ -103,7 +103,9 @@
             {%- else %}
                 <twig:DesignSystem:EmptyState :title="'list.failed.title'|trans" :text="'list.failed.text'|trans" icon="lucide:triangle-alert" data-test="audit-log-failed">
                     {%- if filtered %}
-                        <twig:ui:Button as="a" href="{{ url }}" variant="outline">{{ 'filter.clear'|trans }}</twig:ui:Button>
+                        <twig:ui:Button as="a" href="{{ url }}" variant="outline" data-test="audit-log-reset">{{ 'filter.clear'|trans }}</twig:ui:Button>
+                    {%- elseif queried %}
+                        <twig:ui:Button as="a" href="{{ url }}" variant="outline" data-test="audit-log-reset">{{ 'list.newest'|trans }}</twig:ui:Button>
                     {%- endif %}
                 </twig:DesignSystem:EmptyState>
             {%- endif %}

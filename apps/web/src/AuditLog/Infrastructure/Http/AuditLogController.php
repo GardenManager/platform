@@ -6,7 +6,6 @@ namespace GardenManager\Web\AuditLog\Infrastructure\Http;
 
 use GardenManager\Web\AuditLog\Application\Query\AuditLogApi;
 use GardenManager\Web\AuditLog\Application\View\AuditEntries;
-use GardenManager\Web\AuditLog\Application\View\AuditLogFilter;
 use GardenManager\Web\AuditLog\Infrastructure\Form\AuditLogFilterType;
 use GardenManager\Web\DesignSystem\Application\Query\FormSubmission;
 use GardenManager\Web\Shell\Application\View\Breadcrumb;
@@ -51,11 +50,13 @@ final readonly class AuditLogController
         }
         $listed = $this->submission->accepted($form, $request, $read);
         $url = $this->urls->generate('audit_log', ['tenant' => (string) $tenant->id]);
+        $filters = array_filter(array_intersect_key($request->query->all(), $form->all()), static fn(mixed $value): bool => '' !== $value && [] !== $value);
 
         return new Response($this->twig->render('audit_log/index.html.twig', [
             'form' => $form->createView(),
             'url' => $url,
-            'filtered' => [] !== AuditLogFilter::fromParameters($request->query->all())->parameters(),
+            'filtered' => [] !== $filters,
+            'queried' => [] !== $request->query->all(),
             'parameters' => $listed ? ['tenant' => (string) $tenant->id, ...AuditLogFilterType::filter($form->getData())->parameters()] : null,
             'breadcrumbs' => [
                 new Breadcrumb(new TranslatableMessage('breadcrumb.tenant', ['name' => $tenant->name], 'audit_log'), $this->urls->generate('home_tenant', ['tenant' => (string) $tenant->id])),
