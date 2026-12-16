@@ -797,6 +797,7 @@ Decided by the owner on 2026-12-16 for `GM-84`: `make test-e2e` starts the slice
 |---|---|
 | `make test-e2e grep=AuditLog` with the stack running | 33 s for the five tests of the audit log, 19 renames in the browser included |
 | An audit entry | recorded by `audit-consumer` about a second after the request that made it, through the outbox, `identity-relay` and Kafka; its trace in VictoriaTraces sometimes a few seconds later |
+| The `test-e2e` job | 8 min 24 s on its first run with the slice, [run 49678944856](https://github.com/GardenManager/platform/actions/runs/49678944856); 7 min 41 s to 8 min 43 s on the four runs before it with `web` and `identity` only: building the images takes most of it |
 
 ## Onboarding and the tenant of the URL
 
