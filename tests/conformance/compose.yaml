@@ -44,7 +44,7 @@ services:
       CELL_NAMESPACE: ${CELL_NAMESPACE}
       WEB_TOKEN_KEY: ${WEB_TOKEN_KEY}
       WEB_OIDC_CLIENT_SECRET: ${WEB_OIDC_CLIENT_SECRET}
-      # The profile under check, as web and identity run with it.
+      # The profile under check, as web, identity and audit run with it.
       OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL}
       OIDC_ISSUER: ${OIDC_ISSUER}
       OIDC_AUDIENCES: ${OIDC_AUDIENCES}
