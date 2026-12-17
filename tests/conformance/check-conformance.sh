@@ -1,9 +1,9 @@
 #!/bin/sh
 # make test-conformance: tests/conformance/check-conformance.sh <profile>...
-# Starts web, identity and the mock provider, then for each profile in tests/conformance/profiles recreates web and
-# identity with its environment and runs tests/conformance/check-conformance.php against them. Restores both as
-# `make up` starts them, checks that identity then refuses the tokens of the other providers and accepts its own, and
-# removes the mock provider, also when a step fails. Run from the repository root.
+# Starts web, identity, audit and the mock provider, then for each profile in tests/conformance/profiles recreates web,
+# identity and audit with its environment and runs tests/conformance/check-conformance.php against them. Restores the
+# three as `make up` starts them, checks that identity and audit then refuse the tokens of the other providers and
+# accept their own, and removes the mock provider, also when a step fails. Run from the repository root.
 
 set -u
 
@@ -17,7 +17,7 @@ handover=$(mktemp -d) || exit 1
 trap 'compose --profile core rm --stop --force hydra >/dev/null 2>&1; rm -rf "$handover"' EXIT
 
 start_apps() {
-    compose --profile core up --detach --wait --no-deps --force-recreate web identity
+    compose --profile core up --detach --wait --no-deps --force-recreate web identity audit
 }
 
 check() {
@@ -31,14 +31,15 @@ for profile in "$@"; do
         exit 2
     fi
 done
-# The restore runs web and identity with .env, which .env.dist gives Authentik's settings.
+# The restore runs web, identity and audit with .env, which .env.dist gives Authentik's settings.
 if [ "$(grep '^OIDC_' .env.dist)" != "$(grep '^OIDC_' tests/conformance/profiles/authentik.env)" ]; then
     echo 'The OIDC settings of .env.dist and tests/conformance/profiles/authentik.env differ' >&2
     exit 1
 fi
 
-if ! compose --profile core up --detach --wait web identity hydra \
-    || ! compose --profile core run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then
+if ! compose --profile core up --detach --wait web identity audit hydra \
+    || ! compose --profile core run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet \
+    || ! compose --profile core run --rm --no-deps audit-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then
     sh docker/init-logs.sh postgres-init authentik-init
     exit 1
 fi
@@ -56,7 +57,7 @@ for profile in "$@"; do
     ) || status=1
 done
 
-echo '== restoring web and identity as make up starts them'
+echo '== restoring web, identity and audit as make up starts them'
 if start_apps; then
     check --other-providers || status=1
 else

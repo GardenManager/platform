@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 // How the conformance check signs alice in at each provider and gets the access tokens of its negative cases. Only
-// this file knows the providers; web and identity know nothing but the settings of their profile.
+// this file knows the providers; web, identity and audit know nothing but the settings of their profile.
 
 const USER = 'alice';
 const SCOPE = 'openid profile email offline_access';
@@ -40,6 +40,12 @@ interface Provider
      * An access token of alice that identity accepts, until it expires in a few seconds.
      */
     public function expiringToken(): IssuedToken;
+
+    /**
+     * An access token of alice for the client of web whose claims carry an email the provider verified, with which
+     * identity signs her up.
+     */
+    public function tokenWithVerifiedEmail(): string;
 
     /**
      * An access token of alice for the client of web, signed by the provider with an issuer other than OIDC_ISSUER;
@@ -207,6 +213,12 @@ final class AuthentikProvider implements Provider
         return new IssuedToken($accessToken, $expiresAt);
     }
 
+    public function tokenWithVerifiedEmail(): string
+    {
+        // The email scope mapping of the blueprints marks the email of alice verified.
+        return text($this->codeFlow(env('OIDC_CLIENT_ID'), env('WEB_OIDC_CLIENT_SECRET'), $this->base), 'access_token');
+    }
+
     public function tokenOfAnotherIssuer(): string
     {
         // Authentik builds iss from the host its token endpoint is called at.
@@ -277,7 +289,8 @@ final class AuthentikProvider implements Provider
 
 /**
  * Ory Hydra in memory, from tests/conformance/compose.yaml. It has no login or consent pages: the check accepts both
- * through the admin API, with the subject and the claims of alice.
+ * through the admin API, with the subject and the claims of alice, which carry no email_verified but for the token of
+ * the sign-up.
  */
 final class HydraProvider implements Provider
 {
@@ -314,18 +327,7 @@ final class HydraProvider implements Provider
 
     public function signIn(string $authorizationRequest): string
     {
-        $browser = new Client('');
-        $login = $this->challenge($browser, $authorizationRequest, 'login_challenge');
-        $next = $this->accept('login', $login, ['subject' => self::CLAIMS['sub']]);
-        $consent = $this->challenge($browser, $next, 'consent_challenge');
-        $request = jsonRequest('GET', sprintf('%s/admin/oauth2/auth/requests/consent?consent_challenge=%s', $this->admin, rawurlencode($consent)));
-        expect($request['status'] === 200, sprintf('the consent request answered %d', $request['status']));
-        $next = $this->accept('consent', $consent, [
-            'grant_scope' => $request['body']['requested_scope'] ?? [],
-            'session' => ['id_token' => array_diff_key(self::CLAIMS, ['sub' => true])],
-        ]);
-
-        return $browser->request('GET', $next, follow: false)['location'] ?? 'no redirect';
+        return $this->authorize($authorizationRequest, self::CLAIMS);
     }
 
     public function subject(): string
@@ -353,6 +355,14 @@ final class HydraProvider implements Provider
         return new IssuedToken(text($tokens, 'access_token'), time() + $lifetime);
     }
 
+    public function tokenWithVerifiedEmail(): string
+    {
+        $discovery = discovery();
+        $verified = fn(string $authorizationRequest): string => $this->authorize($authorizationRequest, [...self::CLAIMS, 'email_verified' => true]);
+
+        return text(codeFlow(text($discovery, 'authorization_endpoint'), text($discovery, 'token_endpoint'), env('OIDC_CLIENT_ID'), env('WEB_OIDC_CLIENT_SECRET'), $verified), 'access_token');
+    }
+
     public function tokenOfAnotherIssuer(): null
     {
         return null;
@@ -364,6 +374,28 @@ final class HydraProvider implements Provider
     }
 
     public function cleanUp(): void {}
+
+    /**
+     * Signs alice in with $claims for the authorization request and returns the callback hydra answers with: the login
+     * with the subject of the claim sub, the consent with the others in the session.
+     *
+     * @param array<string, mixed> $claims
+     */
+    private function authorize(string $authorizationRequest, array $claims): string
+    {
+        $browser = new Client('');
+        $login = $this->challenge($browser, $authorizationRequest, 'login_challenge');
+        $next = $this->accept('login', $login, ['subject' => $claims['sub']]);
+        $consent = $this->challenge($browser, $next, 'consent_challenge');
+        $request = jsonRequest('GET', sprintf('%s/admin/oauth2/auth/requests/consent?consent_challenge=%s', $this->admin, rawurlencode($consent)));
+        expect($request['status'] === 200, sprintf('the consent request answered %d', $request['status']));
+        $next = $this->accept('consent', $consent, [
+            'grant_scope' => $request['body']['requested_scope'] ?? [],
+            'session' => ['id_token' => array_diff_key($claims, ['sub' => true])],
+        ]);
+
+        return $browser->request('GET', $next, follow: false)['location'] ?? 'no redirect';
+    }
 
     /**
      * Creates the client, or replaces it when it exists.

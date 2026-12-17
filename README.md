@@ -87,7 +87,7 @@ Follow [First cell operator](docs/runbooks/cell-bootstrap.md) for private issuan
 | `make test-infra` | Check the databases and roles, and reach PostgreSQL, Valkey and Mailpit from a container of the PHP development image |
 | `make test-authentik` | Check Authentik: the discovery document, the blueprints and what they provision, applying them again, the worker, a login of each test user and the token profile, from a container of the PHP development image and from the host; `tokens=write` writes the token fixtures again. Needs `curl` on the host |
 | `make test-login` | Sign in to the web application as `alice` through Traefik and Authentik and check the redirect, the session cookie, the session and token store in Valkey, the login hook the web application calls, the name of `identity` on the landing page, the endpoints of `identity` with her access token, and a new login when `identity` refuses it |
-| `make test-conformance` | Run the login of the web application and the token checks of `identity` against Authentik and against a mock OIDC provider with other tokens, switching both by their OIDC settings alone; `provider=<name>` runs one of the profiles in `tests/conformance/profiles` |
+| `make test-conformance` | Run the login of the web application and the token checks of `identity` and `audit` against Authentik and against a mock OIDC provider with other tokens, switching the three by their OIDC settings alone; `provider=<name>` runs one of the profiles in `tests/conformance/profiles` |
 | `make lint` | Check the PHP code with PHP-CS-Fixer and Rector and the shell scripts with ShellCheck |
 | `make fix` | Apply the Rector and PHP-CS-Fixer changes |
 | `make stan` | Run PHPStan at the maximum level, including the architecture tests |

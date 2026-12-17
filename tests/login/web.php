@@ -175,7 +175,17 @@ function replaceAccessToken(Redis $valkey, string $sessionId, string $accessToke
  */
 function identity(string $method, string $path, ?string $accessToken = null): array
 {
-    $curl = curl_init(env('API_URL') . '/identity' . $path);
+    return api('identity', $method, $path, $accessToken);
+}
+
+/**
+ * A request to the API of a service through Traefik, with a bearer access token when one is given, and no request body.
+ *
+ * @return array{status: int, type: string, body: array<mixed>}
+ */
+function api(string $service, string $method, string $path, ?string $accessToken = null): array
+{
+    $curl = curl_init(sprintf('%s/%s%s', env('API_URL'), $service, $path));
     expect($curl !== false, 'curl_init() failed');
     $headers = ['Accept: application/json', 'Content-Type:'];
     if ($accessToken !== null) {
@@ -186,9 +196,9 @@ function identity(string $method, string $path, ?string $accessToken = null): ar
         curl_setopt_array($curl, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => '']);
     }
     $answer = curl_exec($curl);
-    expect(is_string($answer), sprintf('%s %s failed: %s', $method, $path, curl_error($curl)));
+    expect(is_string($answer), sprintf('%s %s of %s failed: %s', $method, $path, $service, curl_error($curl)));
     $body = json_decode($answer, true);
-    expect(is_array($body), sprintf('%s %s did not answer with JSON: %s', $method, $path, substr($answer, 0, 200)));
+    expect(is_array($body), sprintf('%s %s of %s did not answer with JSON: %s', $method, $path, $service, substr($answer, 0, 200)));
 
     return ['status' => curl_getinfo($curl, CURLINFO_RESPONSE_CODE), 'type' => (string) curl_getinfo($curl, CURLINFO_CONTENT_TYPE), 'body' => $body];
 }

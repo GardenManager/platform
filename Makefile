@@ -308,9 +308,9 @@ test-obs: .env $(ROOT_CA) ## Start web, identity and the obs profile, then check
 	@sh tests/obs/check-obs.sh
 
 .PHONY: test-conformance
-test-conformance: .env $(ROOT_CA) ## Start web, identity and the mock OIDC provider, then for each provider profile switch both by their environment and check the login of alice through web, GET /v1/me with her access token and its refusal once expired, of another issuer or client and of another provider; provider=<name> checks one profile
+test-conformance: .env $(ROOT_CA) ## Start web, identity, audit and the mock OIDC provider, then for each provider profile switch the three by their environment and check the login of alice through web, GET /v1/me of identity and the audit log of her tenant at audit with her access token, and their refusal of it once expired, of another issuer or client and of another provider; provider=<name> checks one profile
 	$(if $(filter-out $(CONFORMANCE_PROFILES),$(provider)),$(error Unknown provider "$(provider)". Profiles: $(CONFORMANCE_PROFILES)))
-	@$(QA_RUN) tools/qa install apps/web apps/identity
+	@$(QA_RUN) tools/qa install apps/web apps/identity apps/audit
 	@sh tests/conformance/check-conformance.sh $(or $(provider),$(CONFORMANCE_PROFILES))
 
 .PHONY: test-rls

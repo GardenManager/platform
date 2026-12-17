@@ -387,7 +387,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           job: test-conformance
-      - run: make build service="frankenphp-dev qa web web-assets identity" cache=gha
+      - run: make build service="frankenphp-dev qa web web-assets identity audit" cache=gha
       - run: make test-conformance
 
   test-assets:
