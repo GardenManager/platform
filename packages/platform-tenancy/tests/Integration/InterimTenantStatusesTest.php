@@ -39,12 +39,14 @@ final class InterimTenantStatusesTest extends TestCase
         $kernel = $this->boot();
         $tenant = new Ulid();
 
+        $failure = null;
         try {
             $kernel->handle(Request::create('/v1/tenants/' . $tenant . '/probe'), catch: false);
-            self::fail('The gate let an unknown tenant in.');
-        } catch (Throwable $failure) {
-            self::assertInstanceOf(TenantNotFound::class, $failure);
+        } catch (Throwable $thrown) {
+            $failure = $thrown;
         }
+
+        self::assertInstanceOf(TenantNotFound::class, $failure, 'The gate let an unknown tenant in.');
         self::assertNotContains(self::INTERIM, array_column($this->logger($kernel)->records, 1));
     }
 
