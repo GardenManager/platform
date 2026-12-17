@@ -185,3 +185,43 @@ services:
       traefik.enable: "false"
     healthcheck:
       disable: true
+
+  # Sends the audit events dead-lettered for a month without a partition back to audit.events.v1 once the month has
+  # one, as the app role, once the migrations are applied and then every hour.
+  audit-replay:
+    extends: audit
+    profiles: !override [events]
+    init: true
+    stop_grace_period: 30s
+    depends_on: !override
+      postgres-init:
+        condition: service_healthy
+      kafka-init:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    entrypoint:
+      - dev-entrypoint
+      - sh
+      - -ec
+      - |
+        migrated() { OTEL_SDK_DISABLED=true php bin/console doctrine:migrations:up-to-date > /tmp/up-to-date.log 2>&1; }
+        if ! migrated; then
+            echo 'The replay of the audit dead letters waits until the migrations of audit are applied:' >&2
+            cat /tmp/up-to-date.log >&2
+            until migrated; do sleep 2; done
+        fi
+        while :; do
+            php bin/console audit:dead-letters:replay || echo 'The replay of the audit dead letters failed; it runs again in an hour.' >&2
+            sleep 3600 & wait $$!
+        done
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      AUDIT_PARTITIONS_AHEAD_MONTHS: ${AUDIT_PARTITIONS_AHEAD_MONTHS:?copy AUDIT_PARTITIONS_AHEAD_MONTHS from .env.dist to .env}
+      AUDIT_RETENTION_MONTHS: ${AUDIT_RETENTION_MONTHS:?copy AUDIT_RETENTION_MONTHS from .env.dist to .env}
+      # Without the host and process attributes every run reports to the same series of its metrics.
+      OTEL_PHP_DETECTORS: none
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      disable: true

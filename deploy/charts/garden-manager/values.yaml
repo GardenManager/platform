@@ -52,6 +52,9 @@ audit:
     monthsAhead: 3
     # Required: the months a partition of the audit log is kept after its end; a drop is irreversible.
     retentionMonths: ""
+  replay:
+    # The replay of the audit events dead-lettered for a month without a partition, after the partition job.
+    schedule: "47 * * * *"
   resources: *php
 
 # The annotations of the IngressRoutes of the cell, such as the target that external-dns publishes for their hosts.

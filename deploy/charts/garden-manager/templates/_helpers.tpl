@@ -109,7 +109,6 @@ securityContext:
 
 {{/* The pod of the partition job of audit, as the owner role: the root context. */}}
 {{- define "gm.partitionsPod" -}}
-{{- $partitions := .Values.audit.partitions -}}
 metadata:
   labels:
     {{- include "gm.selector" (dict "root" . "name" "audit-partitions") | nindent 4 }}
@@ -124,23 +123,33 @@ spec:
       {{- include "gm.containerSecurity" . | nindent 6 }}
       env:
         {{- include "gm.serviceEnv" (dict "root" . "service" "audit" "role" "owner") | nindent 8 }}
-        - name: AUDIT_PARTITIONS_AHEAD_MONTHS
-          value: {{ $partitions.monthsAhead | quote }}
-        - name: AUDIT_RETENTION_MONTHS
-          value: {{ required "audit.partitions.retentionMonths is required" $partitions.retentionMonths | quote }}
-        # Without the host and process attributes every run reports to the same series of its metrics.
-        - name: OTEL_PHP_DETECTORS
-          value: none
+        {{- include "gm.partitionsEnv" . | nindent 8 }}
       resources:
         requests: {cpu: 20m, memory: 96Mi}
         limits: {memory: 256Mi}
 {{- end }}
 
+{{/* The settings of the partitions of audit, for its partition job and its replay of dead letters: the root context. */}}
+{{- define "gm.partitionsEnv" -}}
+{{- $partitions := .Values.audit.partitions -}}
+- name: AUDIT_PARTITIONS_AHEAD_MONTHS
+  value: {{ $partitions.monthsAhead | quote }}
+- name: AUDIT_RETENTION_MONTHS
+  value: {{ required "audit.partitions.retentionMonths is required" $partitions.retentionMonths | quote }}
+# Without the host and process attributes every run reports to the same series of its metrics.
+- name: OTEL_PHP_DETECTORS
+  value: none
+{{- end }}
+
+{{- define "gm.kafkaEnv" -}}
+- name: KAFKA_BROKERS
+  value: kafka-kafka-bootstrap:9092
+{{- end }}
+
 {{/* The outbox relay and the consumer of a service also reach the system role and Kafka. */}}
 {{- define "gm.workerEnv" -}}
 {{ include "gm.databaseEnv" (dict "service" .service "role" "system" "env" "DATABASE_SYSTEM_URL") }}
-- name: KAFKA_BROKERS
-  value: kafka-kafka-bootstrap:9092
+{{ include "gm.kafkaEnv" . }}
 {{- end }}
 
 {{/* The FrankenPHP worker of a service with its number of workers: dict with service values. */}}
