@@ -82,6 +82,7 @@ spec:
     {{- include "gm.selector" (dict "root" $root "name" "web") | nindent 4 }}
   ports:
     - {name: http, port: 8080, targetPort: http}
+{{- if not $web.tls.secretName }}
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -100,7 +101,8 @@ spec:
     {{- end }}
   issuerRef:
     kind: ClusterIssuer
-    name: {{ $web.clusterIssuer }}
+    name: {{ required "web.tls.clusterIssuer is required without web.tls.secretName" $web.tls.clusterIssuer }}
+{{- end }}
 ---
 # A request from a browser starts a new trace: web does not continue a trace context it sends.
 apiVersion: traefik.io/v1alpha1
@@ -140,4 +142,4 @@ spec:
         - name: web
           port: http
   tls:
-    secretName: web-tls
+    secretName: {{ include "gm.tlsSecret" $root }}

@@ -1,17 +1,18 @@
 #!/bin/sh
-# make test-chart: lints the chart of deploy/charts with the values of every cell of deploy/environments, validates what
-# it renders and the Argo CD manifests of deploy/argocd against the schemas of their kinds, and checks the contract of
-# the chart: the topics of contracts/events/topics.csv, the alerts of docker/vmalert/rules, the roles of the databases,
-# the order of migrations and workloads, the containers' security and the settings it refuses to render without.
-# Helm, kubeconform and yq run in containers. Run from the repository root.
+# make test-chart: lints the chart of deploy/charts with the values of a cell of no real cluster, tests/chart/cell.yaml,
+# validates what it renders against the schemas of their kinds, and checks the contract of the chart: the topics of
+# contracts/events/topics.csv, the alerts of docker/vmalert/rules, the roles of the databases, the order of migrations
+# and workloads, the certificate of the routes, the containers' security and the settings it refuses to render without.
+# Helm, at the version Argo CD renders with, kubeconform and yq run in containers. Run from the repository root.
 set -u
 
-HELM=alpine/helm:3.19.0@sha256:aef9b56f64e866207d9591d0abd8f6d767b36aadd12edf68f8a719716d9d29c9
+HELM=alpine/helm:4.3.2@sha256:a3b9d617c0c30a6c488cebb429c4ba83995a26dc2184599af5fd408a361b2e67
 KUBECONFORM=ghcr.io/yannh/kubeconform:v0.7.0@sha256:85dbef6b4b312b99133decc9c6fc9495e9fc5f92293d4ff3b7e1b30f5611823c
 YQ=mikefarah/yq:4.50.1@sha256:4facc66fdcc785ec961ef7f2185f53f862f462eefe1d50c2eb311c2bb26823e3
 # The JSON schemas of the custom resources, at a fixed commit of the catalog.
 CRDS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/c8d113b36f975e6aa942b34a80a2074d242dea08/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 CHART=deploy/charts/garden-manager
+VALUES=tests/chart/cell.yaml
 TAG=0123456789abcdef0123456789abcdef01234567
 
 failures=0
@@ -26,11 +27,9 @@ run() {
 helm() { run "$HELM" "$@" 2>&1 | grep -v 'found symbolic link in path'; }
 yq() { run "$YQ" "$@"; }
 
-# render <values file> [helm arguments]: the manifests of the chart for a cell.
+# render [helm arguments]: the manifests of the chart for the cell.
 render() {
-    values=$1
-    shift
-    run "$HELM" template garden-manager "$CHART" --namespace garden-manager --values "$values" --set images.tag="$TAG" "$@" 2> /dev/null
+    run "$HELM" template garden-manager "$CHART" --namespace garden-manager --values "$VALUES" --set images.tag="$TAG" "$@" 2> /dev/null
 }
 
 # expect <description> <expected> <actual>
@@ -43,18 +42,18 @@ expect() {
     fi
 }
 
-cells=$(ls deploy/environments/*/values.yaml)
-for values in $cells; do
-    cell=${values#deploy/environments/}
-    cell=${cell%/values.yaml}
-    printf '\n== Cell %s\n' "$cell"
-    if output=$(helm lint --strict "$CHART" --values "$values" --set images.tag="$TAG"); then
+# The cell issues its certificate, or names the TLS Secret of its namespace, such as a reflected wildcard.
+for tls in issued existing; do
+    printf '\n== Cell with an %s certificate\n' "$tls"
+    set -- --set images.tag="$TAG"
+    [ "$tls" = existing ] && set -- "$@" --set web.tls.secretName=wildcard-tls
+    if output=$(helm lint --strict "$CHART" --values "$VALUES" "$@"); then
         ok 'helm lint --strict'
     else
         fail 'helm lint --strict'
         printf '%s\n' "$output" | sed 's/^/      /'
     fi
-    if output=$(render "$values" | run "$KUBECONFORM" -strict -summary -schema-location default -schema-location "$CRDS" -); then
+    if output=$(render "$@" | run "$KUBECONFORM" -strict -summary -schema-location default -schema-location "$CRDS" -); then
         ok "the manifests match their schemas: $(printf '%s\n' "$output" | tail -n 1)"
     else
         fail 'the manifests match their schemas'
@@ -62,21 +61,7 @@ for values in $cells; do
     fi
 done
 
-values=deploy/environments/homelab/values.yaml
-manifests=$(render "$values")
-
-printf '\n== Argo CD\n'
-if output=$(run "$KUBECONFORM" -strict -summary -schema-location default -schema-location "$CRDS" deploy/argocd); then
-    ok "the Argo CD manifests match their schemas: $(printf '%s\n' "$output" | tail -n 1)"
-else
-    fail 'the Argo CD manifests match their schemas'
-    printf '%s\n' "$output" | sed 's/^/      /'
-fi
-expect 'the application of the cell deploys the chart with the values of its cell' \
-    "deploy/charts/garden-manager ../../environments/homelab/values.yaml" \
-    "$(yq '.spec.source.path + " " + .spec.source.helm.valueFiles[0]' deploy/argocd/garden-manager.yaml)"
-expect 'the application of the cell syncs automatically and prunes' \
-    'true true' "$(yq '(.spec.syncPolicy.automated.prune | tostring) + " " + (.spec.syncPolicy.automated.selfHeal | tostring)' deploy/argocd/garden-manager.yaml)"
+manifests=$(render)
 
 printf '\n== Topics\n'
 expected=$(tail -n +2 contracts/events/topics.csv | grep -v '^$' | sort)
@@ -114,6 +99,20 @@ else
     fail "the databases, Kafka and the secrets (wave $stores) come before the migrations ($migrations), and these before the workloads ($workloads)"
 fi
 
+printf '\n== Certificate\n'
+expect 'without a TLS Secret, the cell issues one certificate for web and the traces route from its issuer' \
+    'web-tls app.cell.example.test,traces.cell.example.test letsencrypt-production' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Certificate") | .spec.secretName + " " + (.spec.dnsNames | join(",")) + " " + .spec.issuerRef.name')"
+expect 'the routes of web and the traces present it' \
+    'traces web-tls
+web web-tls' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "IngressRoute") | .metadata.name + " " + .spec.tls.secretName' | sort)"
+existing=$(render --set web.tls.secretName=wildcard-tls)
+expect 'with a TLS Secret, the cell issues no certificate and both routes present that Secret' \
+    'traces wildcard-tls
+web wildcard-tls' \
+    "$(printf '%s\n' "$existing" | yq -N 'select(.kind == "Certificate" or .kind == "IngressRoute") | .metadata.name + " " + (.spec.tls.secretName // .kind)' | sort)"
+
 printf '\n== Containers\n'
 expect 'every pod of the chart runs as the user of the images, not as root' \
     'true 10001' \
@@ -126,14 +125,14 @@ expect 'every container of the apps runs the image of the tag of the cell' \
     "$(printf '%s\n' "$manifests" | yq -N '.. | select(has("containers")) | .containers[].image | select(test("gardenmanager"))' | sort -u)"
 
 printf '\n== Settings\n'
-defaults=$(render "$values" --set interim.allowAllPermissions=false --set interim.allTenantsActive=false)
+defaults=$(render --set interim.allowAllPermissions=false --set interim.allTenantsActive=false)
 expect 'without the interim settings, identity and audit keep every permission and tenant closed' \
     'false' \
     "$(printf '%s\n' "$defaults" | yq -N '.. | select(has("env")) | .env[] | select(.name == "INTERIM_ALLOW_ALL_PERMISSIONS" or .name == "INTERIM_ALL_TENANTS_ACTIVE") | .value' | sort -u)"
 expect 'the chart closes them by default' \
     'false false' "$(yq '(.interim.allowAllPermissions | tostring) + " " + (.interim.allTenantsActive | tostring)' "$CHART/values.yaml")"
 for required in images.tag web.host oidc.issuer cell.namespace audit.partitions.retentionMonths; do
-    if output=$(run "$HELM" template garden-manager "$CHART" --values "$values" --set images.tag="$TAG" --set "$required=" 2>&1); then
+    if output=$(run "$HELM" template garden-manager "$CHART" --values "$VALUES" --set images.tag="$TAG" --set "$required=" 2>&1); then
         fail "the chart refuses to render without $required"
     elif printf '%s\n' "$output" | grep -qF "$required is required"; then
         ok "the chart refuses to render without $required"

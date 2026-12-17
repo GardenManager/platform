@@ -1,4 +1,4 @@
-# The settings of a cell; deploy/environments/<cell>/values.yaml gives those marked required.
+# The settings of a cell; the values file of the cell gives those marked required.
 
 cell:
   # Required: the deployment.environment.name of the telemetry.
@@ -9,7 +9,7 @@ cell:
 
 images:
   registry: ghcr.io/gardenmanager
-  # Required: the commit of main whose images run, as `make image-tag` writes it.
+  # Required: the commit of main whose images run; CI publishes the images of every commit of main.
   tag: ""
   pullPolicy: IfNotPresent
 
@@ -25,7 +25,11 @@ web:
   replicas: 1
   workers: 4
   entryPoints: [websecure]
-  clusterIssuer: letsencrypt-production
+  tls:
+    # A TLS Secret of the namespace for web.host and telemetry.traces.host, such as a reflected wildcard; empty issues
+    # the certificate web-tls from clusterIssuer.
+    secretName: ""
+    clusterIssuer: letsencrypt-production
   # The Grafana that the trace links of the audit log open; empty links no trace.
   grafanaUrl: ""
   resources: &php

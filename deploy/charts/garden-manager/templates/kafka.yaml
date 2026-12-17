@@ -1,6 +1,6 @@
 {{- $root := . -}}
 {{- $kafka := .Values.kafka -}}
-# One KRaft node of both roles; the Strimzi operator of deploy/argocd/strimzi-operator.yaml reconciles it.
+# One KRaft node of both roles, which the Strimzi operator of the cluster reconciles.
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaNodePool
 metadata:

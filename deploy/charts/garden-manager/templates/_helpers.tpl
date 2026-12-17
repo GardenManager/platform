@@ -19,6 +19,10 @@ argocd.argoproj.io/sync-wave: {{ . | quote }}
 {{ .root.Values.images.registry }}/{{ .app }}:{{ required "images.tag is required" .root.Values.images.tag }}
 {{- end }}
 
+{{- define "gm.tlsSecret" -}}
+{{ .Values.web.tls.secretName | default "web-tls" }}
+{{- end }}
+
 {{- define "gm.podSecurity" -}}
 securityContext:
   runAsNonRoot: true

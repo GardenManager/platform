@@ -1,44 +1,80 @@
 # Deploy a cell
 
-The thin chart of the first slice, [deploy/charts/garden-manager](../../deploy/charts/garden-manager), deploys `web`, `identity` and `audit` with their workers into one namespace of a cluster that already runs Argo CD, Traefik, cert-manager, CloudNativePG, External Secrets, the VictoriaMetrics operator and a Redis. Argo CD syncs it from this repository. `deploy/environments/<cell>/values.yaml` holds the settings of a cell. `homelab` is the owner's cluster.
+The thin chart of the first slice, [deploy/charts/garden-manager](../../deploy/charts/garden-manager), deploys `web`, `identity` and `audit` with their workers into one namespace. The cluster must already run Argo CD, Traefik, cert-manager, CloudNativePG, External Secrets, the VictoriaMetrics operator, the Strimzi operator and a Redis.
+
+The GitOps repository of the cluster holds what is specific to a cell: its Argo CD Application, its values and its OIDC client at the provider. The Application takes the chart from `main` of this repository and the values from that repository. For `homelab`, the owner's cluster, that repository is the owner's home-ops.
 
 ## What the chart creates
 
 | Wave | Resources |
 |---|---|
-| -3 | The `Password` generator and the `ExternalSecret`s: the passwords of the database roles, the app secrets and the token key of `web` are generated once in the cluster. The OIDC client secret and the Redis password come from the store of the cluster |
-| -2 | A CloudNativePG `Cluster` per service, the `Kafka` cluster with its node pool, the certificate of `web`, the `VTSingle` of the traces, the Collector and the Grafana data source |
+| -3 | The `Password` generator and the `ExternalSecret`s. The passwords of the database roles, the app secrets and the token key of `web` are generated once in the cluster. The OIDC client secret and the Redis password come from the store of the cluster |
+| -2 | A CloudNativePG `Cluster` per service, the `Kafka` cluster with its node pool, the `VTSingle` of the traces, the Collector, the Grafana data source, and the certificate of `web` unless `web.tls.secretName` names a Secret |
 | -1 | A `KafkaTopic` for every topic of [contracts/events/topics.csv](../../contracts/events/topics.csv) |
-| 0 | The migrations of `identity` and `audit`, Argo CD hooks of every sync, as the `owner` role |
+| 0 | The migrations of `identity` and `audit`, as Argo CD hooks of every sync, run as the `owner` role |
 | 1 | The deployments, the services, the partition job of `audit`, the IngressRoutes and the alerts |
 
-Argo CD applies a wave only once every resource of the waves before it is healthy, so the migrations finish before the new pods of a version start. The Strimzi operator is an Application of its own, [deploy/argocd/strimzi-operator.yaml](../../deploy/argocd/strimzi-operator.yaml), which reconciles the Kafka resources of the namespace `garden-manager` only.
+Argo CD applies a wave only once every resource of the waves before it is healthy. So the migrations finish before the new pods of a version start.
+
+## What the cell provides
+
+- **Strimzi.** The operator watches the namespace of the cell.
+- **Provider.** An OIDC client of the settings of ADR-020 with these properties:
+  - confidential;
+  - the authorization code flow with refresh tokens;
+  - the strict redirect URI `https://<web.host>/oidc/callback`;
+  - the scopes `openid`, `profile`, `email` and `offline_access`;
+  - a stable UUID as the subject;
+  - short-lived access tokens;
+  - an `email` claim with `email_verified` true for the emails the cell trusts. Self sign-up refuses every other email.
+- **Store.** The client secret is where `externalSecrets.oidcClientSecret` points, and the Redis password is where `externalSecrets.redisPassword` points. The Redis password must be URL-safe.
+- **Redis.** A database index of its own.
+- **Argo CD Application.**
+  - Automated sync with prune and self-heal, and `CreateNamespace`.
+  - A wave after the operators whose resources the chart creates.
+  - `ignoreDifferences` for the defaults that External Secrets and CloudNativePG write into their resources.
+- **End-to-end runner.** A service account of the provider that may create users, set their passwords and delete them. It gets a short-lived API token for each run.
 
 ## First deployment
 
-1. **Provider.** Apply [deploy/authentik/garden-manager.yaml](../../deploy/authentik/garden-manager.yaml) to the Authentik of the cell. It needs the client secret in `GARDEN_MANAGER_OIDC_CLIENT_SECRET`. The blueprint creates the OIDC client, the service account `garden-manager-e2e` and its API token. Copy the key of the token from the admin interface into the password manager; it is the `PROVIDER_API_TOKEN` of the runner.
-2. **Store.** Put the same client secret where `externalSecrets.oidcClientSecret` of the values points. The Redis password is already in the store.
-3. **Images.** CI publishes `ghcr.io/gardenmanager/{web,identity,audit}:<commit>` for every commit of `main`. Write the commit into the values of the cell with `make image-tag cell=<cell> tag=<commit>` and merge that change. The packages must be public, or the cluster needs a pull secret.
-4. **Argo CD.** Apply [deploy/argocd](../../deploy/argocd) once: the `garden-manager` project, the Application of the cell and that of the Strimzi operator. From then on Argo CD syncs every change merged to `main`.
-5. **Check.** Argo CD shows both applications Synced and Healthy. Then run the slice test against the cell:
+1. **Images.** CI publishes `ghcr.io/gardenmanager/{web,identity,audit}:<commit>` for every commit of `main`, and for a branch run by hand through `workflow_dispatch`. The packages must be public, or the cluster needs a pull secret.
+2. **Cell.** Add the values of the cell, with `images.tag` set to that commit, to the GitOps repository of the cluster, together with the Application and the OIDC client.
+3. **Check.** Argo CD shows the Application Synced and Healthy. Then run the slice test against the cell, with a file of its runner settings:
 
    ```sh
-   PROVIDER_API_TOKEN=<token> make test-e2e cell=homelab
+   APP_URL=https://<web.host>
+   PROVIDER_URL=https://<provider>
+   TRACES_URL=https://<telemetry.traces.host>/select/jaeger
+   # false when the Grafana of the cell asks for a sign-in: the trace link is checked without opening it
+   OPEN_TRACE_LINK=false
    ```
 
-   It starts nothing locally, reads the URLs of [deploy/environments/homelab/e2e.env](../../deploy/environments/homelab/e2e.env) and runs `VerticalSliceTest` only. The other tests use the development pages of `web` and the test users of the blueprints. The Grafana of the cluster asks for a sign-in, so `OPEN_TRACE_LINK=false` checks the trace link without opening it.
+   ```sh
+   PROVIDER_API_TOKEN=<token> make test-e2e cell=<file>
+   ```
+
+   It starts nothing locally and runs only `VerticalSliceTest`. The other tests use the development pages of `web` and the test users of the blueprints.
 
 ## Roll out a version
 
-- **Change.** Every change merged to `main` under `deploy/charts` or `deploy/environments` is rolled out by Argo CD without a command.
-- **New images.** A new version of the apps is a change of `images.tag`: `make image-tag cell=<cell> tag=<commit of main>` checks that the registry holds the three images and writes the tag.
+- **Chart.** Argo CD rolls out every change merged to `main` under `deploy/charts` without a command.
+- **New images.** A new version of the apps is a change of `images.tag` in the values of the cell. First check that the registry holds the three images:
+
+  ```sh
+  docker buildx imagetools inspect ghcr.io/gardenmanager/web:<commit>
+  ```
 
 ## Settings
 
-- **Interim switches.** `interim.allowAllPermissions` and `interim.allTenantsActive` turn on `INTERIM_ALLOW_ALL_PERMISSIONS` and `INTERIM_ALL_TENANTS_ACTIVE`. Until the OpenFGA checker and a source of the tenant statuses exist, the prod configuration denies every permission and `audit` knows no tenant. With them, every signed-in user may do anything in every tenant, which `identity` and `audit` log at `warning` for each check. Turn them on only in a cell without real data.
-- **Database.** The relays hold their leader lock on the `-rw` service of the database, directly, without a pooler. With two relays of a service, the other one waits for the lock; `outbox.leader` in VictoriaMetrics shows which one holds it.
-- **Retention.** `audit.partitions.retentionMonths` has no default. A drop of a partition is irreversible.
+- **Interim switches.**
+  - `interim.allowAllPermissions` and `interim.allTenantsActive` turn on `INTERIM_ALLOW_ALL_PERMISSIONS` and `INTERIM_ALL_TENANTS_ACTIVE`.
+  - Without them, the prod configuration denies every permission and `audit` knows no tenant, until the OpenFGA checker and a source of the tenant statuses exist.
+  - With them, every signed-in user may do anything in every tenant, and `identity` and `audit` log each check at `warning`.
+  - Turn them on only in a cell without real data.
+- **Database.** The relays hold their leader lock on the `-rw` service of the database, directly, without a pooler. With two relays of a service, the second waits for the lock. `outbox.leader` in VictoriaMetrics shows which relay holds it.
+- **Retention.** `audit.partitions.retentionMonths` has no default. Dropping a partition is irreversible.
+- **TLS.** `web.tls.secretName` names a TLS Secret of the namespace that covers `web.host` and `telemetry.traces.host`, such as a reflected wildcard. Without it, the chart issues `web-tls` from `web.tls.clusterIssuer`.
 
 ## Start again from a clean namespace
 
-Deleting the namespace `garden-manager` deletes the databases, Kafka and the traces with it. The storage class `longhorn` of the homelab retains released volumes, so delete them as well. Argo CD creates the namespace again and syncs the cell from scratch; the generated secrets are new, and the users of the provider stay.
+Deleting the namespace of the cell deletes its databases, Kafka and traces. A storage class that retains released volumes, such as `longhorn` of the homelab, keeps those volumes, so delete them as well. Argo CD then creates the namespace again and syncs the cell from scratch. The generated secrets are new; the users of the provider stay.

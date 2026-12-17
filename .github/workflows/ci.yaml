@@ -450,7 +450,7 @@ jobs:
       - run: make test-chart
 
   # The images of the chart of deploy/charts for every commit of main, or of a branch run by hand, tagged with the
-  # commit; `make image-tag` puts one into the values of a cell. The only job that writes to the registry.
+  # commit that the values of a cell name. The only job that writes to the registry.
   publish-images:
     name: publish-images
     needs: plan

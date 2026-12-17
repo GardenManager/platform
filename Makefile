@@ -296,11 +296,11 @@ test-login: .env $(ROOT_CA) ## Start web and identity, then sign in to web as al
 	exit $$status
 
 .PHONY: test-e2e
-test-e2e: .env $(ROOT_CA) ## Start web, identity and audit with the relay of identity, Kafka, the audit consumer and Grafana, then run the browser end-to-end suite of tests/e2e in its container; after it passed, require the vertical slice test to fail on the missing audit entry while the audit consumer is stopped and to pass again once it is back; grep=<pattern> runs the matching tests only; failed tests leave their artifacts in var/e2e, a failed run the logs of its containers in var/e2e/logs; cell=<name> starts nothing and runs the vertical slice test against the deployed cell of deploy/environments/<name>/e2e.env, with PROVIDER_API_TOKEN from the environment
-	$(if $(cell),$(if $(wildcard deploy/environments/$(cell)/e2e.env),,$(error No runner settings in deploy/environments/$(cell)/e2e.env)))
+test-e2e: .env $(ROOT_CA) ## Start web, identity and audit with the relay of identity, Kafka, the audit consumer and Grafana, then run the browser end-to-end suite of tests/e2e in its container; after it passed, require the vertical slice test to fail on the missing audit entry while the audit consumer is stopped and to pass again once it is back; grep=<pattern> runs the matching tests only; failed tests leave their artifacts in var/e2e, a failed run the logs of its containers in var/e2e/logs; cell=<file> starts nothing and runs the vertical slice test against a deployed cell, with the runner settings of the file, lines such as APP_URL=<url>, and PROVIDER_API_TOKEN from the environment
+	$(if $(cell),$(if $(wildcard $(cell)),,$(error No runner settings in $(cell))))
 	@$(QA_RUN) tools/qa install $(if $(cell),,apps/web apps/identity apps/audit) tests/e2e
 	@mkdir -p var/e2e
-	@$(if $(cell),E2E_CELL=deploy/environments/$(cell)/e2e.env )sh tests/e2e/check.sh $(if $(grep),'$(grep)')
+	@$(if $(cell),E2E_CELL='$(cell)' )sh tests/e2e/check.sh $(if $(grep),'$(grep)')
 
 .PHONY: test-obs
 test-obs: .env $(ROOT_CA) ## Start web, identity and the obs profile, then check the data sources of Grafana, one trace across web and identity for a login with its log lines and without a token in either, the link from a log line to its trace, the JSON lines on the standard output, the logs and metrics paths of the Collector, consecutive requests of two users on one worker thread of web, and the time tracing adds to a request
@@ -333,7 +333,7 @@ test-qa: .env ## Check the QA toolchain against the passing and failing fixtures
 	@$(QA_RUN) sh tests/qa/check-qa.sh
 
 .PHONY: test-chart
-test-chart: ## Lint the chart of deploy/charts with the values of every cell, validate its manifests and those of deploy/argocd against their schemas, and check its topics, alerts, database roles, sync order, container security and required settings
+test-chart: ## Lint the chart of deploy/charts with Helm of Argo CD's version and the values of the cell of tests/chart, validate its manifests against their schemas, and check its topics, alerts, database roles, sync order, certificate, container security and required settings
 	@sh tests/chart/check.sh
 
 .PHONY: publish-images
@@ -341,12 +341,6 @@ publish-images: .env ## Build the prod images of web, identity and audit and pus
 	$(if $(registry),,$(error registry= is required, such as ghcr.io/gardenmanager))
 	$(if $(tag),,$(error tag= is required, such as the commit of main))
 	@sh tools/publish-images $(if $(cache),--cache=$(cache)) '$(registry)' '$(tag)'
-
-.PHONY: image-tag
-image-tag: ## Write tag=<commit> as the images of cell=<name> into deploy/environments/<name>/values.yaml once its images of web, identity and audit are in the registry of the chart
-	$(if $(cell),,$(error cell= is required, such as homelab))
-	$(if $(tag),,$(error tag= is required, such as the commit of main whose images CI published))
-	@sh tools/image-tag '$(cell)' '$(tag)'
 
 .PHONY: test-ci
 test-ci: ## Check tools/affected, tools/check-conventions and tools/check-neutrality, which CI runs, against the cases in tests/ci

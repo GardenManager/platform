@@ -8,7 +8,7 @@
 # runs only the vertical slice test against that cell, with PROVIDER_API_TOKEN from the environment. Run from the
 # repository root:
 #   check.sh [<filter>]
-#   E2E_CELL=deploy/environments/<cell>/e2e.env PROVIDER_API_TOKEN=... check.sh
+#   E2E_CELL=<file of NAME=value lines> PROVIDER_API_TOKEN=... check.sh
 set -eu
 
 filter=${1:-}

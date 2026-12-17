@@ -171,5 +171,5 @@ spec:
         - name: vtsingle-traces
           port: 10428
   tls:
-    secretName: web-tls
+    secretName: {{ include "gm.tlsSecret" $root }}
 {{- end }}

@@ -184,7 +184,7 @@ classify() {
             select_project tools
             turn_on test-new-service
             ;;
-        tools/affected | tools/check-conventions | tools/check-neutrality | tools/publish-images | tools/image-tag) select_project tools ;;
+        tools/affected | tools/check-conventions | tools/check-neutrality | tools/publish-images) select_project tools ;;
         # The exported documents are checked by the tests of their apps.
         tools/openapi)
             select_project tools

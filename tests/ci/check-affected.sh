@@ -247,9 +247,8 @@ check_checks() {
     expect 'tools/check-conventions runs the tools' \
         'tools/check-conventions' \
         'tools' 'cross-cutting test-isolation'
-    expect 'the image tools run the tools' \
-        'tools/publish-images
-tools/image-tag' \
+    expect 'tools/publish-images runs the tools' \
+        'tools/publish-images' \
         'tools' 'cross-cutting test-isolation'
     expect 'tools/check-neutrality runs the tools' \
         'tools/check-neutrality' \
@@ -263,9 +262,9 @@ tools/image-tag' \
     expect 'a deployment file runs no project but the chart check' \
         'deploy/charts/cell/values.yaml' \
         '' 'cross-cutting test-isolation test-chart'
-    expect 'the values of a cell and its Argo CD application run the chart check' \
-        'deploy/environments/homelab/values.yaml
-deploy/argocd/garden-manager.yaml' \
+    expect 'the chart and the cell of its check run the chart check' \
+        'deploy/charts/garden-manager/values.yaml
+tests/chart/cell.yaml' \
         '' 'cross-cutting test-isolation test-chart'
     expect 'the chart check runs itself' \
         'tests/chart/check.sh' \
