@@ -6,17 +6,20 @@ namespace GardenManager\Audit\AuditLog\Infrastructure\Messaging;
 
 use GardenManager\Audit\AuditLog\Application\Command\RecordAuditEntryCommand;
 use GardenManager\Audit\AuditLog\Domain\Enum\AuditAction;
+use GardenManager\Audit\AuditLog\Domain\Exception\AuditEntryAlreadyRecorded;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Messaging\Consumer\AsEventHandler;
 use GardenManager\Platform\Messaging\Consumer\ConsumedEvent;
+use GardenManager\Platform\Messaging\Consumer\EventAlreadyProcessed;
 use GardenManager\Platform\Messaging\Consumer\EventHandler;
 use GardenManager\Platform\Messaging\Consumer\UnprocessableEvent;
 use stdClass;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * Records each data change of the audit topic in the audit log of its tenant, as the audit service.
+ * Records each data change of the audit topic in the audit log of its tenant, as the audit service. An event whose
+ * entry the log holds already, as when it comes again after the inbox forgot it, is processed before.
  */
 #[AsEventHandler(self::TYPE)]
 final readonly class DataChangedHandler implements EventHandler
@@ -34,7 +37,7 @@ final readonly class DataChangedHandler implements EventHandler
         $occurredAt = $event->time ?? throw self::unprocessable($event, 'it has no time');
         $data = $event->data;
 
-        $this->commands->dispatch(new RecordAuditEntryCommand(
+        $command = new RecordAuditEntryCommand(
             Principal::service(self::SERVICE),
             $tenantId,
             $event->id,
@@ -48,7 +51,13 @@ final readonly class DataChangedHandler implements EventHandler
             self::values($event, $data, 'after'),
             // The trace id of 00-<trace id>-<span id>-<flags>, which the envelope checks.
             substr($event->traceparent, 3, 32),
-        ));
+        );
+
+        try {
+            $this->commands->dispatch($command);
+        } catch (AuditEntryAlreadyRecorded $recorded) {
+            throw new EventAlreadyProcessed($recorded->getMessage(), 0, $recorded);
+        }
     }
 
     private static function text(ConsumedEvent $event, stdClass $data, string $field): string

@@ -10,6 +10,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
 use GardenManager\Audit\AuditLog\Application\Command\RecordAuditEntryCommandHandler;
 use GardenManager\Audit\AuditLog\Domain\Entity\AuditEntry;
+use GardenManager\Audit\AuditLog\Domain\Exception\AuditEntryAlreadyRecorded;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\DataChangedHandler;
 use GardenManager\Audit\AuditLog\Infrastructure\Persistence\DoctrineAuditEntryRepository;
 use GardenManager\Audit\Tests\Fixture\AuditLog\AuditEvents;
@@ -22,6 +23,7 @@ use GardenManager\Platform\Messaging\Consumer\EventHandler;
 use GardenManager\Platform\Messaging\Consumer\EventHandlers;
 use GardenManager\Platform\Messaging\Consumer\EventProcessor;
 use GardenManager\Platform\Messaging\Consumer\InvalidRecord;
+use GardenManager\Platform\Messaging\Consumer\ProcessOutcome;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -39,6 +41,7 @@ use Symfony\Component\Uid\Ulid;
 #[CoversClass(RecordAuditEntryCommandHandler::class)]
 #[CoversClass(AuditEntry::class)]
 #[CoversClass(DoctrineAuditEntryRepository::class)]
+#[CoversClass(AuditEntryAlreadyRecorded::class)]
 final class DataChangedHandlerTest extends KernelTestCase
 {
     public function testAnEventBecomesOneEntryOfItsTenantWithTheTraceOfItsRequest(): void
@@ -47,7 +50,7 @@ final class DataChangedHandlerTest extends KernelTestCase
         $id = Ulid::fromString(self::text($event, 'id'));
         $tenant = Ulid::fromString(self::text($event, 'tenant'));
 
-        self::assertTrue($this->consume($event));
+        self::assertSame(ProcessOutcome::Handled, $this->consume($event));
 
         $entry = AuditLogTables::entryOf($id);
         self::assertSame($tenant->toRfc4122(), $entry['tenant_id']);
@@ -81,27 +84,27 @@ final class DataChangedHandlerTest extends KernelTestCase
         $event = AuditEvents::event();
         $id = Ulid::fromString(self::text($event, 'id'));
 
-        self::assertSame([true, false, false], [$this->consume($event), $this->consume($event, 1), $this->consume($event, 2)]);
+        self::assertSame([ProcessOutcome::Handled, ProcessOutcome::HeldByInbox, ProcessOutcome::HeldByInbox], [$this->consume($event), $this->consume($event, 1), $this->consume($event, 2)]);
 
         self::assertCount(1, AuditLogTables::entriesOf($id));
     }
 
-    public function testAnEventTheInboxForgotIsRefusedByTheEntryOfItsSourceEvent(): void
+    public function testAnEventTheInboxForgotIsProcessedBeforeAndClaimedInTheInboxAgain(): void
     {
         $event = AuditEvents::event();
         $id = Ulid::fromString(self::text($event, 'id'));
-        $this->consume($event);
+        $tenant = Ulid::fromString(self::text($event, 'tenant'))->toRfc4122();
+        self::assertSame(ProcessOutcome::Handled, $this->consume($event));
+        $entry = AuditLogTables::entryOf($id);
         AuditLogTables::forget($id);
 
-        try {
-            $this->consume($event, 1);
-            self::fail('A second entry of the event was recorded.');
-        } catch (DriverException $exception) {
-            self::assertSame('23505', $exception->getSQLState());
-        }
+        self::assertSame(ProcessOutcome::AlreadyProcessed, $this->consume($event, 1));
 
-        self::assertCount(1, AuditLogTables::entriesOf($id));
-        self::assertSame([], AuditLogTables::inboxOf($id));
+        self::assertSame([$entry], AuditLogTables::entriesOf($id));
+        self::assertSame([$tenant], AuditLogTables::inboxOf($id));
+        self::assertNull($this->service(TenantContext::class)->current());
+        self::assertSame(ProcessOutcome::HeldByInbox, $this->consume($event, 2));
+        self::assertSame([$entry], AuditLogTables::entriesOf($id));
     }
 
     public function testACreationAndADeletionRecordNoValuesOnTheirEmptySide(): void
@@ -184,10 +187,8 @@ final class DataChangedHandlerTest extends KernelTestCase
      * Decodes the event of the record and processes it as the consumer does.
      *
      * @param array<string, mixed> $event
-     *
-     * @return bool false when the inbox already held it
      */
-    private function consume(array $event, int $offset = 0): bool
+    private function consume(array $event, int $offset = 0): ProcessOutcome
     {
         $consumed = $this->service(EventDecoder::class)->decode(AuditEvents::record($event, $offset));
         self::assertInstanceOf(ConsumedEvent::class, $consumed);

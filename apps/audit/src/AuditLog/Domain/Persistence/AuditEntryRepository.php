@@ -14,7 +14,10 @@ use Symfony\Component\Uid\Ulid;
  */
 interface AuditEntryRepository
 {
-    public function add(AuditEntry $entry): void;
+    /**
+     * Appends the entry; false when the log holds the entry of its source event already, which it leaves as it is.
+     */
+    public function add(AuditEntry $entry): bool;
 
     /**
      * At most $limit entries of the tenant that match the filter, newest first: from the newest on, or those older than

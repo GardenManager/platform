@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Audit\AuditLog\Application\Command;
 
 use GardenManager\Audit\AuditLog\Domain\Entity\AuditEntry;
+use GardenManager\Audit\AuditLog\Domain\Exception\AuditEntryAlreadyRecorded;
 use GardenManager\Audit\AuditLog\Domain\Persistence\AuditEntryRepository;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 
@@ -15,9 +16,12 @@ final readonly class RecordAuditEntryCommandHandler
         private AuditEntryRepository $entries,
     ) {}
 
+    /**
+     * @throws AuditEntryAlreadyRecorded when the log holds the entry of the source event already
+     */
     public function __invoke(RecordAuditEntryCommand $command): void
     {
-        $this->entries->add(AuditEntry::record(
+        $recorded = $this->entries->add(AuditEntry::record(
             $command->tenantId,
             AuditEntry::newId(),
             $command->sourceEventId,
@@ -31,5 +35,8 @@ final readonly class RecordAuditEntryCommandHandler
             $command->after,
             $command->traceId,
         ));
+        if (!$recorded) {
+            throw AuditEntryAlreadyRecorded::ofSourceEvent($command->tenantId, $command->sourceEventId);
+        }
     }
 }
