@@ -158,6 +158,9 @@ spec:
                 {{- include "gm.serviceEnv" (dict "root" $root "service" "audit") | nindent 16 }}
                 {{- include "gm.kafkaEnv" $root | nindent 16 }}
                 {{- include "gm.partitionsEnv" $root | nindent 16 }}
+                # Each run is a process of its own, whose counters start from zero: sum_over_time() totals the runs.
+                - name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
+                  value: delta
               resources:
                 requests: {cpu: 20m, memory: 96Mi}
                 limits: {memory: 256Mi}
