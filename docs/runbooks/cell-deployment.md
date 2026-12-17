@@ -75,7 +75,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
   - With them, every signed-in user may do anything in every tenant, and `identity` and `audit` log each check at `warning`.
   - Turn them on only in a cell without real data.
 - **Database.** The relays hold their leader lock on the `-rw` service of the database, directly, without a pooler. With two relays of a service, the second waits for the lock. `outbox.leader` in VictoriaMetrics shows which relay holds it.
-- **Restart of a database.** A change of the resources or the image of a `Cluster` restarts its single instance. CloudNativePG first waits up to `smartShutdownTimeout`, 180 s by default, for the open sessions: meanwhile new connections are refused and the readiness of the apps fails. The sync attempts fail while the `Cluster` is degraded, and the retry of the Application finishes the sync afterwards. The relays and the consumer reconnect by themselves.
+- **Restart of a database.** A change of the resources or the image of a `Cluster` restarts its single instance. CloudNativePG first waits up to `smartShutdownTimeout`, 15 s in the chart, for the open sessions, and then cuts them: meanwhile new connections are refused and the readiness of the apps fails. The sync attempts fail while the `Cluster` is degraded, and the retry of the Application finishes the sync afterwards. The relays and the consumer reconnect by themselves.
 - **Retention.** `audit.partitions.retentionMonths` has no default. Dropping a partition is irreversible.
 - **TLS.** `web.tls.secretName` names a TLS Secret of the namespace that covers `web.host` and `telemetry.traces.host`, such as a reflected wildcard. Without it, the chart issues `web-tls` from `web.tls.clusterIssuer`.
 

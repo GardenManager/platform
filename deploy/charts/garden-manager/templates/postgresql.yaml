@@ -18,6 +18,8 @@ metadata:
 spec:
   instances: {{ $pg.instances }}
   imageName: {{ $pg.image }}
+  # Seconds a restart waits for the open sessions before it cuts them; the clients reconnect by themselves.
+  smartShutdownTimeout: 15
   # The memory limit must exceed shared_buffers, 128 MB, with the memory of the connections.
   resources:
     requests: {cpu: 50m, memory: 256Mi}

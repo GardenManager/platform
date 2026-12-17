@@ -99,6 +99,9 @@ printf '\n== Databases\n'
 expect 'over the network only the roles of each service reach its database, and nothing reaches postgres or template1' \
     "$(printf 'audit-db host audit audit_owner,audit_app,audit_system all scram-sha-256|host all all all reject\nidentity-db host identity identity_owner,identity_app,identity_system all scram-sha-256|host all all all reject')" \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .metadata.name + " " + (.spec.postgresql.pg_hba | join("|"))' | sort)"
+expect 'a restart of each database cuts the open sessions after 15 s' \
+    '15
+15' "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .spec.smartShutdownTimeout')"
 expect 'app is subject to row-level security and system bypasses it, in each database' \
     "$(printf 'audit_app false\naudit_system true\nidentity_app false\nidentity_system true')" \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .spec.managed.roles[] | .name + " " + (.bypassrls | tostring)' | sort)"
