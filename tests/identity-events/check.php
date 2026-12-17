@@ -221,8 +221,7 @@ function records(string $topic = TOPIC): array
             fail('Reading the topic failed: ' . $message->errstr());
         }
     }
-    $consumer->close();
-
+    // Returning releases the consumer, which closes and destroys it; KafkaConsumer::close() would leave its threads running.
     return $records;
 }
 
@@ -377,7 +376,8 @@ switch ($action) {
         }, static function () use ($wanted, $seconds, &$committed): string {
             return sprintf('The consumer did not commit past the copies of the run %s within %d s: %s.', json_encode($wanted), $seconds, json_encode($committed));
         });
-        $observer->close();
+        // Releasing the observer closes and destroys it; KafkaConsumer::close() would leave its threads running.
+        unset($observer);
         foreach (records(DEAD_LETTERS) as $record) {
             if (isset($run['events'][event_id($record['event'])])) {
                 fail(sprintf('The consumer dead-lettered the event %s: %s.', event_id($record['event']), $record['headers']['dlq-reason'] ?? 'no reason'));

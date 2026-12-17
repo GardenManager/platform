@@ -155,8 +155,7 @@ function records(string $topic): array
             fail("Reading $topic failed: " . $message->errstr());
         }
     }
-    $consumer->close();
-
+    // Returning releases the consumer, which closes and destroys it; KafkaConsumer::close() would leave its threads running.
     return $records;
 }
 
@@ -460,7 +459,8 @@ switch ($action) {
 
             return true;
         }, sprintf('The group did not commit %s within %d s: %s.', json_encode($wanted), $seconds, json_encode($committed)));
-        $observer->close();
+        // Releasing the observer closes and destroys it; KafkaConsumer::close() would leave its threads running.
+        unset($observer);
         printf("The group committed the offset after each record of %s.\n", $name);
         break;
 

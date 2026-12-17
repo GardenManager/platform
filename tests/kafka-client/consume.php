@@ -89,7 +89,5 @@ while (!$stopping()) {
 check($expected === [], 'Stopped before processing the expected records');
 $observer->queryWatermarkOffsets($client, 0, $low, $high, 10000);
 check($low === 0 && $high === 3, 'Expected exactly three records after producer shutdown');
-if (isset($consumer)) {
-    $consumer->close();
-}
-$observer->close();
+// Releasing the consumers closes and destroys them; KafkaConsumer::close() would leave their threads running.
+unset($consumer, $committed, $observer);
