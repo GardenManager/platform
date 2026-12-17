@@ -13,7 +13,8 @@ use GardenManager\Platform\Messaging\Outbox\EventTopics;
 
 /**
  * Dead-letter topics in memory for the unit tests of the replay: the dead letters of each partition in order, the offsets the
- * replay's group committed and the records it sent back. The first $failures sends fail.
+ * replay's group committed and the records it sent back. The first $failures sends fail, and open() fails with
+ * $openFailure when it is set.
  */
 final class InMemoryDeadLetterTopics implements DeadLetterStream, ReplayPublisher
 {
@@ -22,6 +23,8 @@ final class InMemoryDeadLetterTopics implements DeadLetterStream, ReplayPublishe
     /** @var list<array{topic: string, key: ?string, value: ?string, headers: array<string, string>}> */
     public array $sent = [];
     public int $failures = 0;
+    public ?string $openFailure = null;
+    public int $closes = 0;
     /** @var array<string, array<int, list<Record>>> by topic and partition */
     private array $records = [];
     /** @var list<Record> what the open run still reads */
@@ -50,6 +53,9 @@ final class InMemoryDeadLetterTopics implements DeadLetterStream, ReplayPublishe
 
     public function open(array $topics): void
     {
+        if (null !== $this->openFailure) {
+            throw new ReplayFailed($this->openFailure);
+        }
         $this->reading = [];
         foreach ($topics as $topic) {
             foreach ($this->records[$topic] ?? [] as $partition => $records) {
@@ -79,6 +85,7 @@ final class InMemoryDeadLetterTopics implements DeadLetterStream, ReplayPublishe
 
     public function close(): void
     {
+        ++$this->closes;
         $this->reading = [];
     }
 

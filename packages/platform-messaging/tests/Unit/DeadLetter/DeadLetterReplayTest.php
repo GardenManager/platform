@@ -178,6 +178,20 @@ final class DeadLetterReplayTest extends TestCase
         self::assertSame(['first', 'second'], array_column($this->topics->sent, 'key'));
     }
 
+    public function testAStreamThatFailsToOpenIsClosedAndTheRunFails(): void
+    {
+        $this->topics->openFailure = 'The broker cannot give the dead-letter topic audit.events.v1.dlq.';
+
+        try {
+            $this->replay->run(self::selector(static fn(): ReplayDecision => ReplayDecision::Replay));
+            self::fail('The run went on without its dead-letter topics.');
+        } catch (ReplayFailed $failed) {
+            self::assertSame('The broker cannot give the dead-letter topic audit.events.v1.dlq.', $failed->getMessage());
+        }
+
+        self::assertSame(1, $this->topics->closes);
+    }
+
     private static function original(int $partition, int $offset, string $key): Record
     {
         return new Record(
