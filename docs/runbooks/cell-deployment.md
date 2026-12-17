@@ -30,6 +30,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
   - an `email` claim with `email_verified` true for the emails the cell trusts. Self sign-up refuses every other email.
 - **Store.** The client secret is where `externalSecrets.oidcClientSecret` points, and the Redis password is where `externalSecrets.redisPassword` points. The Redis password must be URL-safe.
 - **Redis.** A database index of its own.
+- **Network.** Entry points of the cluster's network only, in `telemetry.traces.entryPoints`, for the Jaeger API of the traces, which has no authentication. A CNI that enforces network policies: Kafka has no authentication, and the network policy that Strimzi creates for its listener lets in only the pods of the namespace of the cell.
 - **Argo CD Application.**
   - Automated sync with prune and self-heal, and `CreateNamespace`.
   - A retry with backoff. At a first sync the operators whose resources the chart creates may still be starting, and a parent Application waits for them only when Argo CD checks the health of Applications.
@@ -59,9 +60,10 @@ Argo CD applies a wave only once every resource of the waves before it is health
 ## Roll out a version
 
 - **Chart.** Argo CD rolls out every change merged to `main` under `deploy/charts` without a command.
-- **New images.** A new version of the apps is a change of `images.tag` in the values of the cell. First check that the registry holds the three images:
+- **New images.** A new version of the apps is a change of `images.tag` in the values of the cell. CI publishes the images of a commit of `main` even when its `ci` check fails, so first check that `ci` passed for the commit and that the registry holds the three images:
 
   ```sh
+  gh api repos/GardenManager/platform/commits/<commit>/check-runs?check_name=ci --jq '.check_runs[].conclusion'
   docker buildx imagetools inspect ghcr.io/gardenmanager/web:<commit>
   ```
 
