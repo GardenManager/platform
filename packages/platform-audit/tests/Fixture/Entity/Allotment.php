@@ -13,7 +13,7 @@ use Symfony\Component\Uid\Ulid;
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'audit_allotment')]
-#[Audit\NotAudited(reason: 'The allotment of the fixture trays only roots their tenant.')]
+#[Audit\NotAudited(reason: 'The allotment of the fixture trays and seedlings only roots their tenant.')]
 final class Allotment
 {
     public function __construct(

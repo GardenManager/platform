@@ -9,11 +9,12 @@ use GardenManager\Platform\Audit\Attribute as Audit;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Keyed by its allotment and an id, its tenant an association, as a membership of identity is.
+ * Audited and keyed by its allotment and an id, its tenant an association, as a membership of identity is, with an
+ * optional bed.
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'audit_tray')]
-#[Audit\NotAudited(reason: 'The trays of the fixture seedlings are only the target of their association.')]
+#[Audit\Audited('garden.tray')]
 final class Tray
 {
     public function __construct(
@@ -24,5 +25,9 @@ final class Tray
         #[ORM\Id]
         #[ORM\Column(type: 'ulid')]
         public Ulid $id,
+        #[ORM\ManyToOne]
+        #[ORM\JoinColumn(name: 'bed_tenant_id', referencedColumnName: 'tenant_id')]
+        #[ORM\JoinColumn(name: 'bed_id', referencedColumnName: 'id')]
+        public ?Bed $bed = null,
     ) {}
 }

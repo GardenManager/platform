@@ -20,8 +20,8 @@ use Symfony\Component\Uid\Ulid;
 
 /**
  * How an entity marked #[Audited] is recorded: its tenant is the field or owning to-one association mapped to the
- * column tenant_id, the resource its identifier besides the tenant, or the tenant itself; every other field and owning
- * to-one association is recorded unless #[Exclude] leaves it out. An association is recorded by the identifier of its
+ * column tenant_id, one of its identifier first, the resource its identifier besides the tenant, or the tenant itself;
+ * every field and owning to-one association not mapped to tenant_id is recorded unless #[Exclude] leaves it out. An association is recorded by the identifier of its
  * entity found the same way; a tenant it leaves out must be the tenant of the entity.
  */
 final readonly class AuditedEntity
@@ -64,19 +64,20 @@ final readonly class AuditedEntity
                 throw new LogicException(sprintf('The audit records no many-to-many association, such as %s::$%s; exclude it.', $class->getName(), $name));
             }
         }
-        $tenantField = self::tenantField($metadata)
+        $tenantFields = self::tenantFields($metadata);
+        $tenantField = $tenantFields[0]
             ?? throw new LogicException(sprintf('The audited entity %s maps no tenant to the column %s.', $class->getName(), self::TENANT_COLUMN));
         $idField = self::idField($metadata, $tenantField)
             ?? throw new LogicException(sprintf('The audited entity %s has more than one identifier besides its tenant.', $class->getName()));
 
         $recorded = $associations = [];
         foreach ($fields as $field) {
-            if ($field === $tenantField || $metadata->isIdentifier($field) || self::excluded($class, $field)) {
+            if (in_array($field, $tenantFields, true) || $metadata->isIdentifier($field) || self::excluded($class, $field)) {
                 continue;
             }
             if ($metadata->hasAssociation($field)) {
                 $target = $entityManager->getClassMetadata($metadata->getAssociationTargetClass($field));
-                $targetTenant = self::tenantField($target);
+                $targetTenant = self::tenantFields($target)[0] ?? null;
                 $targetId = self::idField($target, $targetTenant)
                     ?? throw new LogicException(sprintf('The audit records an association by the one identifier of its entity besides the tenant, which %s::$%s has not; exclude it.', $class->getName(), $field));
                 $associations[$field] = [$targetId, null !== $targetTenant && $targetId !== $targetTenant && $target->isIdentifier($targetTenant) ? $targetTenant : null];
@@ -208,24 +209,25 @@ final readonly class AuditedEntity
     }
 
     /**
-     * The field or owning to-one association mapped to the column tenant_id.
+     * The fields and owning to-one associations mapped to the column tenant_id alone, those of the identifier first.
      *
      * @param ClassMetadata<object> $metadata
+     *
+     * @return list<string>
      */
-    private static function tenantField(ClassMetadata $metadata): ?string
+    private static function tenantFields(ClassMetadata $metadata): array
     {
-        foreach ($metadata->getFieldNames() as $field) {
-            if (self::TENANT_COLUMN === $metadata->getColumnName($field)) {
-                return $field;
-            }
-        }
+        $fields = array_filter($metadata->getFieldNames(), static fn(string $field): bool => self::TENANT_COLUMN === $metadata->getColumnName($field));
         foreach ($metadata->getAssociationMappings() as $name => $mapping) {
             if ($mapping->isToOneOwningSide() && [self::TENANT_COLUMN] === array_map(static fn(JoinColumnMapping $column): string => $column->name, $mapping->joinColumns)) {
-                return $name;
+                $fields[] = $name;
             }
         }
 
-        return null;
+        return [
+            ...array_filter($fields, $metadata->isIdentifier(...)),
+            ...array_filter($fields, static fn(string $field): bool => !$metadata->isIdentifier($field)),
+        ];
     }
 
     /**

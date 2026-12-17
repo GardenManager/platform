@@ -18,6 +18,7 @@ use GardenManager\Platform\Audit\Tests\Fixture\Command\ChangeBed;
 use GardenManager\Platform\Audit\Tests\Fixture\Command\PlantBed;
 use GardenManager\Platform\Audit\Tests\Fixture\Command\RecordReading;
 use GardenManager\Platform\Audit\Tests\Fixture\Command\RemoveBed;
+use GardenManager\Platform\Audit\Tests\Fixture\Entity\Allotment;
 use GardenManager\Platform\Audit\Tests\Fixture\Entity\Annotation;
 use GardenManager\Platform\Audit\Tests\Fixture\Entity\Bed;
 use GardenManager\Platform\Audit\Tests\Fixture\Entity\BedStatus;
@@ -85,6 +86,7 @@ final class AuditListenerTest extends KernelTestCase
         } finally {
             $system->close();
         }
+        $this->allotment($this->tenantId);
         $this->span = Span::wrap(SpanContext::create(self::TRACE, self::SPAN, TraceFlags::SAMPLED))->activate();
     }
 
@@ -249,7 +251,7 @@ final class AuditListenerTest extends KernelTestCase
         $seedlingId = new Ulid();
 
         $this->flush(function () use ($seedlingId, $bedId): void {
-            $this->entityManager()->persist(new Seedling($this->tenantId, $seedlingId, $this->bedReference($this->tenantId, $bedId)));
+            $this->entityManager()->persist(new Seedling($this->tenantId, $seedlingId, $this->allotmentReference($this->tenantId), $this->bedReference($this->tenantId, $bedId)));
         });
         $this->flush(function () use ($seedlingId, $otherBedId, $trayId): void {
             $seedling = $this->seedling($seedlingId);
@@ -281,22 +283,47 @@ final class AuditListenerTest extends KernelTestCase
     public function testAnAssociationToAnEntityOfAnotherTenantFailsTheFlush(): void
     {
         $elsewhere = new Ulid();
+        $this->allotment($elsewhere);
         [$bedId, $trayId] = [$this->bed(), $this->tray($elsewhere)];
         $message = static fn(string $field): string => 'The audit records an association to an entity of its own tenant only, and ' . Seedling::class . '::$' . $field . ' refers to another tenant.';
         $this->assertRefused($message('bed'), function () use ($elsewhere): void {
-            $this->entityManager()->persist(new Seedling($this->tenantId, new Ulid(), $this->bedReference($elsewhere, new Ulid())));
+            $this->entityManager()->persist(new Seedling($this->tenantId, new Ulid(), $this->allotmentReference($this->tenantId), $this->bedReference($elsewhere, new Ulid())));
         });
         $this->assertRefused($message('tray'), function () use ($bedId, $elsewhere, $trayId): void {
-            $this->entityManager()->persist(new Seedling($this->tenantId, new Ulid(), $this->bedReference($this->tenantId, $bedId), $this->trayOf($elsewhere, $trayId)));
+            $this->entityManager()->persist(new Seedling($this->tenantId, new Ulid(), $this->allotmentReference($this->tenantId), $this->bedReference($this->tenantId, $bedId), $this->trayOf($elsewhere, $trayId)));
         });
 
         $seedlingId = new Ulid();
         $this->flush(function () use ($seedlingId, $bedId): void {
-            $this->entityManager()->persist(new Seedling($this->tenantId, $seedlingId, $this->bedReference($this->tenantId, $bedId)));
+            $this->entityManager()->persist(new Seedling($this->tenantId, $seedlingId, $this->allotmentReference($this->tenantId), $this->bedReference($this->tenantId, $bedId)));
         });
         $this->assertRefused($message('tray'), function () use ($seedlingId, $elsewhere, $trayId): void {
             $this->seedling($seedlingId)->tray = $this->trayOf($elsewhere, $trayId);
         }, events: 1);
+    }
+
+    public function testAnEntityWhoseTenantIsAnAssociationRecordsItsAssociationsWithinThatTenant(): void
+    {
+        $bedId = $this->bed();
+        $trayId = new Ulid();
+
+        $this->flush(function () use ($trayId, $bedId): void {
+            $this->entityManager()->persist(new Tray($this->allotmentReference($this->tenantId), $trayId, $this->bedReference($this->tenantId, $bedId)));
+        });
+        $this->assertRefused('The audit records an association to an entity of its own tenant only, and ' . Tray::class . '::$bed refers to another tenant.', function (): void {
+            $this->entityManager()->persist(new Tray($this->allotmentReference($this->tenantId), new Ulid(), $this->bedReference(new Ulid(), new Ulid())));
+        }, events: 1);
+
+        $events = $this->events();
+        self::assertCount(1, $events);
+        self::assertSame($this->tenantId->toBase32(), $events[0]['event']->tenant);
+        self::assertEquals((object) [
+            'action' => 'create',
+            'resourceType' => 'garden.tray',
+            'resourceId' => $trayId->toRfc4122(),
+            'before' => new stdClass(),
+            'after' => (object) ['bed' => $bedId->toBase32()],
+        ], $events[0]['data']);
     }
 
     public function testAnAssociationToAnEntityWithTwoIdentifiersBesidesItsTenantFailsTheFlushAlsoWithoutAValue(): void
@@ -452,20 +479,37 @@ final class AuditListenerTest extends KernelTestCase
     }
 
     /**
-     * The allotment of a tenant with a tray, stored without the audit.
+     * The allotment of a tenant, stored without the audit.
+     */
+    private function allotment(Ulid $tenantId): void
+    {
+        $system = Tables::system();
+        try {
+            $system->insert('audit_allotment', ['tenant_id' => $tenantId->toRfc4122()]);
+        } finally {
+            $system->close();
+        }
+    }
+
+    /**
+     * A tray of the allotment of a tenant, stored without the audit.
      */
     private function tray(Ulid $tenantId): Ulid
     {
         $trayId = new Ulid();
         $system = Tables::system();
         try {
-            $system->insert('audit_allotment', ['tenant_id' => $tenantId->toRfc4122()]);
             $system->insert('audit_tray', ['tenant_id' => $tenantId->toRfc4122(), 'id' => $trayId->toRfc4122()]);
         } finally {
             $system->close();
         }
 
         return $trayId;
+    }
+
+    private function allotmentReference(Ulid $tenantId): Allotment
+    {
+        return $this->entityManager()->getReference(Allotment::class, $tenantId) ?? throw new LogicException('No such allotment.');
     }
 
     private function bedReference(Ulid $tenantId, Ulid $bedId): Bed

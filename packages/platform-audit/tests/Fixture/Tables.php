@@ -18,8 +18,8 @@ use LogicException;
 /**
  * The tables of the audit fixtures in platform_test, created again by platform_owner: the outbox of the service
  * template, the gardens, which belong to no tenant, the beds, a tenant table, and their neighbouring gardens, the
- * seedlings in beds and trays, a tenant table, and the allotments of the trays, which lack row-level security, so that
- * a test reaches the tray of another tenant.
+ * seedlings in beds and trays, a tenant table, and the trays and their allotments, which have no row-level security, so
+ * that a test reaches the tray of another tenant.
  * platform_system reads them past row-level security.
  */
 final class Tables
@@ -174,9 +174,17 @@ final class Tables
             ->setColumns(
                 Column::editor()->setUnquotedName('tenant_id')->setTypeName(Types::GUID)->create(),
                 Column::editor()->setUnquotedName('id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('bed_tenant_id')->setTypeName(Types::GUID)->setNotNull(false)->create(),
+                Column::editor()->setUnquotedName('bed_id')->setTypeName(Types::GUID)->setNotNull(false)->create(),
             )
             ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('tenant_id', 'id')->create())
             ->setForeignKeyConstraints(
+                ForeignKeyConstraint::editor()
+                    ->setUnquotedName('audit_tray_bed')
+                    ->setUnquotedReferencingColumnNames('bed_tenant_id', 'bed_id')
+                    ->setUnquotedReferencedTableName('audit_bed')
+                    ->setUnquotedReferencedColumnNames('tenant_id', 'id')
+                    ->create(),
                 ForeignKeyConstraint::editor()
                     ->setUnquotedName('audit_tray_allotment')
                     ->setUnquotedReferencingColumnNames('tenant_id')
@@ -200,6 +208,12 @@ final class Tables
             )
             ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('tenant_id', 'id')->create())
             ->setForeignKeyConstraints(
+                ForeignKeyConstraint::editor()
+                    ->setUnquotedName('audit_seedling_allotment')
+                    ->setUnquotedReferencingColumnNames('tenant_id')
+                    ->setUnquotedReferencedTableName('audit_allotment')
+                    ->setUnquotedReferencedColumnNames('tenant_id')
+                    ->create(),
                 ForeignKeyConstraint::editor()
                     ->setUnquotedName('audit_seedling_bed')
                     ->setUnquotedReferencingColumnNames('tenant_id', 'bed_id')
