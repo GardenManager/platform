@@ -2,18 +2,21 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Audit\Tests\Integration\AuditLog\Infrastructure\Console;
+namespace GardenManager\Audit\Tests\Integration\AuditLog\Infrastructure\Messaging;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Tools\DsnParser;
+use GardenManager\Audit\AuditLog\Application\Query\ListAuditPartitionsQuery;
+use GardenManager\Audit\AuditLog\Application\View\AuditPartitionsView;
 use GardenManager\Audit\AuditLog\Infrastructure\Console\PartitionSettings;
-use GardenManager\Audit\AuditLog\Infrastructure\Console\ReplayDeadLettersCommand;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\MissingPartitionSelector;
 use GardenManager\Audit\Tests\Fixture\AuditLog\AuditEvents;
 use GardenManager\Audit\Tests\Fixture\AuditLog\AuditLogTables;
+use GardenManager\Platform\Cqrs\Authorization\Principal;
+use GardenManager\Platform\Cqrs\Messenger\QueryBus;
 use GardenManager\Platform\Messaging\Consumer\ConsumedEvent;
 use GardenManager\Platform\Messaging\Consumer\DeadLetter;
 use GardenManager\Platform\Messaging\Consumer\DeadLetterReason;
@@ -22,9 +25,12 @@ use GardenManager\Platform\Messaging\Consumer\EventHandler;
 use GardenManager\Platform\Messaging\Consumer\EventHandlers;
 use GardenManager\Platform\Messaging\Consumer\EventProcessor;
 use GardenManager\Platform\Messaging\Consumer\Record;
-use GardenManager\Platform\Messaging\Testing\InMemoryDeadLetterTopics;
-use GardenManager\Platform\Observability\Testing\CapturedLog;
+use GardenManager\Platform\Messaging\DeadLetter\DeadLetterRecord;
+use GardenManager\Platform\Messaging\DeadLetter\ReplayDecision;
+use GardenManager\Platform\Persistence\TenantTransaction;
 use PHPUnit\Framework\Attributes\CoversClass;
+use Psr\Clock\ClockInterface;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -34,15 +40,16 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * The replay of the audit dead letters on the test database, with the dead-letter topics in memory: the audit events
- * dead-lettered for a month without a partition go back to their topic once the month has one, where the consumer
- * records each once, and every other dead letter stays. Each test starts from partitions of its own and restores those
- * of the other tests afterwards.
+ * The rule of the replay of the audit dead letters on the test database, as the app role reads the partitions and as
+ * the consumer refuses an entry of a month without one: an event dead-lettered for a missing partition is replayed once
+ * its month has a partition within the retention, which the partition job creates for a gap and a month ahead, and its
+ * event, sent back as it was, is recorded once; every other dead letter stays. The replay against a real broker is
+ * make test-audit-consumer. Each test starts from partitions of its own and restores those of the other tests
+ * afterwards.
  */
-#[CoversClass(ReplayDeadLettersCommand::class)]
 #[CoversClass(MissingPartitionSelector::class)]
 #[CoversClass(PartitionSettings::class)]
-final class ReplayDeadLettersCommandTest extends KernelTestCase
+final class MissingPartitionDeadLettersTest extends KernelTestCase
 {
     use ClockSensitiveTrait;
 
@@ -57,7 +64,6 @@ final class ReplayDeadLettersCommandTest extends KernelTestCase
      * @var array<string, array{server: mixed, env: mixed}>
      */
     private array $settingsBefore = [];
-    private int $offset = 0;
 
     protected function setUp(): void
     {
@@ -68,7 +74,6 @@ final class ReplayDeadLettersCommandTest extends KernelTestCase
         $this->partitionsBefore = $this->partitions();
         self::setting('AUDIT_PARTITIONS_AHEAD_MONTHS', '3');
         self::setting('AUDIT_RETENTION_MONTHS', '12');
-        CapturedLog::clear();
     }
 
     protected function tearDown(): void
@@ -83,11 +88,10 @@ final class ReplayDeadLettersCommandTest extends KernelTestCase
         parent::tearDown();
     }
 
-    public function testTheEventsOfAMissingPartitionAreRecordedOnceTheirMonthHasOneAndEveryOtherDeadLetterStays(): void
+    public function testTheEventsOfAMissingPartitionAreReplayedOnceTheirMonthHasOneAndEveryOtherDeadLetterStays(): void
     {
         self::mockTime('2100-06-15 12:00:00 UTC');
         $this->onlyPartitions('audit_entry_2099_05', 'audit_entry_2099_07', 'audit_entry_2100_06', 'audit_entry_2100_07');
-        self::setting('DATABASE_URL', self::url('MIGRATIONS_DATABASE_URL'));
         self::bootKernel();
         $missing = $this->missingPartition();
         $events = [
@@ -99,35 +103,51 @@ final class ReplayDeadLettersCommandTest extends KernelTestCase
             'before the oldest partition' => AuditEvents::event(['time' => '2099-06-10T08:00:00Z']),
             'beyond the months ahead' => AuditEvents::event(['time' => '2101-01-01T08:00:00Z']),
         ];
-        $topics = $this->topics();
-        foreach (array_values($events) as $partition => $event) {
-            $topics->deadLetter(self::original($event, $partition), self::letter(DeadLetterReason::RetriesExhausted, $missing));
-        }
         $other = AuditEvents::event(['time' => '2100-06-10T08:00:00Z']);
-        $topics->deadLetter(self::original($other, 7), self::letter(DeadLetterReason::Unprocessable, $missing));
-        $topics->deadLetter(self::original($other, 8), self::letter(DeadLetterReason::RetriesExhausted, 'An exception occurred while executing a query: SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint "audit_entry_source_event"'));
-
-        $first = $this->console('audit:dead-letters:replay');
-
-        self::assertSame(Command::SUCCESS, $first->getStatusCode(), $first->getErrorOutput());
-        self::assertSame("Replayed 1, left 6 and kept 2 waiting.\n", $first->getDisplay());
-        self::assertSame([self::id($events['this month'])], $this->recordSent($topics));
-
-        $maintained = $this->console('audit:partitions:maintain');
-        self::assertSame(Command::SUCCESS, $maintained->getStatusCode(), $maintained->getErrorOutput());
-        $second = $this->console('audit:dead-letters:replay');
-        $third = $this->console('audit:dead-letters:replay');
-
-        self::assertSame("Replayed 2, left 0 and kept 0 waiting.\n", $second->getDisplay());
-        self::assertSame("Replayed 0, left 0 and kept 0 waiting.\n", $third->getDisplay());
-        self::assertSame([self::id($events['a gap since the oldest partition']), self::id($events['a month ahead'])], $this->recordSent($topics));
+        $letters = [];
         foreach ($events as $case => $event) {
-            $recorded = in_array($case, ['this month', 'a gap since the oldest partition', 'a month ahead'], true);
-            self::assertCount($recorded ? 1 : 0, AuditLogTables::entriesOf(Ulid::fromString(self::id($event))), $case);
+            $letters[$case] = self::letter($event, DeadLetterReason::RetriesExhausted, $missing);
         }
-        self::assertCount(0, AuditLogTables::entriesOf(Ulid::fromString(self::id($other))));
+        $letters['another reason'] = self::letter($other, DeadLetterReason::Unprocessable, $missing);
+        $letters['another error'] = self::letter($other, DeadLetterReason::RetriesExhausted, 'An exception occurred while executing a query: SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint "audit_entry_source_event"');
+
+        self::assertSame([
+            'this month' => ReplayDecision::Replay,
+            'a gap since the oldest partition' => ReplayDecision::Wait,
+            'a month ahead' => ReplayDecision::Wait,
+            'past the retention, not yet dropped' => ReplayDecision::Leave,
+            'past the retention, dropped' => ReplayDecision::Leave,
+            'before the oldest partition' => ReplayDecision::Leave,
+            'beyond the months ahead' => ReplayDecision::Leave,
+            'another reason' => ReplayDecision::Leave,
+            'another error' => ReplayDecision::Leave,
+        ], $this->decide($letters));
+        self::assertTrue($this->consume(AuditEvents::record($events['this month'])));
+
+        $maintained = new CommandTester($this->ownerApplication()->find('audit:partitions:maintain'));
+        $maintained->execute([], ['capture_stderr_separately' => true]);
+        self::assertSame(Command::SUCCESS, $maintained->getStatusCode(), $maintained->getErrorOutput());
+        self::ensureKernelShutdown();
+        self::setting('DATABASE_URL', self::before($this->settingsBefore['DATABASE_URL']['server'] ?? null), self::before($this->settingsBefore['DATABASE_URL']['env'] ?? null));
+        self::bootKernel();
+
+        self::assertSame([
+            'this month' => ReplayDecision::Replay,
+            'a gap since the oldest partition' => ReplayDecision::Replay,
+            'a month ahead' => ReplayDecision::Replay,
+            'past the retention, not yet dropped' => ReplayDecision::Leave,
+            'past the retention, dropped' => ReplayDecision::Leave,
+            'before the oldest partition' => ReplayDecision::Leave,
+            'beyond the months ahead' => ReplayDecision::Leave,
+            'another reason' => ReplayDecision::Leave,
+            'another error' => ReplayDecision::Leave,
+        ], $this->decide($letters));
+        self::assertTrue($this->consume(AuditEvents::record($events['a gap since the oldest partition'])));
+        self::assertTrue($this->consume(AuditEvents::record($events['a month ahead'])));
         self::assertFalse($this->consume(AuditEvents::record($events['this month'])), 'the inbox absorbs an event sent back again');
-        self::assertCount(1, AuditLogTables::entriesOf(Ulid::fromString(self::id($events['this month']))));
+        foreach (['this month', 'a gap since the oldest partition', 'a month ahead'] as $case) {
+            self::assertCount(1, AuditLogTables::entriesOf(Ulid::fromString(self::id($events[$case]))), $case);
+        }
         $partitions = $this->partitions();
         foreach (['audit_entry_2099_03', 'audit_entry_2099_05', 'audit_entry_2099_06', 'audit_entry_2101_01'] as $none) {
             self::assertNotContains($none, $partitions);
@@ -135,53 +155,37 @@ final class ReplayDeadLettersCommandTest extends KernelTestCase
         self::assertSame(['audit_entry_2099_07', 'audit_entry_2099_08'], array_slice($partitions, 0, 2));
     }
 
-    public function testTheAppRoleReadsThePartitionsAndSendsTheEventsBack(): void
+    public function testTheReplayRefusesToRunWithoutTheSettingsOfThePartitions(): void
     {
-        self::mockTime('2100-06-15 12:00:00 UTC');
-        $this->onlyPartitions('audit_entry_2100_06');
-        self::bootKernel();
-        $event = AuditEvents::event(['time' => '2100-06-10T08:00:00Z']);
-        $this->topics()->deadLetter(self::original($event, 0), self::letter(DeadLetterReason::RetriesExhausted, $this->missingPartition()));
+        foreach ([['AUDIT_RETENTION_MONTHS', 'Set AUDIT_RETENTION_MONTHS.'], ['AUDIT_PARTITIONS_AHEAD_MONTHS', 'Set AUDIT_PARTITIONS_AHEAD_MONTHS.']] as [$setting, $refusal]) {
+            self::ensureKernelShutdown();
+            self::setting('AUDIT_PARTITIONS_AHEAD_MONTHS', '3');
+            self::setting('AUDIT_RETENTION_MONTHS', '12');
+            self::setting($setting, null);
+            $tester = new CommandTester(new Application(self::bootKernel())->find('audit:dead-letters:replay'));
 
-        $tester = $this->console('audit:dead-letters:replay');
+            $tester->execute([], ['capture_stderr_separately' => true]);
 
-        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getErrorOutput());
-        self::assertSame("Replayed 1, left 0 and kept 0 waiting.\n", $tester->getDisplay());
-        self::assertSame([self::id($event)], $this->recordSent($this->topics()));
+            self::assertSame(Command::FAILURE, $tester->getStatusCode());
+            self::assertSame('', $tester->getDisplay());
+            self::assertSame($refusal . "\n", $tester->getErrorOutput());
+        }
     }
 
-    public function testAMissingSettingRefusesTheRunBeforeItReadsADeadLetter(): void
+    /**
+     * The decision of the replay for each dead letter, with the partitions as the app role reads them now.
+     *
+     * @param array<string, DeadLetterRecord> $letters
+     *
+     * @return array<string, ReplayDecision>
+     */
+    private function decide(array $letters): array
     {
-        self::setting('AUDIT_RETENTION_MONTHS', null);
-        self::bootKernel();
-        $topics = $this->topics();
-        $topics->deadLetter(self::original(AuditEvents::event(), 0), self::letter(DeadLetterReason::RetriesExhausted, $this->missingPartition()));
+        $queries = self::service(QueryBus::class);
+        $view = self::service(TenantTransaction::class)->run(static fn(): AuditPartitionsView => $queries->ask(new ListAuditPartitionsQuery(Principal::service('audit'))), readOnly: true);
+        $selector = new MissingPartitionSelector(self::service(PartitionSettings::class)->policy(), $view->months, self::service(ClockInterface::class)->now(), new NullLogger());
 
-        $tester = $this->console('audit:dead-letters:replay');
-
-        self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertSame("Set AUDIT_RETENTION_MONTHS.\n", $tester->getErrorOutput());
-        self::assertSame(['The replay of the audit dead letters refused to run: Set AUDIT_RETENTION_MONTHS.'], CapturedLog::messages('error'));
-        self::assertSame([], $topics->committed);
-        self::assertSame([], $topics->sent);
-    }
-
-    public function testARecordTheBrokerDoesNotConfirmFailsTheRunAndStaysUncommitted(): void
-    {
-        self::mockTime('2100-06-15 12:00:00 UTC');
-        $this->onlyPartitions('audit_entry_2100_06');
-        self::bootKernel();
-        $topics = $this->topics();
-        $topics->deadLetter(self::original(AuditEvents::event(['time' => '2100-06-10T08:00:00Z']), 0), self::letter(DeadLetterReason::RetriesExhausted, $this->missingPartition()));
-        $topics->failures = 1;
-
-        $failed = $this->console('audit:dead-letters:replay');
-
-        self::assertSame(Command::FAILURE, $failed->getStatusCode());
-        self::assertSame("The broker did not confirm the record for audit.events.v1.\n", $failed->getErrorOutput());
-        self::assertSame(['The replay of the audit dead letters failed; its next run goes on from the last record it committed: The broker did not confirm the record for audit.events.v1.'], CapturedLog::messages('error'));
-        self::assertSame([], $topics->committed);
-        self::assertSame("Replayed 1, left 0 and kept 0 waiting.\n", $this->console('audit:dead-letters:replay')->getDisplay());
+        return array_map($selector->select(...), $letters);
     }
 
     /**
@@ -200,24 +204,6 @@ final class ReplayDeadLettersCommandTest extends KernelTestCase
         self::fail('The audit log took an entry of a month without a partition.');
     }
 
-    /**
-     * Records the events sent back since the last call through the consumer runtime of the audit service.
-     *
-     * @return list<string> their event ids
-     */
-    private function recordSent(InMemoryDeadLetterTopics $topics): array
-    {
-        $ids = [];
-        foreach (array_slice($topics->sent, $this->offset) as $sent) {
-            self::assertSame(AuditEvents::TOPIC, $sent['topic']);
-            self::assertTrue($this->consume(new Record($sent['topic'], 0, $this->offset++, $sent['key'], $sent['value'], $sent['headers'])));
-            $event = json_decode((string) $sent['value'], true, flags: JSON_THROW_ON_ERROR);
-            $ids[] = is_array($event) && is_string($event['id'] ?? null) ? $event['id'] : self::fail('An event without an id was sent back.');
-        }
-
-        return $ids;
-    }
-
     private function consume(Record $record): bool
     {
         $consumed = self::service(EventDecoder::class)->decode($record);
@@ -228,17 +214,15 @@ final class ReplayDeadLettersCommandTest extends KernelTestCase
         return self::service(EventProcessor::class)->process($consumed, $handler);
     }
 
-    private function console(string $command): CommandTester
+    /**
+     * A kernel whose connection is the owner role, as the partition job needs.
+     */
+    private function ownerApplication(): Application
     {
-        $tester = new CommandTester(new Application(self::$kernel ?? self::bootKernel())->find($command));
-        $tester->execute([], ['capture_stderr_separately' => true]);
+        self::ensureKernelShutdown();
+        self::setting('DATABASE_URL', self::url('MIGRATIONS_DATABASE_URL'));
 
-        return $tester;
-    }
-
-    private function topics(): InMemoryDeadLetterTopics
-    {
-        return self::service(InMemoryDeadLetterTopics::class);
+        return new Application(self::bootKernel());
     }
 
     /**
@@ -257,18 +241,16 @@ final class ReplayDeadLettersCommandTest extends KernelTestCase
     }
 
     /**
+     * The dead letter of an audit event, as audit-consumer writes it.
+     *
      * @param array<string, mixed> $event
      */
-    private static function original(array $event, int $partition): Record
+    private static function letter(array $event, DeadLetterReason $reason, string $message): DeadLetterRecord
     {
-        $record = AuditEvents::record($event);
+        $original = AuditEvents::record($event);
+        $letter = new DeadLetter($reason, DriverException::class, $message, 5, 'audit.entries', new DateTimeImmutable('2100-06-01T00:00:00Z'));
 
-        return new Record($record->topic, $partition, 0, $record->key, $record->value, $record->headers);
-    }
-
-    private static function letter(DeadLetterReason $reason, string $message): DeadLetter
-    {
-        return new DeadLetter($reason, DriverException::class, $message, 5, 'audit.entries', new DateTimeImmutable('2100-06-01T00:00:00Z'));
+        return new DeadLetterRecord(new Record($original->topic . '.dlq', 0, 0, $original->key, $original->value, $letter->headers($original)));
     }
 
     /**
@@ -301,6 +283,11 @@ final class ReplayDeadLettersCommandTest extends KernelTestCase
             static fn(mixed $name): string => is_string($name) ? $name : throw new RuntimeException('Expected a partition.'),
             $this->owner->fetchFirstColumn("SELECT inhrelid::regclass::text FROM pg_inherits WHERE inhparent = 'audit_entry'::regclass ORDER BY 1"),
         );
+    }
+
+    private static function before(mixed $value): ?string
+    {
+        return is_string($value) ? $value : null;
     }
 
     /**

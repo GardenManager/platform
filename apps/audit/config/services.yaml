@@ -42,9 +42,6 @@ when@test:
     services:
         GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\InMemoryPermissionChecker'
         GardenManager\Platform\Security\Testing\StubOidcProvider: ~
-        GardenManager\Platform\Messaging\Testing\InMemoryDeadLetterTopics: ~
-        GardenManager\Platform\Messaging\DeadLetter\DeadLetterStream: '@GardenManager\Platform\Messaging\Testing\InMemoryDeadLetterTopics'
-        GardenManager\Platform\Messaging\DeadLetter\ReplayPublisher: '@GardenManager\Platform\Messaging\Testing\InMemoryDeadLetterTopics'
         GardenManager\Platform\Messaging\Outbox\RepresentedUser:
             class: GardenManager\Audit\Tests\Fixture\Outbox\SampleRepresentation
         GardenManager\Audit\Tests\Fixture\Outbox\WriteSampleCommandHandler:
