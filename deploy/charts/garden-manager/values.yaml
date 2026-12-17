@@ -105,7 +105,8 @@ telemetry:
     size: 5Gi
     # The host of the Jaeger query API, for the trace check of the end-to-end runner; empty routes none.
     host: ""
-    entryPoints: [websecure]
+    # Required with host: the entry points of the cluster's network only, as the API is not authenticated.
+    entryPoints: []
     # The data source of the Grafana that discovers labelled ConfigMaps; empty creates none.
     grafanaDatasourceUid: gm-victoria-traces
 

@@ -50,3 +50,4 @@ telemetry:
   traces:
     storageClass: standard
     host: traces.cell.example.test
+    entryPoints: [internal]

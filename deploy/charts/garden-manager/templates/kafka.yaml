@@ -47,6 +47,9 @@ spec:
         port: 9092
         type: internal
         tls: false
+        # The pods of the namespace of the cell only.
+        networkPolicyPeers:
+          - podSelector: {}
     config:
       auto.create.topics.enable: false
       offsets.topic.replication.factor: {{ $kafka.replicas }}

@@ -24,12 +24,23 @@ run() {
     shift
     docker run --rm -i -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/repo:ro" -w /repo "$image" "$@"
 }
-helm() { run "$HELM" "$@" 2>&1 | grep -v 'found symbolic link in path'; }
+# helm [arguments]: Helm with its exit status, without its warning about the links of files/.
+helm() {
+    helm_status=0
+    helm_output=$(run "$HELM" "$@" 2>&1) || helm_status=$?
+    printf '%s\n' "$helm_output" | grep -v 'found symbolic link in path'
+    return "$helm_status"
+}
 yq() { run "$YQ" "$@"; }
 
-# render [helm arguments]: the manifests of the chart for the cell.
+# render [helm arguments]: the manifests of the chart for the cell; Helm's errors go to the standard error.
 render() {
-    run "$HELM" template garden-manager "$CHART" --namespace garden-manager --values "$VALUES" --set images.tag="$TAG" "$@" 2> /dev/null
+    render_errors=$(mktemp)
+    render_status=0
+    run "$HELM" template garden-manager "$CHART" --namespace garden-manager --values "$VALUES" --set images.tag="$TAG" "$@" 2> "$render_errors" || render_status=$?
+    grep -v 'found symbolic link in path' "$render_errors" >&2
+    rm -f "$render_errors"
+    return "$render_status"
 }
 
 # expect <description> <expected> <actual>
@@ -53,7 +64,9 @@ for tls in issued existing; do
         fail 'helm lint --strict'
         printf '%s\n' "$output" | sed 's/^/      /'
     fi
-    if output=$(render "$@" | run "$KUBECONFORM" -strict -summary -schema-location default -schema-location "$CRDS" -); then
+    if ! rendered=$(render "$@"); then
+        fail 'the chart renders'
+    elif output=$(printf '%s\n' "$rendered" | run "$KUBECONFORM" -strict -summary -schema-location default -schema-location "$CRDS" -); then
         ok "the manifests match their schemas: $(printf '%s\n' "$output" | tail -n 1)"
     else
         fail 'the manifests match their schemas'
@@ -61,13 +74,19 @@ for tls in issued existing; do
     fi
 done
 
-manifests=$(render)
+if ! manifests=$(render); then
+    fail 'the chart renders'
+    exit 1
+fi
 
-printf '\n== Topics\n'
+printf '\n== Kafka\n'
 expected=$(tail -n +2 contracts/events/topics.csv | grep -v '^$' | sort)
 actual=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "KafkaTopic") | .spec.topicName + "," + (.spec.partitions | tostring) + "," + (.spec.config["retention.ms"] | tostring) + "," + .spec.config["cleanup.policy"]' | sort)
 expect 'every topic of contracts/events/topics.csv is a KafkaTopic with its partitions, retention and cleanup policy' \
     "$expected" "$actual"
+expect 'only the pods of the namespace of the cell reach the listener of Kafka' \
+    '{"name":"plain","peers":[{"podSelector":{}}]}' \
+    "$(printf '%s\n' "$manifests" | yq -o=json -I=0 'select(.kind == "Kafka") | .spec.kafka.listeners[] | {"name": .name, "peers": .networkPolicyPeers}')"
 expect 'every topic belongs to the Kafka cluster of the cell' \
     'kafka' "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "KafkaTopic") | .metadata.labels["strimzi.io/cluster"]' | sort -u)"
 
@@ -77,6 +96,9 @@ expect 'the VMRule holds the rule groups of docker/vmalert/rules/audit.yaml as t
     "$(printf '%s\n' "$manifests" | yq -o=json -I=0 'select(.kind == "VMRule") | .spec.groups | sort_keys(..)')"
 
 printf '\n== Databases\n'
+expect 'over the network only the roles of each service reach its database, and nothing reaches postgres or template1' \
+    "$(printf 'audit-db host audit audit_owner,audit_app,audit_system all scram-sha-256|host all all all reject\nidentity-db host identity identity_owner,identity_app,identity_system all scram-sha-256|host all all all reject')" \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .metadata.name + " " + (.spec.postgresql.pg_hba | join("|"))' | sort)"
 expect 'app is subject to row-level security and system bypasses it, in each database' \
     "$(printf 'audit_app false\naudit_system true\nidentity_app false\nidentity_system true')" \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .spec.managed.roles[] | .name + " " + (.bypassrls | tostring)' | sort)"
@@ -142,7 +164,7 @@ expect 'without the interim settings, identity and audit keep every permission a
     "$(printf '%s\n' "$defaults" | yq -N '.. | select(has("env")) | .env[] | select(.name == "INTERIM_ALLOW_ALL_PERMISSIONS" or .name == "INTERIM_ALL_TENANTS_ACTIVE") | .value' | sort -u)"
 expect 'the chart closes them by default' \
     'false false' "$(yq '(.interim.allowAllPermissions | tostring) + " " + (.interim.allTenantsActive | tostring)' "$CHART/values.yaml")"
-for required in images.tag web.host oidc.issuer cell.namespace audit.partitions.retentionMonths; do
+for required in images.tag web.host oidc.issuer cell.namespace audit.partitions.retentionMonths telemetry.traces.entryPoints; do
     if output=$(run "$HELM" template garden-manager "$CHART" --values "$VALUES" --set images.tag="$TAG" --set "$required=" 2>&1); then
         fail "the chart refuses to render without $required"
     elif printf '%s\n' "$output" | grep -qF "$required is required"; then
@@ -152,6 +174,17 @@ for required in images.tag web.host oidc.issuer cell.namespace audit.partitions.
         printf '%s\n' "$output" | tail -n 3 | sed 's/^/      /'
     fi
 done
+
+if helm lint --strict "$CHART" --values "$VALUES" --set images.tag= > /dev/null; then
+    fail 'helm lint fails on values the chart refuses'
+else
+    ok 'helm lint fails on values the chart refuses'
+fi
+if render --set images.tag= > /dev/null 2>&1; then
+    fail 'the render fails on values the chart refuses'
+else
+    ok 'the render fails on values the chart refuses'
+fi
 
 printf '\n'
 if [ "$failures" -gt 0 ]; then

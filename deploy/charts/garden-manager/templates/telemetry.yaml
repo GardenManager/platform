@@ -148,8 +148,11 @@ data:
         editable: false
 {{- end }}
 {{- with $telemetry.traces.host }}
+{{- if not $telemetry.traces.entryPoints }}
+{{- fail "telemetry.traces.entryPoints is required with telemetry.traces.host: entry points of the cluster's network only" }}
+{{- end }}
 ---
-# The Jaeger query API, for the trace check of the end-to-end runner; on the entry points of the cell network only.
+# The Jaeger query API, for the trace check of the end-to-end runner, without authentication.
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:

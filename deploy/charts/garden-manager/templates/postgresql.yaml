@@ -23,6 +23,11 @@ spec:
     {{- with $pg.storageClass }}
     storageClass: {{ . }}
     {{- end }}
+  postgresql:
+    # Over the network, only the roles of the service reach its database, and nothing reaches postgres or template1.
+    pg_hba:
+      - host {{ $service }} {{ $service }}_owner,{{ $service }}_app,{{ $service }}_system all scram-sha-256
+      - host all all all reject
   bootstrap:
     initdb:
       database: {{ $service }}
