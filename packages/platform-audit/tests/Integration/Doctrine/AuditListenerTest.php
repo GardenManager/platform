@@ -18,6 +18,7 @@ use GardenManager\Platform\Audit\Tests\Fixture\Command\ChangeBed;
 use GardenManager\Platform\Audit\Tests\Fixture\Command\PlantBed;
 use GardenManager\Platform\Audit\Tests\Fixture\Command\RecordReading;
 use GardenManager\Platform\Audit\Tests\Fixture\Command\RemoveBed;
+use GardenManager\Platform\Audit\Tests\Fixture\Entity\Annotation;
 use GardenManager\Platform\Audit\Tests\Fixture\Entity\Bed;
 use GardenManager\Platform\Audit\Tests\Fixture\Entity\BedStatus;
 use GardenManager\Platform\Audit\Tests\Fixture\Entity\Garden;
@@ -25,6 +26,7 @@ use GardenManager\Platform\Audit\Tests\Fixture\Entity\Reading;
 use GardenManager\Platform\Audit\Tests\Fixture\Entity\Seedling;
 use GardenManager\Platform\Audit\Tests\Fixture\Entity\Shed;
 use GardenManager\Platform\Audit\Tests\Fixture\Entity\TaggedPlot;
+use GardenManager\Platform\Audit\Tests\Fixture\Entity\Tray;
 use GardenManager\Platform\Audit\Tests\Fixture\Tables;
 use GardenManager\Platform\Audit\Values;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
@@ -241,15 +243,71 @@ final class AuditListenerTest extends KernelTestCase
         });
     }
 
-    public function testAnAssociationToAnEntityKeyedByItsTenantAndAnIdFailsTheFlushAlsoWithoutAValue(): void
+    public function testAnAssociationToAnEntityKeyedByItsTenantAndAnIdIsRecordedByThatId(): void
     {
-        $message = 'The audit records an association by the single identifier of its entity, which ' . Seedling::class . '::$bed has not; exclude it.';
+        [$bedId, $otherBedId, $trayId] = [$this->bed(), $this->bed(), $this->tray($this->tenantId)];
+        $seedlingId = new Ulid();
+
+        $this->flush(function () use ($seedlingId, $bedId): void {
+            $this->entityManager()->persist(new Seedling($this->tenantId, $seedlingId, $this->bedReference($this->tenantId, $bedId)));
+        });
+        $this->flush(function () use ($seedlingId, $otherBedId, $trayId): void {
+            $seedling = $this->seedling($seedlingId);
+            $seedling->bed = $this->bedReference($this->tenantId, $otherBedId);
+            $seedling->tray = $this->trayOf($this->tenantId, $trayId);
+        });
+        $this->flush(function () use ($seedlingId): void {
+            $this->entityManager()->remove($this->seedling($seedlingId));
+        });
+
+        $events = $this->events();
+        self::assertCount(3, $events);
+        self::assertSame(
+            [['create', 'garden.seedling', $seedlingId->toRfc4122()], ['update', 'garden.seedling', $seedlingId->toRfc4122()], ['delete', 'garden.seedling', $seedlingId->toRfc4122()]],
+            array_map(static fn(array $event): array => [$event['data']->action, $event['data']->resourceType, $event['data']->resourceId], $events),
+        );
+        self::assertEquals([new stdClass(), (object) ['bed' => $bedId->toBase32(), 'tray' => null]], [$events[0]['data']->before, $events[0]['data']->after]);
+        self::assertEquals([(object) ['bed' => $bedId->toBase32(), 'tray' => null], (object) ['bed' => $otherBedId->toBase32(), 'tray' => $trayId->toBase32()]], [$events[1]['data']->before, $events[1]['data']->after]);
+        self::assertEquals([(object) ['bed' => $otherBedId->toBase32(), 'tray' => $trayId->toBase32()], new stdClass()], [$events[2]['data']->before, $events[2]['data']->after]);
+        foreach ($events as $event) {
+            self::assertSame($this->tenantId->toBase32(), $event['event']->tenant);
+            $data = json_encode($event['data'], JSON_THROW_ON_ERROR);
+            self::assertStringNotContainsString($this->tenantId->toBase32(), $data);
+            self::assertStringNotContainsString($this->tenantId->toRfc4122(), $data);
+            new EventContract(dirname(__DIR__, 5) . '/contracts/events', AuditEmitter::TYPE)->assertProduced($event['event']);
+        }
+    }
+
+    public function testAnAssociationToAnEntityOfAnotherTenantFailsTheFlush(): void
+    {
+        $elsewhere = new Ulid();
+        [$bedId, $trayId] = [$this->bed(), $this->tray($elsewhere)];
+        $message = static fn(string $field): string => 'The audit records an association to an entity of its own tenant only, and ' . Seedling::class . '::$' . $field . ' refers to another tenant.';
+        $this->assertRefused($message('bed'), function () use ($elsewhere): void {
+            $this->entityManager()->persist(new Seedling($this->tenantId, new Ulid(), $this->bedReference($elsewhere, new Ulid())));
+        });
+        $this->assertRefused($message('tray'), function () use ($bedId, $elsewhere, $trayId): void {
+            $this->entityManager()->persist(new Seedling($this->tenantId, new Ulid(), $this->bedReference($this->tenantId, $bedId), $this->trayOf($elsewhere, $trayId)));
+        });
+
+        $seedlingId = new Ulid();
+        $this->flush(function () use ($seedlingId, $bedId): void {
+            $this->entityManager()->persist(new Seedling($this->tenantId, $seedlingId, $this->bedReference($this->tenantId, $bedId)));
+        });
+        $this->assertRefused($message('tray'), function () use ($seedlingId, $elsewhere, $trayId): void {
+            $this->seedling($seedlingId)->tray = $this->trayOf($elsewhere, $trayId);
+        }, events: 1);
+    }
+
+    public function testAnAssociationToAnEntityWithTwoIdentifiersBesidesItsTenantFailsTheFlushAlsoWithoutAValue(): void
+    {
+        $message = 'The audit records an association by the one identifier of its entity besides the tenant, which ' . Annotation::class . '::$reading has not; exclude it.';
         $this->assertRefused($message, function (): void {
-            $bed = $this->entityManager()->getReference(Bed::class, ['tenantId' => $this->tenantId, 'id' => new Ulid()]) ?? throw new LogicException('No such bed.');
-            $this->entityManager()->persist(new Seedling($this->tenantId, new Ulid(), $bed));
+            $reading = $this->entityManager()->getReference(Reading::class, ['tenantId' => $this->tenantId, 'sensorId' => new Ulid(), 'readingId' => new Ulid()]) ?? throw new LogicException('No such reading.');
+            $this->entityManager()->persist(new Annotation($this->tenantId, new Ulid(), $reading));
         });
         $this->assertRefused($message, function (): void {
-            $this->entityManager()->persist(new Seedling($this->tenantId, new Ulid()));
+            $this->entityManager()->persist(new Annotation($this->tenantId, new Ulid()));
         });
     }
 
@@ -351,19 +409,81 @@ final class AuditListenerTest extends KernelTestCase
     }
 
     /**
-     * Flushes $changes in the scope of a command and expects the audit to refuse them with $message, committing nothing.
+     * Flushes $changes in the scope of a command and expects the audit to refuse them with $message, committing nothing,
+     * so that the outbox still holds as many events as before.
      */
-    private function assertRefused(string $message, Closure $changes): void
+    private function assertRefused(string $message, Closure $changes, int $events = 0): void
     {
         try {
-            $this->inTenant(function () use ($changes): void {
-                CommandFlush::run(self::getContainer(), $changes, $this->principal);
-            });
+            $this->flush($changes);
             self::fail('The flush was not refused.');
         } catch (LogicException $exception) {
             self::assertSame($message, $exception->getMessage());
         }
-        self::assertSame([], $this->events());
+        self::assertCount($events, $this->events());
+    }
+
+    /**
+     * Flushes $changes in the scope of a command of the principal, in a transaction of the tenant.
+     *
+     * @param Closure(): void $changes
+     */
+    private function flush(Closure $changes): void
+    {
+        $this->inTenant(function () use ($changes): void {
+            CommandFlush::run(self::getContainer(), $changes, $this->principal);
+        });
+    }
+
+    /**
+     * A bed of the tenant, stored without the audit.
+     */
+    private function bed(): Ulid
+    {
+        $bedId = new Ulid();
+        $system = Tables::system();
+        try {
+            $system->insert('audit_bed', ['tenant_id' => $this->tenantId->toRfc4122(), 'id' => $bedId->toRfc4122(), 'garden_id' => $this->gardenId->toRfc4122(), 'name' => 'Nursery', 'status' => 'planted', 'planted_at' => self::PLANTED_AT]);
+        } finally {
+            $system->close();
+        }
+
+        return $bedId;
+    }
+
+    /**
+     * The allotment of a tenant with a tray, stored without the audit.
+     */
+    private function tray(Ulid $tenantId): Ulid
+    {
+        $trayId = new Ulid();
+        $system = Tables::system();
+        try {
+            $system->insert('audit_allotment', ['tenant_id' => $tenantId->toRfc4122()]);
+            $system->insert('audit_tray', ['tenant_id' => $tenantId->toRfc4122(), 'id' => $trayId->toRfc4122()]);
+        } finally {
+            $system->close();
+        }
+
+        return $trayId;
+    }
+
+    private function bedReference(Ulid $tenantId, Ulid $bedId): Bed
+    {
+        return $this->entityManager()->getReference(Bed::class, ['tenantId' => $tenantId, 'id' => $bedId]) ?? throw new LogicException('No such bed.');
+    }
+
+    /**
+     * The tray, loaded, since the entity manager makes no reference to an entity with an association in its key.
+     */
+    private function trayOf(Ulid $tenantId, Ulid $trayId): Tray
+    {
+        return $this->entityManager()->find(Tray::class, ['allotment' => $tenantId, 'id' => $trayId]) ?? throw new LogicException('No such tray.');
+    }
+
+    private function seedling(Ulid $seedlingId): Seedling
+    {
+        return $this->entityManager()->find(Seedling::class, ['tenantId' => $this->tenantId, 'id' => $seedlingId]) ?? throw new LogicException('No such seedling.');
     }
 
     private function plant(Ulid $bedId, ?Uuid $gardenerId = null, ?string $notes = null, ?string $label = null, ?string $lockCode = null, bool $fail = false): PlantBed
