@@ -140,15 +140,9 @@ final class KafkaDeadLetterStream implements DeadLetterStream
 
     public function close(): void
     {
-        if (null === $this->consumer) {
-            return;
-        }
-        try {
-            $this->consumer->close();
-        } finally {
-            $this->consumer = null;
-            $this->reading = [];
-        }
+        // The last reference: releasing it closes and destroys the consumer.
+        $this->consumer = null;
+        $this->reading = [];
     }
 
     /**
