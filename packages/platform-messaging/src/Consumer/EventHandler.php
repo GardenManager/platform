@@ -12,8 +12,9 @@ namespace GardenManager\Platform\Messaging\Consumer;
 interface EventHandler
 {
     /**
-     * @throws UnprocessableEvent to dead-letter the event at once
-     * @throws TransientFailure   to retry it for as long as it takes
+     * @throws UnprocessableEvent    to dead-letter the event at once
+     * @throws TransientFailure      to retry it for as long as it takes
+     * @throws EventAlreadyProcessed to commit it as a duplicate when what it does is already done
      */
     public function handle(ConsumedEvent $event): void;
 }

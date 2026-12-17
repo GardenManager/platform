@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Messaging\Tests\Fixture\Consumer;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use GardenManager\Platform\Messaging\Consumer\AsEventHandler;
 use GardenManager\Platform\Messaging\Consumer\ConsumedEvent;
+use GardenManager\Platform\Messaging\Consumer\EventAlreadyProcessed;
 use GardenManager\Platform\Messaging\Consumer\EventHandler;
 use GardenManager\Platform\Messaging\Consumer\UnprocessableEvent;
 use GardenManager\Platform\Messaging\Tests\Fixture\OutboxTable;
@@ -19,7 +21,8 @@ use Symfony\Component\Uid\Ulid;
  * Writes a row of consumer_sample for each event, in the tenant of the event, with the trace id it ran in. The
  * optional details of the sample steer it: reason fail-twice fails the first two attempts, transient fails the first
  * labels[0] attempts with a TransientFailure, unprocessable refuses the event, other-tenant writes into the tenant of
- * labels[0], and slow takes labels[0] milliseconds.
+ * labels[0], slow takes labels[0] milliseconds, and once writes its row in a savepoint and finds the event processed
+ * before when the row is there already.
  */
 #[AsEventHandler(OutboxTable::TYPE)]
 final class SampleHandler implements EventHandler
@@ -58,12 +61,22 @@ final class SampleHandler implements EventHandler
             }
         }
 
-        $this->connection->insert('consumer_sample', [
+        $row = [
             'tenant_id' => $tenant?->toRfc4122(),
             'id' => $event->id->toRfc4122(),
             'aggregate' => $event->aggregateId->toRfc4122(),
             'version' => $event->aggregateVersion,
             'trace_id' => Span::getCurrent()->getContext()->getTraceId(),
-        ]);
+        ];
+        if ('once' !== $reason) {
+            $this->connection->insert('consumer_sample', $row);
+
+            return;
+        }
+        try {
+            $this->connection->transactional(fn(): int|string => $this->connection->insert('consumer_sample', $row));
+        } catch (UniqueConstraintViolationException $exception) {
+            throw new EventAlreadyProcessed(sprintf('The sample %s is written already.', $id), 0, $exception);
+        }
     }
 }

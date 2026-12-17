@@ -15,6 +15,7 @@ use GardenManager\Platform\Messaging\Consumer\ConsumerOptions;
 use GardenManager\Platform\Messaging\Consumer\DeadLetterReason;
 use GardenManager\Platform\Messaging\Consumer\EventDecoder;
 use GardenManager\Platform\Messaging\Consumer\EventHandlers;
+use GardenManager\Platform\Messaging\Consumer\ProcessOutcome;
 use GardenManager\Platform\Messaging\Consumer\UnprocessableEvent;
 use GardenManager\Platform\Messaging\Tests\Fixture\Consumer\InMemoryInboxRetention;
 use GardenManager\Platform\Messaging\Tests\Fixture\Consumer\NoHandler;
@@ -110,7 +111,7 @@ final class ConsumerTest extends TestCase
     public function testADuplicateIsCommittedWithoutItsHandler(): void
     {
         $this->source->add(Samples::record(0));
-        $this->processor->outcomes[] = static fn(): bool => false;
+        $this->processor->outcomes[] = static fn(): ProcessOutcome => ProcessOutcome::HeldByInbox;
         $this->stopWhenDrained();
 
         $this->consumer->run();
@@ -118,6 +119,23 @@ final class ConsumerTest extends TestCase
         self::assertSame(['audit.events.v1/0@0'], $this->source->commits);
         self::assertSame(ConsumerMetrics::DUPLICATE, $this->metrics->points(ConsumerMetrics::PROCESSED)[0]['attributes']['outcome'] ?? null);
         self::assertContains('The inbox already holds the event {event_id}; its handler did not run again.', $this->logger->messages('info'));
+    }
+
+    public function testAnEventItsHandlerFindsProcessedBeforeIsCommittedAsADuplicateAtOnce(): void
+    {
+        $this->source->add(Samples::record(0));
+        $this->processor->outcomes[] = static fn(): ProcessOutcome => ProcessOutcome::AlreadyProcessed;
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        self::assertCount(1, $this->processor->attempts);
+        self::assertSame([], $this->deadLetters->sent);
+        self::assertSame(['audit.events.v1/0@0'], $this->source->commits);
+        self::assertSame([['value' => 1, 'attributes' => ['messaging.consumer.group.name' => 'audit.ingest', 'messaging.destination.name' => OutboxTable::TOPIC, 'outcome' => ConsumerMetrics::DUPLICATE]]], $this->metrics->points(ConsumerMetrics::PROCESSED));
+        self::assertSame(0, $this->sum(ConsumerMetrics::RETRIED));
+        self::assertContains('The handler of {type} found the event {event_id} processed before; the inbox holds it again.', $this->logger->messages('info'));
+        self::assertNotContains('The inbox already holds the event {event_id}; its handler did not run again.', $this->logger->messages('info'));
     }
 
     public function testAnEventOfATypeWithoutAHandlerIsSkippedAndCommitted(): void
@@ -246,7 +264,7 @@ final class ConsumerTest extends TestCase
     public function testATransientFailureIsRetriedPastTheAttemptsWithTheBackoffCapped(Throwable $failure): void
     {
         $this->source->add(Samples::record(0));
-        $this->processor->outcomes = array_fill(0, 8, static fn(): bool => throw $failure);
+        $this->processor->outcomes = array_fill(0, 8, static fn(): never => throw $failure);
         $this->stopWhenDrained();
         $started = $this->milliseconds();
 
@@ -263,7 +281,7 @@ final class ConsumerTest extends TestCase
     public function testAnUnprocessableEventIsDeadLetteredAtOnce(): void
     {
         $this->source->add(Samples::record(0));
-        $this->processor->outcomes[] = static fn(): bool => throw new UnprocessableEvent('Refused.');
+        $this->processor->outcomes[] = static fn(): never => throw new UnprocessableEvent('Refused.');
         $this->stopWhenDrained();
 
         $this->consumer->run();
@@ -293,10 +311,10 @@ final class ConsumerTest extends TestCase
     public function testAStopWhileAnEventIsHandledFinishesAndCommitsIt(): void
     {
         $this->source->add(Samples::record(0), Samples::record(1));
-        $this->processor->outcomes[] = function (): bool {
+        $this->processor->outcomes[] = function (): ProcessOutcome {
             $this->consumer->stop();
 
-            return true;
+            return ProcessOutcome::Handled;
         };
 
         $this->consumer->run();

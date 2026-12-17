@@ -14,6 +14,7 @@ use GardenManager\Platform\Messaging\Consumer\EventDecoder;
 use GardenManager\Platform\Messaging\Consumer\EventHandler;
 use GardenManager\Platform\Messaging\Consumer\EventHandlers;
 use GardenManager\Platform\Messaging\Consumer\EventProcessor;
+use GardenManager\Platform\Messaging\Consumer\ProcessOutcome;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -86,7 +87,7 @@ final class DataChangedContractTest extends KernelTestCase
         self::assertInstanceOf(ConsumedEvent::class, $consumed);
         $handler = $this->service(EventHandlers::class)->for($consumed->type);
         self::assertInstanceOf(EventHandler::class, $handler);
-        self::assertTrue($this->service(EventProcessor::class)->process($consumed, $handler));
+        self::assertSame(ProcessOutcome::Handled, $this->service(EventProcessor::class)->process($consumed, $handler));
 
         $entry = AuditLogTables::entryOf($id);
         self::assertSame(Ulid::fromString(self::text($event, 'tenant'))->toRfc4122(), $entry['tenant_id']);
