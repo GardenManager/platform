@@ -78,18 +78,22 @@ function expectAuditPage(array $answer, string $tenant, string $case): int
 }
 
 /**
- * Expects identity and audit, for the audit log of $tenant, to answer a request $case with the 401 problem of a
- * missing or refused token.
+ * Expects identity, and audit for the audit log of $tenant, to answer a request $case with the 401 problem of a
+ * missing or refused token; without a tenant only identity is asked, and the expectation fails after it.
  */
-function expectRefused(?string $accessToken, string $case, string $tenant): void
+function expectRefused(?string $accessToken, string $case, ?string $tenant): void
 {
-    $answers = [
-        'GET /v1/me of identity' => identity('GET', '/v1/me', $accessToken),
-        sprintf('GET /v1/tenants/%s/audit-entries of audit', $tenant) => auditLog($tenant, $accessToken),
-    ];
-    foreach ($answers as $request => $answer) {
-        expect($answer['status'] === 401 && $answer['type'] === 'application/problem+json' && ($answer['body']['type'] ?? null) === 'unauthenticated', sprintf('%s %s answered %d %s: %s', $request, $case, $answer['status'], $answer['type'], json_encode($answer['body'])));
-    }
+    expectUnauthenticated(identity('GET', '/v1/me', $accessToken), 'GET /v1/me of identity ' . $case);
+    expect($tenant !== null, sprintf('audit was not asked %s: alice has no tenant at identity', $case));
+    expectUnauthenticated(auditLog($tenant, $accessToken), sprintf('GET /v1/tenants/%s/audit-entries of audit %s', $tenant, $case));
+}
+
+/**
+ * @param array{status: int, type: string, body: array<mixed>} $answer
+ */
+function expectUnauthenticated(array $answer, string $request): void
+{
+    expect($answer['status'] === 401 && $answer['type'] === 'application/problem+json' && ($answer['body']['type'] ?? null) === 'unauthenticated', sprintf('%s answered %d %s: %s', $request, $answer['status'], $answer['type'], json_encode($answer['body'])));
 }
 
 /**
@@ -247,7 +251,7 @@ $checks = [
             return sprintf('GET /v1/me/tenants of identity lists the active tenant %s of alice', $tenant);
         }
         $answer = identity('POST', '/v1/me/sign-up', $provider->tokenWithVerifiedEmail());
-        expect($answer['status'] === 200, sprintf('POST /v1/me/sign-up with a token whose email the provider verified answered %d: %s', $answer['status'], json_encode($answer['body'])));
+        expect($answer['status'] === 200, sprintf('POST /v1/me/sign-up with a token whose email the provider verified answered %d, and the check needs a cell with self sign-up: %s', $answer['status'], json_encode($answer['body'])));
         $tenants = activeTenants($accessToken);
         expect($tenants !== [], 'GET /v1/me/tenants of identity lists no active tenant of alice after her sign-up');
         $tenant = $tenants[0];
@@ -260,27 +264,29 @@ $checks = [
 
         return sprintf('with the access token web stored, GET /v1/tenants/%s/audit-entries of audit answers a page of %d entries of her tenant', $herTenant(), $entries);
     },
-    'no token' => static function () use ($herTenant): string {
+    'no token' => static function () use (&$tenant): string {
         foreach (['without a token' => null, 'with a string that is no token' => 'not-a-token'] as $case => $token) {
-            expectRefused($token, $case, $herTenant());
+            expectRefused($token, $case, $tenant);
         }
 
         return 'without a token, or with a string that is no token, identity and audit answer a 401 problem';
     },
-    'expired token' => static function () use ($provider, $lastLogin, $herTenant): string {
+    'expired token' => static function () use ($provider, $lastLogin, &$tenant): string {
         $principalId = $lastLogin()->principalId;
         $token = $provider->expiringToken();
         $before = identity('GET', '/v1/me', $token->accessToken);
-        $log = auditLog($herTenant(), $token->accessToken);
+        $log = is_string($tenant) ? auditLog($tenant, $token->accessToken) : null;
         expect(time() < $token->expiresAt, 'the token expired before identity and audit were asked');
         expect($before['status'] === 200 && ($before['body']['principalId'] ?? null) === $principalId, sprintf('before it expired GET /v1/me of identity answered %d: %s', $before['status'], json_encode($before['body'])));
-        expectAuditPage($log, $herTenant(), 'before it expired');
+        if (is_string($tenant) && $log !== null) {
+            expectAuditPage($log, $tenant, 'before it expired');
+        }
         sleep(max(0, $token->expiresAt - time()) + 2);
-        expectRefused($token->accessToken, 'with an expired access token', $herTenant());
+        expectRefused($token->accessToken, 'with an expired access token', $tenant);
 
         return 'identity and audit accept an access token of alice until it expires, then answer a 401 problem';
     },
-    'another issuer' => static function () use ($provider, $handler, $herTenant): string {
+    'another issuer' => static function () use ($provider, $handler, &$tenant): string {
         if ($handler === 'oidc_user_info') {
             return 'n/a: oidc_user_info checks no issuer (ADR-020)';
         }
@@ -289,11 +295,11 @@ $checks = [
         $issuer = jwtClaims($token)['iss'] ?? null;
         expect(is_string($issuer) && $issuer !== env('OIDC_ISSUER'), sprintf('the token carries the issuer %s', json_encode($issuer)));
         expectAnsweredByIssuer(text(discovery(), 'userinfo_endpoint'), $token, 'the token of another issuer');
-        expectRefused($token, 'with a token of the issuer ' . $issuer, $herTenant());
+        expectRefused($token, 'with a token of the issuer ' . $issuer, $tenant);
 
         return sprintf('identity and audit refuse an access token of alice that the provider signed with the issuer %s', $issuer);
     },
-    'another client' => static function () use ($provider, $handler, $herTenant): string {
+    'another client' => static function () use ($provider, $handler, &$tenant): string {
         if ($handler === 'oidc_user_info') {
             return 'n/a: oidc_user_info checks no audience (ADR-020)';
         }
@@ -304,7 +310,7 @@ $checks = [
         $audiences = (array) ($claims['aud'] ?? []);
         expect(array_intersect($audiences, $accepted) === [], sprintf('the token names the accepted audiences %s', json_encode($audiences)));
         expectAnsweredByIssuer(text(discovery(), 'userinfo_endpoint'), $token, 'the token of another client');
-        expectRefused($token, 'with a token of another client', $herTenant());
+        expectRefused($token, 'with a token of another client', $tenant);
 
         return sprintf('identity and audit refuse an access token of alice for %s, outside OIDC_AUDIENCES', json_encode($audiences));
     },
