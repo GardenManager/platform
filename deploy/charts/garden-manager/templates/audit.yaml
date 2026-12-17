@@ -84,8 +84,8 @@ spec:
             limits: {memory: 256Mi}
 {{- end }}
 ---
-# Keeps the partitions of the audit log ahead and drops those past the retention; its alerts look 3 hours back, so it
-# runs more often than that.
+# Keeps the partitions of the audit log ahead and drops those past the retention; its schedule must stay shorter than
+# the 3 hours its alerts look back.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -106,8 +106,7 @@ spec:
       template:
         {{- include "gm.partitionsPod" $root | nindent 8 }}
 ---
-# The same run as a hook of every sync, after the migrations and before the alerts, so that a new cell reports its
-# partitions before the alerts read them.
+# The same run as a hook of every sync, after the migrations and before the alerts.
 apiVersion: batch/v1
 kind: Job
 metadata:

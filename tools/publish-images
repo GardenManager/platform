@@ -28,7 +28,6 @@ if ! printf '%s\n' "$tag" | grep -Eqx '[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}'; then
     exit 2
 fi
 
-# BuildKit pushes them: docker push of an image of the containerd store puts every manifest of it to the tag, which
-# ghcr.io refuses.
+# Not docker push: from the containerd image store it puts every manifest to the tag, which ghcr.io refuses.
 # shellcheck disable=SC2086
 exec sh tools/build --target=prod $cache --registry="$registry" --tag="$tag" $APPS
