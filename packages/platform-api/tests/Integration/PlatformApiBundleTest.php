@@ -48,6 +48,19 @@ final class PlatformApiBundleTest extends TestCase
         self::assertNotContains(LogLevel::CRITICAL, array_column($this->logger()->records, 'level'));
     }
 
+    public function testACursorThatNoListGaveIsTheCursorInvalidProblem(): void
+    {
+        $response = $this->request('/throw/cursor');
+
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame('application/problem+json', $response->headers->get('Content-Type'));
+        self::assertSame(
+            ['type' => 'cursor-invalid', 'title' => 'Invalid cursor', 'status' => 400, 'detail' => 'The cursor is not one that this list gave; start again from the first page.'],
+            $this->json($response),
+        );
+        self::assertNotContains(LogLevel::CRITICAL, array_column($this->logger()->records, 'level'));
+    }
+
     public function testAMappedExceptionOfAnotherLibraryIsAClientErrorLoggedAsAWarning(): void
     {
         $response = $this->request('/throw/serializer');

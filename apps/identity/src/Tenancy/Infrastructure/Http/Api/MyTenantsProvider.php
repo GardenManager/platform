@@ -8,6 +8,7 @@ use ApiPlatform\Metadata\Operation;
 use ApiPlatform\Metadata\QueryParameter;
 use ApiPlatform\State\ProviderInterface;
 use GardenManager\Identity\Tenancy\Application\Query\ListMyTenantsQuery;
+use GardenManager\Platform\Api\Pagination\InvalidCursor;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Messenger\QueryBus;
 

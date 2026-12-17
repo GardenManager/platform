@@ -13,6 +13,7 @@ use GardenManager\Audit\AuditLog\Infrastructure\Persistence\DoctrineAuditEntryRe
 use GardenManager\Audit\Tests\Fixture\AuditLog\StoredAuditEntries;
 use GardenManager\Audit\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Audit\Tests\Fixture\Http\TestUser;
+use GardenManager\Platform\Api\Pagination\OpaqueCursor;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -205,8 +206,8 @@ final class AuditEntriesApiTest extends WebTestCase
         yield 'more entries than a page holds' => [['limit' => '101'], 422, 'validation-failed', 'limit'];
         yield 'a limit that is no number' => [['limit' => 'ten'], 422, 'validation-failed', 'limit'];
         yield 'a cursor that the list did not give' => [['cursor' => 'garbage'], 400, 'cursor-invalid', null];
-        yield 'a cursor before 1970' => [['cursor' => rtrim(strtr(base64_encode('a-99999999999.' . new Ulid()), '+/', '-_'), '=')], 400, 'cursor-invalid', null];
-        yield 'a cursor of another list' => [['cursor' => rtrim(strtr(base64_encode('a' . new Ulid()), '+/', '-_'), '=')], 400, 'cursor-invalid', null];
+        yield 'a cursor before 1970' => [['cursor' => OpaqueCursor::encode('a-99999999999.' . new Ulid())], 400, 'cursor-invalid', null];
+        yield 'a cursor of another list' => [['cursor' => OpaqueCursor::encode('a' . new Ulid())], 400, 'cursor-invalid', null];
         yield 'two cursors' => [['cursor' => ['a', 'b']], 400, 'cursor-invalid', null];
         yield 'a parameter that the list does not take' => [['resource' => 'identity.tenant'], 400, 'bad-request', null];
     }
@@ -229,6 +230,15 @@ final class AuditEntriesApiTest extends WebTestCase
         self::assertIsArray($violations);
         $parameters = array_map(static fn(mixed $violation): string => is_array($violation) && is_string($violation['propertyPath'] ?? null) ? $violation['propertyPath'] : self::fail('A violation names its parameter.'), $violations);
         self::assertSame([$parameter], array_values(array_unique($parameters)));
+    }
+
+    public function testACursorOfAnotherListIsTheSharedCursorInvalidProblem(): void
+    {
+        $tenantCursor = OpaqueCursor::encode('a' . new Ulid());
+        $problem = $this->list(['cursor' => $tenantCursor]);
+
+        self::assertResponseStatusCodeSame(400);
+        self::assertSame(['type' => 'cursor-invalid', 'title' => 'Invalid cursor', 'status' => 400, 'detail' => 'The cursor is not one that this list gave; start again from the first page.'], $problem);
     }
 
     public function testAnEmptyCursorIsAnInvalidCursor(): void

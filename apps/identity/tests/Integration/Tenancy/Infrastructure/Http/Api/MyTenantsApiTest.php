@@ -13,6 +13,7 @@ use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
+use GardenManager\Platform\Api\Pagination\OpaqueCursor;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -136,6 +137,15 @@ final class MyTenantsApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(400);
         self::assertResponseHeaderSame('Content-Type', 'application/problem+json');
         self::assertSame(['cursor-invalid', 'Invalid cursor'], [$problem['type'] ?? null, $problem['title'] ?? null]);
+    }
+
+    public function testACursorOfAnotherListIsTheSharedCursorInvalidProblem(): void
+    {
+        $auditEntryCursor = OpaqueCursor::encode('a1765794615.' . new Ulid());
+        $problem = self::call($this->client, 'GET', '/v1/me/tenants?' . http_build_query(['cursor' => $auditEntryCursor]), $this->alice);
+
+        self::assertResponseStatusCodeSame(400);
+        self::assertSame(['type' => 'cursor-invalid', 'title' => 'Invalid cursor', 'status' => 400, 'detail' => 'The cursor is not one that this list gave; start again from the first page.'], $problem);
     }
 
     public function testACursorOfAnotherUsersTenantShowsNothingOfTheirs(): void
