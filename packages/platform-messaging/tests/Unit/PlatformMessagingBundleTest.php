@@ -9,6 +9,10 @@ use GardenManager\Platform\Messaging\Consumer\Consumer;
 use GardenManager\Platform\Messaging\Consumer\DbalInboxRepository;
 use GardenManager\Platform\Messaging\Consumer\KafkaDeadLetters;
 use GardenManager\Platform\Messaging\Consumer\KafkaEventSource;
+use GardenManager\Platform\Messaging\DeadLetter\DeadLetterReplay;
+use GardenManager\Platform\Messaging\DeadLetter\KafkaDeadLetterStream;
+use GardenManager\Platform\Messaging\DeadLetter\KafkaReplayPublisher;
+use GardenManager\Platform\Messaging\DeadLetter\ReplayMetrics;
 use GardenManager\Platform\Messaging\DependencyInjection\EventHandlerPass;
 use GardenManager\Platform\Messaging\Outbox\EventTopics;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
@@ -218,6 +222,65 @@ final class PlatformMessagingBundleTest extends TestCase
         $this->expectException(InvalidConfigurationException::class);
 
         $this->load(['consumer' => $consumer]);
+    }
+
+    public function testWithoutTheReplayThereIsNoReplay(): void
+    {
+        $container = $this->load(['consumer' => ['brokers' => 'kafka:9092', 'group' => 'audit.entries', 'topics' => ['audit.events.v1']]]);
+
+        self::assertFalse($container->has(DeadLetterReplay::class));
+    }
+
+    public function testTheReplayReadsTheDeadLettersOfTheConsumerInAGroupOfItsOwn(): void
+    {
+        $container = $this->load([
+            'consumer' => [
+                'brokers' => 'kafka:9092',
+                'group' => 'audit.entries',
+                'topics' => ['audit.events.v1'],
+                'settings' => ['max.poll.interval.ms' => '600000', 'security.protocol' => 'ssl'],
+            ],
+            'replay' => ['group' => 'audit.replay'],
+        ]);
+
+        self::assertSame(
+            ['group.id' => 'audit.replay', 'bootstrap.servers' => 'kafka:9092', 'max.poll.interval.ms' => '600000', 'security.protocol' => 'ssl'],
+            $container->getDefinition(KafkaDeadLetterStream::class)->getArgument(0),
+        );
+        self::assertSame(['bootstrap.servers' => 'kafka:9092', 'security.protocol' => 'ssl'], $container->getDefinition(KafkaReplayPublisher::class)->getArgument(0));
+        self::assertSame('audit.replay', $container->getDefinition(ReplayMetrics::class)->getArgument(1));
+        $options = $container->getDefinition(DeadLetterReplay::class)->getArgument(4);
+        self::assertInstanceOf(Definition::class, $options);
+        self::assertSame(['$group' => 'audit.entries', '$topics' => ['audit.events.v1'], '$timeout' => 30000], $options->getArguments());
+    }
+
+    public function testTheReplayNeedsTheConsumer(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageIsOrContains('platform_messaging.replay replays the dead letters of the consumer');
+
+        $this->load(['replay' => ['group' => 'audit.replay']]);
+    }
+
+    public function testTheReplayNeedsAGroupOtherThanThatOfTheConsumer(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageIsOrContains('The replay commits its offsets in a group of its own, not in audit.entries of the consumer.');
+
+        $this->load([
+            'consumer' => ['brokers' => 'kafka:9092', 'group' => 'audit.entries', 'topics' => ['audit.events.v1']],
+            'replay' => ['group' => 'audit.entries'],
+        ]);
+    }
+
+    public function testTheReplayNeedsAGroup(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+
+        $this->load([
+            'consumer' => ['brokers' => 'kafka:9092', 'group' => 'audit.entries', 'topics' => ['audit.events.v1']],
+            'replay' => ['enabled' => true],
+        ]);
     }
 
     public function testTheRelayNeedsBrokers(): void
