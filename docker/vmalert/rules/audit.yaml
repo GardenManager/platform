@@ -12,11 +12,14 @@ groups:
           description: >-
             The last run reported {{ $value }} months with a partition after the current one. An audit event of a month
             without a partition is dead-lettered with SQLSTATE 23514.
-          runbook: docs/runbooks/audit-partitions.md
+          runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/audit-partitions.md
       - alert: AuditPartitionJobSilent
         expr: 'absent_over_time({__name__="audit.partitions.ahead"}[3h])'
         labels:
           severity: warning
         annotations:
           summary: The partition job of the audit log reported no run for 3 hours.
-          runbook: docs/runbooks/audit-partitions.md
+          description: >-
+            Nothing creates the partitions of the coming months while the job is silent, and an audit event of a month
+            without a partition is dead-lettered.
+          runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/audit-partitions.md
