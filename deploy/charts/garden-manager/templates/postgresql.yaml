@@ -18,6 +18,10 @@ metadata:
 spec:
   instances: {{ $pg.instances }}
   imageName: {{ $pg.image }}
+  # The memory limit must exceed shared_buffers, 128 MB, with the memory of the connections.
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 512Mi}
   storage:
     size: {{ $pg.size }}
     {{- with $pg.storageClass }}

@@ -153,6 +153,12 @@ expect 'every pod of the chart runs as the user of the images, not as root' \
 expect 'no container may gain privileges, and each drops every capability' \
     'false ALL' \
     "$(printf '%s\n' "$manifests" | yq -N '.. | select(has("containers")) | .containers[] | (.securityContext.allowPrivilegeEscalation | tostring) + " " + (.securityContext.capabilities.drop | join(","))' | sort -u)"
+expect 'every container and every pod of an operator asks for memory and has a memory limit' \
+    '' \
+    "$(printf '%s\n' "$manifests" | yq -N '
+        (.. | select(has("containers")) | .containers[] | select(.resources.requests.memory == null or .resources.limits.memory == null) | .name),
+        (select(.kind == "Cluster" or .kind == "KafkaNodePool" or .kind == "VTSingle") | select(.spec.resources.requests.memory == null or .spec.resources.limits.memory == null) | .kind + " " + .metadata.name),
+        (select(.kind == "Kafka") | select(.spec.entityOperator.topicOperator.resources.requests.memory == null or .spec.entityOperator.topicOperator.resources.limits.memory == null) | .metadata.name + " topic operator")')"
 expect 'every container of the apps runs the image of the tag of the cell' \
     "$(printf 'ghcr.io/gardenmanager/audit:%s\nghcr.io/gardenmanager/identity:%s\nghcr.io/gardenmanager/web:%s' "$TAG" "$TAG" "$TAG")" \
     "$(printf '%s\n' "$manifests" | yq -N '.. | select(has("containers")) | .containers[].image | select(test("gardenmanager"))' | sort -u)"

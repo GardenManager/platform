@@ -58,7 +58,13 @@ spec:
       default.replication.factor: {{ $kafka.replicas }}
       min.insync.replicas: 1
   entityOperator:
-    topicOperator: {}
+    topicOperator:
+      resources:
+        requests: {cpu: 20m, memory: 256Mi}
+        limits: {memory: 512Mi}
+      jvmOptions:
+        -Xms: 128m
+        -Xmx: 256m
 {{- /* The topics of contracts/events/topics.csv, which files/topics.csv links to. */}}
 {{- $lines := splitList "\n" (.Files.Get "files/topics.csv") }}
 {{- if ne (trim (first $lines)) "name,partitions,retention.ms,cleanup.policy" }}
