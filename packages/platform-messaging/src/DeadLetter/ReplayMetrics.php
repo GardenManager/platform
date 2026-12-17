@@ -9,7 +9,8 @@ use OpenTelemetry\API\Metrics\MeterProviderInterface;
 
 /**
  * The counters of the replay by the topic of the original records: the dead letters it sent back, those it left in
- * the dead-letter topic and those it stopped at to wait for a later run.
+ * the dead-letter topic and those it stopped at to wait for a later run. A process that runs the replay once and exits
+ * starts them from zero, so it exports them with delta temporality, and sum_over_time() totals its runs.
  */
 final readonly class ReplayMetrics
 {

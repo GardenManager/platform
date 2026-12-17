@@ -2,9 +2,8 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Platform\Messaging\Testing;
+namespace GardenManager\Platform\Messaging\Tests\Fixture\DeadLetter;
 
-use GardenManager\PHPStan\WorkerState;
 use GardenManager\Platform\Messaging\Consumer\DeadLetter;
 use GardenManager\Platform\Messaging\Consumer\Record;
 use GardenManager\Platform\Messaging\DeadLetter\DeadLetterStream;
@@ -13,10 +12,9 @@ use GardenManager\Platform\Messaging\DeadLetter\ReplayPublisher;
 use GardenManager\Platform\Messaging\Outbox\EventTopics;
 
 /**
- * Dead-letter topics in memory for the tests of a replay: the dead letters of each partition in order, the offsets the
+ * Dead-letter topics in memory for the unit tests of the replay: the dead letters of each partition in order, the offsets the
  * replay's group committed and the records it sent back. The first $failures sends fail.
  */
-#[WorkerState(reason: 'A double that a test creates for itself; no worker holds it.')]
 final class InMemoryDeadLetterTopics implements DeadLetterStream, ReplayPublisher
 {
     /** @var array<string, array<int, int>> the offset after the last commit, by topic and partition */

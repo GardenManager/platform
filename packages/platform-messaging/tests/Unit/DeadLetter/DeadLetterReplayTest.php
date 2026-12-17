@@ -17,7 +17,7 @@ use GardenManager\Platform\Messaging\DeadLetter\ReplayFailed;
 use GardenManager\Platform\Messaging\DeadLetter\ReplayMetrics;
 use GardenManager\Platform\Messaging\DeadLetter\ReplayOptions;
 use GardenManager\Platform\Messaging\DeadLetter\ReplayReport;
-use GardenManager\Platform\Messaging\Testing\InMemoryDeadLetterTopics;
+use GardenManager\Platform\Messaging\Tests\Fixture\DeadLetter\InMemoryDeadLetterTopics;
 use GardenManager\Platform\Messaging\Tests\Fixture\Relay\RecordingLogger;
 use GardenManager\Platform\Observability\Testing\RecordedMetrics;
 use OpenTelemetry\API\Globals;
@@ -28,7 +28,6 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(DeadLetterRecord::class)]
 #[CoversClass(ReplayMetrics::class)]
 #[CoversClass(ReplayReport::class)]
-#[CoversClass(InMemoryDeadLetterTopics::class)]
 final class DeadLetterReplayTest extends TestCase
 {
     private const string TOPIC = 'audit.events.v1';

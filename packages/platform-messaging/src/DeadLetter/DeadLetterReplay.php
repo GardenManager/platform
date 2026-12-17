@@ -18,8 +18,8 @@ use Psr\Log\LoggerInterface;
  * a dead letter to replay back to its topic with its value, key and headers without the dlq- ones, waits until the
  * broker confirms it and then commits past it; it commits past a dead letter to leave; at one to wait it stops reading
  * that partition, so that the next run decides again. A run that stops between the send and the commit sends the
- * record again in the next run, where the inbox of the consumer absorbs it. Each run exports the counters of what it
- * did.
+ * record again in the next run, where the inbox of the consumer absorbs it. A replayed record comes after the records
+ * that followed it on its topic. Each run exports the counters of what it did.
  */
 final readonly class DeadLetterReplay
 {
@@ -41,8 +41,8 @@ final readonly class DeadLetterReplay
             $origins[$topic . EventTopics::DEAD_LETTERS] = $topic;
         }
         $report = new ReplayReport();
-        $this->stream->open(array_keys($origins));
         try {
+            $this->stream->open(array_keys($origins));
             while (null !== $record = $this->stream->next($this->options->timeout)) {
                 $origin = $origins[$record->topic] ?? throw new LogicException(sprintf('The replay read %s, which is no dead-letter topic of its consumer.', $record->position()));
                 $letter = new DeadLetterRecord($record);
