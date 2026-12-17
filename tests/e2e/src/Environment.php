@@ -78,6 +78,21 @@ final class Environment
         return (int) $value;
     }
 
+    /**
+     * Whether a test opens a trace link of web in Grafana, unless OPEN_TRACE_LINK is false, as for a Grafana that asks
+     * the runner to sign in.
+     */
+    public static function opensTraceLinks(): bool
+    {
+        $value = self::optional('OPEN_TRACE_LINK');
+
+        return match ($value) {
+            null, 'true' => true,
+            'false' => false,
+            default => throw new \RuntimeException(sprintf('OPEN_TRACE_LINK is %s, not true or false', $value)),
+        };
+    }
+
     public static function artifacts(): string
     {
         return rtrim(self::get('E2E_ARTIFACTS'), '/');

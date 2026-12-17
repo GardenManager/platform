@@ -4,8 +4,11 @@
 # its container, or only the tests whose name matches the given filter. After the whole suite passed, it stops
 # audit-consumer and requires the vertical slice test to fail naming the missing audit entry, starts the consumer again
 # and runs the slice test once more on the same stack. When a step fails, the logs of every container of the run since
-# its start go to var/e2e/logs. Run from the repository root:
+# its start go to var/e2e/logs. With E2E_CELL, the file of the runner settings of a deployed cell, it starts nothing and
+# runs only the vertical slice test against that cell, with PROVIDER_API_TOKEN from the environment. Run from the
+# repository root:
 #   check.sh [<filter>]
+#   E2E_CELL=<file of NAME=value lines> PROVIDER_API_TOKEN=... check.sh
 set -eu
 
 filter=${1:-}
@@ -30,6 +33,25 @@ collect_logs() {
     done
     echo "The logs of the run are in var/e2e/logs." >&2
 }
+
+# The settings of the cell's file are lines NAME=value; the token stays out of it.
+if [ -n "${E2E_CELL:-}" ]; then
+    : "${PROVIDER_API_TOKEN:?set PROVIDER_API_TOKEN to the token of the provider that may manage the users of the cell}"
+    # A token pasted into read keeps the escape sequences of bracketed paste, which no HTTP header may hold.
+    case $PROVIDER_API_TOKEN in
+        *[![:graph:]]*)
+            echo 'PROVIDER_API_TOKEN holds a space or a control character, such as the marks of a bracketed paste' >&2
+            exit 2
+            ;;
+    esac
+    set --
+    while IFS= read -r line || [ -n "$line" ]; do
+        case $line in '' | '#'*) continue ;; esac
+        set -- "$@" --env "$line"
+    done < "$E2E_CELL"
+    exec docker compose --progress quiet --file compose.yaml --file tests/e2e/compose.yaml --profile core \
+        run --rm --no-deps --build --quiet-build -T "$@" --env PROVIDER_API_TOKEN e2e php vendor/bin/phpunit --filter "$slice"
+fi
 
 trap '[ "$consumer_stopped" -eq 0 ] || compose start audit-consumer || true' EXIT
 trap 'exit 1' HUP INT TERM

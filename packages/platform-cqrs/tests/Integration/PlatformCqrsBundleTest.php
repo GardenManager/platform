@@ -8,6 +8,7 @@ use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\DenyingPermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\InMemoryPermissionChecker;
+use GardenManager\Platform\Cqrs\Authorization\InterimPermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
 use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
@@ -133,6 +134,36 @@ final class PlatformCqrsBundleTest extends TestCase
             ->ask(new DescribeProbeQuery(Principal::service('audit'), new Ulid())));
         self::assertInstanceOf(PermissionDenied::class, $denied);
         self::assertSame(403, $denied->status());
+    }
+
+    public function testTheProdContainerWithTheInterimCheckerDeniesEveryPermissionByDefault(): void
+    {
+        $container = $this->boot('prod', InterimPermissionChecker::class);
+
+        $denied = $this->failure(fn(): mixed => $this->get($container, QueryBus::class)
+            ->ask(new DescribeProbeQuery(Principal::service('audit'), new Ulid())));
+        self::assertInstanceOf(PermissionDenied::class, $denied);
+    }
+
+    public function testTheProdContainerWithTheInterimCheckerAllowsAndLogsEveryPermissionWhenItsSettingIsOn(): void
+    {
+        $tenant = new Ulid();
+        $_SERVER[InterimPermissionChecker::SETTING] = 'true';
+        try {
+            $container = $this->boot('prod', InterimPermissionChecker::class);
+            $answer = $this->get($container, QueryBus::class)->ask(new DescribeProbeQuery(Principal::service('audit'), $tenant));
+        } finally {
+            unset($_SERVER[InterimPermissionChecker::SETTING]);
+        }
+
+        self::assertSame('probe of ' . $tenant, $answer);
+        self::assertContains(
+            ['level' => LogLevel::WARNING, 'message' => 'The interim permission checker allowed {permission} on {object} for {principal}.'],
+            array_map(
+                static fn(array $record): array => ['level' => $record['level'], 'message' => $record['message']],
+                $this->get($container, RecordingLogger::class)->records,
+            ),
+        );
     }
 
     public function testTheProdContainerAcceptsAnotherChecker(): void

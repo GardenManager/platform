@@ -69,7 +69,8 @@ when@test:
             tags:
                 - { name: doctrine.orm.entity_listener, event: postPersist, entity: GardenManager\Identity\Tenancy\Domain\Entity\Tenant }
 
-# Until the OpenFGA checker exists, prod denies every permission that a message requires.
+# Until the OpenFGA checker exists, prod denies every permission that a message requires, unless
+# INTERIM_ALLOW_ALL_PERMISSIONS allows them all.
 when@prod:
     services:
-        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\DenyingPermissionChecker'
+        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\InterimPermissionChecker'

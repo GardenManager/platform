@@ -18,7 +18,8 @@ use Playwright\Page\PageInterface;
 /**
  * The vertical slice: a new user signs in through the provider and creates a tenant in web; identity writes the change
  * and its audit event to its outbox, identity-relay sends the event to Kafka, audit-consumer records it in the audit
- * log of the tenant, and web shows the entry, whose trace holds every step and opens in Grafana.
+ * log of the tenant, and web shows the entry, whose trace holds every step and opens in Grafana, unless
+ * OPEN_TRACE_LINK is false for a Grafana that the runner cannot open.
  */
 final class VerticalSliceTest extends TenancyTestCase
 {
@@ -37,10 +38,17 @@ final class VerticalSliceTest extends TenancyTestCase
         $trace = $this->slice($traceId);
         self::assertSame([], SliceTrace::gaps($trace));
 
+        $href = (string) $link->getAttribute('href');
+        $explore = self::explore($href);
+        if (!Environment::opensTraceLinks()) {
+            self::assertStringContainsString($traceId, rawurldecode($href), 'The trace link does not name the trace of the entry.');
+
+            return;
+        }
         $grafana = $page->context()->waitForPopup(static function () use ($link): void {
             $link->click();
         });
-        $grafana->waitForURL(self::explore((string) $link->getAttribute('href')));
+        $grafana->waitForURL($explore);
         $this->shown($grafana, $traceId);
         $this->expect($grafana->getByText('identity', ['exact' => true])->first())->toBeVisible();
         $grafana->close();

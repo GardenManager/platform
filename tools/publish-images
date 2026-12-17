@@ -1,0 +1,33 @@
+#!/bin/sh
+# Builds the prod images of the apps of the chart of deploy/charts and pushes each as <registry>/<name>:<tag>:
+#   tools/publish-images [--cache=gha] <registry> <tag>
+# The registry needs a docker login first.
+
+set -eu
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$root"
+
+APPS='web identity audit'
+
+usage() {
+    echo 'usage: tools/publish-images [--cache=gha] <registry> <tag>' >&2
+    exit 2
+}
+
+cache=''
+case ${1:-} in
+    --cache=gha) cache=$1; shift ;;
+    -*) usage ;;
+esac
+[ "$#" -eq 2 ] || usage
+registry=${1%/}
+tag=$2
+if ! printf '%s\n' "$tag" | grep -Eqx '[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}'; then
+    echo "Not an image tag: $tag" >&2
+    exit 2
+fi
+
+# Not docker push: from the containerd image store it puts every manifest to the tag, which ghcr.io refuses.
+# shellcheck disable=SC2086
+exec sh tools/build --target=prod $cache --registry="$registry" --tag="$tag" $APPS

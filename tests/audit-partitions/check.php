@@ -3,8 +3,9 @@
 declare(strict_types=1);
 
 // The client of tests/audit-partitions/check.sh, in the audit-partitions-check container: php check.php <action> ...
-//   alert <name> firing|inactive <seconds>   waits until vmalert reports the alert in that state; a firing alert of the
-//                                             partitions names the service that reported the metric
+//   alert <name> firing|pending|inactive <seconds>
+//                                            waits until vmalert reports the alert in that state; a firing alert of the
+//                                            partitions names the service that reported the metric
 //   metric <name> <value> <seconds>          waits until the one series of the metric in VictoriaMetrics has the value
 
 function fail(string $message): never

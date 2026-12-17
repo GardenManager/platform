@@ -1,0 +1,86 @@
+# Deploy a cell
+
+The thin chart of the first slice, [deploy/charts/garden-manager](../../deploy/charts/garden-manager), deploys `web`, `identity` and `audit` with their workers into one namespace. The cluster must already run Argo CD, Traefik, cert-manager, CloudNativePG, External Secrets, the VictoriaMetrics operator, the Strimzi operator and a Redis.
+
+The GitOps repository of the cluster holds what is specific to a cell: its Argo CD Application, its values and its OIDC client at the provider. The Application takes the chart from `main` of this repository and the values from that repository. For `homelab`, the owner's cluster, that repository is the owner's home-ops.
+
+## What the chart creates
+
+| Wave | Resources |
+|---|---|
+| -3 | The `Password` generator and the `ExternalSecret`s. The passwords of the database roles, the app secrets and the token key of `web` are generated once in the cluster. The OIDC client secret and the Redis password come from the store of the cluster |
+| -2 | A CloudNativePG `Cluster` per service, the `Kafka` cluster with its node pool, the `VTSingle` of the traces, the Collector, the Grafana data source, and the certificate of `web` unless `web.tls.secretName` names a Secret |
+| -1 | A `KafkaTopic` for every topic of [contracts/events/topics.csv](../../contracts/events/topics.csv) |
+| 0 | The migrations of `identity` and `audit`, as Argo CD hooks of every sync, run as the `owner` role |
+| 1 | The deployments, the services, the partition job of `audit` with a run of it as a hook of every sync, and the IngressRoutes |
+| 2 | The alerts |
+
+Argo CD applies a wave only once every resource of the waves before it is healthy. So the migrations finish before the new pods of a version start, and a new cell reports its partitions before its alerts read them.
+
+## What the cell provides
+
+- **Strimzi.** An operator of the `kafka.strimzi.io/v1` API that runs the Kafka version of `kafka.version` and watches the namespace of the cell, or every namespace.
+- **Provider.** An OIDC client of the settings of ADR-020 with these properties:
+  - confidential;
+  - the authorization code flow with refresh tokens;
+  - the strict redirect URI `https://<web.host>/oidc/callback`;
+  - the scopes `openid`, `profile`, `email` and `offline_access`;
+  - a stable UUID as the subject;
+  - short-lived access tokens;
+  - an `email` claim with `email_verified` true for the emails the cell trusts. Self sign-up refuses every other email.
+- **Store.** The client secret is where `externalSecrets.oidcClientSecret` points, and the Redis password is where `externalSecrets.redisPassword` points. The Redis password must be URL-safe.
+- **Redis.** A database index of its own.
+- **Network.** Entry points of the cluster's network only, in `telemetry.traces.entryPoints`, for the Jaeger API of the traces, which has no authentication. A CNI that enforces network policies: Kafka has no authentication, and the network policy that Strimzi creates for its listener lets in only the pods of the namespace of the cell.
+- **Argo CD Application.**
+  - Automated sync with prune and self-heal, and `CreateNamespace`.
+  - A retry with backoff. At a first sync the operators whose resources the chart creates may still be starting, and a parent Application waits for them only when Argo CD checks the health of Applications.
+  - `ignoreDifferences` for the defaults that External Secrets and CloudNativePG write into their resources.
+- **End-to-end runner.** A service account of the provider that may create users, and set the passwords of and delete the users it created; the runner touches no other user. In Authentik that is the global `add_user` and initial permissions of its role on the users it creates. It gets a short-lived API token for each run.
+
+## First deployment
+
+1. **Images.** CI publishes `ghcr.io/gardenmanager/{web,identity,audit}:<commit>` for every commit of `main`, and for a branch run by hand through `workflow_dispatch`. The packages must be public, or the cluster needs a pull secret.
+2. **Cell.** Add the values of the cell, with `images.tag` set to that commit, to the GitOps repository of the cluster, together with the Application and the OIDC client.
+3. **Check.** Argo CD shows the Application Synced and Healthy. Then run the slice test against the cell, with a file of its runner settings:
+
+   ```sh
+   APP_URL=https://<web.host>
+   PROVIDER_URL=https://<provider>
+   TRACES_URL=https://<telemetry.traces.host>/select/jaeger
+   # false when the Grafana of the cell asks for a sign-in: the trace link is checked without opening it
+   OPEN_TRACE_LINK=false
+   ```
+
+   With the token on the clipboard, so that it stays out of the shell history and of the escape sequences of a bracketed paste, which the runner refuses:
+
+   ```sh
+   PROVIDER_API_TOKEN="$(wl-paste --no-newline)" make test-e2e cell=<file>
+   ```
+
+   It starts nothing locally and runs only `VerticalSliceTest`. The other tests use the development pages of `web` and the test users of the blueprints.
+
+## Roll out a version
+
+- **Chart.** Argo CD rolls out every change merged to `main` under `deploy/charts` without a command.
+- **New images.** A new version of the apps is a change of `images.tag` in the values of the cell. CI publishes the images of a commit of `main` even when its `ci` check fails, so first check that `ci` passed for the commit and that the registry holds the three images:
+
+  ```sh
+  gh api repos/GardenManager/platform/commits/<commit>/check-runs?check_name=ci --jq '.check_runs[].conclusion'
+  docker buildx imagetools inspect ghcr.io/gardenmanager/web:<commit>
+  ```
+
+## Settings
+
+- **Interim switches.**
+  - `interim.allowAllPermissions` and `interim.allTenantsActive` turn on `INTERIM_ALLOW_ALL_PERMISSIONS` and `INTERIM_ALL_TENANTS_ACTIVE`.
+  - Without them, the prod configuration denies every permission and `audit` knows no tenant, until the OpenFGA checker and a source of the tenant statuses exist.
+  - With them, every signed-in user may do anything in every tenant, and `identity` and `audit` log each check at `warning`.
+  - Turn them on only in a cell without real data.
+- **Database.** The relays hold their leader lock on the `-rw` service of the database, directly, without a pooler. With two relays of a service, the second waits for the lock. `outbox.leader` in VictoriaMetrics shows which relay holds it.
+- **Restart of a database.** A change of the resources or the image of a `Cluster` restarts its single instance. CloudNativePG first waits up to `smartShutdownTimeout`, 15 s in the chart, for the open sessions, and then cuts them: meanwhile new connections are refused and the readiness of the apps fails. The sync attempts fail while the `Cluster` is degraded, and the retry of the Application finishes the sync afterwards. The relays and the consumer reconnect by themselves.
+- **Retention.** `audit.partitions.retentionMonths` has no default. Dropping a partition is irreversible.
+- **TLS.** `web.tls.secretName` names a TLS Secret of the namespace that covers `web.host` and `telemetry.traces.host`, such as a reflected wildcard. Without it, the chart issues `web-tls` from `web.tls.clusterIssuer`.
+
+## Start again from a clean namespace
+
+Deleting the namespace of the cell deletes its databases, Kafka and traces. A storage class that retains released volumes, such as `longhorn` of the homelab, keeps those volumes, so delete them as well. Argo CD then creates the namespace again and syncs the cell from scratch. The generated secrets are new; the users of the provider stay.

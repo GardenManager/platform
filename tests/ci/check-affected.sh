@@ -6,7 +6,7 @@ set -u
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 fixtures="$root/tests/ci/fixtures"
 failures=0
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart'
 ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-audit packages/platform-cqrs packages/platform-messaging packages/platform-observability packages/platform-security packages/platform-unused tools'
 
 ok() { printf 'ok    %s\n' "$*"; }
@@ -108,9 +108,9 @@ check_shared() {
     expect 'compose.yaml runs every project and the image checks' \
         'compose.yaml' \
         "$ALL_PROJECTS" "$CHECKS"
-    expect 'the Kafka catalog runs the app checks, the outbox tests of the generated service, the broker, the relay and consumer checks and the browser suite' \
+    expect 'the Kafka catalog runs the app checks, the outbox tests of the generated service, the broker, the relay and consumer checks, the browser suite and the chart, whose topics it renders' \
         'contracts/events/topics.csv' \
-        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-kafka test-events test-relay test-consumer test-identity-events test-audit-consumer test-e2e'
+        'apps/audit apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-kafka test-events test-relay test-consumer test-identity-events test-audit-consumer test-e2e test-chart'
     expect 'the topic tool, which kafka-init runs, runs the broker, the relay and consumer checks and the browser suite' \
         'docker/kafka/topics.sh' \
         '' 'cross-cutting test-isolation test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-e2e'
@@ -138,8 +138,11 @@ tests/audit-consumer/compose.yaml' \
 tests/audit-partitions/check.php
 tests/audit-partitions/compose.yaml' \
         '' 'cross-cutting test-isolation test-audit-partitions'
-    expect 'an alert rule runs the audit partitions check, which evaluates the rules' \
+    expect 'an alert rule runs the audit partitions check, which evaluates the rules, and the chart, which ships them' \
         'docker/vmalert/rules/audit.yaml' \
+        '' 'cross-cutting test-isolation test-audit-partitions test-chart'
+    expect 'the configuration of vmalert runs the audit partitions check only' \
+        'docker/vmalert/compose.yaml' \
         '' 'cross-cutting test-isolation test-audit-partitions'
     expect 'the Kafka check runs itself' \
         'tests/kafka/check.sh' \
@@ -244,6 +247,9 @@ check_checks() {
     expect 'tools/check-conventions runs the tools' \
         'tools/check-conventions' \
         'tools' 'cross-cutting test-isolation'
+    expect 'tools/publish-images runs the tools' \
+        'tools/publish-images' \
+        'tools' 'cross-cutting test-isolation'
     expect 'tools/check-neutrality runs the tools' \
         'tools/check-neutrality' \
         'tools' 'cross-cutting test-isolation'
@@ -253,9 +259,16 @@ check_checks() {
     expect 'a case of this check runs no project' \
         'tests/ci/fixtures/apps/web/composer.json' \
         '' 'cross-cutting test-isolation'
-    expect 'a deployment file runs no project' \
+    expect 'a deployment file runs no project but the chart check' \
         'deploy/charts/cell/values.yaml' \
-        '' 'cross-cutting test-isolation'
+        '' 'cross-cutting test-isolation test-chart'
+    expect 'the chart and the cell of its check run the chart check' \
+        'deploy/charts/garden-manager/values.yaml
+tests/chart/cell.yaml' \
+        '' 'cross-cutting test-isolation test-chart'
+    expect 'the chart check runs itself' \
+        'tests/chart/check.sh' \
+        '' 'cross-cutting test-isolation test-chart'
     expect 'an authentik blueprint runs the new-service, login and conformance checks' \
         'docker/authentik/blueprints/web.yaml' \
         '' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-identity-events'

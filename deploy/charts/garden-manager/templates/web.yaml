@@ -1,0 +1,145 @@
+{{- $root := . -}}
+{{- $web := .Values.web -}}
+{{- $host := required "web.host is required" $web.host -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" "web") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" 1 | nindent 4 }}
+spec:
+  replicas: {{ $web.replicas }}
+  selector:
+    matchLabels:
+      {{- include "gm.selector" (dict "root" $root "name" "web") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gm.selector" (dict "root" $root "name" "web") | nindent 8 }}
+    spec:
+      {{- include "gm.podSecurity" . | nindent 6 }}
+      containers:
+        - name: web
+          image: {{ include "gm.image" (dict "root" $root "app" "web") }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          ports:
+            - {name: http, containerPort: 8080}
+          {{- include "gm.containerSecurity" . | nindent 10 }}
+          env:
+            - name: APP_SECRET
+              valueFrom:
+                secretKeyRef: {name: web-app-secret, key: secret}
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef: {name: redis-url, key: url}
+            - name: TRUSTED_PROXIES
+              value: private_ranges
+            - name: OIDC_DISCOVERY_URL
+              value: {{ required "oidc.discoveryUrl is required" .Values.oidc.discoveryUrl | quote }}
+            - name: OIDC_ISSUER
+              value: {{ required "oidc.issuer is required" .Values.oidc.issuer | quote }}
+            - name: OIDC_SUBJECT_CLAIM
+              value: {{ .Values.oidc.subjectClaim | quote }}
+            - name: OIDC_CLIENT_ID
+              value: {{ required "oidc.clientId is required" .Values.oidc.clientId | quote }}
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: {name: web-oidc-client, key: secret}
+            - name: CELL_NAMESPACE
+              value: {{ required "cell.namespace is required" .Values.cell.namespace | quote }}
+            - name: WEB_TOKEN_KEY
+              valueFrom:
+                secretKeyRef: {name: web-token-key, key: key}
+            # The APIs inside the cluster; only web is routed from outside.
+            - name: IDENTITY_API_BASE_URI
+              value: http://identity:8080/
+            - name: AUDIT_API_BASE_URI
+              value: http://audit:8080/
+            - name: GRAFANA_URL
+              value: {{ $web.grafanaUrl | quote }}
+            - name: GRAFANA_TRACES_DATASOURCE
+              value: {{ .Values.telemetry.traces.grafanaDatasourceUid | quote }}
+            - name: SELF_SIGNUP
+              value: {{ .Values.cell.selfSignup | quote }}
+            {{- include "gm.frankenphp" $web | nindent 12 }}
+            {{- include "gm.otelEnv" (dict "root" $root "service" "web") | nindent 12 }}
+          {{- include "gm.probes" . | nindent 10 }}
+          resources:
+            {{- toYaml $web.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" "web") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" 1 | nindent 4 }}
+spec:
+  selector:
+    {{- include "gm.selector" (dict "root" $root "name" "web") | nindent 4 }}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+{{- if not $web.tls.secretName }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: web
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" "web") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" -2 | nindent 4 }}
+spec:
+  secretName: web-tls
+  dnsNames:
+    - {{ $host }}
+    {{- with .Values.telemetry.traces.host }}
+    - {{ . }}
+    {{- end }}
+  issuerRef:
+    kind: ClusterIssuer
+    name: {{ required "web.tls.clusterIssuer is required without web.tls.secretName" $web.tls.clusterIssuer }}
+{{- end }}
+---
+# A request from a browser starts a new trace: web does not continue a trace context it sends.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: web-new-trace
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" "web") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" 1 | nindent 4 }}
+spec:
+  headers:
+    customRequestHeaders:
+      traceparent: ""
+      tracestate: ""
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: web
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" "web") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" 1 | nindent 4 }}
+    {{- with $root.Values.routeAnnotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  entryPoints:
+    {{- toYaml $web.entryPoints | nindent 4 }}
+  routes:
+    - kind: Rule
+      match: Host(`{{ $host }}`)
+      middlewares:
+        - name: web-new-trace
+      services:
+        - name: web
+          port: http
+  tls:
+    secretName: {{ include "gm.tlsSecret" $root }}

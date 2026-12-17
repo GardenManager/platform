@@ -1,8 +1,9 @@
 #!/bin/sh
 # Builds images with bake from the definition `docker compose build --print` gives:
-# tools/build [--target=prod] [--cache=gha] [service ...]
+# tools/build [--target=prod [--registry=<registry> --tag=<tag>]] [--cache=gha] [service ...]
 # Without services it builds every service. --target=prod builds the prod image of the services under apps/,
-# every one of them without services, as <project>-<name>-prod. --cache=gha reads and writes the GitHub Actions
+# every one of them without services, as <project>-<name>-prod; with --registry and --tag, BuildKit pushes each as
+# <registry>/<name>:<tag> instead, the manifests of an image by digest and only its index by the tag. --cache=gha reads and writes the GitHub Actions
 # cache with one scope per service; it needs the ACTIONS_* variables of a runner.
 
 set -u
@@ -11,7 +12,7 @@ root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root" || exit 1
 
 usage() {
-    echo 'usage: tools/build [--target=prod] [--cache=gha] [service ...]' >&2
+    echo 'usage: tools/build [--target=prod [--registry=<registry> --tag=<tag>]] [--cache=gha] [service ...]' >&2
     exit 2
 }
 
@@ -19,16 +20,23 @@ compose() { docker compose --progress quiet --profile '*' "$@"; }
 
 target=''
 cache=''
+registry=''
+tag=''
 services=''
 for argument in "$@"; do
     case $argument in
         --target=prod) target=prod ;;
         --cache=gha) cache=gha ;;
+        --registry=?*) registry=${argument#--registry=} ;;
+        --tag=?*) tag=${argument#--tag=} ;;
         -*) usage ;;
         *) services="$services $argument" ;;
     esac
 done
 
+if [ -n "$registry$tag" ] && { [ -z "$registry" ] || [ -z "$tag" ] || [ "$target" != prod ]; }; then
+    usage
+fi
 set --
 if [ "$target" = prod ]; then
     if [ -z "$services" ]; then
@@ -47,7 +55,11 @@ if [ "$target" = prod ]; then
             echo "target=prod builds the services under apps/ only: $service" >&2
             exit 2
         fi
-        set -- "$@" --set "$service.target=prod" --set "$service.tags=$project-$service-prod"
+        if [ -n "$registry" ]; then
+            set -- "$@" --set "$service.target=prod" --set "$service.tags=$registry/$service:$tag"
+        else
+            set -- "$@" --set "$service.target=prod" --set "$service.tags=$project-$service-prod"
+        fi
     done
 fi
 
@@ -66,5 +78,6 @@ if [ "$cache" = gha ]; then
     done
 fi
 
+[ -n "$registry" ] && set -- "$@" --push
 # shellcheck disable=SC2086
 printf '%s\n' "$definition" | docker buildx bake --file - "$@" $services

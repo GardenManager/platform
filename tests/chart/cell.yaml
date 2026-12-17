@@ -1,0 +1,53 @@
+# A cell of no real cluster, with every setting the chart requires, for make test-chart.
+
+cell:
+  name: chart-check
+  namespace: 6f1c2d4e-8a3b-4c5d-9e7f-0a1b2c3d4e5f
+
+interim:
+  allowAllPermissions: true
+  allTenantsActive: true
+
+web:
+  host: app.cell.example.test
+  grafanaUrl: https://grafana.cell.example.test
+
+identity:
+  replicas: 2
+  relayReplicas: 2
+
+audit:
+  partitions:
+    retentionMonths: 12
+
+routeAnnotations:
+  external-dns.alpha.kubernetes.io/target: 192.0.2.30
+
+oidc:
+  discoveryUrl: https://auth.cell.example.test/realm/.well-known/openid-configuration
+  issuer: https://auth.cell.example.test/realm/
+  clientId: garden-manager
+
+externalSecrets:
+  store:
+    name: cell-store
+  oidcClientSecret: {key: oidc-clients, property: garden-manager}
+  redisPassword: {key: redis, property: password}
+
+redis:
+  host: redis.cache.svc
+  database: 5
+
+postgresql:
+  storageClass: standard
+
+kafka:
+  storageClass: standard
+
+telemetry:
+  collector:
+    metricsEndpoint: http://metrics.monitoring.svc:8480/insert/0/opentelemetry/v1/metrics
+  traces:
+    storageClass: standard
+    host: traces.cell.example.test
+    entryPoints: [internal]

@@ -1,0 +1,203 @@
+#!/bin/sh
+# make test-chart: lints the chart of deploy/charts with the values of a cell of no real cluster, tests/chart/cell.yaml,
+# validates what it renders against the schemas of their kinds, and checks the contract of the chart: the topics of
+# contracts/events/topics.csv, the alerts of docker/vmalert/rules, the roles of the databases, the order of migrations,
+# partition job, workloads and alerts, the certificate of the routes, the containers' security and the settings it refuses to render without.
+# Helm, at the version Argo CD renders with, kubeconform and yq run in containers. Run from the repository root.
+set -u
+
+HELM=alpine/helm:4.3.2@sha256:a3b9d617c0c30a6c488cebb429c4ba83995a26dc2184599af5fd408a361b2e67
+KUBECONFORM=ghcr.io/yannh/kubeconform:v0.7.0@sha256:85dbef6b4b312b99133decc9c6fc9495e9fc5f92293d4ff3b7e1b30f5611823c
+YQ=mikefarah/yq:4.50.1@sha256:4facc66fdcc785ec961ef7f2185f53f862f462eefe1d50c2eb311c2bb26823e3
+# The JSON schemas of the custom resources, at a fixed commit of the catalog.
+CRDS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/c8d113b36f975e6aa942b34a80a2074d242dea08/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+CHART=deploy/charts/garden-manager
+VALUES=tests/chart/cell.yaml
+TAG=0123456789abcdef0123456789abcdef01234567
+
+failures=0
+ok() { printf 'ok    %s\n' "$*"; }
+fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
+
+run() {
+    image=$1
+    shift
+    docker run --rm -i -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/repo:ro" -w /repo "$image" "$@"
+}
+# helm [arguments]: Helm with its exit status, without its warning about the links of files/.
+helm() {
+    helm_status=0
+    helm_output=$(run "$HELM" "$@" 2>&1) || helm_status=$?
+    printf '%s\n' "$helm_output" | grep -v 'found symbolic link in path'
+    return "$helm_status"
+}
+yq() { run "$YQ" "$@"; }
+
+# render [helm arguments]: the manifests of the chart for the cell; Helm's errors go to the standard error.
+render() {
+    render_errors=$(mktemp)
+    render_status=0
+    run "$HELM" template garden-manager "$CHART" --namespace garden-manager --values "$VALUES" --set images.tag="$TAG" "$@" 2> "$render_errors" || render_status=$?
+    grep -v 'found symbolic link in path' "$render_errors" >&2
+    rm -f "$render_errors"
+    return "$render_status"
+}
+
+# expect <description> <expected> <actual>
+expect() {
+    if [ "$2" = "$3" ]; then
+        ok "$1"
+    else
+        fail "$1"
+        printf '      expected: %s\n      got:      %s\n' "$2" "$3"
+    fi
+}
+
+# The cell issues its certificate, or names the TLS Secret of its namespace, such as a reflected wildcard.
+for tls in issued existing; do
+    printf '\n== Cell with an %s certificate\n' "$tls"
+    set -- --set images.tag="$TAG"
+    [ "$tls" = existing ] && set -- "$@" --set web.tls.secretName=wildcard-tls
+    if output=$(helm lint --strict "$CHART" --values "$VALUES" "$@"); then
+        ok 'helm lint --strict'
+    else
+        fail 'helm lint --strict'
+        printf '%s\n' "$output" | sed 's/^/      /'
+    fi
+    if ! rendered=$(render "$@"); then
+        fail 'the chart renders'
+    elif output=$(printf '%s\n' "$rendered" | run "$KUBECONFORM" -strict -summary -schema-location default -schema-location "$CRDS" -); then
+        ok "the manifests match their schemas: $(printf '%s\n' "$output" | tail -n 1)"
+    else
+        fail 'the manifests match their schemas'
+        printf '%s\n' "$output" | sed 's/^/      /'
+    fi
+done
+
+if ! manifests=$(render); then
+    fail 'the chart renders'
+    exit 1
+fi
+
+printf '\n== Kafka\n'
+expected=$(tail -n +2 contracts/events/topics.csv | grep -v '^$' | sort)
+actual=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "KafkaTopic") | .spec.topicName + "," + (.spec.partitions | tostring) + "," + (.spec.config["retention.ms"] | tostring) + "," + .spec.config["cleanup.policy"]' | sort)
+expect 'every topic of contracts/events/topics.csv is a KafkaTopic with its partitions, retention and cleanup policy' \
+    "$expected" "$actual"
+expect 'only the pods of the namespace of the cell reach the listener of Kafka' \
+    '{"name":"plain","peers":[{"podSelector":{}}]}' \
+    "$(printf '%s\n' "$manifests" | yq -o=json -I=0 'select(.kind == "Kafka") | .spec.kafka.listeners[] | {"name": .name, "peers": .networkPolicyPeers}')"
+expect 'every topic belongs to the Kafka cluster of the cell' \
+    'kafka' "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "KafkaTopic") | .metadata.labels["strimzi.io/cluster"]' | sort -u)"
+
+printf '\n== Alerts\n'
+expect 'the VMRule holds the rule groups of docker/vmalert/rules/audit.yaml as they are' \
+    "$(yq -o=json -I=0 '.groups | sort_keys(..)' docker/vmalert/rules/audit.yaml)" \
+    "$(printf '%s\n' "$manifests" | yq -o=json -I=0 'select(.kind == "VMRule") | .spec.groups | sort_keys(..)')"
+
+printf '\n== Databases\n'
+expect 'over the network only the roles of each service reach its database, and nothing reaches postgres or template1' \
+    "$(printf 'audit-db host audit audit_owner,audit_app,audit_system all scram-sha-256|host all all all reject\nidentity-db host identity identity_owner,identity_app,identity_system all scram-sha-256|host all all all reject')" \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .metadata.name + " " + (.spec.postgresql.pg_hba | join("|"))' | sort)"
+expect 'a restart of each database cuts the open sessions after 15 s' \
+    '15
+15' "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .spec.smartShutdownTimeout')"
+expect 'app is subject to row-level security and system bypasses it, in each database' \
+    "$(printf 'audit_app false\naudit_system true\nidentity_app false\nidentity_system true')" \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .spec.managed.roles[] | .name + " " + (.bypassrls | tostring)' | sort)"
+expect 'the owner of each database is the role of its initdb' \
+    "$(printf 'audit audit_owner\nidentity identity_owner')" \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .spec.bootstrap.initdb.database + " " + .spec.bootstrap.initdb.owner' | sort)"
+expect 'only the migrations and the partition job read the passwords of the owners' \
+    "$(printf 'CronJob audit-partitions\nJob audit-migrate\nJob audit-partitions-sync\nJob identity-migrate')" \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.. | select(has("secretKeyRef")) | .secretKeyRef.name | test("-db-owner$")) | .kind + " " + .metadata.name' | sort -u)"
+
+printf '\n== Order\n'
+expect 'the migrations and a run of the partition job are hooks of every sync' \
+    'audit-migrate Sync
+audit-partitions-sync Sync
+identity-migrate Sync' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Job") | .metadata.name + " " + .metadata.annotations["argocd.argoproj.io/hook"]' | sort)"
+wave() { printf '%s\n' "$manifests" | yq -N "select($1) | .metadata.annotations[\"argocd.argoproj.io/sync-wave\"]" | sort -n; }
+migrations=$(wave '.kind == "Job" and (.metadata.name | test("-migrate$"))' | tail -n 1)
+workloads=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and (.metadata.name | test("^(web|identity|audit)")) or .kind == "CronJob") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | head -n 1)
+stores=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster" or .kind == "Kafka" or .kind == "KafkaTopic" or .kind == "ExternalSecret") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | tail -n 1)
+if [ "$stores" -lt "$migrations" ] && [ "$migrations" -lt "$workloads" ]; then
+    ok "the databases, Kafka and the secrets (wave $stores) come before the migrations ($migrations), and these before the workloads ($workloads)"
+else
+    fail "the databases, Kafka and the secrets (wave $stores) come before the migrations ($migrations), and these before the workloads ($workloads)"
+fi
+partitions=$(wave '.metadata.name == "audit-partitions-sync"')
+alerts=$(wave '.kind == "VMRule"')
+if [ "$migrations" -lt "$partitions" ] && [ "$partitions" -lt "$alerts" ]; then
+    ok "the partition job of the sync (wave $partitions) runs after the migrations ($migrations) and before the alerts ($alerts)"
+else
+    fail "the partition job of the sync (wave $partitions) runs after the migrations ($migrations) and before the alerts ($alerts)"
+fi
+
+printf '\n== Certificate\n'
+expect 'without a TLS Secret, the cell issues one certificate for web and the traces route from its issuer' \
+    'web-tls app.cell.example.test,traces.cell.example.test letsencrypt-production' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Certificate") | .spec.secretName + " " + (.spec.dnsNames | join(",")) + " " + .spec.issuerRef.name')"
+expect 'the routes of web and the traces present it' \
+    'traces web-tls
+web web-tls' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "IngressRoute") | .metadata.name + " " + .spec.tls.secretName' | sort)"
+existing=$(render --set web.tls.secretName=wildcard-tls)
+expect 'with a TLS Secret, the cell issues no certificate and both routes present that Secret' \
+    'traces wildcard-tls
+web wildcard-tls' \
+    "$(printf '%s\n' "$existing" | yq -N 'select(.kind == "Certificate" or .kind == "IngressRoute") | .metadata.name + " " + (.spec.tls.secretName // .kind)' | sort)"
+
+printf '\n== Containers\n'
+expect 'every pod of the chart runs as the user of the images, not as root' \
+    'true 10001' \
+    "$(printf '%s\n' "$manifests" | yq -N '.. | select(has("containers")) | (.securityContext.runAsNonRoot | tostring) + " " + (.securityContext.runAsUser | tostring)' | sort -u)"
+expect 'no container may gain privileges, and each drops every capability' \
+    'false ALL' \
+    "$(printf '%s\n' "$manifests" | yq -N '.. | select(has("containers")) | .containers[] | (.securityContext.allowPrivilegeEscalation | tostring) + " " + (.securityContext.capabilities.drop | join(","))' | sort -u)"
+expect 'every container and every pod of an operator asks for memory and has a memory limit' \
+    '' \
+    "$(printf '%s\n' "$manifests" | yq -N '
+        (.. | select(has("containers")) | .containers[] | select(.resources.requests.memory == null or .resources.limits.memory == null) | .name),
+        (select(.kind == "Cluster" or .kind == "KafkaNodePool" or .kind == "VTSingle") | select(.spec.resources.requests.memory == null or .spec.resources.limits.memory == null) | .kind + " " + .metadata.name),
+        (select(.kind == "Kafka") | select(.spec.entityOperator.topicOperator.resources.requests.memory == null or .spec.entityOperator.topicOperator.resources.limits.memory == null) | .metadata.name + " topic operator")')"
+expect 'every container of the apps runs the image of the tag of the cell' \
+    "$(printf 'ghcr.io/gardenmanager/audit:%s\nghcr.io/gardenmanager/identity:%s\nghcr.io/gardenmanager/web:%s' "$TAG" "$TAG" "$TAG")" \
+    "$(printf '%s\n' "$manifests" | yq -N '.. | select(has("containers")) | .containers[].image | select(test("gardenmanager"))' | sort -u)"
+
+printf '\n== Settings\n'
+defaults=$(render --set interim.allowAllPermissions=false --set interim.allTenantsActive=false)
+expect 'without the interim settings, identity and audit keep every permission and tenant closed' \
+    'false' \
+    "$(printf '%s\n' "$defaults" | yq -N '.. | select(has("env")) | .env[] | select(.name == "INTERIM_ALLOW_ALL_PERMISSIONS" or .name == "INTERIM_ALL_TENANTS_ACTIVE") | .value' | sort -u)"
+expect 'the chart closes them by default' \
+    'false false' "$(yq '(.interim.allowAllPermissions | tostring) + " " + (.interim.allTenantsActive | tostring)' "$CHART/values.yaml")"
+for required in images.tag web.host oidc.issuer cell.namespace audit.partitions.retentionMonths telemetry.traces.entryPoints; do
+    if output=$(run "$HELM" template garden-manager "$CHART" --values "$VALUES" --set images.tag="$TAG" --set "$required=" 2>&1); then
+        fail "the chart refuses to render without $required"
+    elif printf '%s\n' "$output" | grep -qF "$required is required"; then
+        ok "the chart refuses to render without $required"
+    else
+        fail "the chart refuses to render without $required, naming it"
+        printf '%s\n' "$output" | tail -n 3 | sed 's/^/      /'
+    fi
+done
+
+if helm lint --strict "$CHART" --values "$VALUES" --set images.tag= > /dev/null; then
+    fail 'helm lint fails on values the chart refuses'
+else
+    ok 'helm lint fails on values the chart refuses'
+fi
+if render --set images.tag= > /dev/null 2>&1; then
+    fail 'the render fails on values the chart refuses'
+else
+    ok 'the render fails on values the chart refuses'
+fi
+
+printf '\n'
+if [ "$failures" -gt 0 ]; then
+    echo "$failures check(s) failed."
+    exit 1
+fi
+echo 'Every check passed.'

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: garden-manager
+description: The first vertical slice of a Garden Manager cell, web, identity and audit with their workers, on PostgreSQL of CloudNativePG and Kafka of Strimzi.
+type: application
+version: 0.1.0

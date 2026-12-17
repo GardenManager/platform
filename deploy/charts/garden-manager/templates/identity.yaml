@@ -1,0 +1,86 @@
+{{- $root := . -}}
+{{- $identity := .Values.identity -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: identity
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" "identity") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" 1 | nindent 4 }}
+spec:
+  replicas: {{ $identity.replicas }}
+  selector:
+    matchLabels:
+      {{- include "gm.selector" (dict "root" $root "name" "identity") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gm.selector" (dict "root" $root "name" "identity") | nindent 8 }}
+    spec:
+      {{- include "gm.podSecurity" . | nindent 6 }}
+      containers:
+        - name: identity
+          image: {{ include "gm.image" (dict "root" $root "app" "identity") }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          ports:
+            - {name: http, containerPort: 8080}
+          {{- include "gm.containerSecurity" . | nindent 10 }}
+          env:
+            {{- include "gm.serviceEnv" (dict "root" $root "service" "identity") | nindent 12 }}
+            {{- include "gm.frankenphp" $identity | nindent 12 }}
+            - name: SELF_SIGNUP
+              value: {{ .Values.cell.selfSignup | quote }}
+          {{- include "gm.probes" . | nindent 10 }}
+          resources:
+            {{- toYaml $identity.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: identity
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" "identity") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" 1 | nindent 4 }}
+spec:
+  selector:
+    {{- include "gm.selector" (dict "root" $root "name" "identity") | nindent 4 }}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+---
+# Publishes the outbox while it holds the leader lock on the system role; the others wait for the lock.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: identity-relay
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" "identity-relay") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" 1 | nindent 4 }}
+spec:
+  replicas: {{ $identity.relayReplicas }}
+  selector:
+    matchLabels:
+      {{- include "gm.selector" (dict "root" $root "name" "identity-relay") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gm.selector" (dict "root" $root "name" "identity-relay") | nindent 8 }}
+    spec:
+      terminationGracePeriodSeconds: 30
+      {{- include "gm.podSecurity" . | nindent 6 }}
+      containers:
+        - name: relay
+          image: {{ include "gm.image" (dict "root" $root "app" "identity") }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [php, bin/console, outbox:relay]
+          {{- include "gm.containerSecurity" . | nindent 10 }}
+          env:
+            {{- include "gm.serviceEnv" (dict "root" $root "service" "identity") | nindent 12 }}
+            {{- include "gm.workerEnv" (dict "service" "identity") | nindent 12 }}
+            - name: SELF_SIGNUP
+              value: {{ .Values.cell.selfSignup | quote }}
+          resources:
+            requests: {cpu: 20m, memory: 96Mi}
+            limits: {memory: 256Mi}

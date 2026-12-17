@@ -1,0 +1,19 @@
+{{- if .Values.alerts.enabled }}
+# The rules of docker/vmalert/rules/audit.yaml, which files/audit-alerts.yaml links to, for the vmalert of the cluster;
+# after the partition job of the sync.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: audit
+  labels:
+    {{- include "gm.labels" (dict "root" . "name" "audit") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" 2 | nindent 4 }}
+spec:
+  {{- $rules := .Files.Get "files/audit-alerts.yaml" | fromYaml }}
+  {{- if not $rules.groups }}
+  {{- fail "files/audit-alerts.yaml holds no rule groups" }}
+  {{- end }}
+  groups:
+    {{- toYaml $rules.groups | nindent 4 }}
+{{- end }}

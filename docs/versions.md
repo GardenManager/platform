@@ -163,9 +163,9 @@ Lift the workaround or add the set when:
 | Mailpit | 1.34.1 | Image `axllent/mailpit:v1.34.1`, pinned by digest. Development only |
 | PgBouncer | 1.26.1 | Image `ghcr.io/cloudnative-pg/pgbouncer:1.26.1`, pinned by digest, the image of the CloudNativePG Pooler. Transaction mode, in the isolation suite only; see [Tenant isolation](#tenant-isolation) |
 | k6 | 2.4.0 | Image `grafana/k6:2.4.0`, pinned by digest. The load of the isolation suite; see [Tenant isolation](#tenant-isolation) |
-| Apache Kafka | 4.3.2 | [JVM image](https://kafka.apache.org/43/getting-started/docker/) `apache/kafka:4.3.2`, pinned by digest. KRaft only. Strimzi 1.3 does not support 4.4 |
+| Apache Kafka | 4.3.2 | [JVM image](https://kafka.apache.org/43/getting-started/docker/) `apache/kafka:4.3.2`, pinned by digest. KRaft only. The Kafka of a cell runs the same version through Strimzi |
 | Kafbat UI | 1.5.1 | [Image](https://github.com/kafbat/kafka-ui/releases/tag/v1.5.1) `ghcr.io/kafbat/kafka-ui:v1.5.1`, pinned by digest. [Read-only mode](https://ui.docs.kafbat.io/configuration/misc-configuration-properties) in development |
-| Strimzi | 1.3 | Needs Kubernetes 1.32+; v1 CRDs only |
+| Strimzi | 1.4.0 | The operator of the cluster, not of the chart: the homelab runs chart 1.4.0 in `messaging`, watching every namespace. Needs Kubernetes 1.32+; v1 CRDs only. Runs Kafka 4.3.0 to 4.4.0; 1.3.1 ran 4.2.0 to 4.3.2 |
 | Temporal server / Helm chart | 1.32 / 1.9 | PostgreSQL is sufficient for visibility. Schema setup uses Helm hooks |
 | OpenFGA | pin at implementation | No official PHP SDK |
 | Authentik | 2026.11.0 | Image `ghcr.io/goauthentik/server:2026.11.0`, pinned by digest, with a PostgreSQL 18.7 of its own; see [Authentik](#authentik). No Redis since 2025.10. Issuer is per provider unless issuer mode is global |
@@ -1111,6 +1111,38 @@ In the rerun every layer of the FrankenPHP base images came from the cache (`CAC
 - A matrix over an empty list fails the workflow; the per-project job is skipped when `plan` selects no project.
 - With `cancel-in-progress: false`, GitHub still cancels a queued run when a newer one joins the same concurrency group. Pushes to `main` therefore get a group per run.
 - `actions/cache` saves only under a key it did not restore exactly. With one key for every job, the first job to finish would fix the cache's content until a lockfile changes.
+
+## Deployment
+
+For GM-93 the owner chose a thin Helm chart of the vertical slice, `deploy/charts/garden-manager`, and keeps what is specific to a cell, its Argo CD Application, its values and its OIDC client, in the GitOps repository of its cluster: for the homelab, the owner's home-ops, whose Application takes the values from there and the chart from this repository. [Deploy a cell](runbooks/cell-deployment.md) is the runbook.
+
+| Component | Version | Notes |
+|---|---|---|
+| Helm | 4.3.2 | Image `alpine/helm:4.3.2`, pinned by digest, for `make test-chart` only: the version that Argo CD 3.6.4 of the homelab renders with |
+| kubeconform | 0.7.0 | Image `ghcr.io/yannh/kubeconform:v0.7.0`, pinned by digest. The schemas of the custom resources come from the [datreeio CRDs catalog](https://github.com/datreeio/CRDs-catalog) at commit `c8d113b` |
+| yq | 4.50.1 | Image `mikefarah/yq:4.50.1`, pinned by digest |
+| CloudNativePG PostgreSQL | 19.0 | Image `ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie`, pinned by digest. A cluster per service, with the role model of development |
+
+Decisions of the owner:
+
+- **Authorization.** Until OpenFGA (GM-102) and the tenant statuses (GM-107) exist, an explicit interim switch, off by default, lets every check pass with a warning per check, and makes `audit` take every tenant for active. Only a cell without real data turns it on.
+- **Images.** The `publish-images` job, the only one with `packages: write`, pushes the prod images of every commit of `main` to the public `ghcr.io/gardenmanager`, tagged with the commit. The values of a cell pin the tag, so a new version is a commit of the GitOps repository.
+- **Traces.** Until GM-110 the cell runs a Collector and a `VTSingle` of its own and pushes its metrics to the VictoriaMetrics of the cluster. The runner of the end-to-end test reads the Jaeger API on a route of the cluster's network only. The trace link of `web` points at the owner's Grafana, which the test checks without opening (`OPEN_TRACE_LINK=false`).
+- **Databases.** The cell runs its own CloudNativePG clusters, not the shared PostgreSQL 17 of the homelab, for PostgreSQL 19 and the three roles of each database. The homelab cell has no backups.
+- **Provider.** The homelab cell has no group gate at Authentik. Its end-to-end runner gets a short-lived API token per run, from a role that may only create users and, through Authentik's initial permissions, set the password of and delete the users it created.
+
+### Surprises
+
+- `docker push` of an image of the containerd image store, whose index carries an attestation manifest, puts every manifest of it to the tag; ghcr.io refused one with 403 and kept only the attestation manifest under the tag. A push of BuildKit (`docker buildx bake --push`) sends the manifests by digest and tags only the index, so `tools/build` pushes the published images itself.
+- Helm 4 follows a symbolic link inside the chart that points elsewhere in the repository, with a warning, and so does Argo CD: `files/topics.csv` and `files/audit-alerts.yaml` link to the catalog and the rules of development.
+- A new cell has no `audit.partitions.ahead` until the first run of the hourly CronJob, so `AuditPartitionJobSilent` fired at once on the first sync. The chart runs the job as a hook of every sync before the alerts, and the rule is pending for 10 minutes: VictoriaMetrics shows a sample only 30 s after it arrives.
+- The Application of a cell has two sources, so `.status.sync.revision` is empty; `.status.sync.revisions[0]` is the commit of the chart.
+- Strimzi copies the labels of the `Kafka` resource, the tracking label of Argo CD included, to the resources it creates; Argo CD leaves them alone, because they have owner references.
+- Without a health check of Applications in the parent Application, sync waves of child Applications only order their creation: the Application of a cell waits for the operators by retrying its sync.
+
+### Measured
+
+On the homelab, the first sync of a clean namespace took about 2 minutes, in one pass. A chart commit rolled out within 5 minutes, at the next poll of Argo CD, without a command: the sync took 27 s.
 
 ## Host tooling
 

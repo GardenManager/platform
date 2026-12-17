@@ -12,6 +12,7 @@ use GardenManager\Platform\Tenancy\Log\ContextTenantId;
 use GardenManager\Platform\Tenancy\Routing\RouteClassifier;
 use GardenManager\Platform\Tenancy\Routing\RouteTenancyTable;
 use GardenManager\Platform\Tenancy\Routing\TenantRoutePrefix;
+use GardenManager\Platform\Tenancy\Status\InterimTenantStatuses;
 use GardenManager\Platform\Tenancy\Status\StubTenantStatuses;
 use GardenManager\Platform\Tenancy\Status\TenantStatuses;
 use GardenManager\Platform\Tenancy\Status\UnknownTenantStatuses;
@@ -31,8 +32,8 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
  *
  * TenantStatusGate lets a request into its tenant only while TenantStatuses says the tenant is active. An application
  * aliases TenantStatuses to its source; only the dev and test environments default to StubTenantStatuses, and
- * UnknownTenantStatuses is there for a service without a source yet. status_gate.enabled: false, with a reason, drops
- * the gate.
+ * UnknownTenantStatuses is there for a service without a source yet, as is InterimTenantStatuses, which takes every
+ * tenant for active while INTERIM_ALL_TENANTS_ACTIVE is true. status_gate.enabled: false, with a reason, drops the gate.
  */
 final class PlatformTenancyBundle extends AbstractBundle
 {
@@ -114,6 +115,9 @@ final class PlatformTenancyBundle extends AbstractBundle
         $services->set(ContextTenantId::class)->args([service(TenantContext::class)]);
 
         $services->set(UnknownTenantStatuses::class);
+        $container->parameters()->set('env(' . InterimTenantStatuses::SETTING . ')', 'false');
+        $services->set(InterimTenantStatuses::class)
+            ->args(['%env(bool:' . InterimTenantStatuses::SETTING . ')%', service('logger')]);
         if (in_array($builder->getParameter('kernel.environment'), self::DEVELOPMENT_ENVIRONMENTS, true)) {
             $services->set(StubTenantStatuses::class)->args([service('logger')]);
             $services->alias(TenantStatuses::class, StubTenantStatuses::class);

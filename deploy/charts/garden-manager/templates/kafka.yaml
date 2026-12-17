@@ -1,0 +1,94 @@
+{{- $root := . -}}
+{{- $kafka := .Values.kafka -}}
+# One KRaft node of both roles, which the Strimzi operator of the cluster reconciles.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: dual-role
+  labels:
+    strimzi.io/cluster: kafka
+    {{- include "gm.labels" (dict "root" $root "name" "kafka") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" -2 | nindent 4 }}
+spec:
+  replicas: {{ $kafka.replicas }}
+  roles: [controller, broker]
+  resources:
+    requests: {cpu: 100m, memory: 1Gi}
+    limits: {memory: 1Gi}
+  jvmOptions:
+    -Xms: 512m
+    -Xmx: 512m
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: persistent-claim
+        size: {{ $kafka.size }}
+        {{- with $kafka.storageClass }}
+        class: {{ . }}
+        {{- end }}
+        deleteClaim: true
+        kraftMetadata: shared
+---
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: kafka
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" "kafka") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" -2 | nindent 4 }}
+spec:
+  kafka:
+    version: {{ $kafka.version }}
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+        # The pods of the namespace of the cell only.
+        networkPolicyPeers:
+          - podSelector: {}
+    config:
+      auto.create.topics.enable: false
+      offsets.topic.replication.factor: {{ $kafka.replicas }}
+      transaction.state.log.replication.factor: {{ $kafka.replicas }}
+      transaction.state.log.min.isr: 1
+      default.replication.factor: {{ $kafka.replicas }}
+      min.insync.replicas: 1
+  entityOperator:
+    topicOperator:
+      resources:
+        requests: {cpu: 20m, memory: 256Mi}
+        limits: {memory: 512Mi}
+      jvmOptions:
+        -Xms: 128m
+        -Xmx: 256m
+{{- /* The topics of contracts/events/topics.csv, which files/topics.csv links to. */}}
+{{- $lines := splitList "\n" (.Files.Get "files/topics.csv") }}
+{{- if ne (trim (first $lines)) "name,partitions,retention.ms,cleanup.policy" }}
+{{- fail "files/topics.csv must start with the header name,partitions,retention.ms,cleanup.policy" }}
+{{- end }}
+{{- range $line := rest $lines }}
+{{- if trim $line }}
+{{- $topic := splitList "," (trim $line) }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: {{ index $topic 0 | replace "." "-" | replace "_" "-" }}
+  labels:
+    strimzi.io/cluster: kafka
+    {{- include "gm.labels" (dict "root" $root "name" "kafka") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" -1 | nindent 4 }}
+spec:
+  topicName: {{ index $topic 0 }}
+  partitions: {{ index $topic 1 }}
+  replicas: {{ $kafka.replicas }}
+  config:
+    retention.ms: {{ index $topic 2 }}
+    cleanup.policy: {{ index $topic 3 }}
+{{- end }}
+{{- end }}

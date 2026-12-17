@@ -1,0 +1,114 @@
+# The settings of a cell; the values file of the cell gives those marked required.
+
+cell:
+  # Required: the deployment.environment.name of the telemetry.
+  name: ""
+  # Required: the UUID that every principal id derives from; never change it once users signed in.
+  namespace: ""
+  selfSignup: true
+
+images:
+  registry: ghcr.io/gardenmanager
+  # Required: the commit of main whose images run; CI publishes the images of every commit of main.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Until the OpenFGA checker and a source of the tenant statuses exist: every permission allowed and every tenant
+# active in identity and audit, each logged at warning.
+interim:
+  allowAllPermissions: false
+  allTenantsActive: false
+
+web:
+  # Required: the host of web.
+  host: ""
+  replicas: 1
+  workers: 4
+  entryPoints: [websecure]
+  tls:
+    # A TLS Secret of the namespace for web.host and telemetry.traces.host, such as a reflected wildcard; empty issues
+    # the certificate web-tls from clusterIssuer.
+    secretName: ""
+    clusterIssuer: letsencrypt-production
+  # The Grafana that the trace links of the audit log open; empty links no trace.
+  grafanaUrl: ""
+  resources: &php
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {memory: 768Mi}
+
+identity:
+  replicas: 1
+  workers: 4
+  relayReplicas: 1
+  resources: *php
+
+audit:
+  replicas: 1
+  workers: 4
+  relayReplicas: 1
+  consumerReplicas: 1
+  partitions:
+    schedule: "17 * * * *"
+    monthsAhead: 3
+    # Required: the months a partition of the audit log is kept after its end; a drop is irreversible.
+    retentionMonths: ""
+  resources: *php
+
+# The annotations of the IngressRoutes of the cell, such as the target that external-dns publishes for their hosts.
+routeAnnotations: {}
+
+oidc:
+  # Required: the settings of ADR-020.
+  discoveryUrl: ""
+  issuer: ""
+  clientId: ""
+  subjectClaim: sub
+  accessTokenHandler: oidc
+
+externalSecrets:
+  store:
+    kind: ClusterSecretStore
+    name: ""
+  # The items of the store; each is a key and a property.
+  oidcClientSecret: {key: "", property: ""}
+  redisPassword: {key: "", property: ""}
+
+redis:
+  host: ""
+  port: 6379
+  database: 0
+
+postgresql:
+  image: ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie@sha256:03e8e8594880bd73b261e6caa9da385adda269b61f1ca9dd94f53e4d1b03c57e
+  instances: 1
+  storageClass: ""
+  size: 2Gi
+
+kafka:
+  version: 4.3.2
+  replicas: 1
+  storageClass: ""
+  size: 5Gi
+
+telemetry:
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
+    # Required: the OTLP/HTTP metrics endpoint of VictoriaMetrics.
+    metricsEndpoint: ""
+  traces:
+    # The VictoriaTraces of the cell, created by the VictoriaMetrics operator.
+    image:
+      repository: victoriametrics/victoria-traces
+      tag: v0.13.0
+    retention: 7d
+    storageClass: ""
+    size: 5Gi
+    # The host of the Jaeger query API, for the trace check of the end-to-end runner; empty routes none.
+    host: ""
+    # Required with host: the entry points of the cluster's network only, as the API is not authenticated.
+    entryPoints: []
+    # The data source of the Grafana that discovers labelled ConfigMaps; empty creates none.
+    grafanaDatasourceUid: gm-victoria-traces
+
+alerts:
+  enabled: true

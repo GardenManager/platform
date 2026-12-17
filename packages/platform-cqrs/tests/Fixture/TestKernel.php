@@ -100,7 +100,10 @@ final class TestKernel extends Kernel implements CompilerPassInterface
             $services->set($handler);
         }
         if (null !== $this->checker) {
-            $services->set($this->checker);
+            // The checkers of the bundle keep its definitions.
+            if (!str_starts_with($this->checker, 'GardenManager\\Platform\\Cqrs\\Authorization\\')) {
+                $services->set($this->checker);
+            }
             $services->alias(PermissionChecker::class, $this->checker);
         }
     }

@@ -7,7 +7,6 @@ namespace GardenManager\Platform\Tenancy\Tests\Fixture;
 use GardenManager\Platform\Tenancy\Status\TenantStatus;
 use GardenManager\Platform\Tenancy\Status\TenantStatuses;
 use GardenManager\Platform\Tenancy\TenantContext;
-use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -17,15 +16,20 @@ use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 
 /**
  * A kernel with the probe routes: one tenant-scoped, three tenant-less and one unclassified. Every tenant is active
- * but those a test sets in FixedTenantStatuses.
+ * but those a test sets in FixedTenantStatuses, unless another source of the statuses is given.
  */
 final class TestKernel extends Kernel implements CompilerPassInterface
 {
     use MicroKernelTrait;
 
-    public function __construct()
-    {
-        parent::__construct('test', false);
+    /**
+     * @param class-string<TenantStatuses> $statuses
+     */
+    public function __construct(
+        string $environment = 'test',
+        private readonly string $statuses = FixedTenantStatuses::class,
+    ) {
+        parent::__construct($environment, false);
     }
 
     public function getProjectDir(): string
@@ -35,7 +39,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
 
     public function getCacheDir(): string
     {
-        return $this->getProjectDir() . '/var/qa/kernel/test';
+        return sprintf('%s/var/qa/kernel/%s-%s', $this->getProjectDir(), $this->environment, hash('xxh128', $this->statuses));
     }
 
     public function getLogDir(): string
@@ -47,6 +51,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
     {
         $container->getDefinition(TenantContext::class)->setPublic(true);
         $container->getDefinition(FixedTenantStatuses::class)->setPublic(true);
+        $container->getDefinition('logger')->setPublic(true);
     }
 
     private function getBundlesPath(): string
@@ -59,9 +64,9 @@ final class TestKernel extends Kernel implements CompilerPassInterface
         $container->extension('framework', ['secret' => 'platform-tenancy', 'test' => true]);
         $container->extension('platform_tenancy', ['tenant_less_routes' => ['listed' => 'The probe of a listed route.']]);
 
-        $container->services()->set('logger', NullLogger::class);
+        $container->services()->set('logger', RecordingLogger::class);
         $container->services()->set(FixedTenantStatuses::class)->args([TenantStatus::Active]);
-        $container->services()->alias(TenantStatuses::class, FixedTenantStatuses::class);
+        $container->services()->alias(TenantStatuses::class, $this->statuses);
         $services = $container->services()->defaults()->autowire()->public()->tag('controller.service_arguments');
         $services->set(ProbeController::class);
         $services->set(TenantLessController::class);
