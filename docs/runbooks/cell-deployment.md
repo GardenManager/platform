@@ -12,9 +12,10 @@ The GitOps repository of the cluster holds what is specific to a cell: its Argo 
 | -2 | A CloudNativePG `Cluster` per service, the `Kafka` cluster with its node pool, the `VTSingle` of the traces, the Collector, the Grafana data source, and the certificate of `web` unless `web.tls.secretName` names a Secret |
 | -1 | A `KafkaTopic` for every topic of [contracts/events/topics.csv](../../contracts/events/topics.csv) |
 | 0 | The migrations of `identity` and `audit`, as Argo CD hooks of every sync, run as the `owner` role |
-| 1 | The deployments, the services, the partition job of `audit`, the IngressRoutes and the alerts |
+| 1 | The deployments, the services, the partition job of `audit` with a run of it as a hook of every sync, and the IngressRoutes |
+| 2 | The alerts |
 
-Argo CD applies a wave only once every resource of the waves before it is healthy. So the migrations finish before the new pods of a version start.
+Argo CD applies a wave only once every resource of the waves before it is healthy. So the migrations finish before the new pods of a version start, and a new cell reports its partitions before its alerts read them.
 
 ## What the cell provides
 

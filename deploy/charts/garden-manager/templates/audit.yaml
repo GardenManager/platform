@@ -84,8 +84,8 @@ spec:
             limits: {memory: 256Mi}
 {{- end }}
 ---
-# Keeps the partitions of the audit log ahead and drops those past the retention, as the owner role; its alerts look
-# 3 hours back, so it runs more often than that.
+# Keeps the partitions of the audit log ahead and drops those past the retention; its alerts look 3 hours back, so it
+# runs more often than that.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -104,27 +104,21 @@ spec:
     spec:
       backoffLimit: 0
       template:
-        metadata:
-          labels:
-            {{- include "gm.selector" (dict "root" $root "name" "audit-partitions") | nindent 12 }}
-        spec:
-          restartPolicy: Never
-          {{- include "gm.podSecurity" . | nindent 10 }}
-          containers:
-            - name: partitions
-              image: {{ include "gm.image" (dict "root" $root "app" "audit") }}
-              imagePullPolicy: {{ .Values.images.pullPolicy }}
-              command: [php, bin/console, audit:partitions:maintain]
-              {{- include "gm.containerSecurity" . | nindent 14 }}
-              env:
-                {{- include "gm.serviceEnv" (dict "root" $root "service" "audit" "role" "owner") | nindent 16 }}
-                - name: AUDIT_PARTITIONS_AHEAD_MONTHS
-                  value: {{ $audit.partitions.monthsAhead | quote }}
-                - name: AUDIT_RETENTION_MONTHS
-                  value: {{ required "audit.partitions.retentionMonths is required" $audit.partitions.retentionMonths | quote }}
-                # Without the host and process attributes every run reports to the same series of its metrics.
-                - name: OTEL_PHP_DETECTORS
-                  value: none
-              resources:
-                requests: {cpu: 20m, memory: 96Mi}
-                limits: {memory: 256Mi}
+        {{- include "gm.partitionsPod" $root | nindent 8 }}
+---
+# The same run as a hook of every sync, after the migrations and before the alerts, so that a new cell reports its
+# partitions before the alerts read them.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: audit-partitions-sync
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" "audit-partitions") | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    {{- include "gm.wave" 1 | nindent 4 }}
+spec:
+  backoffLimit: 2
+  template:
+    {{- include "gm.partitionsPod" $root | nindent 4 }}

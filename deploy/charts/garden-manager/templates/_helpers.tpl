@@ -107,6 +107,35 @@ securityContext:
 {{ include "gm.otelEnv" . }}
 {{- end }}
 
+{{/* The pod of the partition job of audit, as the owner role: the root context. */}}
+{{- define "gm.partitionsPod" -}}
+{{- $partitions := .Values.audit.partitions -}}
+metadata:
+  labels:
+    {{- include "gm.selector" (dict "root" . "name" "audit-partitions") | nindent 4 }}
+spec:
+  restartPolicy: Never
+  {{- include "gm.podSecurity" . | nindent 2 }}
+  containers:
+    - name: partitions
+      image: {{ include "gm.image" (dict "root" . "app" "audit") }}
+      imagePullPolicy: {{ .Values.images.pullPolicy }}
+      command: [php, bin/console, audit:partitions:maintain]
+      {{- include "gm.containerSecurity" . | nindent 6 }}
+      env:
+        {{- include "gm.serviceEnv" (dict "root" . "service" "audit" "role" "owner") | nindent 8 }}
+        - name: AUDIT_PARTITIONS_AHEAD_MONTHS
+          value: {{ $partitions.monthsAhead | quote }}
+        - name: AUDIT_RETENTION_MONTHS
+          value: {{ required "audit.partitions.retentionMonths is required" $partitions.retentionMonths | quote }}
+        # Without the host and process attributes every run reports to the same series of its metrics.
+        - name: OTEL_PHP_DETECTORS
+          value: none
+      resources:
+        requests: {cpu: 20m, memory: 96Mi}
+        limits: {memory: 256Mi}
+{{- end }}
+
 {{/* The outbox relay and the consumer of a service also reach the system role and Kafka. */}}
 {{- define "gm.workerEnv" -}}
 {{ include "gm.databaseEnv" (dict "service" .service "role" "system" "env" "DATABASE_SYSTEM_URL") }}

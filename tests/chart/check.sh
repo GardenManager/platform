@@ -1,8 +1,8 @@
 #!/bin/sh
 # make test-chart: lints the chart of deploy/charts with the values of a cell of no real cluster, tests/chart/cell.yaml,
 # validates what it renders against the schemas of their kinds, and checks the contract of the chart: the topics of
-# contracts/events/topics.csv, the alerts of docker/vmalert/rules, the roles of the databases, the order of migrations
-# and workloads, the certificate of the routes, the containers' security and the settings it refuses to render without.
+# contracts/events/topics.csv, the alerts of docker/vmalert/rules, the roles of the databases, the order of migrations,
+# partition job, workloads and alerts, the certificate of the routes, the containers' security and the settings it refuses to render without.
 # Helm, at the version Argo CD renders with, kubeconform and yq run in containers. Run from the repository root.
 set -u
 
@@ -72,9 +72,9 @@ expect 'every topic belongs to the Kafka cluster of the cell' \
     'kafka' "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "KafkaTopic") | .metadata.labels["strimzi.io/cluster"]' | sort -u)"
 
 printf '\n== Alerts\n'
-expect 'the VMRule holds the alerts of docker/vmalert/rules/audit.yaml' \
-    "$(yq -N '.groups[].rules[].alert' docker/vmalert/rules/audit.yaml)" \
-    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "VMRule") | .spec.groups[].rules[].alert')"
+expect 'the VMRule holds the rule groups of docker/vmalert/rules/audit.yaml as they are' \
+    "$(yq -o=json -I=0 '.groups | sort_keys(..)' docker/vmalert/rules/audit.yaml)" \
+    "$(printf '%s\n' "$manifests" | yq -o=json -I=0 'select(.kind == "VMRule") | .spec.groups | sort_keys(..)')"
 
 printf '\n== Databases\n'
 expect 'app is subject to row-level security and system bypasses it, in each database' \
@@ -84,19 +84,30 @@ expect 'the owner of each database is the role of its initdb' \
     "$(printf 'audit audit_owner\nidentity identity_owner')" \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .spec.bootstrap.initdb.database + " " + .spec.bootstrap.initdb.owner' | sort)"
 expect 'only the migrations and the partition job read the passwords of the owners' \
-    "$(printf 'CronJob audit-partitions\nJob audit-migrate\nJob identity-migrate')" \
+    "$(printf 'CronJob audit-partitions\nJob audit-migrate\nJob audit-partitions-sync\nJob identity-migrate')" \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.. | select(has("secretKeyRef")) | .secretKeyRef.name | test("-db-owner$")) | .kind + " " + .metadata.name' | sort -u)"
 
 printf '\n== Order\n'
-expect 'the migrations are hooks of every sync' \
-    'Sync' "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Job") | .metadata.annotations["argocd.argoproj.io/hook"]' | sort -u)"
-migrations=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Job") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | tail -n 1)
+expect 'the migrations and a run of the partition job are hooks of every sync' \
+    'audit-migrate Sync
+audit-partitions-sync Sync
+identity-migrate Sync' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Job") | .metadata.name + " " + .metadata.annotations["argocd.argoproj.io/hook"]' | sort)"
+wave() { printf '%s\n' "$manifests" | yq -N "select($1) | .metadata.annotations[\"argocd.argoproj.io/sync-wave\"]" | sort -n; }
+migrations=$(wave '.kind == "Job" and (.metadata.name | test("-migrate$"))' | tail -n 1)
 workloads=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and (.metadata.name | test("^(web|identity|audit)")) or .kind == "CronJob") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | head -n 1)
 stores=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster" or .kind == "Kafka" or .kind == "KafkaTopic" or .kind == "ExternalSecret") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | tail -n 1)
 if [ "$stores" -lt "$migrations" ] && [ "$migrations" -lt "$workloads" ]; then
     ok "the databases, Kafka and the secrets (wave $stores) come before the migrations ($migrations), and these before the workloads ($workloads)"
 else
     fail "the databases, Kafka and the secrets (wave $stores) come before the migrations ($migrations), and these before the workloads ($workloads)"
+fi
+partitions=$(wave '.metadata.name == "audit-partitions-sync"')
+alerts=$(wave '.kind == "VMRule"')
+if [ "$migrations" -lt "$partitions" ] && [ "$partitions" -lt "$alerts" ]; then
+    ok "the partition job of the sync (wave $partitions) runs after the migrations ($migrations) and before the alerts ($alerts)"
+else
+    fail "the partition job of the sync (wave $partitions) runs after the migrations ($migrations) and before the alerts ($alerts)"
 fi
 
 printf '\n== Certificate\n'

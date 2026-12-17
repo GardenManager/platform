@@ -1,6 +1,6 @@
 #!/bin/sh
 # make test-audit-partitions: checks audit-partitions of apps/audit in a private Compose project with PostgreSQL, the
-# Collector, VictoriaMetrics and vmalert: without a run of the job its silence alert fires; the job waits for the
+# Collector, VictoriaMetrics and vmalert: without a run of the job its silence alert is pending; the job waits for the
 # migrations of audit, then creates the partitions of the months ahead, records and logs each and reports their reach,
 # which clears the alert; a missing next month that a dry run reports fires the alert of the partitions, and the run of
 # the job that creates the month clears it. Removes the project and its volumes on exit.
@@ -57,9 +57,9 @@ if ! docker compose up --detach --wait --wait-timeout 300 postgres postgres-init
 fi
 
 step 'Without a run of the job'
-check alert AuditPartitionJobSilent firing 120
+check alert AuditPartitionJobSilent pending 120
 check alert AuditPartitionMissing inactive 5
-ok 'the silence alert fires while no run of the job reported'
+ok 'the silence alert is pending while no run of the job reported'
 
 step 'The job waits for the migrations of audit'
 docker compose up --detach --no-deps audit-partitions
