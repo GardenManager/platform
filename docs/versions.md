@@ -1014,10 +1014,21 @@ The profile `hydra` against the profile `authentik`, as `make test-conformance` 
 - `oidc_login` signs in against Hydra with the same configuration: an opaque access token, a lowercase `token_type`, an ID token whose `aud` is a list, and `user_identifier_claim` set to `oid`, which the userinfo answer carries.
 - `oidc_user_info` works against Hydra, the first real provider it ran against: `identity` asks the userinfo endpoint once per request and reads `OIDC_SUBJECT_CLAIM` from the answer. A token of another provider is refused there, with 401, by the provider's own userinfo endpoint.
 - `oidc_login` caches the discovery document under a key derived from its URL, and `platform-security` under one derived from the URL and the issuer, so recreating `web` and `identity` with another profile reads no entry of the previous one.
+- `oidc_login` of `symfony/security-http` 8.2.1 fetches the JWKS again for an ID token whose `kid` it does not hold only when the keys it holds were fetched at least 60 s earlier (`ROTATION_COOLDOWN` of `OidcSignatureVerifier`), and the cache outlives a recreated `web`. Hydra in memory makes new keys at every start, so a login at a Hydra started within 60 s of the last fetch of the previous one fails with `The ID token signature is invalid.` and lands on `/login/failed`. `make test-conformance provider=hydra` right after another run of the check therefore fails; a full run, whose Authentik profile comes first, does not.
+
+### The audit API
+
+Verified on 2026-12-17 for `GM-127` on linux/amd64 against `web`, `identity` and `audit` with the lockfiles of `main` at 74d8aed. Since then the check switches `audit` with `web` and `identity` and calls the audit log of a tenant of `alice`, `GET /v1/tenants/{tenantId}/audit-entries`, in every case in which it calls `GET /v1/me` of `identity`: with her stored access token, without one, with an expired one, with one of another issuer or client, and with the tokens of the other profiles' providers. `audit` reads the same settings of ADR-020 and the same firewall of `platform-security` as `identity`, so it accepts and refuses the same tokens.
+
+- In development `audit` checks no membership: `StubPermissionChecker` allows `can_view_audit_log` and `StubTenantStatuses` takes every tenant for active, so it would answer any tenant with a page. The check takes an active tenant of `alice` from `GET /v1/me/tenants` of `identity` all the same, so that the request stays one she may make once a real checker decides `can_view_audit_log`.
+- At Authentik `alice` has a tenant after her first login, since the email scope mapping marks her email verified and `web` signs her up. Hydra's tokens carry no `email_verified`, so her logins stay on the onboarding. The check then asks Hydra for another token of `web`, whose consent session carries `email_verified: true` as a JSON boolean, which the userinfo endpoint answers as it is, and signs her up with it through `POST /v1/me/sign-up`; her stored token lists the new tenant, since both carry the same `oid`.
+- A stack on which the check ran once keeps that tenant, so the later logins of Hydra's `alice` land on the landing page rather than the onboarding; a fresh stack, as in CI, shows the onboarding at both logins first.
+
+Decided by the owner on 2026-12-17 for `GM-127`: the check gets the tenant of Hydra's `alice` by signing her up through `identity` with a token whose email Hydra verified, rather than with any ULID, which `audit` in development would accept, or with a tenant written into the database of `identity` and removed again. The implementing session chose: `audit` in every case of `identity` rather than in some of them; the tenant of each profile's `alice` in the token it leaves for the other profiles, so that the restore asks `audit` for a tenant of the principal of that token; the migrations of `audit` before the first profile, as for `identity`; no change to `audit` or to its settings.
 
 ### Time
 
-`make test-conformance` on a running stack: 62 s for both profiles, the restore and the cross-provider check; 42 s for `provider=hydra` alone.
+`make test-conformance` on a running stack: 76 to 97 s for both profiles, the restore and the cross-provider check, 62 s before it covered `audit`; 69 s for `provider=hydra` alone. On a stack it starts from nothing, the first start of Authentik included, about 5 minutes.
 
 ## End-to-end tests
 
