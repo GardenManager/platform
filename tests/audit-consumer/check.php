@@ -7,6 +7,8 @@ declare(strict_types=1);
 //       changes                        a creation, a change and a deletion in each of two tenants and a change by a
 //                                      service for a user, each in a trace of its own
 //       twice                          one event, produced twice
+//       once                           one event
+//       resend <earlier batch>         the records of an earlier batch again, as they were
 //       invalid                        an audit event without a time, a value that is no JSON, then a valid event,
 //                                      all to partition 0
 //       unpartitioned                  an event of a month without a partition, then a valid event, both to partition 0
@@ -20,6 +22,9 @@ declare(strict_types=1);
 //                                    of its event
 //   ordered <batch>                  the entries of the batch were recorded in the order of their offsets
 //   unrecorded <batch>               the refused events of the batch have no entry and no inbox row
+//   forget <batch>                   deletes the inbox rows of the events of the batch, as the retention of the inbox does
+//   claimed <batch>                  the inbox holds each event of the batch to record once, in its tenant
+//   no-dead-letters <batch>          the dead-letter topic holds no record of the batch
 //   dead-letters <batch>             the dead-letter topic holds each refused record once, unchanged, with its headers
 //   replayed <batch>                 the topic holds each refused record of the batch to replay twice: the original and
 //                                    its replay, with the same key, value and headers
@@ -427,6 +432,15 @@ switch ($action) {
                 $event = record(event($tenants[0], 'update', ['status' => 'active'], ['status' => 'suspended']));
                 $records = [$event, $event];
                 break;
+            case 'once':
+                $records[] = record(event($tenants[0], 'update', ['status' => 'active'], ['status' => 'suspended']));
+                break;
+            case 'resend':
+                foreach (batch($argv[4] ?? fail('Usage: check.php produce <batch> resend <earlier batch>')) as $earlier) {
+                    $value = base64_decode((string) $earlier['value'], true);
+                    $records[] = ['value' => false === $value ? fail('A record of the earlier batch has no value.') : $value, 'key' => $earlier['key'], 'expect' => $earlier['expect'], 'event' => $earlier['event'], 'attempts' => $earlier['attempts']];
+                }
+                break;
             case 'invalid':
                 $partition = 0;
                 $records[] = record(event($tenants[0], 'update', ['status' => 'active'], ['status' => 'suspended'], ['time' => null]), 'dead:schema-invalid');
@@ -525,6 +539,49 @@ switch ($action) {
             fail("A refused event of $name left an entry or an inbox row.");
         }
         printf("The %d refused events of %s left no entry and no inbox row.\n", count($ids), $name);
+        break;
+
+    case 'forget':
+        $name = $argv[2] ?? fail('Usage: check.php forget <batch>');
+        $ids = array_values(array_unique(array_map(static fn(array $record): string => Ulid::fromString($record['event']['id'])->toRfc4122(), batch($name))));
+        $system = system_connection();
+        try {
+            $deleted = $system->createQueryBuilder()
+                ->delete('inbox')
+                ->where('id IN (:ids)')
+                ->setParameter('ids', $ids, ArrayParameterType::STRING)
+                ->executeStatement();
+        } finally {
+            $system->close();
+        }
+        if (count($ids) !== (int) $deleted) {
+            fail(sprintf('The inbox held %d of the %d events of %s.', $deleted, count($ids), $name));
+        }
+        printf("The inbox forgot the %d events of %s.\n", $deleted, $name);
+        break;
+
+    case 'claimed':
+        $name = $argv[2] ?? fail('Usage: check.php claimed <batch>');
+        $events = to_record(batch($name));
+        $rows = rows('inbox', 'id', array_keys($events));
+        foreach ($events as $id => $record) {
+            $mine = array_column(array_filter($rows, static fn(array $row): bool => $row['id'] === Ulid::fromString($id)->toRfc4122()), 'tenant_id');
+            $tenant = Ulid::fromString($record['event']['tenant'])->toRfc4122();
+            if ([$tenant] !== $mine) {
+                fail(sprintf('The inbox holds the event %s in %s, expected once in %s.', $id, json_encode($mine), $tenant));
+            }
+        }
+        printf("The inbox holds each of the %d events of %s once, in its tenant.\n", count($events), $name);
+        break;
+
+    case 'no-dead-letters':
+        $name = $argv[2] ?? fail('Usage: check.php no-dead-letters <batch>');
+        foreach (dead_letters(batch($name)) as $position => $letters) {
+            if ([] !== $letters) {
+                fail("The record at $position of $name is a dead letter.");
+            }
+        }
+        printf("No record of %s is a dead letter.\n", $name);
         break;
 
     case 'dead-letters':

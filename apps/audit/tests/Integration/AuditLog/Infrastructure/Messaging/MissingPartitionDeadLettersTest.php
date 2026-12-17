@@ -24,6 +24,7 @@ use GardenManager\Platform\Messaging\Consumer\EventDecoder;
 use GardenManager\Platform\Messaging\Consumer\EventHandler;
 use GardenManager\Platform\Messaging\Consumer\EventHandlers;
 use GardenManager\Platform\Messaging\Consumer\EventProcessor;
+use GardenManager\Platform\Messaging\Consumer\ProcessOutcome;
 use GardenManager\Platform\Messaging\Consumer\Record;
 use GardenManager\Platform\Messaging\DeadLetter\DeadLetterRecord;
 use GardenManager\Platform\Messaging\DeadLetter\ReplayDecision;
@@ -122,7 +123,7 @@ final class MissingPartitionDeadLettersTest extends KernelTestCase
             'another reason' => ReplayDecision::Leave,
             'another error' => ReplayDecision::Leave,
         ], $this->decide($letters));
-        self::assertTrue($this->consume(AuditEvents::record($events['this month'])));
+        self::assertSame(ProcessOutcome::Handled, $this->consume(AuditEvents::record($events['this month'])));
 
         $maintained = new CommandTester($this->ownerApplication()->find('audit:partitions:maintain'));
         $maintained->execute([], ['capture_stderr_separately' => true]);
@@ -142,9 +143,9 @@ final class MissingPartitionDeadLettersTest extends KernelTestCase
             'another reason' => ReplayDecision::Leave,
             'another error' => ReplayDecision::Leave,
         ], $this->decide($letters));
-        self::assertTrue($this->consume(AuditEvents::record($events['a gap since the oldest partition'])));
-        self::assertTrue($this->consume(AuditEvents::record($events['a month ahead'])));
-        self::assertFalse($this->consume(AuditEvents::record($events['this month'])), 'the inbox absorbs an event sent back again');
+        self::assertSame(ProcessOutcome::Handled, $this->consume(AuditEvents::record($events['a gap since the oldest partition'])));
+        self::assertSame(ProcessOutcome::Handled, $this->consume(AuditEvents::record($events['a month ahead'])));
+        self::assertSame(ProcessOutcome::HeldByInbox, $this->consume(AuditEvents::record($events['this month'])), 'the inbox absorbs an event sent back again');
         foreach (['this month', 'a gap since the oldest partition', 'a month ahead'] as $case) {
             self::assertCount(1, AuditLogTables::entriesOf(Ulid::fromString(self::id($events[$case]))), $case);
         }
@@ -204,7 +205,7 @@ final class MissingPartitionDeadLettersTest extends KernelTestCase
         self::fail('The audit log took an entry of a month without a partition.');
     }
 
-    private function consume(Record $record): bool
+    private function consume(Record $record): ProcessOutcome
     {
         $consumed = self::service(EventDecoder::class)->decode($record);
         self::assertInstanceOf(ConsumedEvent::class, $consumed);

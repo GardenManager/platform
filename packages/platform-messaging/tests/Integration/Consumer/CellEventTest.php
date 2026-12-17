@@ -11,6 +11,7 @@ use GardenManager\Platform\Messaging\Consumer\EventHandler;
 use GardenManager\Platform\Messaging\Consumer\EventHandlers;
 use GardenManager\Platform\Messaging\Consumer\EventProcessor;
 use GardenManager\Platform\Messaging\Consumer\InvalidRecord;
+use GardenManager\Platform\Messaging\Consumer\ProcessOutcome;
 use GardenManager\Platform\Messaging\Consumer\Record;
 use GardenManager\Platform\Messaging\Consumer\TenantEventProcessor;
 use GardenManager\Platform\Messaging\Tests\Fixture\Consumer\ConsumerKernel;
@@ -64,8 +65,8 @@ final class CellEventTest extends TestCase
         $event = $this->event(self::CELL, null, ['personal' => true]);
         self::assertNull($event->tenantId);
 
-        self::assertTrue($this->process($event));
-        self::assertFalse($this->process($event));
+        self::assertSame(ProcessOutcome::Handled, $this->process($event));
+        self::assertSame(ProcessOutcome::HeldByInbox, $this->process($event));
 
         self::assertSame([[null, $event->id->toRfc4122()]], $this->rows('consumer_sample', null));
         self::assertSame([[null, $event->id->toRfc4122()]], $this->rows('inbox', null));
@@ -79,7 +80,7 @@ final class CellEventTest extends TestCase
         $tenant = new Ulid();
         $event = $this->event(self::TENANT, $tenant, ['organizationId' => new Ulid()->toBase32(), 'status' => 'active']);
 
-        self::assertTrue($this->process($event));
+        self::assertSame(ProcessOutcome::Handled, $this->process($event));
 
         self::assertSame([[$tenant->toRfc4122(), $event->id->toRfc4122()]], $this->rows('consumer_sample', $tenant));
         self::assertSame([], $this->rows('consumer_sample', null));
@@ -141,7 +142,7 @@ final class CellEventTest extends TestCase
         return new Record(self::TOPIC, 0, 0, $aggregate->toRfc4122(), json_encode($event, JSON_THROW_ON_ERROR), ['traceparent' => self::TRACEPARENT]);
     }
 
-    private function process(ConsumedEvent $event): bool
+    private function process(ConsumedEvent $event): ProcessOutcome
     {
         $handler = $this->service(EventHandlers::class)->for($event->type);
         self::assertInstanceOf(EventHandler::class, $handler);

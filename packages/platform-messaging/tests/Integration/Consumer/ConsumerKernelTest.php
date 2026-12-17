@@ -12,6 +12,7 @@ use GardenManager\Platform\Messaging\Consumer\EventDecoder;
 use GardenManager\Platform\Messaging\Consumer\EventHandler;
 use GardenManager\Platform\Messaging\Consumer\EventHandlers;
 use GardenManager\Platform\Messaging\Consumer\EventProcessor;
+use GardenManager\Platform\Messaging\Consumer\ProcessOutcome;
 use GardenManager\Platform\Messaging\Consumer\Record;
 use GardenManager\Platform\Messaging\Consumer\TenantEventProcessor;
 use GardenManager\Platform\Messaging\Tests\Fixture\Consumer\ConsumerKernel;
@@ -63,8 +64,8 @@ final class ConsumerKernelTest extends TestCase
     {
         $event = $this->event(Samples::record(0, version: 2));
 
-        self::assertTrue($this->traced(fn(): bool => $this->process($event)));
-        self::assertFalse($this->traced(fn(): bool => $this->process($event)));
+        self::assertSame(ProcessOutcome::Handled, $this->traced(fn(): ProcessOutcome => $this->process($event)));
+        self::assertSame(ProcessOutcome::HeldByInbox, $this->traced(fn(): ProcessOutcome => $this->process($event)));
 
         self::assertSame([[$event->id->toRfc4122(), $event->aggregateId->toRfc4122(), 2, Samples::TRACE_ID]], $this->samples($event->tenantId));
         self::assertSame([$event->id->toRfc4122()], $this->inbox($event->tenantId));
@@ -103,10 +104,24 @@ final class ConsumerKernelTest extends TestCase
             }
             self::assertSame([], $this->inbox($event->tenantId));
         }
-        self::assertTrue($this->process($event));
+        self::assertSame(ProcessOutcome::Handled, $this->process($event));
 
         self::assertCount(1, $this->samples($event->tenantId));
         self::assertSame([$event->id->toRfc4122()], $this->inbox($event->tenantId));
+    }
+
+    public function testAnEventTheInboxForgotIsClaimedAgainWhenItsHandlerFindsItProcessedBefore(): void
+    {
+        $event = $this->event(Samples::record(0, changes: ['data' => ['resourceId' => new Ulid()->toBase32(), 'details' => ['reason' => 'once', 'labels' => []]]]));
+        self::assertSame(ProcessOutcome::Handled, $this->process($event));
+        $this->forget($event);
+
+        self::assertSame(ProcessOutcome::AlreadyProcessed, $this->process($event));
+
+        self::assertCount(1, $this->samples($event->tenantId));
+        self::assertSame([$event->id->toRfc4122()], $this->inbox($event->tenantId));
+        self::assertNull($this->service(TenantContext::class)->current());
+        self::assertSame(ProcessOutcome::HeldByInbox, $this->process($event));
     }
 
     public function testTheSampleHandlerTakesTheSamplesAndTheConsoleHasALazyConsumeCommand(): void
@@ -128,7 +143,7 @@ final class ConsumerKernelTest extends TestCase
         return $event;
     }
 
-    private function process(ConsumedEvent $event): bool
+    private function process(ConsumedEvent $event): ProcessOutcome
     {
         $handler = $this->service(EventHandlers::class)->for($event->type);
         self::assertInstanceOf(EventHandler::class, $handler);
@@ -137,9 +152,22 @@ final class ConsumerKernelTest extends TestCase
     }
 
     /**
-     * @param callable(): bool $work
+     * Deletes the inbox row of the event, as the retention of the consumer does.
      */
-    private function traced(callable $work): bool
+    private function forget(ConsumedEvent $event): void
+    {
+        $system = OutboxTable::system();
+        try {
+            $system->delete('inbox', ['id' => $event->id->toRfc4122()]);
+        } finally {
+            $system->close();
+        }
+    }
+
+    /**
+     * @param callable(): ProcessOutcome $work
+     */
+    private function traced(callable $work): ProcessOutcome
     {
         $scope = Span::wrap(SpanContext::createFromRemoteParent(Samples::TRACE_ID, Samples::PARENT_ID))->activate();
         try {

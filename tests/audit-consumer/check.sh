@@ -1,7 +1,8 @@
 #!/bin/sh
 # make test-audit-consumer: checks audit-consumer of apps/audit in a private Compose project with PostgreSQL, Kafka,
 # the Collector and VictoriaMetrics: it waits for the migrations of audit before it joins its group; each audit event
-# becomes one entry of its tenant with the values and the trace id of its event; a delivery again records nothing; a
+# becomes one entry of its tenant with the values and the trace id of its event; a delivery again records nothing, also
+# after the inbox forgot the event, which is then claimed again and committed without a retry or a dead letter; a
 # record that is no valid audit event and an event of a month without a partition go to the dead-letter topic while
 # the later events are recorded; audit-replay sends an event of a month without a partition back once the partition job
 # created the month, where it is recorded once, reads no further than a dead letter that waits, fails without a broker,
@@ -88,6 +89,21 @@ check committed twice 60
 check entries twice 5
 logged 'The inbox already holds the event' || fail 'audit-consumer did not report the second delivery'
 ok 'the second delivery of an event recorded no second entry'
+
+step 'An event delivered again after the inbox forgot it'
+check produce forgotten once
+check committed forgotten 60
+check entries forgotten 30
+check forget forgotten
+before=$(failed_attempts | wc -l)
+check produce again resend forgotten
+check committed again 60
+check entries again 5
+check claimed again
+check no-dead-letters again
+[ "$(failed_attempts | wc -l)" -eq "$before" ] || fail 'audit-consumer retried the event whose entry exists'
+logged 'processed before; the inbox holds it again' || fail 'audit-consumer did not report the event whose entry exists'
+ok 'the event whose entry exists recorded no second entry and was claimed again and committed without a retry or a dead letter'
 
 step 'Records that are no valid audit events'
 check produce invalid invalid

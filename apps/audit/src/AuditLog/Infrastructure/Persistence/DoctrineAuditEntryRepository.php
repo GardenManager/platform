@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Audit\AuditLog\Infrastructure\Persistence;
 
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\QueryBuilder;
@@ -18,13 +19,56 @@ use Symfony\Component\Uid\Ulid;
 
 final readonly class DoctrineAuditEntryRepository implements AuditEntryRepository
 {
+    private const string TABLE = 'audit_entry';
+
     public function __construct(
         private EntityManagerInterface $entityManager,
     ) {}
 
-    public function add(AuditEntry $entry): void
+    public function add(AuditEntry $entry): bool
     {
-        $this->entityManager->persist($entry);
+        $query = $this->entityManager->getConnection()->createQueryBuilder()
+            ->insert(self::TABLE)
+            ->values([
+                'tenant_id' => ':tenantId',
+                'id' => ':id',
+                'occurred_at' => ':occurredAt',
+                'source_event_id' => ':sourceEventId',
+                'actor' => ':actor',
+                'on_behalf_of' => ':onBehalfOf',
+                'action' => ':action',
+                'resource_type' => ':resourceType',
+                'resource_id' => ':resourceId',
+                'before_values' => ':beforeValues',
+                'after_values' => ':afterValues',
+                'trace_id' => ':traceId',
+            ])
+            ->setParameter('tenantId', $entry->tenantId(), UlidType::NAME)
+            ->setParameter('id', $entry->id(), UlidType::NAME)
+            ->setParameter('occurredAt', $entry->occurredAt(), Types::DATETIMETZ_IMMUTABLE)
+            ->setParameter('sourceEventId', $entry->sourceEventId(), UlidType::NAME)
+            ->setParameter('actor', $entry->actor())
+            ->setParameter('onBehalfOf', $entry->onBehalfOf())
+            ->setParameter('action', $entry->action()->value)
+            ->setParameter('resourceType', $entry->resourceType())
+            ->setParameter('resourceId', $entry->resourceId(), UuidType::NAME)
+            ->setParameter('beforeValues', $entry->beforeValues(), Types::JSONB)
+            ->setParameter('afterValues', $entry->afterValues(), Types::JSONB)
+            ->setParameter('traceId', $entry->traceId());
+
+        try {
+            // A savepoint keeps the tenant transaction usable after the unique violation.
+            $this->entityManager->getConnection()->transactional(static fn(): int|string => $query->executeStatement());
+        } catch (UniqueConstraintViolationException $violation) {
+            // PostgreSQL names the index of the partition, never audit_entry_source_event.
+            if ($this->holdsEntryOf($entry)) {
+                return false;
+            }
+
+            throw $violation;
+        }
+
+        return true;
     }
 
     public function newestOlderThan(Ulid $tenantId, AuditEntryFilter $filter, ?AuditEntryPosition $position, int $limit): array
@@ -54,6 +98,22 @@ final readonly class DoctrineAuditEntryRepository implements AuditEntryRepositor
         self::bindPosition($query, $position);
 
         return $this->entries($query);
+    }
+
+    private function holdsEntryOf(AuditEntry $entry): bool
+    {
+        $query = $this->entityManager->getConnection()->createQueryBuilder();
+        $query->select('1')
+            ->from(self::TABLE)
+            ->where($query->expr()->eq('tenant_id', ':tenantId'))
+            ->andWhere($query->expr()->eq('source_event_id', ':sourceEventId'))
+            ->andWhere($query->expr()->eq('occurred_at', ':occurredAt'))
+            ->setParameter('tenantId', $entry->tenantId(), UlidType::NAME)
+            ->setParameter('sourceEventId', $entry->sourceEventId(), UlidType::NAME)
+            ->setParameter('occurredAt', $entry->occurredAt(), Types::DATETIMETZ_IMMUTABLE)
+            ->setMaxResults(1);
+
+        return false !== $query->executeQuery()->fetchOne();
     }
 
     private function matching(Ulid $tenantId, AuditEntryFilter $filter): QueryBuilder

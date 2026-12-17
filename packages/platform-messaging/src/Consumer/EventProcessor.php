@@ -9,8 +9,5 @@ namespace GardenManager\Platform\Messaging\Consumer;
  */
 interface EventProcessor
 {
-    /**
-     * @return bool false when the inbox already held the event, so the handler did not run
-     */
-    public function process(ConsumedEvent $event, EventHandler $handler): bool;
+    public function process(ConsumedEvent $event, EventHandler $handler): ProcessOutcome;
 }

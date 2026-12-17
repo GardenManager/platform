@@ -24,7 +24,7 @@ use Throwable;
 /**
  * Consumes the records of its group one at a time, in the order of each partition, and commits the offset after a
  * record only once it is processed: handled in the tenant transaction that also records it in the inbox, a duplicate
- * the inbox already holds, of a type without a handler, or dead-lettered.
+ * the inbox already holds or its handler finds processed before, of a type without a handler, or dead-lettered.
  *
  * A failed attempt is retried in place, so that no later record of its partition overtakes it. Meanwhile the consumer
  * pauses its partitions and keeps polling, which keeps it in the group however long the retries take. A transient
@@ -121,7 +121,7 @@ final class Consumer
         while (true) {
             ++$attempt;
             try {
-                $handled = $this->processor->process($event, $handler);
+                $outcome = $this->processor->process($event, $handler);
             } catch (UnprocessableEvent $exception) {
                 $span->recordException($exception);
                 $this->deadLetter($record, DeadLetterReason::Unprocessable, $exception::class, $exception->getMessage(), $attempt, $span);
@@ -149,12 +149,12 @@ final class Consumer
                 continue;
             }
             $this->commit($record);
-            $this->metrics->processed($record, $handled ? ConsumerMetrics::HANDLED : ConsumerMetrics::DUPLICATE);
-            if ($handled) {
-                $this->logger->debug('The event consumer processed the event {event_id}.', $context);
-            } else {
-                $this->logger->info('The inbox already holds the event {event_id}; its handler did not run again.', $context);
-            }
+            $this->metrics->processed($record, ProcessOutcome::Handled === $outcome ? ConsumerMetrics::HANDLED : ConsumerMetrics::DUPLICATE);
+            match ($outcome) {
+                ProcessOutcome::Handled => $this->logger->debug('The event consumer processed the event {event_id}.', $context),
+                ProcessOutcome::HeldByInbox => $this->logger->info('The inbox already holds the event {event_id}; its handler did not run again.', $context),
+                ProcessOutcome::AlreadyProcessed => $this->logger->info('The handler of {type} found the event {event_id} processed before; the inbox holds it again.', $context),
+            };
 
             return;
         }
