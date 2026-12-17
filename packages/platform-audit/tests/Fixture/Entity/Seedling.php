@@ -9,7 +9,8 @@ use GardenManager\Platform\Audit\Attribute as Audit;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Audited with an optional association to a bed, whose key is its tenant and an id, which the audit cannot record.
+ * Audited with associations to entities keyed by their tenant and an id: its bed through its tenant_id and bed_id, and
+ * its optional tray through columns of its own; its allotment, the root of its tenant, shares its tenant_id.
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'audit_seedling')]
@@ -24,8 +25,15 @@ final class Seedling
         #[ORM\Column(type: 'ulid')]
         public Ulid $id,
         #[ORM\ManyToOne]
-        #[ORM\JoinColumn(name: 'bed_tenant_id', referencedColumnName: 'tenant_id')]
-        #[ORM\JoinColumn(name: 'bed_id', referencedColumnName: 'id')]
-        public ?Bed $bed = null,
+        #[ORM\JoinColumn(name: 'tenant_id', referencedColumnName: 'tenant_id', nullable: false)]
+        public Allotment $allotment,
+        #[ORM\ManyToOne]
+        #[ORM\JoinColumn(name: 'tenant_id', referencedColumnName: 'tenant_id', nullable: false)]
+        #[ORM\JoinColumn(name: 'bed_id', referencedColumnName: 'id', nullable: false)]
+        public Bed $bed,
+        #[ORM\ManyToOne]
+        #[ORM\JoinColumn(name: 'tray_tenant_id', referencedColumnName: 'tenant_id')]
+        #[ORM\JoinColumn(name: 'tray_id', referencedColumnName: 'id')]
+        public ?Tray $tray = null,
     ) {}
 }

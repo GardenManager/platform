@@ -20,16 +20,20 @@ use Symfony\Component\Uid\Ulid;
 
 /**
  * How an entity marked #[Audited] is recorded: its tenant is the field or owning to-one association mapped to the
- * column tenant_id, the resource its identifier besides the tenant, or the tenant itself; every other field and owning
- * to-one association is recorded, an association by the identifier of its entity, unless #[Exclude] leaves it out.
+ * column tenant_id, one of its identifier first, the resource its identifier besides the tenant, or the tenant itself;
+ * every field and owning to-one association not mapped to tenant_id is recorded unless #[Exclude] leaves it out. An
+ * association is recorded by the identifier of its entity found the same way; a tenant it leaves out must be the
+ * tenant of the entity.
  */
 final readonly class AuditedEntity
 {
     private const string TENANT_COLUMN = 'tenant_id';
 
     /**
-     * @param ClassMetadata<object> $metadata
-     * @param array<string, bool>   $fields   whether each recorded field is masked
+     * @param ClassMetadata<object>                     $metadata
+     * @param array<string, bool>                       $fields       whether each recorded field is masked
+     * @param array<string, array{0: string, 1: ?string}> $associations the identifier field of the entity of each recorded
+     *                                                                association, and the tenant field it leaves out
      */
     private function __construct(
         public string $resourceType,
@@ -38,6 +42,7 @@ final readonly class AuditedEntity
         private string $tenantField,
         private string $idField,
         private array $fields,
+        private array $associations,
     ) {}
 
     /**
@@ -52,50 +57,41 @@ final readonly class AuditedEntity
             return null;
         }
 
-        $tenantField = null;
-        foreach ($metadata->getFieldNames() as $field) {
-            if (self::TENANT_COLUMN === $metadata->getColumnName($field)) {
-                $tenantField = $field;
-            }
-        }
-        $fields = [];
+        $fields = $metadata->getFieldNames();
         foreach ($metadata->getAssociationMappings() as $name => $mapping) {
             if ($mapping->isToOneOwningSide()) {
-                $columns = array_map(static fn(JoinColumnMapping $column): string => $column->name, $mapping->joinColumns);
-                if ([self::TENANT_COLUMN] === $columns) {
-                    $tenantField = $name;
-                }
                 $fields[] = $name;
             } elseif ($mapping->isManyToManyOwningSide() && !self::excluded($class, $name)) {
                 throw new LogicException(sprintf('The audit records no many-to-many association, such as %s::$%s; exclude it.', $class->getName(), $name));
             }
         }
-        if (null === $tenantField) {
-            throw new LogicException(sprintf('The audited entity %s maps no tenant to the column %s.', $class->getName(), self::TENANT_COLUMN));
-        }
-        $ids = array_values(array_diff($metadata->getIdentifierFieldNames(), [$tenantField]));
-        if (count($ids) > 1) {
-            throw new LogicException(sprintf('The audited entity %s has more than one identifier besides its tenant.', $class->getName()));
-        }
-        $idField = $ids[0] ?? $tenantField;
+        $tenantFields = self::tenantFields($metadata);
+        $tenantField = $tenantFields[0]
+            ?? throw new LogicException(sprintf('The audited entity %s maps no tenant to the column %s.', $class->getName(), self::TENANT_COLUMN));
+        $idField = self::idField($metadata, $tenantField)
+            ?? throw new LogicException(sprintf('The audited entity %s has more than one identifier besides its tenant.', $class->getName()));
 
-        $recorded = [];
-        foreach ([...$metadata->getFieldNames(), ...$fields] as $field) {
-            if ($field === $tenantField || $metadata->isIdentifier($field) || self::excluded($class, $field)) {
+        $recorded = $associations = [];
+        foreach ($fields as $field) {
+            if (in_array($field, $tenantFields, true) || $metadata->isIdentifier($field) || self::excluded($class, $field)) {
                 continue;
             }
-            if ($metadata->hasAssociation($field) && $entityManager->getClassMetadata($metadata->getAssociationTargetClass($field))->isIdentifierComposite) {
-                throw new LogicException(sprintf('The audit records an association by the single identifier of its entity, which %s::$%s has not; exclude it.', $class->getName(), $field));
+            if ($metadata->hasAssociation($field)) {
+                $target = $entityManager->getClassMetadata($metadata->getAssociationTargetClass($field));
+                $targetTenant = self::tenantFields($target)[0] ?? null;
+                $targetId = self::idField($target, $targetTenant)
+                    ?? throw new LogicException(sprintf('The audit records an association by the one identifier of its entity besides the tenant, which %s::$%s has not; exclude it.', $class->getName(), $field));
+                $associations[$field] = [$targetId, null !== $targetTenant && $targetId !== $targetTenant && $target->isIdentifier($targetTenant) ? $targetTenant : null];
             }
             $recorded[$field] = self::masked($class, $field);
         }
 
-        return new self($audited[0]->newInstance()->resourceType, $entityManager, $metadata, $tenantField, $idField, $recorded);
+        return new self($audited[0]->newInstance()->resourceType, $entityManager, $metadata, $tenantField, $idField, $recorded, $associations);
     }
 
     public function tenantId(object $entity): Ulid
     {
-        $tenant = $this->identifier($this->tenantField, $this->metadata->getFieldValue($entity, $this->tenantField));
+        $tenant = $this->key($entity, $this->tenantField);
         if (!$tenant instanceof Ulid) {
             throw new LogicException(sprintf('The tenant of an audited %s is no ULID.', $this->resourceType));
         }
@@ -105,7 +101,7 @@ final readonly class AuditedEntity
 
     public function resourceId(object $entity): AbstractUid
     {
-        $id = $this->identifier($this->idField, $this->metadata->getFieldValue($entity, $this->idField));
+        $id = $this->key($entity, $this->idField);
         if (!$id instanceof AbstractUid) {
             throw new LogicException(sprintf('The identifier of an audited %s is no UID.', $this->resourceType));
         }
@@ -120,47 +116,47 @@ final readonly class AuditedEntity
      */
     public function current(object $entity): array
     {
+        $tenantId = $this->tenantId($entity);
         $values = [];
         foreach (array_keys($this->fields) as $field) {
-            $values[$field] = $this->value($field, $this->metadata->getFieldValue($entity, $field));
+            $values[$field] = $this->mask($field, $this->plain($field, $this->metadata->getFieldValue($entity, $field), $tenantId));
         }
 
         return $values;
     }
 
     /**
-     * The recorded fields of the data the entity was loaded with.
-     *
-     * @param array<string, mixed> $original
+     * The recorded fields of the data $entity was loaded with.
      *
      * @return array<string, mixed>
      */
-    public function original(array $original): array
+    public function original(object $entity): array
     {
+        $tenantId = $this->tenantId($entity);
+        $original = $this->entityManager->getUnitOfWork()->getOriginalEntityData($entity);
         $values = [];
         foreach (array_keys($this->fields) as $field) {
-            $values[$field] = $this->value($field, $original[$field] ?? null);
+            $values[$field] = $this->mask($field, $this->plain($field, $original[$field] ?? null, $tenantId));
         }
 
         return $values;
     }
 
     /**
-     * The recorded fields that a change set changes, before and after.
-     *
-     * @param array<string, array{0: mixed, 1: mixed}|object> $changeSet
+     * The recorded fields that the change set of $entity changes, before and after.
      *
      * @return array{0: array<string, mixed>, 1: array<string, mixed>}
      */
-    public function changes(array $changeSet): array
+    public function changes(object $entity): array
     {
+        $tenantId = $this->tenantId($entity);
         $before = $after = [];
-        foreach ($changeSet as $field => $change) {
+        foreach ($this->entityManager->getUnitOfWork()->getEntityChangeSet($entity) as $field => $change) {
             if (!isset($this->fields[$field]) || !is_array($change)) {
                 continue;
             }
-            $old = $this->plain($field, $change[0]);
-            $new = $this->plain($field, $change[1]);
+            $old = $this->plain($field, $change[0], $tenantId);
+            $new = $this->plain($field, $change[1], $tenantId);
             if ($old !== $new) {
                 $before[$field] = $this->mask($field, $old);
                 $after[$field] = $this->mask($field, $new);
@@ -170,19 +166,27 @@ final readonly class AuditedEntity
         return [$before, $after];
     }
 
-    private function value(string $field, mixed $value): mixed
-    {
-        return $this->mask($field, $this->plain($field, $value));
-    }
-
     /**
-     * The value of a field as an event holds it, before it is masked.
+     * The value of a recorded field as an event holds it, before it is masked: an association by the identifier of its
+     * entity, whose tenant, when left out, is $tenantId.
      */
-    private function plain(string $field, mixed $value): mixed
+    private function plain(string $field, mixed $value, Ulid $tenantId): mixed
     {
-        return $this->metadata->hasAssociation($field)
-            ? Values::of($this->identifier($field, $value))
-            : Values::of($value, $this->metadata->getTypeOfField($field));
+        if (!isset($this->associations[$field])) {
+            return Values::of($value, $this->metadata->getTypeOfField($field));
+        }
+        if (!is_object($value)) {
+            return Values::of($value);
+        }
+        [$idField, $tenantField] = $this->associations[$field];
+        if (null !== $tenantField) {
+            $tenant = $this->key($value, $tenantField);
+            if (!$tenant instanceof AbstractUid || $tenant->toBinary() !== $tenantId->toBinary()) {
+                throw new LogicException(sprintf('The audit records an association to an entity of its own tenant only, and %s::$%s refers to another tenant.', $this->metadata->getName(), $field));
+            }
+        }
+
+        return Values::of($this->key($value, $idField));
     }
 
     private function mask(string $field, mixed $value): mixed
@@ -191,13 +195,56 @@ final readonly class AuditedEntity
     }
 
     /**
-     * The value of a field itself, or the identifier of the entity of an association.
+     * The value of a key field of $entity, an association by the key of its entity. Read from the entity: the unit of
+     * work holds an association in a key as text.
      */
-    private function identifier(string $field, mixed $value): mixed
+    private function key(object $entity, string $field): mixed
     {
-        return is_object($value) && $this->metadata->hasAssociation($field)
-            ? $this->entityManager->getUnitOfWork()->getSingleIdentifierValue($value)
-            : $value;
+        $metadata = $this->entityManager->getClassMetadata($entity::class);
+        $value = $metadata->getFieldValue($entity, $field);
+        if (!is_object($value) || !$metadata->hasAssociation($field)) {
+            return $value;
+        }
+
+        return $this->key($value, $this->entityManager->getClassMetadata($metadata->getAssociationTargetClass($field))->getSingleIdentifierFieldName());
+    }
+
+    /**
+     * The fields and owning to-one associations mapped to the column tenant_id alone, those of the identifier first.
+     *
+     * @param ClassMetadata<object> $metadata
+     *
+     * @return list<string>
+     */
+    private static function tenantFields(ClassMetadata $metadata): array
+    {
+        $fields = array_filter($metadata->getFieldNames(), static fn(string $field): bool => self::TENANT_COLUMN === $metadata->getColumnName($field));
+        foreach ($metadata->getAssociationMappings() as $name => $mapping) {
+            if ($mapping->isToOneOwningSide() && [self::TENANT_COLUMN] === array_map(static fn(JoinColumnMapping $column): string => $column->name, $mapping->joinColumns)) {
+                $fields[] = $name;
+            }
+        }
+
+        return [
+            ...array_filter($fields, $metadata->isIdentifier(...)),
+            ...array_filter($fields, static fn(string $field): bool => !$metadata->isIdentifier($field)),
+        ];
+    }
+
+    /**
+     * The one identifier field besides the tenant, or the tenant itself when it is the only one; null for more than one.
+     *
+     * @param ClassMetadata<object> $metadata
+     */
+    private static function idField(ClassMetadata $metadata, ?string $tenantField): ?string
+    {
+        $ids = array_values(array_filter($metadata->getIdentifierFieldNames(), static fn(string $id): bool => $id !== $tenantField));
+
+        return match (count($ids)) {
+            0 => $tenantField,
+            1 => $ids[0],
+            default => null,
+        };
     }
 
     /**

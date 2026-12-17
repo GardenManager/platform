@@ -17,7 +17,9 @@ use LogicException;
 
 /**
  * The tables of the audit fixtures in platform_test, created again by platform_owner: the outbox of the service
- * template, the gardens, which belong to no tenant, the beds, a tenant table, and their neighbouring gardens.
+ * template, the gardens, which belong to no tenant, the beds, a tenant table, and their neighbouring gardens, the
+ * seedlings in beds and trays, a tenant table, and the trays and their allotments, which have no row-level security, so
+ * that a test reaches the tray of another tenant.
  * platform_system reads them past row-level security.
  */
 final class Tables
@@ -28,6 +30,9 @@ final class Tables
         try {
             $platform = $owner->getDatabasePlatform();
             foreach ([
+                'DROP TABLE IF EXISTS audit_seedling',
+                'DROP TABLE IF EXISTS audit_tray',
+                'DROP TABLE IF EXISTS audit_allotment',
                 'DROP TABLE IF EXISTS audit_bed_neighbour',
                 'DROP TABLE IF EXISTS audit_bed',
                 'DROP TABLE IF EXISTS audit_garden',
@@ -42,6 +47,10 @@ final class Tables
                 ...self::policy('audit_bed', '='),
                 ...$platform->getCreateTableSQL(self::neighbours()),
                 ...self::policy('audit_bed_neighbour', '='),
+                ...$platform->getCreateTableSQL(self::allotments()),
+                ...$platform->getCreateTableSQL(self::trays()),
+                ...$platform->getCreateTableSQL(self::seedlings()),
+                ...self::policy('audit_seedling', '='),
             ] as $statement) {
                 $owner->executeStatement($statement);
             }
@@ -144,6 +153,78 @@ final class Tables
                     ->setUnquotedReferencingColumnNames('garden_id')
                     ->setUnquotedReferencedTableName('audit_garden')
                     ->setUnquotedReferencedColumnNames('id')
+                    ->create(),
+            )
+            ->create();
+    }
+
+    private static function allotments(): Table
+    {
+        return Table::editor()
+            ->setUnquotedName('audit_allotment')
+            ->setColumns(Column::editor()->setUnquotedName('tenant_id')->setTypeName(Types::GUID)->create())
+            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('tenant_id')->create())
+            ->create();
+    }
+
+    private static function trays(): Table
+    {
+        return Table::editor()
+            ->setUnquotedName('audit_tray')
+            ->setColumns(
+                Column::editor()->setUnquotedName('tenant_id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('bed_tenant_id')->setTypeName(Types::GUID)->setNotNull(false)->create(),
+                Column::editor()->setUnquotedName('bed_id')->setTypeName(Types::GUID)->setNotNull(false)->create(),
+            )
+            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('tenant_id', 'id')->create())
+            ->setForeignKeyConstraints(
+                ForeignKeyConstraint::editor()
+                    ->setUnquotedName('audit_tray_bed')
+                    ->setUnquotedReferencingColumnNames('bed_tenant_id', 'bed_id')
+                    ->setUnquotedReferencedTableName('audit_bed')
+                    ->setUnquotedReferencedColumnNames('tenant_id', 'id')
+                    ->create(),
+                ForeignKeyConstraint::editor()
+                    ->setUnquotedName('audit_tray_allotment')
+                    ->setUnquotedReferencingColumnNames('tenant_id')
+                    ->setUnquotedReferencedTableName('audit_allotment')
+                    ->setUnquotedReferencedColumnNames('tenant_id')
+                    ->create(),
+            )
+            ->create();
+    }
+
+    private static function seedlings(): Table
+    {
+        return Table::editor()
+            ->setUnquotedName('audit_seedling')
+            ->setColumns(
+                Column::editor()->setUnquotedName('tenant_id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('bed_id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('tray_tenant_id')->setTypeName(Types::GUID)->setNotNull(false)->create(),
+                Column::editor()->setUnquotedName('tray_id')->setTypeName(Types::GUID)->setNotNull(false)->create(),
+            )
+            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('tenant_id', 'id')->create())
+            ->setForeignKeyConstraints(
+                ForeignKeyConstraint::editor()
+                    ->setUnquotedName('audit_seedling_allotment')
+                    ->setUnquotedReferencingColumnNames('tenant_id')
+                    ->setUnquotedReferencedTableName('audit_allotment')
+                    ->setUnquotedReferencedColumnNames('tenant_id')
+                    ->create(),
+                ForeignKeyConstraint::editor()
+                    ->setUnquotedName('audit_seedling_bed')
+                    ->setUnquotedReferencingColumnNames('tenant_id', 'bed_id')
+                    ->setUnquotedReferencedTableName('audit_bed')
+                    ->setUnquotedReferencedColumnNames('tenant_id', 'id')
+                    ->create(),
+                ForeignKeyConstraint::editor()
+                    ->setUnquotedName('audit_seedling_tray')
+                    ->setUnquotedReferencingColumnNames('tray_tenant_id', 'tray_id')
+                    ->setUnquotedReferencedTableName('audit_tray')
+                    ->setUnquotedReferencedColumnNames('tenant_id', 'id')
                     ->create(),
             )
             ->create();

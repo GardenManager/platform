@@ -39,7 +39,7 @@ final class AuditListener implements ResetInterface
             if (null === $audited) {
                 continue;
             }
-            [$before, $after] = $audited->changes($unitOfWork->getEntityChangeSet($entity));
+            [$before, $after] = $audited->changes($entity);
             if ([] !== $after) {
                 $this->pending[] = new PendingChange(Action::Update, $audited->tenantId($entity), $audited->resourceType, $audited->resourceId($entity), $before, $after);
             }
@@ -47,7 +47,7 @@ final class AuditListener implements ResetInterface
         foreach ($unitOfWork->getScheduledEntityDeletions() as $entity) {
             $audited = AuditedEntity::of($entityManager, $entity);
             if (null !== $audited) {
-                $this->pending[] = new PendingChange(Action::Delete, $audited->tenantId($entity), $audited->resourceType, $audited->resourceId($entity), $audited->original($unitOfWork->getOriginalEntityData($entity)), []);
+                $this->pending[] = new PendingChange(Action::Delete, $audited->tenantId($entity), $audited->resourceType, $audited->resourceId($entity), $audited->original($entity), []);
             }
         }
     }
