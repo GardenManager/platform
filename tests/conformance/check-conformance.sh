@@ -2,9 +2,9 @@
 # make test-conformance: tests/conformance/check-conformance.sh <profile>...
 # Starts web, identity, audit and the mock provider, then for each profile in tests/conformance/profiles recreates web,
 # identity and audit with its environment, empties the discovery cache of web and runs
-# tests/conformance/check-conformance.php against them. Restores the three as `make up` starts them, checks that
-# identity and audit then refuse the tokens of the other providers and accept their own, and removes the mock provider,
-# also when a step fails. Run from the repository root.
+# tests/conformance/check-conformance.php against them. Restores the three as `make up` starts them, empties the cache
+# again, checks that identity and audit then refuse the tokens of the other providers and accept their own, and removes
+# the mock provider, also when a step fails. Run from the repository root.
 
 set -u
 
@@ -18,7 +18,8 @@ handover=$(mktemp -d) || exit 1
 trap 'compose --profile core rm --stop --force hydra >/dev/null 2>&1; rm -rf "$handover"' EXIT
 
 start_apps() {
-    # The pool outlives the recreate in Valkey; oidc_login fetches the new keys of a restarted Hydra only after 60 s.
+    # The pool outlives the recreate in Valkey; oidc_login fetches the new keys of a restarted Hydra only 60 s after its
+    # last fetch.
     compose --profile core up --detach --wait --no-deps --force-recreate web identity audit \
         && compose --profile core exec -T web php bin/console cache:pool:clear --quiet cache.security.discovery
 }
