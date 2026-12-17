@@ -4,9 +4,10 @@
 # becomes one entry of its tenant with the values and the trace id of its event; a delivery again records nothing; a
 # record that is no valid audit event and an event of a month without a partition go to the dead-letter topic while
 # the later events are recorded; audit-replay sends an event of a month without a partition back once the partition job
-# created the month, where it is recorded once, and leaves every other dead letter; while PostgreSQL is stopped the group
-# commits nothing, and once it is back every entry is recorded in the order of its offset; the metrics of the group and
-# of the replay. Removes the project and its volumes on exit.
+# created the month, where it is recorded once, reads no further than a dead letter that waits, fails without a broker,
+# and leaves every other dead letter; while PostgreSQL is stopped the group commits nothing, and once it is back every
+# entry is recorded in the order of its offset; the metrics of the group and the sums of the runs of the replay. Removes
+# the project and its volumes on exit.
 set -eu
 
 COMPOSE_PROJECT_NAME="gm-audit-consumer-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
@@ -33,6 +34,7 @@ check() { docker compose run --rm --no-deps -T audit-consumer-check "$@"; }
 logs() { docker compose logs --no-color --no-log-prefix audit-consumer; }
 replayed_by_loop() { docker compose logs --no-color --no-log-prefix audit-replay | grep -qxF "$1"; }
 replay() { docker compose exec -T audit-replay php bin/console audit:dead-letters:replay; }
+maintain() { docker compose run --rm --no-deps --entrypoint dev-entrypoint audit-partitions php bin/console audit:partitions:maintain; }
 sql() { docker compose exec -T postgres psql -U postgres -d audit -XAtq -v ON_ERROR_STOP=1 -c "$1"; }
 logged() { logs | grep -qF "$1"; }
 failed_attempts() { logs | grep -F 'failed on attempt' || true; }
@@ -105,24 +107,36 @@ ok 'the event failed on five attempts with SQLSTATE 23514 and is a dead letter, 
 
 step 'An event of a month that the partition job is still to create'
 check produce missing missing
-check committed missing 90
+check committed missing 120
 check dead-letters missing
 docker compose up --detach --no-deps audit-replay
-wait_for 120 'the first run of audit-replay leaves the earlier dead letters and waits for the month' \
+wait_for 120 'the first run of audit-replay leaves the earlier dead letters and waits for the month, reading no further' \
     replayed_by_loop 'Replayed 0, left 3 and kept 1 waiting.'
 check unrecorded missing
 check unreplayed missing
-docker compose run --rm --no-deps --entrypoint dev-entrypoint audit-partitions php bin/console audit:partitions:maintain
-[ "$(replay)" = 'Replayed 1, left 0 and kept 0 waiting.' ] || fail 'the replay did not send the event back once its month had a partition'
+if errors=$(docker compose exec -T -e KAFKA_BROKERS=nowhere.invalid:9092 audit-replay php bin/console audit:dead-letters:replay 2>&1 >/dev/null); then
+    fail 'the replay succeeded without a broker'
+fi
+printf '%s\n' "$errors" | grep -qF 'The broker did not open the dead-letter topics' || fail "the replay without a broker failed otherwise: $errors"
+maintain
+[ "$(replay)" = 'Replayed 1, left 1 and kept 0 waiting.' ] || fail 'the replay did not send the event back once its month had a partition'
 check entries missing 60
 [ "$(replay)" = 'Replayed 0, left 0 and kept 0 waiting.' ] || fail 'a second replay sent a dead letter back'
 check entries missing 5
 check replayed missing
+check unreplayed missing left
 check unreplayed invalid
 check unreplayed unpartitioned
 [ "$(sql "SELECT to_regclass('audit_entry_2001_01') IS NULL")" = t ] || fail 'a partition was created for a month past the retention'
-check replay-metrics
-ok 'the event was recorded once after the partition job created its month, and every other dead letter stayed'
+sql "DROP TABLE $(sql "SELECT 'audit_entry_' || to_char(date_trunc('month', now() AT TIME ZONE 'UTC') + interval '3 month', 'YYYY_MM')")"
+check produce ahead ahead
+check committed ahead 90
+check dead-letters ahead
+maintain
+[ "$(replay)" = 'Replayed 1, left 0 and kept 0 waiting.' ] || fail 'the replay did not send back the event of a month created again'
+check entries ahead 60
+check replay-metrics 2 4 1
+ok 'each event was recorded once after the partition job created its month, every other dead letter stayed, and the counters of the runs add up'
 
 step 'PostgreSQL stopped'
 before=$(failed_attempts | wc -l)

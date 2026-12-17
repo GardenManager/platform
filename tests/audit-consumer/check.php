@@ -11,7 +11,9 @@ declare(strict_types=1);
 //                                      all to partition 0
 //       unpartitioned                  an event of a month without a partition, then a valid event, both to partition 0
 //       missing                        an event of the month after the next, which has no partition until the
-//                                      partition job runs, to partition 0
+//                                      partition job runs, then one of a month past the retention with the same key,
+//                                      so that their dead letters share a partition, both to partition 0
+//       ahead                          an event of the third month after the current one, to partition 0
 //       ordered <count>                that many events, all to partition 0
 //   entries <batch> <seconds>        waits until each event of the batch to record, or to record once replayed, has an
 //                                    entry, then checks that it has one, in its tenant, with the values and the trace id
@@ -21,12 +23,14 @@ declare(strict_types=1);
 //   dead-letters <batch>             the dead-letter topic holds each refused record once, unchanged, with its headers
 //   replayed <batch>                 the topic holds each refused record of the batch to replay twice: the original and
 //                                    its replay, with the same key, value and headers
-//   unreplayed <batch>               the topic holds each refused record of the batch once
+//   unreplayed <batch> [left]        the topic holds each refused record of the batch once, or each one not to replay
 //   committed <batch> <seconds>      waits until the group committed the offset after each record of the batch
 //   uncommitted <batch> <seconds>    for that long, the group commits no record of the batch and dead-letters none
 //   metrics                          VictoriaMetrics holds the handled, duplicate and dead-lettered records and the lag
 //                                    of the group
-//   replay-metrics                   VictoriaMetrics holds the dead letters the group of the replay sent back
+//   replay-metrics <replayed> <left> <waiting>
+//                                    VictoriaMetrics sums the dead letters the runs of the replay sent back, left and
+//                                    stopped at to that many
 
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
@@ -437,6 +441,15 @@ switch ($action) {
             case 'missing':
                 $partition = 0;
                 $month = new DateTimeImmutable('first day of +2 months noon', new DateTimeZone('UTC'));
+                $waits = record(event($tenants[0], 'update', ['status' => 'active'], ['status' => 'suspended'], ['time' => $month->format('Y-m-d\TH:i:s\Z')]), 'dead:retries-exhausted', 5, true);
+                $behind = record(event($tenants[0], 'update', ['status' => 'suspended'], ['status' => 'active'], ['time' => '2001-01-01T00:00:00Z']), 'dead:retries-exhausted', 5);
+                // The producer of dead letters partitions by the key, so both land in one partition of the dead-letter topic.
+                $behind['key'] = $waits['key'];
+                $records = [$waits, $behind];
+                break;
+            case 'ahead':
+                $partition = 0;
+                $month = new DateTimeImmutable('first day of +3 months noon', new DateTimeZone('UTC'));
                 $records[] = record(event($tenants[0], 'update', ['status' => 'active'], ['status' => 'suspended'], ['time' => $month->format('Y-m-d\TH:i:s\Z')]), 'dead:retries-exhausted', 5, true);
                 break;
             case 'ordered':
@@ -571,8 +584,11 @@ switch ($action) {
         break;
 
     case 'unreplayed':
-        $name = $argv[2] ?? fail('Usage: check.php unreplayed <batch>');
+        $name = $argv[2] ?? fail('Usage: check.php unreplayed <batch> [left]');
         $refused = refused(batch($name));
+        if ('left' === ($argv[3] ?? null)) {
+            $refused = array_values(array_filter($refused, static fn(array $record): bool => true !== ($record['replay'] ?? false)));
+        }
         foreach (copies($refused) as $position => $copies) {
             if (1 !== count($copies)) {
                 fail(sprintf('The topic holds %d records of %s, expected the original only.', count($copies), $position));
@@ -644,11 +660,19 @@ switch ($action) {
         break;
 
     case 'replay-metrics':
-        wait_until(30, static fn(): bool => [] !== array_filter(
-            metric('{__name__="dead_letters.replayed"}'),
-            static fn(array $sample): bool => REPLAY_GROUP === ($sample['labels']['messaging.consumer.group.name'] ?? null) && TOPIC === ($sample['labels']['messaging.destination.name'] ?? null) && $sample['value'] > 0,
-        ), 'VictoriaMetrics shows no dead letter that the group ' . REPLAY_GROUP . ' sent back.');
-        echo 'VictoriaMetrics shows the dead letters that the group ' . REPLAY_GROUP . " sent back to their topic.\n";
+        $expected = ['dead_letters.replayed' => (float) ($argv[2] ?? 0), 'dead_letters.left' => (float) ($argv[3] ?? 0), 'dead_letters.waiting' => (float) ($argv[4] ?? 0)];
+        $sums = [];
+        wait_until(30, static function () use ($expected, &$sums): bool {
+            foreach (array_keys($expected) as $name) {
+                $sums[$name] = array_sum(array_map(static fn(array $sample): float => $sample['value'], array_filter(
+                    metric('sum_over_time({__name__="' . $name . '"}[1h])'),
+                    static fn(array $sample): bool => REPLAY_GROUP === ($sample['labels']['messaging.consumer.group.name'] ?? null) && TOPIC === ($sample['labels']['messaging.destination.name'] ?? null),
+                )));
+            }
+
+            return $sums === $expected;
+        }, sprintf('VictoriaMetrics sums the dead letters of the group %s to %s, expected %s.', REPLAY_GROUP, json_encode($sums), json_encode($expected)));
+        printf("VictoriaMetrics sums the runs of the group %s to %s.\n", REPLAY_GROUP, json_encode($expected));
         break;
 
     default:
