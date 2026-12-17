@@ -127,6 +127,20 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         self::assertNotContains($expired, $this->entries($tenant));
     }
 
+    public function testAMonthMissingSinceTheOldestPartitionIsCreatedAndNoneBeforeIt(): void
+    {
+        $this->onlyPartitions('audit_entry_2100_02', 'audit_entry_2100_04', 'audit_entry_2100_06');
+        self::mockTime('2100-06-15 12:00:00 UTC');
+        self::setting('AUDIT_PARTITIONS_AHEAD_MONTHS', '1');
+
+        $tester = $this->maintain();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame(self::monthsFrom('2100_02', 6), $this->partitions());
+        self::assertSame("Created audit_entry_2100_03.\nCreated audit_entry_2100_05.\nCreated audit_entry_2100_07.\n", $tester->getDisplay());
+        self::assertSame(['audit_entry_2100_03', 'audit_entry_2100_05', 'audit_entry_2100_07'], array_column($this->changes(), 1));
+    }
+
     public function testADryRunListsThePartitionsToCreateAndDropAndChangesNothing(): void
     {
         $this->onlyPartitions(...self::monthsFrom('2099_03', 16));
