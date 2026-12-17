@@ -12,7 +12,7 @@ The GitOps repository of the cluster holds what is specific to a cell: its Argo 
 | -2 | A CloudNativePG `Cluster` per service, the `Kafka` cluster with its node pool, the `VTSingle` of the traces, the Collector, the Grafana data source, and the certificate of `web` unless `web.tls.secretName` names a Secret |
 | -1 | A `KafkaTopic` for every topic of [contracts/events/topics.csv](../../contracts/events/topics.csv) |
 | 0 | The migrations of `identity` and `audit`, as Argo CD hooks of every sync, run as the `owner` role |
-| 1 | The deployments, the services, the partition job of `audit` with a run of it as a hook of every sync, and the IngressRoutes |
+| 1 | The deployments, the services, the partition job of `audit` with a run of it as a hook of every sync, the replay of the dead letters of `audit`, and the IngressRoutes |
 | 2 | The alerts |
 
 Argo CD applies a wave only once every resource of the waves before it is healthy. So the migrations finish before the new pods of a version start, and a new cell reports its partitions before its alerts read them.
@@ -78,7 +78,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
   - Turn them on only in a cell without real data.
 - **Database.** The relays hold their leader lock on the `-rw` service of the database, directly, without a pooler. With two relays of a service, the second waits for the lock. `outbox.leader` in VictoriaMetrics shows which relay holds it.
 - **Restart of a database.** A change of the resources or the image of a `Cluster` restarts its single instance. CloudNativePG first waits up to `smartShutdownTimeout`, 15 s in the chart, for the open sessions, and then cuts them: meanwhile new connections are refused and the readiness of the apps fails. The sync attempts fail while the `Cluster` is degraded, and the retry of the Application finishes the sync afterwards. The relays and the consumer reconnect by themselves.
-- **Retention.** `audit.partitions.retentionMonths` has no default. Dropping a partition is irreversible.
+- **Retention.** `audit.partitions.retentionMonths` has no default. Dropping a partition is irreversible. The replay of the dead letters of `audit`, the CronJob `audit-replay`, reads the same settings, so it never sends back an event of a month past the retention. [Audit partitions](audit-partitions.md#replay-the-dead-letters-of-a-missing-month) runs it by hand.
 - **TLS.** `web.tls.secretName` names a TLS Secret of the namespace that covers `web.host` and `telemetry.traces.host`, such as a reflected wildcard. Without it, the chart issues `web-tls` from `web.tls.clusterIssuer`.
 
 ## Start again from a clean namespace

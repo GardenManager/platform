@@ -1,8 +1,9 @@
 #!/bin/sh
 # make test-chart: lints the chart of deploy/charts with the values of a cell of no real cluster, tests/chart/cell.yaml,
 # validates what it renders against the schemas of their kinds, and checks the contract of the chart: the topics of
-# contracts/events/topics.csv, the alerts of docker/vmalert/rules, the roles of the databases, the order of migrations,
-# partition job, workloads and alerts, the certificate of the routes, the containers' security and the settings it refuses to render without.
+# contracts/events/topics.csv, the alerts of docker/vmalert/rules, the roles of the databases and of the replay of the
+# audit dead letters, the order of migrations, partition job, workloads and alerts, the certificate of the routes, the
+# containers' security and the settings it refuses to render without.
 # Helm, at the version Argo CD renders with, kubeconform and yq run in containers. Run from the repository root.
 set -u
 
@@ -111,6 +112,10 @@ expect 'the owner of each database is the role of its initdb' \
 expect 'only the migrations and the partition job read the passwords of the owners' \
     "$(printf 'CronJob audit-partitions\nJob audit-migrate\nJob audit-partitions-sync\nJob identity-migrate')" \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.. | select(has("secretKeyRef")) | .secretKeyRef.name | test("-db-owner$")) | .kind + " " + .metadata.name' | sort -u)"
+
+expect 'the replay of the audit dead letters connects as the app role, reaches Kafka, keeps the retention of the partition job and exports the counts of each run' \
+    "$(printf 'AUDIT_RETENTION_MONTHS=12\nDATABASE_URL_PASSWORD=audit-db-app\nKAFKA_BROKERS=kafka-kafka-bootstrap:9092\nOTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta')" \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "CronJob" and .metadata.name == "audit-replay") | .spec.jobTemplate.spec.template.spec.containers[].env[] | select(.name == "DATABASE_URL_PASSWORD" or .name == "KAFKA_BROKERS" or .name == "AUDIT_RETENTION_MONTHS" or .name == "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE") | .name + "=" + (.value // .valueFrom.secretKeyRef.name)' | sort)"
 
 printf '\n== Order\n'
 expect 'the migrations and a run of the partition job are hooks of every sync' \

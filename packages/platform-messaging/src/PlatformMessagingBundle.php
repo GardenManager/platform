@@ -21,6 +21,13 @@ use GardenManager\Platform\Messaging\Consumer\InboxRetentionRepository;
 use GardenManager\Platform\Messaging\Consumer\KafkaDeadLetters;
 use GardenManager\Platform\Messaging\Consumer\KafkaEventSource;
 use GardenManager\Platform\Messaging\Consumer\TenantEventProcessor;
+use GardenManager\Platform\Messaging\DeadLetter\DeadLetterReplay;
+use GardenManager\Platform\Messaging\DeadLetter\DeadLetterStream;
+use GardenManager\Platform\Messaging\DeadLetter\KafkaDeadLetterStream;
+use GardenManager\Platform\Messaging\DeadLetter\KafkaReplayPublisher;
+use GardenManager\Platform\Messaging\DeadLetter\ReplayMetrics;
+use GardenManager\Platform\Messaging\DeadLetter\ReplayOptions;
+use GardenManager\Platform\Messaging\DeadLetter\ReplayPublisher;
 use GardenManager\Platform\Messaging\DependencyInjection\EventHandlerPass;
 use GardenManager\Platform\Messaging\Outbox\CommandScope;
 use GardenManager\Platform\Messaging\Outbox\EventTopics;
@@ -60,7 +67,8 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_lo
  * The transactional outbox: OutboxEmitter writes the events of a command, with the topic that the AsyncAPI catalog
  * in `contracts` gives their type. With `relay`, the command outbox:relay publishes them to Kafka through the system
  * connection of platform_persistence. With `consumer`, the command events:consume runs the handler of each event of
- * its topics, which #[AsEventHandler] registers, once per event through the inbox.
+ * its topics, which #[AsEventHandler] registers, once per event through the inbox. With `replay`, DeadLetterReplay sends
+ * the dead letters of the consumer that a DeadLetterSelector of the service picks back to their topic.
  */
 final class PlatformMessagingBundle extends AbstractBundle
 {
@@ -82,6 +90,14 @@ final class PlatformMessagingBundle extends AbstractBundle
                     ->max(self::MAX_EVENT_BYTES_CEILING)
                 ->end()
                 ->append($this->consumer())
+                ->arrayNode('replay')
+                    ->info('The replay of the dead letters of the consumer, DeadLetterReplay, which reads the dead-letter topics of its topics with the brokers and settings of the consumer, in a group of its own')
+                    ->canBeEnabled()
+                    ->children()
+                        ->scalarNode('group')->info('The consumer group of the replay, <service>.<name>, another than that of the consumer')->isRequired()->cannotBeEmpty()->end()
+                        ->integerNode('timeout')->info('Milliseconds the replay waits for the next dead letter or the end of a partition before it fails')->defaultValue(30000)->min(1)->end()
+                    ->end()
+                ->end()
                 ->arrayNode('relay')
                     ->info('The outbox relay, the command outbox:relay; it needs platform_persistence.system_connection')
                     ->canBeEnabled()
@@ -154,8 +170,16 @@ final class PlatformMessagingBundle extends AbstractBundle
             $this->loadRelay($relay, $maxEventBytes, $container);
         }
         $consumer = $config['consumer'] ?? [];
-        if (is_array($consumer) && true === ($consumer['enabled'] ?? false)) {
+        $consumes = is_array($consumer) && true === ($consumer['enabled'] ?? false);
+        if ($consumes) {
             $this->loadConsumer($consumer, $directory, $topics, $container, $builder);
+        }
+        $replay = $config['replay'] ?? [];
+        if (is_array($replay) && true === ($replay['enabled'] ?? false)) {
+            if (!$consumes) {
+                throw new LogicException('platform_messaging.replay replays the dead letters of the consumer; configure platform_messaging.consumer.');
+            }
+            $this->loadReplay($replay, $consumer, $container);
         }
     }
 
@@ -263,6 +287,38 @@ final class PlatformMessagingBundle extends AbstractBundle
         $services->set(ConsumeCommand::class)
             ->args([service(Consumer::class)])
             ->tag('console.command', ['command' => ConsumeCommand::NAME, 'description' => ConsumeCommand::DESCRIPTION]);
+    }
+
+    /**
+     * @param array<array-key, mixed> $replay
+     * @param array<array-key, mixed> $consumer
+     */
+    private function loadReplay(array $replay, array $consumer, ContainerConfigurator $container): void
+    {
+        $group = is_string($consumer['group'] ?? null) ? $consumer['group'] : '';
+        $replayGroup = is_string($replay['group'] ?? null) ? $replay['group'] : '';
+        if ($replayGroup === $group) {
+            throw new LogicException(sprintf('The replay commits its offsets in a group of its own, not in %s of the consumer.', $group));
+        }
+        $settings = ['bootstrap.servers' => $consumer['brokers'] ?? ''] + (is_array($consumer['settings'] ?? null) ? $consumer['settings'] : []);
+
+        $services = $container->services();
+        $services->set(KafkaDeadLetterStream::class)->args([['group.id' => $replayGroup] + $settings, service('logger')]);
+        $services->alias(DeadLetterStream::class, KafkaDeadLetterStream::class);
+        $services->set(KafkaReplayPublisher::class)->args([array_diff_key($settings, array_flip(['max.poll.interval.ms', 'session.timeout.ms', 'heartbeat.interval.ms'])), service('logger')]);
+        $services->alias(ReplayPublisher::class, KafkaReplayPublisher::class);
+        $services->set(ReplayMetrics::class)->args([inline_service()->factory([Globals::class, 'meterProvider']), $replayGroup]);
+        $services->set(DeadLetterReplay::class)->args([
+            service(DeadLetterStream::class),
+            service(ReplayPublisher::class),
+            service(ReplayMetrics::class),
+            service('logger'),
+            inline_service(ReplayOptions::class)->args([
+                '$group' => $group,
+                '$topics' => array_values(array_filter(is_array($consumer['topics'] ?? null) ? $consumer['topics'] : [], is_string(...))),
+                '$timeout' => $replay['timeout'] ?? 30000,
+            ]),
+        ]);
     }
 
     /** @param array<array-key, mixed> $relay */

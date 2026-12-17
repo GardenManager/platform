@@ -5,3 +5,5 @@ platform_messaging:
         brokers: '%env(KAFKA_BROKERS)%'
         group: audit.entries
         topics: [audit.events.v1]
+    replay:
+        group: audit.replay

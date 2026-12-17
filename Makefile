@@ -232,7 +232,7 @@ test-identity-events: .env $(ROOT_CA) ## Check the events of identity from the A
 	@sh tests/identity-events/check.sh
 
 .PHONY: test-audit-consumer
-test-audit-consumer: .env $(ROOT_CA) ## Check audit-consumer in a private stack: it waits for the migrations, one entry per audit event in its tenant and trace, a delivery again, dead letters of invalid records and of a month without a partition, PostgreSQL stopped and the order afterwards, and its metrics
+test-audit-consumer: .env $(ROOT_CA) ## Check audit-consumer in a private stack: it waits for the migrations, one entry per audit event in its tenant and trace, a delivery again, dead letters of invalid records and of a month without a partition, their replay by audit-replay once the partition job created the month, PostgreSQL stopped and the order afterwards, and the metrics of both
 	@$(QA_RUN) tools/qa install apps/audit
 	@sh tests/audit-consumer/check.sh
 

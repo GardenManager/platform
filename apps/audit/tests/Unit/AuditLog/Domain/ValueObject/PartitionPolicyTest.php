@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Audit\Tests\Unit\AuditLog\Domain\ValueObject;
 
 use DateTimeImmutable;
+use GardenManager\Audit\AuditLog\Domain\Enum\Admission;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionMonth;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionPlan;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionPolicy;
@@ -36,9 +37,41 @@ final class PartitionPolicyTest extends TestCase
 
     public function testNothingChangesWhenEveryPartitionIsInPlace(): void
     {
-        $plan = new PartitionPolicy(2, new PartitionRetention(12))->plan(self::months('2026_01', '2026_12', '2027_01', '2027_02', '2027_06'), new DateTimeImmutable('2026-12-16T10:00:00Z'));
+        $plan = new PartitionPolicy(2, new PartitionRetention(12))->plan(self::months('2026_10', '2026_11', '2026_12', '2027_01', '2027_02', '2027_06'), new DateTimeImmutable('2026-12-16T10:00:00Z'));
 
         self::assertTrue($plan->isEmpty());
+    }
+
+    public function testAMissingMonthSinceTheOldestPartitionWithinTheRetentionIsCreated(): void
+    {
+        $plan = new PartitionPolicy(2, new PartitionRetention(12))->plan(self::months('2026_06', '2026_09', '2026_12'), new DateTimeImmutable('2026-12-16T10:00:00Z'));
+
+        self::assertSame(['audit_entry_2026_07', 'audit_entry_2026_08', 'audit_entry_2026_10', 'audit_entry_2026_11', 'audit_entry_2027_01', 'audit_entry_2027_02'], self::names($plan->create));
+    }
+
+    public function testNoMonthBeforeTheOldestPartitionWithinTheRetentionIsCreated(): void
+    {
+        $plan = new PartitionPolicy(1, new PartitionRetention(12))->plan(self::months('2025_01', '2026_10'), new DateTimeImmutable('2026-12-16T10:00:00Z'));
+
+        self::assertSame(['audit_entry_2026_11', 'audit_entry_2026_12', 'audit_entry_2027_01'], self::names($plan->create));
+        self::assertSame(['audit_entry_2025_01'], self::names($plan->drop));
+    }
+
+    #[TestWith(['2026_12', Admission::Now])]
+    #[TestWith(['2026_06', Admission::Now])]
+    #[TestWith(['2026_07', Admission::Later])]
+    #[TestWith(['2027_02', Admission::Later])]
+    #[TestWith(['2027_03', Admission::Never])]
+    #[TestWith(['2026_05', Admission::Never])]
+    #[TestWith(['2025_01', Admission::Never])]
+    #[TestWith(['2025_12', Admission::Never])]
+    public function testAnEntryOfAMonthIsTakenWhileItsPartitionIsWithinTheRetentionOrOnceTheJobCreatedIt(string $month, Admission $admission): void
+    {
+        $existing = self::months('2025_01', '2026_06', '2026_12');
+
+        $of = PartitionMonth::fromPartitionName('audit_entry_' . $month) ?? self::fail('No month: ' . $month);
+
+        self::assertSame($admission, new PartitionPolicy(2, new PartitionRetention(12))->admits($of, $existing, new DateTimeImmutable('2026-12-16T10:00:00Z')));
     }
 
     public function testExactlyTheMonthsWhoseEveryEntryIsOlderThanTheRetentionAreDropped(): void
