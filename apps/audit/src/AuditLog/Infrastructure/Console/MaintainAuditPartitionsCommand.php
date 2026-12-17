@@ -11,7 +11,6 @@ use GardenManager\Audit\AuditLog\Application\View\AuditPartitionsView;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionCoverage;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionMonth;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionPolicy;
-use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionRetention;
 use GardenManager\Audit\AuditLog\Infrastructure\Observability\AuditPartitionMetrics;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
@@ -28,20 +27,17 @@ use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Throwable;
 
 /**
- * Keeps a partition of the audit log for the current month and the next ones, and drops the partitions of the months
- * past the retention, each change in a transaction of its own; runs on the connection of the owner of the audit log.
- * Records the reach of the partitions in its metrics, also in a dry run. The retention comes from its setting only.
+ * Keeps a partition of the audit log for the current month, the next ones and every month since its oldest partition
+ * within the retention, and drops the partitions of the months past the retention, each change in a transaction of its
+ * own; runs on the connection of the owner of the audit log. Records the reach of the partitions in its metrics, also
+ * in a dry run. The retention comes from its setting only.
  */
 #[AsCommand(name: 'audit:partitions:maintain', description: 'Create the partitions of the next months of the audit log and drop those past the retention.')]
 final readonly class MaintainAuditPartitionsCommand
 {
-    private const string AHEAD_VARIABLE = 'AUDIT_PARTITIONS_AHEAD_MONTHS';
-    private const string RETENTION_VARIABLE = 'AUDIT_RETENTION_MONTHS';
-
     public function __construct(
         private TenantTransaction $transaction,
         private CommandBus $commands,
@@ -49,27 +45,18 @@ final readonly class MaintainAuditPartitionsCommand
         private ClockInterface $clock,
         private AuditPartitionMetrics $metrics,
         private LoggerInterface $logger,
-        #[Autowire(env: 'default::' . self::AHEAD_VARIABLE)]
-        private ?string $monthsAheadSetting,
-        #[Autowire(env: 'default::' . self::RETENTION_VARIABLE)]
-        private ?string $retentionSetting,
+        private PartitionSettings $settings,
     ) {}
 
     public function __invoke(
         OutputInterface $output,
         #[Option('List the partitions that would be created and dropped, and change nothing.')]
         bool $dryRun = false,
-        #[Option('The months after the current one that get a partition, instead of ' . self::AHEAD_VARIABLE . '.')]
+        #[Option('The months after the current one that get a partition, instead of ' . PartitionSettings::AHEAD_VARIABLE . '.')]
         ?string $monthsAhead = null,
     ): int {
         try {
-            $retention = new PartitionRetention(self::months(self::RETENTION_VARIABLE, $this->retentionSetting, null, 'Set ' . self::RETENTION_VARIABLE . '.'));
-            $policy = new PartitionPolicy(
-                null === $monthsAhead
-                    ? self::months(self::AHEAD_VARIABLE, $this->monthsAheadSetting, PartitionPolicy::MAX_MONTHS_AHEAD, sprintf('Set %s or pass --months-ahead.', self::AHEAD_VARIABLE))
-                    : self::months('--months-ahead', $monthsAhead, PartitionPolicy::MAX_MONTHS_AHEAD, sprintf('Set %s or pass --months-ahead.', self::AHEAD_VARIABLE)),
-                $retention,
-            );
+            $policy = $this->settings->policy($monthsAhead);
         } catch (InvalidArgumentException $invalid) {
             $this->refuse($output, $invalid->getMessage());
 
@@ -161,25 +148,6 @@ final readonly class MaintainAuditPartitionsCommand
     private static function errors(OutputInterface $output): OutputInterface
     {
         return $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
-    }
-
-    /**
-     * The whole number of months of a setting or an option, from 1 to $max.
-     *
-     * @throws InvalidArgumentException with $missing when it is not set, and when it is no such number
-     */
-    private static function months(string $source, ?string $value, ?int $max, string $missing): int
-    {
-        if (null === $value || '' === $value) {
-            throw new InvalidArgumentException($missing);
-        }
-        if (1 !== preg_match('/^[+-]?\d{1,9}$/D', $value) || (int) $value < 1 || (null !== $max && (int) $value > $max)) {
-            throw new InvalidArgumentException(null === $max
-                ? sprintf('%s must be a whole number of months, at least 1, not "%s".', $source, $value)
-                : sprintf('%s must be a whole number of months from 1 to %d, not "%s".', $source, $max, $value));
-        }
-
-        return (int) $value;
     }
 
     private static function principal(): Principal

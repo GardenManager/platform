@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace GardenManager\Audit\AuditLog\Domain\ValueObject;
 
 use DateTimeImmutable;
+use GardenManager\Audit\AuditLog\Domain\Enum\Admission;
 use InvalidArgumentException;
 
 /**
- * Which partitions the audit log has: one for the current month and each of the next $monthsAhead months, and none for
- * a month past the retention.
+ * Which partitions the audit log has: one for each month from its oldest partition within the retention, or from the
+ * current month, to $monthsAhead months after the current one, and none for a month past the retention. A month before
+ * the oldest partition gets none, so a month that the retention dropped never comes back.
  */
 final readonly class PartitionPolicy
 {
@@ -33,9 +35,15 @@ final readonly class PartitionPolicy
     public function plan(array $existing, DateTimeImmutable $now): PartitionPlan
     {
         $current = PartitionMonth::of($now);
+        $first = $current;
+        foreach ($existing as $month) {
+            if ($month->firstDay < $first->firstDay && !$this->retention->expires($month, $now)) {
+                $first = $month;
+            }
+        }
+        $last = $current->plus($this->monthsAhead);
         $create = [];
-        for ($ahead = 0; $ahead <= $this->monthsAhead; ++$ahead) {
-            $month = $current->plus($ahead);
+        for ($month = $first; $month->firstDay <= $last->firstDay; $month = $month->plus(1)) {
             if (!$month->isIn($existing)) {
                 $create[] = $month;
             }
@@ -44,5 +52,22 @@ final readonly class PartitionPolicy
         usort($drop, static fn(PartitionMonth $a, PartitionMonth $b): int => $a->firstDay <=> $b->firstDay);
 
         return new PartitionPlan($create, $drop);
+    }
+
+    /**
+     * Whether the audit log takes an entry of $month, now or once the partition job created its partition.
+     *
+     * @param list<PartitionMonth> $existing the months that have a partition
+     */
+    public function admits(PartitionMonth $month, array $existing, DateTimeImmutable $now): Admission
+    {
+        if ($this->retention->expires($month, $now)) {
+            return Admission::Never;
+        }
+        if ($month->isIn($existing)) {
+            return Admission::Now;
+        }
+
+        return $month->isIn($this->plan($existing, $now)->create) ? Admission::Later : Admission::Never;
     }
 }

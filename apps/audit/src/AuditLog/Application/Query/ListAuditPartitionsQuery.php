@@ -14,7 +14,7 @@ use GardenManager\Platform\Cqrs\Message\Query;
  *
  * @implements Query<AuditPartitionsView>
  */
-#[NoPermissionRequired(reason: 'The partitions are no data of a tenant; only the partition job asks for them.')]
+#[NoPermissionRequired(reason: 'The partitions are no data of a tenant; only the partition job and the replay of the dead letters ask for them.')]
 final readonly class ListAuditPartitionsQuery implements Query
 {
     public function __construct(
