@@ -131,6 +131,7 @@ classify() {
             app=apps/${app%%/*}
             if [ -f "$app/composer.json" ]; then select_project "$app"; fi
             if [ "$app" = apps/web ] || [ "$app" = apps/identity ]; then turn_on test-login test-obs test-conformance test-e2e; fi
+            if [ "$app" = apps/audit ]; then turn_on test-conformance; fi
             if [ "$app" = apps/web ]; then turn_on test-assets; fi
             ;;
         packages/*/*)
@@ -311,7 +312,7 @@ EOF
                 turn_on test-identity-events
             fi
             if [ -n "$changed_packages" ] && requires_changed_package apps/audit; then
-                turn_on test-audit-consumer test-audit-partitions test-e2e
+                turn_on test-audit-consumer test-audit-partitions test-conformance test-e2e
             fi
             ;;
     esac

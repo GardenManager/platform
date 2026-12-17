@@ -52,9 +52,12 @@ expect() {
 
 check_projects() {
     echo '== Projects'
-    expect 'a change in audit runs audit, the audit consumer and partitions checks, the guard, which runs its partition job, and the browser suite' \
+    expect 'a change in audit runs audit, the audit consumer and partitions checks, the guard, which runs its partition job, the conformance check and the browser suite' \
         'apps/audit/src/Log/Domain/Entry.php' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
+    expect 'the firewall of audit runs the conformance check, which switches audit between the providers' \
+        'apps/audit/config/packages/security.yaml' \
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
     expect 'a change in identity runs identity and the login and conformance checks' \
         'apps/identity/src/Tenancy/Domain/Tenant.php' \
         'apps/identity' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-identity-events'
@@ -89,9 +92,9 @@ apps/identity/composer.lock' \
     expect 'the event check runs itself' \
         'tests/events/check.sh' \
         '' 'cross-cutting test-isolation test-events'
-    expect 'a package that only audit requires runs audit, the audit consumer and partitions checks and the browser suite' \
+    expect 'a package that only audit requires runs audit, the audit consumer, partitions and conformance checks and the browser suite' \
         'packages/platform-audit/src/AuditListener.php' \
-        'apps/audit packages/platform-audit' 'cross-cutting test-isolation test-new-service test-audit-consumer test-audit-partitions test-e2e'
+        'apps/audit packages/platform-audit' 'cross-cutting test-isolation test-new-service test-audit-consumer test-audit-partitions test-conformance test-e2e'
     expect 'the messaging package runs itself, the outbox tests of the generated service and the event, relay and consumer checks' \
         'packages/platform-messaging/src/Relay/Relay.php' \
         'packages/platform-messaging' 'cross-cutting test-isolation test-new-service test-events test-relay test-consumer'
@@ -183,19 +186,19 @@ check_checks() {
     echo '== Checks'
     expect 'a migration of a service other than identity runs the schema guard' \
         'apps/audit/migrations/Version20261214000000.php' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
     expect 'a migration in a new app runs the guard before the app is known' \
         'apps/next/migrations/Version20261214000000.php' \
         '' 'cross-cutting test-isolation test-rls'
     expect 'the migration rule takes precedence over the Markdown exclusion' \
         'apps/audit/migrations/README.md' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
     expect 'Doctrine migration configuration runs the guard' \
         'apps/audit/config/packages/doctrine_migrations.yaml' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
     expect 'the app Compose file runs the guard' \
         'apps/audit/compose.yaml' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
     expect 'the environment defaults run every project and check' \
         '.env.dist' \
         "$ALL_PROJECTS" "$CHECKS"
