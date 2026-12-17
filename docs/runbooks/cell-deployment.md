@@ -18,7 +18,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
 
 ## What the cell provides
 
-- **Strimzi.** The operator watches the namespace of the cell.
+- **Strimzi.** An operator of the `kafka.strimzi.io/v1` API that runs the Kafka version of `kafka.version` and watches the namespace of the cell, or every namespace.
 - **Provider.** An OIDC client of the settings of ADR-020 with these properties:
   - confidential;
   - the authorization code flow with refresh tokens;
@@ -31,9 +31,9 @@ Argo CD applies a wave only once every resource of the waves before it is health
 - **Redis.** A database index of its own.
 - **Argo CD Application.**
   - Automated sync with prune and self-heal, and `CreateNamespace`.
-  - A wave after the operators whose resources the chart creates.
+  - A retry with backoff. At a first sync the operators whose resources the chart creates may still be starting, and a parent Application waits for them only when Argo CD checks the health of Applications.
   - `ignoreDifferences` for the defaults that External Secrets and CloudNativePG write into their resources.
-- **End-to-end runner.** A service account of the provider that may create users, set their passwords and delete them. It gets a short-lived API token for each run.
+- **End-to-end runner.** A service account of the provider that may create users, and set the passwords of and delete the users it created; the runner touches no other user. In Authentik that is the global `add_user` and initial permissions of its role on the users it creates. It gets a short-lived API token for each run.
 
 ## First deployment
 

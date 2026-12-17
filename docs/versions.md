@@ -163,9 +163,9 @@ Lift the workaround or add the set when:
 | Mailpit | 1.34.1 | Image `axllent/mailpit:v1.34.1`, pinned by digest. Development only |
 | PgBouncer | 1.26.1 | Image `ghcr.io/cloudnative-pg/pgbouncer:1.26.1`, pinned by digest, the image of the CloudNativePG Pooler. Transaction mode, in the isolation suite only; see [Tenant isolation](#tenant-isolation) |
 | k6 | 2.4.0 | Image `grafana/k6:2.4.0`, pinned by digest. The load of the isolation suite; see [Tenant isolation](#tenant-isolation) |
-| Apache Kafka | 4.3.2 | [JVM image](https://kafka.apache.org/43/getting-started/docker/) `apache/kafka:4.3.2`, pinned by digest. KRaft only. Strimzi 1.3 does not support 4.4 |
+| Apache Kafka | 4.3.2 | [JVM image](https://kafka.apache.org/43/getting-started/docker/) `apache/kafka:4.3.2`, pinned by digest. KRaft only. The Kafka of a cell runs the same version through Strimzi |
 | Kafbat UI | 1.5.1 | [Image](https://github.com/kafbat/kafka-ui/releases/tag/v1.5.1) `ghcr.io/kafbat/kafka-ui:v1.5.1`, pinned by digest. [Read-only mode](https://ui.docs.kafbat.io/configuration/misc-configuration-properties) in development |
-| Strimzi | 1.3 | Needs Kubernetes 1.32+; v1 CRDs only |
+| Strimzi | 1.4.0 | The operator of the cluster, not of the chart: the homelab runs chart 1.4.0 in `messaging`, watching every namespace. Needs Kubernetes 1.32+; v1 CRDs only. Runs Kafka 4.3.0 to 4.4.0; 1.3.1 ran 4.2.0 to 4.3.2 |
 | Temporal server / Helm chart | 1.32 / 1.9 | PostgreSQL is sufficient for visibility. Schema setup uses Helm hooks |
 | OpenFGA | pin at implementation | No official PHP SDK |
 | Authentik | 2026.11.0 | Image `ghcr.io/goauthentik/server:2026.11.0`, pinned by digest, with a PostgreSQL 18.7 of its own; see [Authentik](#authentik). No Redis since 2025.10. Issuer is per provider unless issuer mode is global |
