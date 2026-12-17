@@ -4,15 +4,14 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Unit\Tenancy\Infrastructure\Http\Api;
 
-use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\InvalidCursor;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\TenantCursor;
+use GardenManager\Platform\Api\Pagination\InvalidCursor;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Ulid;
 
 #[CoversClass(TenantCursor::class)]
-#[CoversClass(InvalidCursor::class)]
 final class TenantCursorTest extends TestCase
 {
     private const string TENANT = '01KCF8Y6K2V4N9R7T5W3X1Z0AB';
