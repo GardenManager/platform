@@ -10,16 +10,23 @@ declare(strict_types=1);
 //       invalid                        an audit event without a time, a value that is no JSON, then a valid event,
 //                                      all to partition 0
 //       unpartitioned                  an event of a month without a partition, then a valid event, both to partition 0
+//       missing                        an event of the month after the next, which has no partition until the
+//                                      partition job runs, to partition 0
 //       ordered <count>                that many events, all to partition 0
-//   entries <batch> <seconds>        waits until each event of the batch to record has an entry, then checks that it has
-//                                    one, in its tenant, with the values and the trace id of its event
+//   entries <batch> <seconds>        waits until each event of the batch to record, or to record once replayed, has an
+//                                    entry, then checks that it has one, in its tenant, with the values and the trace id
+//                                    of its event
 //   ordered <batch>                  the entries of the batch were recorded in the order of their offsets
 //   unrecorded <batch>               the refused events of the batch have no entry and no inbox row
 //   dead-letters <batch>             the dead-letter topic holds each refused record once, unchanged, with its headers
+//   replayed <batch>                 the topic holds each refused record of the batch to replay twice: the original and
+//                                    its replay, with the same key, value and headers
+//   unreplayed <batch>               the topic holds each refused record of the batch once
 //   committed <batch> <seconds>      waits until the group committed the offset after each record of the batch
 //   uncommitted <batch> <seconds>    for that long, the group commits no record of the batch and dead-letters none
 //   metrics                          VictoriaMetrics holds the handled, duplicate and dead-lettered records and the lag
 //                                    of the group
+//   replay-metrics                   VictoriaMetrics holds the dead letters the group of the replay sent back
 
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
@@ -41,6 +48,7 @@ const TOPIC = 'audit.events.v1';
 const DEAD_LETTERS = TOPIC . '.dlq';
 const PARTITIONS = 3;
 const GROUP = 'audit.entries';
+const REPLAY_GROUP = 'audit.replay';
 const TYPE = 'audit.data.changed.v1';
 const USER = 'user:41f00e5b-bb1e-517f-a24b-23cabd50aa4a';
 const SERVICE = 'service:identity';
@@ -79,7 +87,7 @@ function batch(string $name): array
 }
 
 /**
- * The records of a batch whose events are to be recorded, once each.
+ * The records of a batch whose events are to be recorded, or to be recorded once replayed, once each.
  *
  * @param list<array<string, mixed>> $records
  *
@@ -89,7 +97,7 @@ function to_record(array $records): array
 {
     $events = [];
     foreach ($records as $record) {
-        if ('recorded' === $record['expect']) {
+        if ('recorded' === $record['expect'] || true === ($record['replay'] ?? false)) {
             $events[$record['event']['id']] ??= $record;
         }
     }
@@ -191,6 +199,25 @@ function dead_letters(array $records): array
         $found[$position] = array_values(array_filter($letters, static fn(Message $letter): bool => ($letter->headers['dlq-topic'] ?? null) === TOPIC
             && ($letter->headers['dlq-partition'] ?? null) === (string) $record['partition']
             && ($letter->headers['dlq-offset'] ?? null) === (string) $record['offset']));
+    }
+
+    return $found;
+}
+
+/**
+ * The records of the topic that carry the value of a produced record, by its position.
+ *
+ * @param list<array<string, mixed>> $records
+ *
+ * @return array<string, list<Message>>
+ */
+function copies(array $records): array
+{
+    $all = records(TOPIC);
+    $found = [];
+    foreach ($records as $record) {
+        $value = base64_decode((string) $record['value'], true);
+        $found[$record['partition'] . '@' . $record['offset']] = array_values(array_filter($all, static fn(Message $message): bool => $message->payload === $value));
     }
 
     return $found;
@@ -303,24 +330,25 @@ function event(Ulid $tenant, string $action, array $before, array $after, array 
 /**
  * @param array<string, mixed> $event
  * @param 'recorded'|'dead:schema-invalid'|'dead:retries-exhausted' $expect
+ * @param bool $replay whether the replay of the dead letters sends its dead letter back to be recorded
  *
- * @return array{value: string, key: string, expect: string, event: array<string, mixed>, attempts: int}
+ * @return array{value: string, key: string, expect: string, event: array<string, mixed>, attempts: int, replay: bool}
  */
-function record(array $event, string $expect = 'recorded', int $attempts = 0): array
+function record(array $event, string $expect = 'recorded', int $attempts = 0, bool $replay = false): array
 {
     $violations = new EventSchema(CONTRACTS, TYPE)->violations(json_decode(json_encode($event, JSON_THROW_ON_ERROR), flags: JSON_THROW_ON_ERROR));
     if (('dead:schema-invalid' === $expect) !== (null !== $violations)) {
         fail(sprintf('The check produces an event the schema %s: %s', null === $violations ? 'accepts' : 'refuses', $violations));
     }
 
-    return ['value' => json_encode($event, JSON_THROW_ON_ERROR), 'key' => (string) $event['subject'], 'expect' => $expect, 'event' => $event, 'attempts' => $attempts];
+    return ['value' => json_encode($event, JSON_THROW_ON_ERROR), 'key' => (string) $event['subject'], 'expect' => $expect, 'event' => $event, 'attempts' => $attempts, 'replay' => $replay];
 }
 
 /**
  * Produces the records as the relay does, keyed by their subject, to the partition of the key or to $partition, and
  * notes the partition and offset of each.
  *
- * @param list<array{value: string, key: string, expect: string, event: array<string, mixed>|null, attempts: int}> $records
+ * @param list<array{value: string, key: string, expect: string, event: array<string, mixed>|null, attempts: int, replay?: bool}> $records
  *
  * @return list<array<string, mixed>>
  */
@@ -358,6 +386,7 @@ function produce(array $records, int $partition = RD_KAFKA_PARTITION_UA): array
             'value' => base64_encode($record['value']),
             'expect' => $record['expect'],
             'attempts' => $record['attempts'],
+            'replay' => $record['replay'] ?? false,
         ];
     }
 
@@ -404,6 +433,11 @@ switch ($action) {
                 $partition = 0;
                 $records[] = record(event($tenants[0], 'update', ['status' => 'active'], ['status' => 'suspended'], ['time' => '2001-01-01T00:00:00Z']), 'dead:retries-exhausted', 5);
                 $records[] = record(event($tenants[0], 'update', ['status' => 'suspended'], ['status' => 'active']));
+                break;
+            case 'missing':
+                $partition = 0;
+                $month = new DateTimeImmutable('first day of +2 months noon', new DateTimeZone('UTC'));
+                $records[] = record(event($tenants[0], 'update', ['status' => 'active'], ['status' => 'suspended'], ['time' => $month->format('Y-m-d\TH:i:s\Z')]), 'dead:retries-exhausted', 5, true);
                 break;
             case 'ordered':
                 $partition = 0;
@@ -509,6 +543,44 @@ switch ($action) {
         printf("The dead-letter topic holds each of the %d refused records of %s once, unchanged, with its headers.\n", count($refused), $name);
         break;
 
+    case 'replayed':
+        $name = $argv[2] ?? fail('Usage: check.php replayed <batch>');
+        $replayed = array_values(array_filter(refused(batch($name)), static fn(array $record): bool => true === ($record['replay'] ?? false)));
+        $copies = copies($replayed);
+        foreach ($replayed as $record) {
+            $position = $record['partition'] . '@' . $record['offset'];
+            if (2 !== count($copies[$position])) {
+                fail(sprintf('The topic holds %d records of %s, expected the original and its replay.', count($copies[$position]), $position));
+            }
+            $original = array_values(array_filter($copies[$position], static fn(Message $message): bool => $message->partition . '@' . $message->offset === $position));
+            $replay = array_values(array_filter($copies[$position], static fn(Message $message): bool => $message->partition . '@' . $message->offset !== $position));
+            if (1 !== count($original) || 1 !== count($replay)) {
+                fail("The topic does not hold the original of $position besides its replay.");
+            }
+            $headers = static function (Message $message): array {
+                $headers = $message->headers ?? [];
+                ksort($headers);
+
+                return $headers;
+            };
+            if ($replay[0]->key !== $original[0]->key || $headers($replay[0]) !== $headers($original[0])) {
+                fail(sprintf('The replay of %s has the key %s and the headers %s, expected %s and %s.', $position, $replay[0]->key, json_encode($replay[0]->headers), $original[0]->key, json_encode($original[0]->headers)));
+            }
+        }
+        printf("The topic holds each of the %d records of %s to replay twice, its replay with the key, value and headers of the original.\n", count($replayed), $name);
+        break;
+
+    case 'unreplayed':
+        $name = $argv[2] ?? fail('Usage: check.php unreplayed <batch>');
+        $refused = refused(batch($name));
+        foreach (copies($refused) as $position => $copies) {
+            if (1 !== count($copies)) {
+                fail(sprintf('The topic holds %d records of %s, expected the original only.', count($copies), $position));
+            }
+        }
+        printf("The topic holds each of the %d refused records of %s once; none was replayed.\n", count($refused), $name);
+        break;
+
     case 'committed':
         [, , $name, $seconds] = $argv + [3 => '30'];
         $wanted = [];
@@ -569,6 +641,14 @@ switch ($action) {
             wait_until(30, $found, "VictoriaMetrics shows no $what of the group " . GROUP . '.');
         }
         echo 'VictoriaMetrics shows the handled, duplicate, retried and dead-lettered records and the lag of the group ' . GROUP . ".\n";
+        break;
+
+    case 'replay-metrics':
+        wait_until(30, static fn(): bool => [] !== array_filter(
+            metric('{__name__="dead_letters.replayed"}'),
+            static fn(array $sample): bool => REPLAY_GROUP === ($sample['labels']['messaging.consumer.group.name'] ?? null) && TOPIC === ($sample['labels']['messaging.destination.name'] ?? null) && $sample['value'] > 0,
+        ), 'VictoriaMetrics shows no dead letter that the group ' . REPLAY_GROUP . ' sent back.');
+        echo 'VictoriaMetrics shows the dead letters that the group ' . REPLAY_GROUP . " sent back to their topic.\n";
         break;
 
     default:

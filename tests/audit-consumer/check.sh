@@ -3,8 +3,10 @@
 # the Collector and VictoriaMetrics: it waits for the migrations of audit before it joins its group; each audit event
 # becomes one entry of its tenant with the values and the trace id of its event; a delivery again records nothing; a
 # record that is no valid audit event and an event of a month without a partition go to the dead-letter topic while
-# the later events are recorded; while PostgreSQL is stopped the group commits nothing, and once it is back every entry
-# is recorded in the order of its offset; the metrics of the group. Removes the project and its volumes on exit.
+# the later events are recorded; audit-replay sends an event of a month without a partition back once the partition job
+# created the month, where it is recorded once, and leaves every other dead letter; while PostgreSQL is stopped the group
+# commits nothing, and once it is back every entry is recorded in the order of its offset; the metrics of the group and
+# of the replay. Removes the project and its volumes on exit.
 set -eu
 
 COMPOSE_PROJECT_NAME="gm-audit-consumer-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
@@ -16,7 +18,7 @@ export COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES AUDIT_CONSUMER_STATE
 cleanup() {
     status=$?
     if [ "$status" -ne 0 ]; then
-        docker compose logs --no-color audit-consumer kafka-init >&2 || true
+        docker compose logs --no-color audit-consumer audit-replay kafka-init >&2 || true
     fi
     docker compose down --volumes --remove-orphans --timeout 5
     rm -rf "$AUDIT_CONSUMER_STATE"
@@ -29,6 +31,9 @@ fail() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
 ok() { printf 'ok    %s\n' "$*"; }
 check() { docker compose run --rm --no-deps -T audit-consumer-check "$@"; }
 logs() { docker compose logs --no-color --no-log-prefix audit-consumer; }
+replayed_by_loop() { docker compose logs --no-color --no-log-prefix audit-replay | grep -qxF "$1"; }
+replay() { docker compose exec -T audit-replay php bin/console audit:dead-letters:replay; }
+sql() { docker compose exec -T postgres psql -U postgres -d audit -XAtq -v ON_ERROR_STOP=1 -c "$1"; }
 logged() { logs | grep -qF "$1"; }
 failed_attempts() { logs | grep -F 'failed on attempt' || true; }
 exit_code() { docker inspect --format '{{.State.ExitCode}}' "$(docker compose ps --all --quiet audit-consumer)"; }
@@ -51,7 +56,7 @@ wait_for() {
 }
 
 step 'Start'
-docker compose build --quiet audit-consumer audit-consumer-check
+docker compose build --quiet audit-consumer audit-replay audit-partitions audit-consumer-check
 if ! docker compose up --detach --wait --wait-timeout 300 postgres postgres-init kafka kafka-init otel-collector victoria-metrics; then
     sh docker/init-logs.sh postgres-init kafka-init
     fail 'the data services start'
@@ -97,6 +102,27 @@ check entries unpartitioned 30
 check unrecorded unpartitioned
 check dead-letters unpartitioned
 ok 'the event failed on five attempts with SQLSTATE 23514 and is a dead letter, and the next event is recorded'
+
+step 'An event of a month that the partition job is still to create'
+check produce missing missing
+check committed missing 90
+check dead-letters missing
+docker compose up --detach --no-deps audit-replay
+wait_for 120 'the first run of audit-replay leaves the earlier dead letters and waits for the month' \
+    replayed_by_loop 'Replayed 0, left 3 and kept 1 waiting.'
+check unrecorded missing
+check unreplayed missing
+docker compose run --rm --no-deps --entrypoint dev-entrypoint audit-partitions php bin/console audit:partitions:maintain
+[ "$(replay)" = 'Replayed 1, left 0 and kept 0 waiting.' ] || fail 'the replay did not send the event back once its month had a partition'
+check entries missing 60
+[ "$(replay)" = 'Replayed 0, left 0 and kept 0 waiting.' ] || fail 'a second replay sent a dead letter back'
+check entries missing 5
+check replayed missing
+check unreplayed invalid
+check unreplayed unpartitioned
+[ "$(sql "SELECT to_regclass('audit_entry_2001_01') IS NULL")" = t ] || fail 'a partition was created for a month past the retention'
+check replay-metrics
+ok 'the event was recorded once after the partition job created its month, and every other dead letter stayed'
 
 step 'PostgreSQL stopped'
 before=$(failed_attempts | wc -l)
