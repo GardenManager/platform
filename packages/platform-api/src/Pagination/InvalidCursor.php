@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Audit\AuditLog\Infrastructure\Http\Api;
+namespace GardenManager\Platform\Api\Pagination;
 
 use GardenManager\Platform\Api\Exception\ProblemException;
 
@@ -11,9 +11,14 @@ use GardenManager\Platform\Api\Exception\ProblemException;
  */
 final class InvalidCursor extends ProblemException
 {
+    private const int LOGGED_LENGTH = 64;
+
     public static function of(string $cursor): self
     {
-        return new self('The cursor is not one that this list gave; start again from the first page.', ['cursor' => mb_substr($cursor, 0, 64)]);
+        return new self(
+            'The cursor is not one that this list gave; start again from the first page.',
+            ['cursor' => mb_substr($cursor, 0, self::LOGGED_LENGTH)],
+        );
     }
 
     public function type(): string
