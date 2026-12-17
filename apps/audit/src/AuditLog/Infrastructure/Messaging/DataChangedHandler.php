@@ -19,7 +19,7 @@ use Symfony\Component\Uid\Uuid;
 
 /**
  * Records each data change of the audit topic in the audit log of its tenant, as the audit service. An event whose
- * entry the log holds already, as when it comes again after the inbox forgot it, is processed before.
+ * entry the log holds already, as when it comes again after the inbox forgot it, counts as processed before.
  */
 #[AsEventHandler(self::TYPE)]
 final readonly class DataChangedHandler implements EventHandler
