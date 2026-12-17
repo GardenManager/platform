@@ -37,6 +37,13 @@ collect_logs() {
 # The settings of the cell's file are lines NAME=value; the token stays out of it.
 if [ -n "${E2E_CELL:-}" ]; then
     : "${PROVIDER_API_TOKEN:?set PROVIDER_API_TOKEN to the token of the provider that may manage the users of the cell}"
+    # A token pasted into read keeps the escape sequences of bracketed paste, which no HTTP header may hold.
+    case $PROVIDER_API_TOKEN in
+        *[![:graph:]]*)
+            echo 'PROVIDER_API_TOKEN holds a space or a control character, such as the marks of a bracketed paste' >&2
+            exit 2
+            ;;
+    esac
     set --
     while IFS= read -r line || [ -n "$line" ]; do
         case $line in '' | '#'*) continue ;; esac

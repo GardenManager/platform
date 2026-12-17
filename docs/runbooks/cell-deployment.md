@@ -51,8 +51,10 @@ Argo CD applies a wave only once every resource of the waves before it is health
    OPEN_TRACE_LINK=false
    ```
 
+   With the token on the clipboard, so that it stays out of the shell history and of the escape sequences of a bracketed paste, which the runner refuses:
+
    ```sh
-   PROVIDER_API_TOKEN=<token> make test-e2e cell=<file>
+   PROVIDER_API_TOKEN="$(wl-paste --no-newline)" make test-e2e cell=<file>
    ```
 
    It starts nothing locally and runs only `VerticalSliceTest`. The other tests use the development pages of `web` and the test users of the blueprints.
