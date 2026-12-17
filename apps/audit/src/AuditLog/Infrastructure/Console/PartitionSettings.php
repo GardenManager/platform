@@ -25,21 +25,36 @@ final readonly class PartitionSettings
     ) {}
 
     /**
-     * @param string|null $monthsAhead the value of --months-ahead, which replaces the setting
-     *
      * @throws InvalidArgumentException naming the setting that is missing or no whole number of months in its range
      */
-    public function policy(?string $monthsAhead = null): PartitionPolicy
+    public function policy(): PartitionPolicy
     {
-        $retention = new PartitionRetention(self::months(self::RETENTION_VARIABLE, $this->retention, null, 'Set ' . self::RETENTION_VARIABLE . '.'));
+        $retention = $this->retention();
+
+        return new PartitionPolicy(self::months(self::AHEAD_VARIABLE, $this->monthsAhead, PartitionPolicy::MAX_MONTHS_AHEAD, 'Set ' . self::AHEAD_VARIABLE . '.'), $retention);
+    }
+
+    /**
+     * The policy with the months ahead of --months-ahead in place of the setting, when it is given.
+     *
+     * @throws InvalidArgumentException naming the setting or option that is missing or no whole number of months in its range
+     */
+    public function policyWithMonthsAhead(?string $option): PartitionPolicy
+    {
+        $retention = $this->retention();
         $missing = sprintf('Set %s or pass --months-ahead.', self::AHEAD_VARIABLE);
 
         return new PartitionPolicy(
-            null === $monthsAhead
+            null === $option
                 ? self::months(self::AHEAD_VARIABLE, $this->monthsAhead, PartitionPolicy::MAX_MONTHS_AHEAD, $missing)
-                : self::months('--months-ahead', $monthsAhead, PartitionPolicy::MAX_MONTHS_AHEAD, $missing),
+                : self::months('--months-ahead', $option, PartitionPolicy::MAX_MONTHS_AHEAD, $missing),
             $retention,
         );
+    }
+
+    private function retention(): PartitionRetention
+    {
+        return new PartitionRetention(self::months(self::RETENTION_VARIABLE, $this->retention, null, 'Set ' . self::RETENTION_VARIABLE . '.'));
     }
 
     /**

@@ -56,7 +56,7 @@ final readonly class MaintainAuditPartitionsCommand
         ?string $monthsAhead = null,
     ): int {
         try {
-            $policy = $this->settings->policy($monthsAhead);
+            $policy = $this->settings->policyWithMonthsAhead($monthsAhead);
         } catch (InvalidArgumentException $invalid) {
             $this->refuse($output, $invalid->getMessage());
 
