@@ -7,14 +7,14 @@ namespace GardenManager\Audit\Tests\Unit\AuditLog\Infrastructure\Http\Api;
 use DateTimeImmutable;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\AuditEntryPosition;
 use GardenManager\Audit\AuditLog\Infrastructure\Http\Api\AuditEntryCursor;
-use GardenManager\Audit\AuditLog\Infrastructure\Http\Api\InvalidCursor;
+use GardenManager\Platform\Api\Pagination\InvalidCursor;
+use GardenManager\Platform\Api\Pagination\OpaqueCursor;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Ulid;
 
 #[CoversClass(AuditEntryCursor::class)]
-#[CoversClass(InvalidCursor::class)]
 final class AuditEntryCursorTest extends TestCase
 {
     private const string ENTRY = '01KCF8Y6K2V4N9R7T5W3X1Z0AB';
@@ -72,25 +72,20 @@ final class AuditEntryCursorTest extends TestCase
         $time = (string) new DateTimeImmutable(self::TIME)->getTimestamp();
         yield 'empty' => [''];
         yield 'no base64url' => ['not a cursor'];
-        yield 'padded' => [self::encode('a' . $time . '.' . self::ENTRY) . '=='];
-        yield 'another direction' => [self::encode('c' . $time . '.' . self::ENTRY)];
-        yield 'a tenant cursor of identity' => [self::encode('a' . self::ENTRY)];
-        yield 'a time with a leading zero' => [self::encode('a0' . $time . '.' . self::ENTRY)];
-        yield 'a time that is no number' => [self::encode('a' . self::TIME . '.' . self::ENTRY)];
-        yield 'an id in lower case' => [self::encode('a' . $time . '.' . strtolower(self::ENTRY))];
-        yield 'an id that is no ULID' => [self::encode('a' . $time . '.' . '81KCF8Y6K2V4N9R7T5W3X1Z0AB')];
-        yield 'a time before 1970' => [self::encode('a-' . $time . '.' . self::ENTRY)];
-        yield 'a time after 9999' => [self::encode('a253402300800.' . self::ENTRY)];
-        yield 'something after the id' => [self::encode('a' . $time . '.' . self::ENTRY . '.')];
+        yield 'padded' => [OpaqueCursor::encode('a' . $time . '.' . self::ENTRY) . '=='];
+        yield 'another direction' => [OpaqueCursor::encode('c' . $time . '.' . self::ENTRY)];
+        yield 'a tenant cursor of identity' => [OpaqueCursor::encode('a' . self::ENTRY)];
+        yield 'a time with a leading zero' => [OpaqueCursor::encode('a0' . $time . '.' . self::ENTRY)];
+        yield 'a time that is no number' => [OpaqueCursor::encode('a' . self::TIME . '.' . self::ENTRY)];
+        yield 'an id in lower case' => [OpaqueCursor::encode('a' . $time . '.' . strtolower(self::ENTRY))];
+        yield 'an id that is no ULID' => [OpaqueCursor::encode('a' . $time . '.' . '81KCF8Y6K2V4N9R7T5W3X1Z0AB')];
+        yield 'a time before 1970' => [OpaqueCursor::encode('a-' . $time . '.' . self::ENTRY)];
+        yield 'a time after 9999' => [OpaqueCursor::encode('a253402300800.' . self::ENTRY)];
+        yield 'something after the id' => [OpaqueCursor::encode('a' . $time . '.' . self::ENTRY . '.')];
     }
 
     private static function position(): AuditEntryPosition
     {
         return new AuditEntryPosition(new DateTimeImmutable(self::TIME), Ulid::fromString(self::ENTRY));
-    }
-
-    private static function encode(string $text): string
-    {
-        return rtrim(strtr(base64_encode($text), '+/', '-_'), '=');
     }
 }

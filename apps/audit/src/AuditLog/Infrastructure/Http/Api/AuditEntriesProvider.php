@@ -13,6 +13,7 @@ use DateTimeZone;
 use GardenManager\Audit\AuditLog\Application\Query\ListAuditEntriesQuery;
 use GardenManager\Audit\AuditLog\Domain\Enum\AuditAction;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\AuditEntryFilter;
+use GardenManager\Platform\Api\Pagination\InvalidCursor;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Messenger\QueryBus;
 use GardenManager\Platform\Tenancy\TenantContext;

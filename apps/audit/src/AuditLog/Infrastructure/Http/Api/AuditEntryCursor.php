@@ -6,6 +6,8 @@ namespace GardenManager\Audit\AuditLog\Infrastructure\Http\Api;
 
 use DateTimeImmutable;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\AuditEntryPosition;
+use GardenManager\Platform\Api\Pagination\InvalidCursor;
+use GardenManager\Platform\Api\Pagination\OpaqueCursor;
 use Symfony\Component\Uid\Ulid;
 
 /**
@@ -27,12 +29,12 @@ final readonly class AuditEntryCursor
 
     public static function after(AuditEntryPosition $position): string
     {
-        return self::encode(self::AFTER, $position);
+        return OpaqueCursor::encode(self::text(self::AFTER, $position));
     }
 
     public static function before(AuditEntryPosition $position): string
     {
-        return self::encode(self::BEFORE, $position);
+        return OpaqueCursor::encode(self::text(self::BEFORE, $position));
     }
 
     /**
@@ -40,8 +42,8 @@ final readonly class AuditEntryCursor
      */
     public static function decode(string $cursor): self
     {
-        $decoded = 1 === preg_match('/^[A-Za-z0-9_-]+$/D', $cursor) ? base64_decode(strtr($cursor, '-_', '+/'), true) : false;
-        if (!is_string($decoded) || 1 !== preg_match(self::POSITION, $decoded, $match) || (int) $match[2] > self::LAST_SECOND) {
+        $text = OpaqueCursor::decode($cursor);
+        if (1 !== preg_match(self::POSITION, $text, $match) || (int) $match[2] > self::LAST_SECOND) {
             throw InvalidCursor::of($cursor);
         }
         $occurredAt = DateTimeImmutable::createFromFormat('U', $match[2]);
@@ -49,15 +51,15 @@ final readonly class AuditEntryCursor
             throw InvalidCursor::of($cursor);
         }
         $position = new AuditEntryPosition($occurredAt, Ulid::fromBase32($match[3]));
-        if (self::encode($match[1], $position) !== $cursor) {
+        if (self::text($match[1], $position) !== $text) {
             throw InvalidCursor::of($cursor);
         }
 
         return self::AFTER === $match[1] ? new self($position, null) : new self(null, $position);
     }
 
-    private static function encode(string $direction, AuditEntryPosition $position): string
+    private static function text(string $direction, AuditEntryPosition $position): string
     {
-        return rtrim(strtr(base64_encode($direction . $position->occurredAt->getTimestamp() . '.' . $position->id->toBase32()), '+/', '-_'), '=');
+        return $direction . $position->occurredAt->getTimestamp() . '.' . $position->id->toBase32();
     }
 }
