@@ -1,5 +1,5 @@
 includes:
-    - tools/phpstan/worker-state.php
+    - tools/phpstan/rules.php
     - tools/phpstan/vendor/phpstan/phpstan/conf/bleedingEdge.neon
     - tools/phpstan/vendor/phpstan/phpstan-strict-rules/rules.neon
     - tools/phpstan/vendor/phpstan/phpstan-deprecation-rules/rules.neon
