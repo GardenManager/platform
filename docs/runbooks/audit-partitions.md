@@ -2,8 +2,9 @@
 
 `audit_entry` of `audit` holds one partition per month in UTC and no DEFAULT partition, so an audit event of a month
 without its partition is refused with SQLSTATE 23514: `audit-consumer` dead-letters it after five attempts. The
-partition job `audit:partitions:maintain` keeps the partitions of the current month and the next months and drops those
-past the retention. This runbook covers its alerts and running it by hand.
+partition job `audit:partitions:maintain` keeps the partitions of the current month, the next months and every month
+since its oldest partition, and drops those past the retention. The replay `audit:dead-letters:replay` sends the
+dead-lettered events of a month back once the job created it. This runbook covers their alerts and running them by hand.
 
 [Audit of data changes](../conventions/audit.md#keep-the-partitions) describes the job.
 
@@ -47,7 +48,8 @@ docker compose exec audit-partitions php bin/console audit:partitions:maintain -
 ```
 
 `--dry-run` lists what it would create and drop and changes nothing. Without it the job creates and drops, each partition
-in a transaction of its own; it is idempotent, so a second run changes nothing. `--months-ahead` overrides the months
+in a transaction of its own; it is idempotent, so a second run changes nothing. Besides the months ahead it creates every
+missing month between its oldest partition within the retention and the current month, never one before it. `--months-ahead` overrides the months
 ahead for one run. The retention comes from `AUDIT_RETENTION_MONTHS` only; to see what another retention would drop,
 set it for a dry run:
 
@@ -57,9 +59,48 @@ docker compose exec -e AUDIT_RETENTION_MONTHS=24 audit-partitions php bin/consol
 
 ## Replay the dead letters of a missing month
 
-Once the partition exists, replay the dead letters of `audit.events.v1.dlq` whose `dlq-message` names SQLSTATE 23514 by
-producing their value, key and original headers, without the `dlq-` ones, to `audit.events.v1`. The inbox of
-`audit-consumer` absorbs an event that was recorded meanwhile.
+The replay is automatic, by the owner's decision: `audit:dead-letters:replay` reads `audit.events.v1.dlq` as the
+consumer group `audit.replay` and sends back to `audit.events.v1` each audit event that `audit-consumer` dead-lettered
+with SQLSTATE 23514 because its month had no partition, with its value, key and headers without the `dlq-` ones, once
+the month has a partition within the retention. `audit-consumer` then records it once; its inbox absorbs an event sent
+back again. The replay runs as the app role and creates no partition. In development its container `audit-replay` of
+the `events` profile runs it once the migrations are applied and then every hour; in a cell the CronJob `audit-replay`
+runs it at minute 47 of every hour, after the partition job at minute 17.
+
+For each dead letter of `audit.entries` it decides:
+
+| Dead letter | What the replay does |
+|---|---|
+| SQLSTATE 23514, its month has a partition within the retention | Sends it back and commits past it |
+| SQLSTATE 23514, the partition job creates its month on its next run: the current month, a month ahead, or a missing month since the oldest partition | Waits: stops reading its partition of the dead-letter topic without committing, so that its next run decides again |
+| SQLSTATE 23514, its month is past the retention, before the oldest partition or beyond the months ahead | Leaves it in the dead-letter topic and commits past it |
+| Any other reason or error | Leaves it in the dead-letter topic and commits past it |
+
+So once the job runs again, the next run of the replay records the events of the missing month, a month that passed
+without a partition included, because the job also creates the missing months since its oldest partition. A month past
+the retention never gets a partition again, and its events stay dead letters.
+
+The dead-letter topic keeps a record for 14 days: an event that waits longer, because the job stays broken, is lost.
+`AuditPartitionMissing` fires a month before the first event of a missing month is dead-lettered, and
+`AuditPartitionJobSilent` 3 hours after the job stopped reporting.
+
+Each run prints what it did, such as `Replayed 2, left 0 and kept 0 waiting.`, logs each dead letter it sends back at
+`notice` and each one that waits at `warning`, and counts them in `dead_letters.replayed`, `dead_letters.left` and
+`dead_letters.waiting` of the group `audit.replay`. To run it at once after the job created a month:
+
+```bash
+docker compose exec audit-replay php bin/console audit:dead-letters:replay
+```
+
+In a cell, start a run of its CronJob:
+
+```bash
+kubectl --namespace <namespace> create job --from=cronjob/audit-replay audit-replay-now
+```
+
+A run that fails, such as when the broker does not confirm a record it sends back, exits with 1 and keeps what it
+committed; the next run goes on from there. A run that stopped between a send and its commit sends that record again,
+and the inbox absorbs it.
 
 ## Dropping is irreversible
 
