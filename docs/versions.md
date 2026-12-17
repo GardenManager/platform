@@ -1036,7 +1036,20 @@ The profile `hydra` against the profile `authentik`, as `make test-conformance` 
 - `oidc_login` signs in against Hydra with the same configuration: an opaque access token, a lowercase `token_type`, an ID token whose `aud` is a list, and `user_identifier_claim` set to `oid`, which the userinfo answer carries.
 - `oidc_user_info` works against Hydra, the first real provider it ran against: `identity` asks the userinfo endpoint once per request and reads `OIDC_SUBJECT_CLAIM` from the answer. A token of another provider is refused there, with 401, by the provider's own userinfo endpoint.
 - `oidc_login` caches the discovery document under a key derived from its URL, and `platform-security` under one derived from the URL and the issuer, so recreating `web` and `identity` with another profile reads no entry of the previous one.
-- `oidc_login` of `symfony/security-http` 8.2.1 fetches the JWKS again for an ID token whose `kid` it does not hold only when the keys it holds were fetched at least 60 s earlier (`ROTATION_COOLDOWN` of `OidcSignatureVerifier`), and the cache outlives a recreated `web`. Hydra in memory makes new keys at every start, so a login at a Hydra started within 60 s of the last fetch of the previous one fails with `The ID token signature is invalid.` and lands on `/login/failed`. `make test-conformance provider=hydra` right after another run of the check therefore fails; a full run, whose Authentik profile comes first, does not.
+- `oidc_login` of `symfony/security-http` 8.2.1 fetches the JWKS again for an ID token whose `kid` it does not hold only when the keys it holds were fetched at least 60 s earlier (`ROTATION_COOLDOWN` of `OidcSignatureVerifier`), and the cache outlives a recreated `web`. Hydra in memory makes new keys at every start, so a login at a Hydra started within 60 s of the last fetch of the previous one fails with `The ID token signature is invalid.` and lands on `/login/failed`. `make test-conformance provider=hydra` right after another run of the check therefore failed; a full run, whose Authentik profile comes first, did not. [The keys of a restarted Hydra](#the-keys-of-a-restarted-hydra) says what the check does about it.
+
+### The keys of a restarted Hydra
+
+Verified on 2026-12-17 for `GM-136` on linux/amd64 against `web` with the lockfile of `main` at 62637fb (Symfony 8.2.1) and Hydra v26.2.0.
+
+- `cache.security.discovery` of `symfony/security-bundle` 8.2.1, the pool of the discovery documents and the JWKS of `oidc_login` and of the `oidc` and `oidc_user_info` handlers, is private, and its parent is `cache.app`: in `web` the Valkey of development, so it outlives a recreated `web`.
+- Hydra answers its JWKS with `Cache-Control: private, no-cache, no-store, must-revalidate` and no `max-age`, so `oidc_login` keeps it for its default of 3600 s.
+- `bin/console cache:pool:clear cache.security.discovery` empties the private pool through `cache.global_clearer`, in about 0.3 s.
+- `PUT /admin/keys/hydra.openid.id-token` of Hydra's admin API replaces the key set of its ID tokens: the JWKS then publishes the key of the request in place of the one Hydra generated. `POST /admin/keys/<set>` answers the keys it generates with their private parameters. The check uses neither.
+
+`make test-conformance` empties the pool in `web` each time it recreates `web`, for every profile and at the restore. `make test-conformance provider=hydra` right after a full run failed at the login of `alice` before, and passes since, also twice in a row. CI is not affected either way: each job starts from a fresh stack.
+
+Decided by the owner on 2026-12-17 for `GM-136`: the check empties the discovery cache of `web` whenever it recreates it, rather than giving Hydra signing keys that survive its restarts, which would put a private key of the mock provider into the repository, or waiting out the cooldown when the previous Hydra stopped less than 60 s earlier; CI runs the Hydra profile once, without a second run right after the first. The implementing session chose: the whole pool rather than its JWKS entry alone, whose key is a hash of the `jwks_uri`; at every recreate, the restore included, rather than before the Hydra profile alone, so that the script names no provider there; no change to `web` or its cache settings.
 
 ### The audit API
 
@@ -1051,7 +1064,7 @@ Decided by the owner on 2026-12-17 for `GM-127`: the check gets the tenant of Hy
 
 ### Time
 
-`make test-conformance` on a running stack: 76 to 111 s for both profiles, the restore and the cross-provider check, 62 s before it covered `audit`; 69 s for `provider=hydra` alone. On a stack it starts from nothing, the first start of Authentik included, about 5 minutes.
+`make test-conformance` on a running stack: 71 to 111 s for both profiles, the restore and the cross-provider check, 62 s before it covered `audit`; 45 to 69 s for `provider=hydra` alone, also right after another run. On a stack it starts from nothing, the first start of Authentik included, about 5 minutes.
 
 ## End-to-end tests
 
