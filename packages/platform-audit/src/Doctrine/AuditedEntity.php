@@ -21,8 +21,9 @@ use Symfony\Component\Uid\Ulid;
 /**
  * How an entity marked #[Audited] is recorded: its tenant is the field or owning to-one association mapped to the
  * column tenant_id, one of its identifier first, the resource its identifier besides the tenant, or the tenant itself;
- * every field and owning to-one association not mapped to tenant_id is recorded unless #[Exclude] leaves it out. An association is recorded by the identifier of its
- * entity found the same way; a tenant it leaves out must be the tenant of the entity.
+ * every field and owning to-one association not mapped to tenant_id is recorded unless #[Exclude] leaves it out. An
+ * association is recorded by the identifier of its entity found the same way; a tenant it leaves out must be the
+ * tenant of the entity.
  */
 final readonly class AuditedEntity
 {
