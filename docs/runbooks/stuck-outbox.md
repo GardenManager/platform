@@ -21,7 +21,7 @@ Thresholds:
 
 | Query | Threshold | Means |
 |---|---|---|
-| `max by (service.name) ({__name__="outbox.lag"})` | above 60 for 5 minutes | Stuck, or a broker that is away |
+| `max by (service.name) ({__name__="outbox.lag"})` | above 60 for 5 minutes | Stuck, or a broker or the database that is away |
 | `sum by (service.name) ({__name__="outbox.leader"})` | 0 for 1 minute | No relay publishes: none runs, or none reaches PostgreSQL |
 
 VictoriaMetrics answers a query without the samples of the last 30 seconds, unless it passes `latency_offset=1ms`.
@@ -35,7 +35,9 @@ The log of the leading relay tells the cases apart. In development: `make logs s
 | `The broker confirmed <n> of <m> outbox events; the others stay unpublished.` | warning | The broker, or librdkafka after sending, refused records. The broker refuses a produce request of a partition as a whole, and its size limit applies to the batch, so a refusal does not single out a record. The line names the first refused record (`position`, `event_id`, `topic`, `error`) and the `topics` of all of them; the records librdkafka only purged afterwards (`Local: Purged in queue`) do not count. |
 | `The Kafka producer reported Local: Fatal error: …` | warning | Comes with a refused batch: the gapless guarantee stops the producer rather than let a later record through. The relay starts a new one. Read the warning line about the batch. |
 | `The Kafka producer reported <error>: <reason>` with another error, such as `Local: Broker transport failure` or `Local: All broker connections are down` | warning | The broker cannot be reached. Nothing is refused: the relay waits and publishes everything once the broker is back. No row is stuck. |
-| `The outbox relay lost its database connection.` | error | The relay cannot reach PostgreSQL. It takes the lock again once it can. |
+| `The outbox relay lost its database connection.` | error | The relay cannot reach PostgreSQL. It logs this once, with the cause, tries again every second and takes the lock as soon as it can. Meanwhile `outbox.leader` is 0 and `outbox.lag` rises from the backlog the relay read last. No row is stuck. |
+| `The outbox relay has been without its database connection for <n> s.` | warning | Once a minute while PostgreSQL stays away, with the latest cause, which can differ from the first, such as a refused password once the database is back. |
+| `The outbox relay reconnected to its database after <n> s.` | info | Once, when the relay reached its lock and read its backlog again; `seconds` is how long it was away. |
 
 A stuck outbox shows the same positions in an error or warning line about once a second, while `outbox.lag` rises. Each attempt is also a producer span `send <topic>` in the trace of the request that wrote the event, which ends with the error of the attempt; the `trace_id` of the event's request, such as that of its audit entry, finds them in Grafana.
 
