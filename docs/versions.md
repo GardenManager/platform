@@ -290,6 +290,7 @@ Verified on 2026-12-18 by `GM-125` with ext-rdkafka 6.0.5 and librdkafka 2.8.0 a
 | `KafkaEventSource` and `KafkaDeadLetterStream` against a broker, after their `close()` | 4 threads of librdkafka each before the change, none after it |
 | Readers as in `make test-relay`, about 150 processes of each kind | 2 crashes in 151 processes with `close()`, none in 150 without it; observers as in `make test-consumer`, none in 150 either way |
 | 20 readers or 20 observers per process, 40 processes of each kind | No crash in any kind: the fault needs a `poll()` that returns within the few milliseconds between `dlclose()` and `exit_group` |
+| `make test-consumer` and `make test-relay` with the change | 20 runs in a row each, in 122 to 136 s and 101 to 114 s a run |
 
 Both crashes in CI were clients of the checks that exited after `close()`: `check topic order once` of `make test-relay` in run 49763922641 and `check committed foreign 60` of `make test-consumer` in run 49593852191, each right after its success line. Of the processes of a cell, `events:consume`, which closed its consumer when SIGTERM stopped it, and `audit:dead-letters:replay`, which closed it at the end of every run, could exit with 139 after their last log line and flush; the relays hold only producers, whose free handler destroys them.
 
