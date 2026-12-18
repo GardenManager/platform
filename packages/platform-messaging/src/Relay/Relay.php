@@ -6,6 +6,7 @@ namespace GardenManager\Platform\Messaging\Relay;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Exception as DbalException;
+use GardenManager\Platform\Messaging\Outage\DatabaseOutage;
 use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
@@ -24,6 +25,10 @@ use Symfony\Contracts\Service\ResetInterface;
  * starts a new producer and reads the outbox again. A stopping relay waits for its outstanding reports up to the
  * shutdown timeout, marks what was confirmed and gives the lock up.
  *
+ * A failure of the database ends the leadership, and the relay tries again every retry delay. It logs the loss once,
+ * a reminder with the latest cause once a minute and its return once, when it reached the lock and read the backlog
+ * again. Meanwhile it exports the leader flag and the lag of the backlog it read last.
+ *
  * Each send is a producer span in the trace of its event, from the send to its delivery report.
  */
 final class Relay implements ResetInterface
@@ -33,6 +38,8 @@ final class Relay implements ResetInterface
     private bool $stopping = false;
     private bool $leading = false;
     private ?int $reportedAt = null;
+    private ?Backlog $backlog = null;
+    private readonly DatabaseOutage $outage;
 
     public function __construct(
         private readonly LeaderLock $lock,
@@ -42,7 +49,9 @@ final class Relay implements ResetInterface
         private readonly ClockInterface $clock,
         private readonly LoggerInterface $logger,
         private readonly RelayOptions $options = new RelayOptions(),
-    ) {}
+    ) {
+        $this->outage = new DatabaseOutage($clock);
+    }
 
     /**
      * Relays until stop() is called; a signal handler calls it.
@@ -54,9 +63,10 @@ final class Relay implements ResetInterface
                 try {
                     $this->follow();
                 } catch (DbalException $exception) {
-                    $this->logger->error('The outbox relay lost its database connection.', ['exception' => $exception]);
+                    $this->lost($exception);
                     $this->publisher->restart();
                     $this->resign();
+                    $this->report();
                     $this->pause($this->options->retryDelay);
                 }
             }
@@ -81,11 +91,15 @@ final class Relay implements ResetInterface
         $this->stopping = false;
         $this->leading = false;
         $this->reportedAt = null;
+        $this->backlog = null;
+        $this->outage->reset();
     }
 
     private function follow(): void
     {
-        if (!$this->lock->acquire()) {
+        $acquired = $this->lock->acquire();
+        $this->recover();
+        if (!$acquired) {
             $this->report();
             $this->pause($this->options->lockInterval);
 
@@ -97,6 +111,7 @@ final class Relay implements ResetInterface
         while (!$this->stopping && $this->leading) {
             $events = $this->outbox->pending($this->options->batchSize);
             if ([] === $events) {
+                $this->backlog = new Backlog(0, null);
                 $this->pause($this->options->pollInterval);
             } else {
                 $this->publish($events);
@@ -248,7 +263,8 @@ final class Relay implements ResetInterface
     }
 
     /**
-     * Checks the lock and exports the metrics, once per metrics interval unless forced.
+     * Checks the lock and exports the metrics, once per metrics interval unless forced. During an outage it leaves the
+     * database alone and exports the backlog it read last.
      */
     private function report(bool $force = false): void
     {
@@ -258,19 +274,41 @@ final class Relay implements ResetInterface
             return;
         }
         $this->reportedAt = $milliseconds;
-        if ($this->leading && !$this->lock->held()) {
-            $this->logger->warning('The outbox relay lost the leader lock.');
-            $this->leading = false;
+        if (!$this->outage->ongoing()) {
+            try {
+                if ($this->leading && !$this->lock->held()) {
+                    $this->logger->warning('The outbox relay lost the leader lock.');
+                    $this->leading = false;
+                }
+                $this->backlog = $this->outbox->backlog();
+            } catch (DbalException $exception) {
+                $this->lost($exception);
+                $this->resign();
+            }
         }
-        try {
-            $backlog = $this->outbox->backlog();
-        } catch (DbalException $exception) {
-            $this->logger->warning('The outbox relay could not read its backlog.', ['exception' => $exception]);
-            $this->resign();
-            $backlog = null;
-        }
-        $this->metrics->record($backlog, $this->leading, $now);
+        $this->metrics->record($this->backlog, $this->leading, $now);
         Telemetry::flush();
+    }
+
+    /**
+     * Ends an outage once the database answers the lock and the backlog again.
+     */
+    private function recover(): void
+    {
+        if (!$this->outage->ongoing()) {
+            return;
+        }
+        $this->backlog = $this->outbox->backlog();
+        $this->logger->info('The outbox relay reconnected to its database after {seconds} s.', ['seconds' => $this->outage->ended()]);
+    }
+
+    private function lost(DbalException $exception): void
+    {
+        if ($this->outage->failed()) {
+            $this->logger->error('The outbox relay lost its database connection.', ['exception' => $exception]);
+        } elseif (null !== $seconds = $this->outage->reminder()) {
+            $this->logger->warning('The outbox relay has been without its database connection for {seconds} s.', ['seconds' => $seconds, 'exception' => $exception]);
+        }
     }
 
     private function resign(): void

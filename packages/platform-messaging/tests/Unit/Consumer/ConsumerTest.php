@@ -278,6 +278,72 @@ final class ConsumerTest extends TestCase
         self::assertLessThan(5500 + 8 * 50, $this->milliseconds() - $started);
     }
 
+    public function testAnAttemptThatCannotReachTheDatabaseLogsTheLossOnceAndTheReturnOnce(): void
+    {
+        $record = Samples::record(0);
+        $this->source->add($record, Samples::record(1));
+        $this->processor->outcomes = array_fill(0, 8, self::unreachable(...));
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        self::assertSame([0, 0, 0, 0, 0, 0, 0, 0, 0, 1], $this->processor->offsets());
+        self::assertSame(['audit.events.v1/0@0', 'audit.events.v1/0@1'], $this->source->commits);
+        self::assertSame(8, $this->sum(ConsumerMetrics::RETRIED));
+        self::assertSame([], $this->logger->messages('warning'));
+        $losses = $this->records('error', 'The event consumer lost its database connection.');
+        self::assertCount(1, $losses);
+        self::assertSame(['type' => OutboxTable::TYPE, 'position' => $record->position()], array_intersect_key($losses[0]['context'], ['type' => true, 'position' => true]));
+        self::assertInstanceOf(ConnectionException::class, $losses[0]['context']['exception'] ?? null);
+        $returns = $this->records('info', 'The event consumer reconnected to its database after {seconds} s.');
+        self::assertCount(1, $returns);
+        // 100, 200, 400, 800, then the cap of 1000 four times.
+        self::assertGreaterThanOrEqual(5.5, $returns[0]['context']['seconds'] ?? null);
+        self::assertLessThan(5.9, $returns[0]['context']['seconds'] ?? null);
+        self::assertSame($record->position(), $returns[0]['context']['position'] ?? null);
+    }
+
+    public function testAnOutageThatGoesOnIsRemindedOnceAMinute(): void
+    {
+        $this->source->add(Samples::record(0));
+        $this->processor->outcomes = array_fill(0, 70, self::unreachable(...));
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        self::assertCount(1, $this->records('error', 'The event consumer lost its database connection.'));
+        $reminders = $this->records('warning', 'The event consumer has been without its database connection for {seconds} s.');
+        self::assertCount(1, $reminders);
+        self::assertGreaterThanOrEqual(60.0, $reminders[0]['context']['seconds'] ?? null);
+        self::assertLessThan(62.0, $reminders[0]['context']['seconds'] ?? null);
+        self::assertInstanceOf(ConnectionException::class, $reminders[0]['context']['exception'] ?? null);
+        self::assertCount(1, $this->records('info', 'The event consumer reconnected to its database after {seconds} s.'));
+        self::assertSame(['audit.events.v1/0@0'], $this->source->commits);
+    }
+
+    public function testAFailureThatReachedTheDatabaseEndsTheOutageAndKeepsItsWarning(): void
+    {
+        $this->source->add(Samples::record(0));
+        $this->processor->outcomes = [
+            self::unreachable(...),
+            self::unreachable(...),
+            static fn(): never => throw new DeadlockException(self::driverException('40P01'), null),
+        ];
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        self::assertSame([0, 0, 0, 0], $this->processor->offsets());
+        self::assertSame([
+            ['error', 'The event consumer lost its database connection.'],
+            ['info', 'The event consumer reconnected to its database after {seconds} s.'],
+            ['warning', 'The handler of {type} failed on attempt {attempt} of the event {event_id}; it runs again in {delay} ms.'],
+        ], array_values(array_filter(
+            array_map(static fn(array $record): array => [$record['level'], $record['message']], $this->logger->records),
+            static fn(array $record): bool => in_array($record[0], ['error', 'warning'], true) || str_contains($record[1], 'database'),
+        )));
+    }
+
     public function testAnUnprocessableEventIsDeadLetteredAtOnce(): void
     {
         $this->source->add(Samples::record(0));
@@ -453,6 +519,11 @@ final class ConsumerTest extends TestCase
         throw new RuntimeException(sprintf('Attempt %d of %s fails.', $attempt, $event->type));
     }
 
+    private static function unreachable(): never
+    {
+        throw new ConnectionException(self::driverException('08006'), null);
+    }
+
     private static function driverException(string $state): AbstractException
     {
         return new class ('The database failed.', $state) extends AbstractException {};
@@ -465,6 +536,14 @@ final class ConsumerTest extends TestCase
                 $this->consumer->stop();
             }
         };
+    }
+
+    /**
+     * @return list<array{level: mixed, message: string, context: array<mixed>}>
+     */
+    private function records(string $level, string $message): array
+    {
+        return array_values(array_filter($this->logger->records, static fn(array $record): bool => $level === $record['level'] && $message === $record['message']));
     }
 
     private function sum(string $metric): int

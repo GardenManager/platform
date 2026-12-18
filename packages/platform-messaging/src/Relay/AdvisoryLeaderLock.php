@@ -62,8 +62,10 @@ final class AdvisoryLeaderLock implements LeaderLock, ResetInterface
                 ->setParameter('key', self::KEY, ParameterType::INTEGER)
                 ->executeQuery()
                 ->fetchOne();
-        } catch (DbalException) {
-            $held = 0;
+        } catch (DbalException $exception) {
+            $this->lose();
+
+            throw $exception;
         }
         if (1 !== $held) {
             $this->lose();

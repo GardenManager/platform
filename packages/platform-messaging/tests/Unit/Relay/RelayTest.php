@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Tests\Unit\Relay;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Exception as DbalException;
 use GardenManager\Platform\Messaging\Relay\Relay;
@@ -377,6 +378,113 @@ final class RelayTest extends TestCase
         self::assertSame(1, $this->lock->losses);
         self::assertSame([1], $this->outbox->marked);
         self::assertSame(['The outbox relay lost its database connection.'], $this->logger->messages('error'));
+        self::assertContains('The outbox relay reconnected to its database after {seconds} s.', $this->logger->messages('info'));
+    }
+
+    public function testALostDatabaseIsLoggedOnceAndItsReturnOnceWithTheTimeAway(): void
+    {
+        $this->outbox->add(1, $this->clock->now());
+        $this->failDatabase(30_000, function (): bool {
+            if ([1] !== $this->outbox->marked) {
+                return false;
+            }
+            $this->outbox->add(2, $this->clock->now());
+
+            return true;
+        });
+        $this->stopWhenPublished();
+
+        $this->relay->run();
+
+        self::assertSame([1, 2], $this->outbox->marked);
+        self::assertSame(['The outbox relay lost its database connection.'], $this->logger->messages('error'));
+        self::assertSame([], $this->logger->messages('warning'));
+        $returns = $this->records('info', 'The outbox relay reconnected to its database after {seconds} s.');
+        self::assertCount(1, $returns);
+        $seconds = $returns[0]['context']['seconds'] ?? null;
+        self::assertIsFloat($seconds);
+        self::assertGreaterThanOrEqual(30.0, $seconds);
+        self::assertLessThan(31.5, $seconds);
+        self::assertGreaterThanOrEqual(25, $this->lock->attempts);
+        $infos = $this->logger->messages('info');
+        self::assertSame(['The outbox relay took the leader lock.', 'The outbox relay reconnected to its database after {seconds} s.', 'The outbox relay took the leader lock.', 'The outbox relay stopped and released the leader lock.'], $infos);
+    }
+
+    public function testAnOutageThatGoesOnIsRemindedOnceAMinuteWithItsLatestCause(): void
+    {
+        $this->failDatabase(150_000, $this->after(3_000));
+        $this->stopWhenRecovered();
+
+        $this->relay->run();
+
+        $loss = $this->records('error', 'The outbox relay lost its database connection.');
+        self::assertCount(1, $loss);
+        $reminders = $this->records('warning', 'The outbox relay has been without its database connection for {seconds} s.');
+        self::assertCount(2, $reminders);
+        foreach ([60.0, 120.0] as $index => $after) {
+            $seconds = $reminders[$index]['context']['seconds'] ?? null;
+            self::assertIsFloat($seconds);
+            self::assertGreaterThanOrEqual($after, $seconds);
+            self::assertLessThan($after + 1.5, $seconds);
+            $cause = $reminders[$index]['context']['exception'] ?? null;
+            self::assertInstanceOf(DbalException::class, $cause);
+            self::assertSame(sprintf('connection refused %d s into the outage', (int) $seconds), $cause->getMessage());
+        }
+        $cause = $loss[0]['context']['exception'] ?? null;
+        self::assertInstanceOf(DbalException::class, $cause);
+        self::assertSame('connection refused 0 s into the outage', $cause->getMessage());
+        $returns = $this->records('info', 'The outbox relay reconnected to its database after {seconds} s.');
+        self::assertCount(1, $returns);
+        self::assertGreaterThanOrEqual(150.0, $returns[0]['context']['seconds'] ?? null);
+    }
+
+    public function testAFailedCheckOfTheLockIsTheLossOfTheDatabaseAndNotOfTheLock(): void
+    {
+        $this->failDatabase(5_000, fn(string $method): bool => 'held' === $method && $this->lock->attempts >= 1);
+        $this->stopWhenRecovered();
+
+        $this->relay->run();
+
+        self::assertSame(['The outbox relay lost its database connection.'], $this->logger->messages('error'));
+        self::assertSame([], $this->logger->messages('warning'));
+        self::assertCount(1, $this->records('info', 'The outbox relay reconnected to its database after {seconds} s.'));
+    }
+
+    public function testTheGaugesTellTheOutageAndTheLagRisesFromTheBacklogReadLast(): void
+    {
+        $this->lock->free = false;
+        $this->outbox->add(1, $this->clock->now());
+        $this->failDatabase(30_000, fn(): bool => $this->lock->attempts >= 5);
+        $this->stopWhenRecovered();
+
+        $this->relay->run();
+
+        $lags = $this->metrics->values(RelayMetrics::LAG);
+        $outage = array_values(array_filter($lags, static fn(float|int $lag): bool => $lag >= 3.0));
+        self::assertGreaterThanOrEqual(25, count($outage));
+        $sorted = $outage;
+        sort($sorted);
+        self::assertSame($sorted, $outage);
+        self::assertGreaterThanOrEqual(32.0, max($outage));
+        self::assertSame([1], array_values(array_unique($this->metrics->values(RelayMetrics::UNPUBLISHED))));
+        self::assertSame([0], array_values(array_unique($this->metrics->values(RelayMetrics::LEADER))));
+        self::assertSame(['The outbox relay lost its database connection.'], $this->logger->messages('error'));
+        self::assertCount(1, $this->records('info', 'The outbox relay reconnected to its database after {seconds} s.'));
+    }
+
+    public function testALeaderExportsThatItNoLongerLeadsWhileItsDatabaseIsAway(): void
+    {
+        $this->failDatabase(30_000, $this->after(2_500));
+        $this->stopWhenRecovered();
+
+        $this->relay->run();
+
+        $flags = $this->metrics->values(RelayMetrics::LEADER);
+        $first = array_search(0, $flags, true);
+        self::assertIsInt($first);
+        self::assertSame(1, $flags[0]);
+        self::assertGreaterThanOrEqual(25, count(array_filter(array_slice($flags, $first), static fn(float|int $flag): bool => 0 === $flag)));
+        self::assertSame([0.0], array_values(array_unique($this->metrics->values(RelayMetrics::LAG))));
     }
 
     public function testAnEventTheProducerRefusesStaysUnpublishedUntilItIsAccepted(): void
@@ -410,6 +518,73 @@ final class RelayTest extends TestCase
         $this->relay->run();
 
         self::assertSame([1], $this->publisher->sent);
+    }
+
+    /**
+     * Fails every query of the lock and the outbox for $milliseconds from the first one at which $begins returns true,
+     * with a cause that names the second of the outage.
+     *
+     * @param Closure(string): bool $begins takes the name of the method about to query
+     */
+    private function failDatabase(int $milliseconds, Closure $begins): void
+    {
+        $since = null;
+        $fail = function (string $method) use (&$since, $milliseconds, $begins): void {
+            $now = $this->milliseconds();
+            if (null === $since && $begins($method)) {
+                $since = $now;
+            }
+            if (null !== $since && $now < $since + $milliseconds) {
+                throw new class (sprintf('connection refused %d s into the outage', intdiv($now - $since, 1000))) extends RuntimeException implements DbalException {};
+            }
+        };
+        $this->lock->beforeQuery = $fail;
+        $this->outbox->beforeBacklog = static fn() => $fail('backlog');
+        $previous = $this->outbox->beforeRead;
+        $this->outbox->beforeRead = static function (InMemoryOutbox $outbox) use ($fail, $previous): void {
+            $fail('pending');
+            if (null !== $previous) {
+                $previous($outbox);
+            }
+        };
+    }
+
+    /**
+     * @return Closure(): bool true from $milliseconds after now on
+     */
+    private function after(int $milliseconds): Closure
+    {
+        $from = $this->milliseconds() + $milliseconds;
+
+        return fn(): bool => $this->milliseconds() >= $from;
+    }
+
+    private function stopWhenRecovered(): void
+    {
+        $previous = $this->outbox->beforeBacklog;
+        $this->outbox->beforeBacklog = function () use ($previous): void {
+            if (null !== $previous) {
+                $previous();
+            }
+            if ([] !== $this->records('info', 'The outbox relay reconnected to its database after {seconds} s.')) {
+                $this->relay->stop();
+            }
+        };
+    }
+
+    /**
+     * @return list<array{level: mixed, message: string, context: array<mixed>}>
+     */
+    private function records(string $level, string $message): array
+    {
+        return array_values(array_filter($this->logger->records, static fn(array $record): bool => $level === $record['level'] && $message === $record['message']));
+    }
+
+    private function milliseconds(): int
+    {
+        $now = $this->clock->now();
+
+        return $now->getTimestamp() * 1000 + (int) $now->format('v');
     }
 
     private function stopWhenPublished(): void
