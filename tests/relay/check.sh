@@ -169,7 +169,8 @@ since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker compose stop postgres
 down=$(date +%s)
 wait_for 20 'VictoriaMetrics shows two relays, neither of them the leader' leaders_are '2 0'
-left=$((down + 30 - $(date +%s)))
+# Whole seconds: from down + 31 on, at least 30 s have passed since the stop returned.
+left=$((down + 31 - $(date +%s)))
 [ "$left" -le 0 ] || sleep "$left"
 docker compose start postgres
 for relay in relay-a relay-b; do
