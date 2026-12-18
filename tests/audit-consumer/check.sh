@@ -7,8 +7,8 @@
 # events are recorded; audit-replay sends an event of a month without a partition back once the partition job created
 # the month, where it is recorded once, reads no further than a dead letter that waits, fails without a broker, and
 # leaves every other dead letter; while PostgreSQL is stopped the group commits nothing and the consumer logs the loss
-# of its database once, and once it is back the return once and every entry in the order of its offset; the metrics of
-# the group and the sums of the runs of the replay. Removes the project and its volumes on exit.
+# of its database once, and once it is back it logs the return once and records every entry in the order of its offset;
+# the metrics of the group and the sums of the runs of the replay. Removes the project and its volumes on exit.
 set -eu
 
 COMPOSE_PROJECT_NAME="gm-audit-consumer-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
@@ -174,7 +174,7 @@ returns=$(since_stop | grep -cF 'The event consumer reconnected to its database 
 if since_stop | grep -qF -e 'failed on attempt' -e 'without its database connection'; then
     fail 'audit-consumer logged more than the loss and the return of its database while PostgreSQL was stopped'
 fi
-ok 'while PostgreSQL was stopped the group committed nothing and the consumer logged the loss once, and afterwards its return once and every entry in order'
+ok 'while PostgreSQL was stopped the group committed nothing and the consumer logged the loss once, and afterwards it logged the return once and recorded every entry in order'
 
 step 'Metrics'
 check metrics
