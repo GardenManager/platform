@@ -10,6 +10,7 @@ use Doctrine\DBAL\Exception as DbalException;
 use Doctrine\DBAL\Exception\ConnectionException;
 use Doctrine\DBAL\Exception\RetryableException;
 use GardenManager\PHPStan\WorkerState;
+use GardenManager\Platform\Messaging\Outage\DatabaseOutage;
 use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
 use LogicException;
 use OpenTelemetry\API\Globals;
@@ -32,10 +33,13 @@ use Throwable;
  * failure is retried until the handler failed on as many attempts as allowed, and then the record is dead-lettered,
  * as is a record that is no valid event, or one its handler refuses with UnprocessableEvent. A record whose
  * partition went to another member during a retry is given up uncommitted; the other member processes it again.
+ * Each failed attempt logs a warning, but one that could not reach the database: the consumer logs the loss of its
+ * database once, a reminder with the latest cause once a minute and its return once, at the next attempt that reached
+ * it. A record given up ends the outage without a line.
  *
  * Each record is processed in a consumer span, a child of the traceparent of its event.
  */
-#[WorkerState(reason: 'The loop lives as long as the consumer process: its stop request, the records that arrived during a retry and the times of its housekeeping. The services of each message are reset around it.')]
+#[WorkerState(reason: 'The loop lives as long as the consumer process: its stop request, the records that arrived during a retry, the times of its housekeeping and an outage of its database. The services of each message are reset around it.')]
 final class Consumer
 {
     private bool $stopping = false;
@@ -43,6 +47,7 @@ final class Consumer
     private array $later = [];
     private ?int $reportedAt = null;
     private ?int $pruneAt = null;
+    private readonly DatabaseOutage $outage;
 
     public function __construct(
         private readonly EventSource $source,
@@ -55,7 +60,9 @@ final class Consumer
         private readonly ClockInterface $clock,
         private readonly LoggerInterface $logger,
         private readonly ConsumerOptions $options = new ConsumerOptions(),
-    ) {}
+    ) {
+        $this->outage = new DatabaseOutage($clock);
+    }
 
     /**
      * Consumes until stop() is called; a signal handler calls it. The record in process is finished and committed
@@ -124,11 +131,16 @@ final class Consumer
                 $outcome = $this->processor->process($event, $handler);
             } catch (UnprocessableEvent $exception) {
                 $span->recordException($exception);
+                $this->reconnected($context);
                 $this->deadLetter($record, DeadLetterReason::Unprocessable, $exception::class, $exception->getMessage(), $attempt, $span);
 
                 return;
             } catch (Throwable $exception) {
                 $span->recordException($exception);
+                $unreachable = self::unreachable($exception);
+                if (!$unreachable) {
+                    $this->reconnected($context);
+                }
                 $transient = self::transient($exception);
                 if (!$transient && ++$failures >= $this->options->attempts) {
                     $this->logger->error('The handler of {type} failed on {attempt} attempts of the event {event_id}.', [...$context, 'attempt' => $attempt, 'exception' => $exception]);
@@ -136,9 +148,14 @@ final class Consumer
 
                     return;
                 }
-                $this->logger->warning('The handler of {type} failed on attempt {attempt} of the event {event_id}; it runs again in {delay} ms.', [...$context, 'attempt' => $attempt, 'delay' => $delay, 'transient' => $transient, 'exception' => $exception]);
+                if ($unreachable) {
+                    $this->lost($exception, $context);
+                } else {
+                    $this->logger->warning('The handler of {type} failed on attempt {attempt} of the event {event_id}; it runs again in {delay} ms.', [...$context, 'attempt' => $attempt, 'delay' => $delay, 'transient' => $transient, 'exception' => $exception]);
+                }
                 $this->metrics->retried($record);
                 if (!$this->hold($record, $delay)) {
+                    $this->outage->reset();
                     $this->logger->info('The event consumer gave the event {event_id} up before it was processed; it is delivered again.', $context);
                     $span->setStatus(StatusCode::STATUS_ERROR, 'given up');
 
@@ -148,6 +165,7 @@ final class Consumer
 
                 continue;
             }
+            $this->reconnected($context);
             $this->commit($record);
             $this->metrics->processed($record, ProcessOutcome::Handled === $outcome ? ConsumerMetrics::HANDLED : ConsumerMetrics::DUPLICATE);
             match ($outcome) {
@@ -296,6 +314,43 @@ final class Consumer
             $this->logger->info('The event consumer deleted {count} inbox rows processed before {before}.', ['count' => $deleted, 'before' => $before->format(DATE_RFC3339)]);
         }
         $this->pruneAt = $deleted >= $this->options->pruneBatch ? $now : $now + $this->options->pruneInterval;
+    }
+
+    /**
+     * @param array<string, mixed> $context
+     */
+    private function lost(Throwable $exception, array $context): void
+    {
+        if ($this->outage->failed()) {
+            $this->logger->error('The event consumer lost its database connection.', [...$context, 'exception' => $exception]);
+        } elseif (null !== $seconds = $this->outage->reminder()) {
+            $this->logger->warning('The event consumer has been without its database connection for {seconds} s.', [...$context, 'seconds' => $seconds, 'exception' => $exception]);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $context
+     */
+    private function reconnected(array $context): void
+    {
+        $seconds = $this->outage->ended();
+        if (null !== $seconds) {
+            $this->logger->info('The event consumer reconnected to its database after {seconds} s.', [...$context, 'seconds' => $seconds]);
+        }
+    }
+
+    /**
+     * Whether the attempt could not reach the database.
+     */
+    private static function unreachable(Throwable $exception): bool
+    {
+        for ($cause = $exception; null !== $cause; $cause = $cause->getPrevious()) {
+            if ($cause instanceof ConnectionException) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function transient(Throwable $exception): bool

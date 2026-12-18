@@ -13,7 +13,8 @@ declare(strict_types=1);
 //   pending                            prints the number of unpublished and of marked rows
 //   topic <batch> <copies>             checks the records of a batch on the topic: once, twice or at-least-once
 //   lag-rises                          checks that the highest outbox.lag in VictoriaMetrics rises
-//   leaders                            prints the number of relays in VictoriaMetrics and how many of them lead
+//   leaders                            prints the number of relays that VictoriaMetrics has a sample of from the
+//                                      last 5 s and how many of them lead
 
 use Doctrine\DBAL\Connection;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
@@ -288,7 +289,7 @@ switch ($action) {
         break;
 
     case 'leaders':
-        $flags = metric('{__name__="outbox.leader"}');
+        $flags = metric('last_over_time({__name__="outbox.leader"}[5s])');
         printf("%d %d\n", count($flags), array_sum($flags));
         break;
 
