@@ -1,14 +1,14 @@
 #!/bin/sh
-# make test-audit-consumer: checks audit-consumer of apps/audit in a private Compose project with PostgreSQL, Kafka,
-# the Collector and VictoriaMetrics: it waits for the migrations of audit before it joins its group; each audit event
+# make test-audit-consumer: checks audit-consumer of apps/audit in a private Compose project with PostgreSQL, Kafka, the
+# Collector and VictoriaMetrics: it waits for the migrations of audit before it joins its group; each audit event
 # becomes one entry of its tenant with the values and the trace id of its event; a delivery again records nothing, also
-# after the inbox forgot the event, which is then claimed again and committed without a retry or a dead letter; a
-# record that is no valid audit event and an event of a month without a partition go to the dead-letter topic while
-# the later events are recorded; audit-replay sends an event of a month without a partition back once the partition job
-# created the month, where it is recorded once, reads no further than a dead letter that waits, fails without a broker,
-# and leaves every other dead letter; while PostgreSQL is stopped the group commits nothing, and once it is back every
-# entry is recorded in the order of its offset; the metrics of the group and the sums of the runs of the replay. Removes
-# the project and its volumes on exit.
+# after the inbox forgot the event, which is then claimed again and committed without a retry or a dead letter; a record
+# that is no valid audit event and an event of a month without a partition go to the dead-letter topic while the later
+# events are recorded; audit-replay sends an event of a month without a partition back once the partition job created
+# the month, where it is recorded once, reads no further than a dead letter that waits, fails without a broker, and
+# leaves every other dead letter; while PostgreSQL is stopped the group commits nothing and the consumer logs the loss
+# of its database once, and once it is back the return once and every entry in the order of its offset; the metrics of
+# the group and the sums of the runs of the replay. Removes the project and its volumes on exit.
 set -eu
 
 COMPOSE_PROJECT_NAME="gm-audit-consumer-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
@@ -39,6 +39,8 @@ maintain() { docker compose run --rm --no-deps --entrypoint dev-entrypoint audit
 sql() { docker compose exec -T postgres psql -U postgres -d audit -XAtq -v ON_ERROR_STOP=1 -c "$1"; }
 logged() { logs | grep -qF "$1"; }
 failed_attempts() { logs | grep -F 'failed on attempt' || true; }
+# The log of audit-consumer since PostgreSQL was stopped.
+since_stop() { docker compose logs --no-color --no-log-prefix --since "$since" audit-consumer; }
 exit_code() { docker inspect --format '{{.State.ExitCode}}' "$(docker compose ps --all --quiet audit-consumer)"; }
 running() {
     if docker compose ps --all --status exited --services | grep -qx audit-consumer; then
@@ -155,20 +157,24 @@ check replay-metrics 2 4 1
 ok 'each event was recorded once after the partition job created its month, every other dead letter stayed, and the counters of the runs add up'
 
 step 'PostgreSQL stopped'
-before=$(failed_attempts | wc -l)
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker compose stop --timeout 10 postgres
 check produce outage ordered 6
 check uncommitted outage 15
 running
-[ "$(failed_attempts | wc -l)" -gt "$before" ] || fail 'audit-consumer did not retry while PostgreSQL was stopped'
+since_stop | grep -qF 'The event consumer lost its database connection.' || fail 'audit-consumer did not log the loss of its database'
 docker compose start postgres
 check entries outage 120
 check ordered outage
 check committed outage 30
-if failed_attempts | tail -n "+$((before + 1))" | grep -vqF '"transient":true'; then
-    fail 'audit-consumer counted a failure while PostgreSQL was stopped that was not transient'
+losses=$(since_stop | grep -cF 'The event consumer lost its database connection.' || true)
+returns=$(since_stop | grep -cF 'The event consumer reconnected to its database after' || true)
+[ "$losses" -eq 1 ] || fail "audit-consumer logged the loss of its database $losses times, not once"
+[ "$returns" -eq 1 ] || fail "audit-consumer logged the return of its database $returns times, not once"
+if since_stop | grep -qF -e 'failed on attempt' -e 'without its database connection'; then
+    fail 'audit-consumer logged more than the loss and the return of its database while PostgreSQL was stopped'
 fi
-ok 'while PostgreSQL was stopped the group committed nothing, and afterwards every entry was recorded in order'
+ok 'while PostgreSQL was stopped the group committed nothing and the consumer logged the loss once, and afterwards its return once and every entry in order'
 
 step 'Metrics'
 check metrics
