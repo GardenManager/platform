@@ -174,14 +174,11 @@ final class KafkaEventSource implements EventSource
         if (null === $this->consumer) {
             return;
         }
-        try {
-            $this->consumer->close();
-        } finally {
-            $this->consumer = null;
-            $this->assignment = [];
-            $this->paused = false;
-            ++$this->generation;
-        }
+        // ext-rdkafka closes and destroys the consumer when its last reference goes.
+        $this->consumer = null;
+        $this->assignment = [];
+        $this->paused = false;
+        ++$this->generation;
     }
 
     /**

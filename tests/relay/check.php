@@ -98,8 +98,7 @@ function records(): array
             fail('Reading the topic failed: ' . $message->errstr());
         }
     }
-    $consumer->close();
-
+    // Returning releases the consumer, which closes and destroys it; KafkaConsumer::close() would leave its threads running.
     return $records;
 }
 

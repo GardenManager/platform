@@ -131,6 +131,10 @@ check_stan() {
         'AliasWrite.php' 'TraitService' 'InstanceStatic.php' 'AliasStatic.php' 'ClassStringStatic.php' \
         'BlankReason.php' 'UnknownReason.php' 'workerState.reason' \
         'MemoizedSetting.php' 'workerState.localStatic'
+    expect_pass stan "$fixtures/kafka-consumer-close/pass"
+    expect_fail stan "$fixtures/kafka-consumer-close/fail" \
+        'ClosedConsumer.php' 'NullsafeClose.php' 'ShutdownClose.php' 'DynamicClose.php' 'CallableArrayClose.php' \
+        'rdkafka.consumerClose'
     expect_fail stan "$fixtures/phpat-violation/apps/demo" \
         'src/Garden/Domain/Entity/Plant.php' \
         'phpat.testDomainClassesAreFinal'

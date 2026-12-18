@@ -187,8 +187,7 @@ function records(string $topic): array
             fail("Reading $topic failed: " . $message->errstr());
         }
     }
-    $consumer->close();
-
+    // Returning releases the consumer, which closes and destroys it; KafkaConsumer::close() would leave its threads running.
     return $records;
 }
 
@@ -241,14 +240,13 @@ function copies(array $records): array
  */
 function committed(array $partitions): array
 {
-    // One observer per process: ext-rdkafka 6.0.5 often crashes at the exit of a process that created many consumers.
+    // Destroyed when PHP frees its statics at the exit; KafkaConsumer::close() would leave its threads running.
     static $observer = null;
     if (null === $observer) {
         $conf = new Conf();
         $conf->set('bootstrap.servers', (string) getenv('KAFKA_BROKERS'));
         $conf->set('group.id', GROUP);
         $observer = new KafkaConsumer($conf);
-        register_shutdown_function($observer->close(...));
     }
     $committed = [];
     foreach ($observer->getCommittedOffsets(array_map(static fn(int $partition): TopicPartition => new TopicPartition(TOPIC, $partition), $partitions), 10_000) as $partition) {
