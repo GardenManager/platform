@@ -23,6 +23,11 @@ final class KafkaEventSourceTest extends TestCase
         self::assertGreaterThan($before, self::threads());
 
         $source->close();
+        // A joined thread leaves /proc/self/task a moment after its join returned.
+        $deadline = microtime(true) + 1;
+        while (self::threads() > $before && microtime(true) < $deadline) {
+            usleep(10_000);
+        }
         self::assertSame($before, self::threads());
     }
 

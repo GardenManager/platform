@@ -140,7 +140,7 @@ final class KafkaDeadLetterStream implements DeadLetterStream
 
     public function close(): void
     {
-        // The last reference: releasing it closes and destroys the consumer.
+        // ext-rdkafka closes and destroys the consumer when its last reference goes.
         $this->consumer = null;
         $this->reading = [];
     }
