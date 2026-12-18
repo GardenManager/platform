@@ -37,7 +37,8 @@ final class KafkaConsumerCloseRule implements Rule
      */
     public static function check(Expr|Identifier $name, Expr $target, Scope $scope): array
     {
-        if (!$name instanceof Identifier || 'close' !== $name->toLowerString()) {
+        $names = $name instanceof Identifier ? [$name->toString()] : array_map(static fn($string): string => $string->getValue(), $scope->getType($name)->getConstantStrings());
+        if ([] === array_filter($names, static fn(string $method): bool => 'close' === strtolower($method))) {
             return [];
         }
         if (!new ObjectType(KafkaConsumer::class)->isSuperTypeOf($scope->getType($target))->yes()) {
