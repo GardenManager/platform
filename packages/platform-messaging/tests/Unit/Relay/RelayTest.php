@@ -21,6 +21,7 @@ use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\SDK\Trace\SpanDataInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\Clock\MockClock;
@@ -450,6 +451,50 @@ final class RelayTest extends TestCase
         self::assertCount(1, $this->records('info', 'The outbox relay reconnected to its database after {seconds} s.'));
     }
 
+    #[TestWith(['backlog'])]
+    #[TestWith(['pending'])]
+    public function testAnOutboxThatFailsWhileTheLockAnswersIsOneOutage(string $read): void
+    {
+        $this->failDatabase(70_000, $this->after(2_000), [$read]);
+        $this->stopWhenRecovered();
+
+        $this->relay->run();
+
+        self::assertSame(['The outbox relay lost its database connection.'], $this->logger->messages('error'));
+        self::assertSame(['The outbox relay has been without its database connection for {seconds} s.'], $this->logger->messages('warning'));
+        self::assertSame(['The outbox relay took the leader lock.', 'The outbox relay reconnected to its database after {seconds} s.', 'The outbox relay took the leader lock.', 'The outbox relay stopped and released the leader lock.'], $this->logger->messages('info'));
+        self::assertGreaterThanOrEqual(60, $this->lock->attempts);
+    }
+
+    public function testResetForgetsAnOutageSoThatTheNextRunLogsItsOwnLoss(): void
+    {
+        $this->failDatabase(60_000, static fn(): bool => true);
+        $stop = $this->after(5_000);
+        $fail = $this->lock->beforeQuery;
+        $this->lock->beforeQuery = function (string $method) use ($fail, $stop): void {
+            if ($stop()) {
+                $this->relay->stop();
+            }
+            if (null !== $fail) {
+                $fail($method);
+            }
+        };
+        $this->relay->run();
+        $this->relay->reset();
+        $this->clock->sleep(3600);
+        $this->failDatabase(10_000, static fn(): bool => true);
+        $this->stopWhenRecovered();
+
+        $this->relay->run();
+
+        self::assertSame(['The outbox relay lost its database connection.', 'The outbox relay lost its database connection.'], $this->logger->messages('error'));
+        self::assertSame([], $this->logger->messages('warning'));
+        $returns = $this->records('info', 'The outbox relay reconnected to its database after {seconds} s.');
+        self::assertCount(1, $returns);
+        self::assertGreaterThanOrEqual(10.0, $returns[0]['context']['seconds'] ?? null);
+        self::assertLessThan(11.5, $returns[0]['context']['seconds'] ?? null);
+    }
+
     public function testTheGaugesTellTheOutageAndTheLagRisesFromTheBacklogReadLast(): void
     {
         $this->lock->free = false;
@@ -521,15 +566,19 @@ final class RelayTest extends TestCase
     }
 
     /**
-     * Fails every query of the lock and the outbox for $milliseconds from the first one at which $begins returns true,
-     * with a cause that names the second of the outage.
+     * Fails the queries of the lock and the outbox that $methods names for $milliseconds from the first one at which
+     * $begins returns true, with a cause that names the second of the outage.
      *
-     * @param Closure(string): bool $begins takes the name of the method about to query
+     * @param Closure(string): bool $begins  takes the name of the method about to query
+     * @param list<string>          $methods of acquire, held, backlog and pending
      */
-    private function failDatabase(int $milliseconds, Closure $begins): void
+    private function failDatabase(int $milliseconds, Closure $begins, array $methods = ['acquire', 'held', 'backlog', 'pending']): void
     {
         $since = null;
-        $fail = function (string $method) use (&$since, $milliseconds, $begins): void {
+        $fail = function (string $method) use (&$since, $milliseconds, $begins, $methods): void {
+            if (!in_array($method, $methods, true)) {
+                return;
+            }
             $now = $this->milliseconds();
             if (null === $since && $begins($method)) {
                 $since = $now;

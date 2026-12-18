@@ -35,7 +35,7 @@ use Throwable;
  * partition went to another member during a retry is given up uncommitted; the other member processes it again.
  * Each failed attempt logs a warning, but one that could not reach the database: the consumer logs the loss of its
  * database once, a reminder with the latest cause once a minute and its return once, at the next attempt that reached
- * it.
+ * it. A record given up ends the outage without a line.
  *
  * Each record is processed in a consumer span, a child of the traceparent of its event.
  */
@@ -155,6 +155,7 @@ final class Consumer
                 }
                 $this->metrics->retried($record);
                 if (!$this->hold($record, $delay)) {
+                    $this->outage->reset();
                     $this->logger->info('The event consumer gave the event {event_id} up before it was processed; it is delivered again.', $context);
                     $span->setStatus(StatusCode::STATUS_ERROR, 'given up');
 

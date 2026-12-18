@@ -28,7 +28,7 @@ final class DatabaseOutage implements ResetInterface
     ) {}
 
     /**
-     * Records an attempt that did not reach the database; true when it begins the outage.
+     * Records a failed attempt; true when it begins the outage.
      */
     public function failed(): bool
     {

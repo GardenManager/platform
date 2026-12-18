@@ -27,7 +27,7 @@ use Symfony\Contracts\Service\ResetInterface;
  *
  * A failure of the database ends the leadership, and the relay tries again every retry delay. It logs the loss once,
  * a reminder with the latest cause once a minute and its return once, when it reached the lock and read the backlog
- * again. Meanwhile it exports the leader flag and the lag of the backlog it read last.
+ * and the pending events again. Meanwhile it exports the leader flag and the lag of the backlog it read last.
  *
  * Each send is a producer span in the trace of its event, from the send to its delivery report.
  */
@@ -291,7 +291,7 @@ final class Relay implements ResetInterface
     }
 
     /**
-     * Ends an outage once the database answers the lock and the backlog again.
+     * Ends an outage once the database answers the lock and both reads of the outbox again.
      */
     private function recover(): void
     {
@@ -299,6 +299,7 @@ final class Relay implements ResetInterface
             return;
         }
         $this->backlog = $this->outbox->backlog();
+        $this->outbox->pending(1);
         $this->logger->info('The outbox relay reconnected to its database after {seconds} s.', ['seconds' => $this->outage->ended()]);
     }
 

@@ -344,6 +344,50 @@ final class ConsumerTest extends TestCase
         )));
     }
 
+    public function testAnUnprocessableEventAfterAnOutageEndsIt(): void
+    {
+        $this->source->add(Samples::record(0));
+        $this->processor->outcomes = [
+            self::unreachable(...),
+            self::unreachable(...),
+            static fn(): never => throw new UnprocessableEvent('Refused.'),
+        ];
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        self::assertSame(['The event consumer lost its database connection.'], $this->logger->messages('error'));
+        self::assertCount(1, $this->records('info', 'The event consumer reconnected to its database after {seconds} s.'));
+        self::assertSame(DeadLetterReason::Unprocessable, ($this->deadLetters->sent[0]['letter'] ?? self::fail())->reason);
+    }
+
+    public function testAnOutageEndsWhenTheConsumerGivesItsRecordUp(): void
+    {
+        $this->source->add(Samples::record(0));
+        $this->processor->outcomes = [self::unreachable(...), self::unreachable(...)];
+        $rebalanced = false;
+        $this->source->onReceive = function (ScriptedSource $source) use (&$rebalanced): void {
+            if ($source->paused && !$rebalanced) {
+                $rebalanced = true;
+                $source->rebalance();
+                $this->clock->sleep(7200);
+                $source->add(Samples::record(1));
+            } elseif ([] === $source->records && !$source->paused) {
+                $this->consumer->stop();
+            }
+        };
+
+        $this->consumer->run();
+
+        self::assertSame([0, 1, 1], $this->processor->offsets());
+        self::assertSame(['The event consumer lost its database connection.', 'The event consumer lost its database connection.'], $this->logger->messages('error'));
+        self::assertSame([], $this->logger->messages('warning'));
+        $returns = $this->records('info', 'The event consumer reconnected to its database after {seconds} s.');
+        self::assertCount(1, $returns);
+        self::assertLessThan(1.0, $returns[0]['context']['seconds'] ?? null);
+        self::assertSame(['audit.events.v1/0@1'], $this->source->commits);
+    }
+
     public function testAnUnprocessableEventIsDeadLetteredAtOnce(): void
     {
         $this->source->add(Samples::record(0));
