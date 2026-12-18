@@ -612,11 +612,11 @@ final class RelayTest extends TestCase
     {
         $previous = $this->outbox->beforeBacklog;
         $this->outbox->beforeBacklog = function () use ($previous): void {
-            if (null !== $previous) {
-                $previous();
-            }
             if ([] !== $this->records('info', 'The outbox relay reconnected to its database after {seconds} s.')) {
                 $this->relay->stop();
+            }
+            if (null !== $previous) {
+                $previous();
             }
         };
     }
