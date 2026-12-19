@@ -59,6 +59,11 @@ final class KafkaReplayPublisher implements ReplayPublisher
         }
     }
 
+    public function poll(): void
+    {
+        $this->producer?->poll(0);
+    }
+
     private function open(): Producer
     {
         $conf = new Conf();

@@ -44,6 +44,7 @@ final readonly class DeadLetterReplay
         try {
             $this->stream->open(array_keys($origins));
             while (null !== $record = $this->stream->next($this->options->timeout)) {
+                $this->publisher->poll();
                 $origin = $origins[$record->topic] ?? throw new LogicException(sprintf('The replay read %s, which is no dead-letter topic of its consumer.', $record->position()));
                 $letter = new DeadLetterRecord($record);
                 $decision = $letter->originTopic() === $origin && $letter->group() === $this->options->group ? $selector->select($letter) : ReplayDecision::Leave;

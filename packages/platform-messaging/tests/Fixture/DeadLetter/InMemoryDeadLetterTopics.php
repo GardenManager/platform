@@ -25,6 +25,7 @@ final class InMemoryDeadLetterTopics implements DeadLetterStream, ReplayPublishe
     public int $failures = 0;
     public ?string $openFailure = null;
     public int $closes = 0;
+    public int $polls = 0;
     /** @var array<string, array<int, list<Record>>> by topic and partition */
     private array $records = [];
     /** @var list<Record> what the open run still reads */
@@ -87,6 +88,11 @@ final class InMemoryDeadLetterTopics implements DeadLetterStream, ReplayPublishe
     {
         ++$this->closes;
         $this->reading = [];
+    }
+
+    public function poll(): void
+    {
+        ++$this->polls;
     }
 
     public function send(string $topic, ?string $key, ?string $value, array $headers): void
