@@ -138,6 +138,7 @@ violations AS (
           AND pg_get_expr(c.conbin, c.conrelid) = format('(%I = tenant_id)', r.local_cols[1])
     )
 
+    -- A key to a partitioned table counts once, not again for the copy PostgreSQL keeps for each of its partitions.
     UNION ALL
     SELECT format('%s: FOREIGN KEY %I to %I.%I must be enforced and valid', src.label, f.conname, n.nspname, c.relname)
     FROM pg_constraint f
@@ -145,5 +146,6 @@ violations AS (
     JOIN pg_class c ON c.oid = f.confrelid
     JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE f.contype = 'f' AND NOT (f.conenforced AND f.convalidated)
+      AND NOT EXISTS (SELECT FROM pg_constraint p WHERE p.oid = f.conparentid AND p.conrelid = f.conrelid)
 )
 SELECT message FROM violations ORDER BY message
