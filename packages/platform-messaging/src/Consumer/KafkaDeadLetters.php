@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Messaging\Consumer;
 
 use GardenManager\PHPStan\WorkerState;
+use GardenManager\Platform\Messaging\Kafka\KafkaLog;
 use GardenManager\Platform\Messaging\Outbox\EventTopics;
-use Psr\Log\LoggerInterface;
 use RdKafka\Conf;
 use RdKafka\Exception as KafkaException;
 use RdKafka\Message;
@@ -31,6 +31,11 @@ final class KafkaDeadLetters implements DeadLetters
         'partitioner' => 'murmur2_random',
     ];
 
+    /**
+     * The client in the context of its log lines.
+     */
+    public const string CLIENT = 'dead-letters';
+
     private const int FLUSH_MILLISECONDS = 15000;
 
     private ?Producer $producer = null;
@@ -44,7 +49,7 @@ final class KafkaDeadLetters implements DeadLetters
      */
     public function __construct(
         private readonly array $settings,
-        private readonly LoggerInterface $logger,
+        private readonly KafkaLog $log,
     ) {}
 
     public function send(Record $record, DeadLetter $letter): void
@@ -67,6 +72,11 @@ final class KafkaDeadLetters implements DeadLetters
         }
     }
 
+    public function poll(): void
+    {
+        $this->producer?->poll(0);
+    }
+
     private function open(): Producer
     {
         $conf = new Conf();
@@ -76,9 +86,7 @@ final class KafkaDeadLetters implements DeadLetters
         $conf->setDrMsgCb(function (Producer $producer, Message $message): void {
             $this->reports[] = $message->err;
         });
-        $conf->setErrorCb(function (mixed $kafka, int $error, string $reason): void {
-            $this->logger->warning('The Kafka producer of dead letters reported {error}: {reason}', ['error' => rd_kafka_err2str($error), 'reason' => $reason, 'code' => $error]);
-        });
+        $this->log->attach($conf, self::CLIENT);
 
         return new Producer($conf);
     }

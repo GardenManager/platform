@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Relay;
 
+use GardenManager\Platform\Messaging\Kafka\KafkaLog;
 use InvalidArgumentException;
-use Psr\Log\LoggerInterface;
 use RdKafka\Conf;
 use RdKafka\Exception as KafkaException;
 use RdKafka\Message;
@@ -45,6 +45,11 @@ final class KafkaPublisher implements Publisher, ResetInterface
      */
     public const int RECORD_HEADROOM = 1024;
 
+    /**
+     * The client in the context of its log lines.
+     */
+    public const string CLIENT = 'relay';
+
     private const string CONTENT_TYPE = 'application/cloudevents+json; charset=UTF-8';
     private const int ABANDON_MILLISECONDS = 1000;
 
@@ -63,7 +68,7 @@ final class KafkaPublisher implements Publisher, ResetInterface
     public function __construct(
         private readonly array $settings,
         private readonly int $maxEventBytes,
-        private readonly LoggerInterface $logger,
+        private readonly KafkaLog $log,
     ) {
         self::assertTakes($settings, $maxEventBytes);
     }
@@ -125,6 +130,11 @@ final class KafkaPublisher implements Publisher, ResetInterface
         return count($this->outstanding);
     }
 
+    public function poll(): void
+    {
+        $this->producer?->poll(0);
+    }
+
     public function abandon(): array
     {
         if (null !== $this->producer && [] !== $this->outstanding) {
@@ -164,9 +174,7 @@ final class KafkaPublisher implements Publisher, ResetInterface
             unset($this->outstanding[$position]);
             $this->reports[$position] = $message->err;
         });
-        $conf->setErrorCb(function (mixed $kafka, int $error, string $reason): void {
-            $this->logger->warning('The Kafka producer reported {error}: {reason}', ['error' => rd_kafka_err2str($error), 'reason' => $reason, 'code' => $error]);
-        });
+        $this->log->attach($conf, self::CLIENT);
 
         return new Producer($conf);
     }

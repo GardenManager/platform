@@ -28,13 +28,16 @@ VictoriaMetrics answers a query without the samples of the last 30 seconds, unle
 The vmalert of the `obs` profile evaluates the alert rules of `docker/vmalert/rules`, which do not hold these yet.
 
 The log of the leading relay tells the cases apart. In development: `make logs service=<name>-relay follow=0 tail=50`.
+The lines of librdkafka are in the channel `kafka`, with the `client` `relay` and their `facility` in the context, as
+[the logs of librdkafka](../conventions/events.md#logs-of-librdkafka) describe; the others are in `app`.
 
 | Log line | Level | What happened |
 |---|---|---|
 | `The Kafka producer refused an outbox event.` | error | librdkafka refused the record before sending it. The line names that record: its `position`, `event_id` and `topic`, and the exception its error. |
 | `The broker confirmed <n> of <m> outbox events; the others stay unpublished.` | warning | The broker, or librdkafka after sending, refused records. The broker refuses a produce request of a partition as a whole, and its size limit applies to the batch, so a refusal does not single out a record. The line names the first refused record (`position`, `event_id`, `topic`, `error`) and the `topics` of all of them; the records librdkafka only purged afterwards (`Local: Purged in queue`) do not count. |
-| `The Kafka producer reported Local: Fatal error: …` | warning | Comes with a refused batch: the gapless guarantee stops the producer rather than let a later record through. The relay starts a new one. Read the warning line about the batch. |
-| `The Kafka producer reported <error>: <reason>` with another error, such as `Local: Broker transport failure` or `Local: All broker connections are down` | warning | The broker cannot be reached. Nothing is refused: the relay waits and publishes everything once the broker is back. No row is stuck. |
+| `Fatal error: <error>: <reason>`, facility `FATAL` | emergency | Comes with a refused batch: the gapless guarantee stops the producer rather than let a later record through. The relay starts a new one. Read the warning line about the batch. |
+| `<broker>: Connect to … failed: …` or `<broker>: Failed to resolve …`, facility `FAIL` | error | The broker cannot be reached. Nothing is refused: the relay waits and publishes everything once the broker is back. No row is stuck. librdkafka repeats an identical line at most every 30 s; `<broker>: Disconnected …` comes first when a broker went away: `info`, or `warning` with requests in flight. |
+| `The Kafka client relay reported Local: All broker connections are down: …` | warning | The producer reaches no broker at all. It comes with the `FAIL` lines. |
 | `The outbox relay lost its database connection.` | error | The relay cannot reach PostgreSQL. It logs this once, with the cause, tries again every second and takes the lock as soon as it can. Meanwhile `outbox.leader` is 0 and `outbox.lag` rises from the backlog the relay read last. No row is stuck. |
 | `The outbox relay has been without its database connection for <n> s.` | warning | Once a minute while PostgreSQL stays away, with the latest cause, which can differ from the first, such as a refused password once the database is back. |
 | `The outbox relay reconnected to its database after <n> s.` | info | Once, when the relay reached its lock and read its backlog and its pending events again; `seconds` is how long it was away. |

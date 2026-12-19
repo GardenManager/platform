@@ -90,6 +90,16 @@ final class DeadLetterReplayTest extends TestCase
         self::assertSame([], $this->metrics->points(ReplayMetrics::REPLAYED));
     }
 
+    public function testTheProducerIsServedAtEveryDeadLetterRead(): void
+    {
+        $this->topics->deadLetter(self::original(0, 7, 'first'), self::letter());
+        $this->topics->deadLetter(self::original(1, 8, 'second'), self::letter());
+
+        $this->replay->run(self::selector(static fn(): ReplayDecision => ReplayDecision::Leave));
+
+        self::assertSame(2, $this->topics->polls);
+    }
+
     public function testADeadLetterToWaitHoldsItsPartitionUncommittedWhileTheOtherPartitionsGoOn(): void
     {
         $this->topics->deadLetter(self::original(0, 1, 'wait'), self::letter());

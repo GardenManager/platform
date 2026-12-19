@@ -112,6 +112,7 @@ final class Relay implements ResetInterface
             $events = $this->outbox->pending($this->options->batchSize);
             if ([] === $events) {
                 $this->backlog = new Backlog(0, null);
+                $this->publisher->poll();
                 $this->pause($this->options->pollInterval);
             } else {
                 $this->publish($events);

@@ -32,6 +32,11 @@ interface Publisher
     public function outstanding(): int;
 
     /**
+     * Serves the log lines and errors of the producer, as wait() does, while nothing is sent.
+     */
+    public function poll(): void;
+
+    /**
      * Drops the events still queued or in flight and answers the reports that arrive meanwhile. An event in flight
      * may still have reached the broker.
      *

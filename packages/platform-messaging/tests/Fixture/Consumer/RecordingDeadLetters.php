@@ -18,6 +18,7 @@ final class RecordingDeadLetters implements DeadLetters
     public array $sent = [];
     public int $failures = 0;
     public int $attempts = 0;
+    public int $polls = 0;
 
     public function send(Record $record, DeadLetter $letter): void
     {
@@ -28,5 +29,10 @@ final class RecordingDeadLetters implements DeadLetters
             throw new DeadLetterFailed('The broker did not confirm the dead letter.');
         }
         $this->sent[] = ['record' => $record, 'letter' => $letter];
+    }
+
+    public function poll(): void
+    {
+        ++$this->polls;
     }
 }

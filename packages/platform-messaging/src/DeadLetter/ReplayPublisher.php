@@ -15,4 +15,9 @@ interface ReplayPublisher
      * @throws ReplayFailed when the broker did not confirm it
      */
     public function send(string $topic, ?string $key, ?string $value, array $headers): void;
+
+    /**
+     * Serves the log lines and errors of the producer between two records.
+     */
+    public function poll(): void;
 }

@@ -63,7 +63,7 @@ final class RelayKernel extends Kernel
         if ($this->killBeforeMark) {
             $container->services()->set(KillBeforeMark::class)
                 ->decorate(DbalOutboxRepository::class)
-                ->args([service('.inner')]);
+                ->args([service('.inner'), service('logger')]);
         }
     }
 

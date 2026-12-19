@@ -16,4 +16,9 @@ interface DeadLetters
      * @throws DeadLetterFailed when the broker did not confirm it
      */
     public function send(Record $record, DeadLetter $letter): void;
+
+    /**
+     * Serves the log lines and errors of the producer between two dead letters.
+     */
+    public function poll(): void;
 }

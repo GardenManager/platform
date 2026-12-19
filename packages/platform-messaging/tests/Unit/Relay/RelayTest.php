@@ -214,6 +214,20 @@ final class RelayTest extends TestCase
         self::assertContains(1, $this->metrics->values(RelayMetrics::LEADER));
     }
 
+    public function testALeaderWithNothingToSendServesItsProducerAtEveryEmptyRead(): void
+    {
+        $this->outbox->beforeRead = function (InMemoryOutbox $outbox): void {
+            if (count($outbox->reads) >= 3) {
+                $this->relay->stop();
+            }
+        };
+
+        $this->relay->run();
+
+        self::assertSame([[], [], [], []], $this->outbox->reads);
+        self::assertSame(4, $this->publisher->polls);
+    }
+
     public function testAFailedReportEndsTheBatchAndTheEventIsSentAgainAfterARestart(): void
     {
         $aggregate = new Ulid();

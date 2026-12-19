@@ -15,9 +15,12 @@ declare(strict_types=1);
 //   lag-rises                          checks that the highest outbox.lag in VictoriaMetrics rises
 //   leaders                            prints the number of relays that VictoriaMetrics has a sample of from the
 //                                      last 5 s and how many of them lead
+//   log-lines [<facility>:<level> ...] checks the log of a relay on the standard input: JSON lines of the service,
+//                                      those of librdkafka with their facility, and one of librdkafka for each pair
 
 use Doctrine\DBAL\Connection;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
+use GardenManager\Platform\Messaging\Tests\Fixture\LogLines;
 use GardenManager\Platform\Messaging\Tests\Fixture\OutboxTable;
 use RdKafka\Conf;
 use RdKafka\KafkaConsumer;
@@ -291,6 +294,14 @@ switch ($action) {
     case 'leaders':
         $flags = metric('last_over_time({__name__="outbox.leader"}[5s])');
         printf("%d %d\n", count($flags), array_sum($flags));
+        break;
+
+    case 'log-lines':
+        try {
+            echo LogLines::check((string) stream_get_contents(STDIN), array_values(array_slice($argv, 2))), "\n";
+        } catch (RuntimeException $exception) {
+            fail($exception->getMessage());
+        }
         break;
 
     default:

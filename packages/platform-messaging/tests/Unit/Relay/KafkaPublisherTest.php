@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Messaging\Tests\Unit\Relay;
 
 use DateTimeImmutable;
+use GardenManager\Platform\Messaging\Kafka\KafkaLog;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
 use GardenManager\Platform\Messaging\Relay\KafkaPublisher;
 use GardenManager\Platform\Messaging\Relay\PendingEvent;
@@ -58,7 +59,7 @@ final class KafkaPublisherTest extends TestCase
 
     public function testAQueueOfTheLeastSizeItAcceptsTakesARecordOfTheLargestEvent(): void
     {
-        $publisher = new KafkaPublisher(['bootstrap.servers' => '127.0.0.1:9', 'log_level' => '0', 'queue.buffering.max.kbytes' => '257'], OutboxEmitter::DEFAULT_MAX_EVENT_BYTES, new NullLogger());
+        $publisher = new KafkaPublisher(['bootstrap.servers' => '127.0.0.1:9', 'queue.buffering.max.kbytes' => '257'], OutboxEmitter::DEFAULT_MAX_EVENT_BYTES, new KafkaLog(new NullLogger()));
         try {
             $publisher->send(self::event(1, OutboxEmitter::DEFAULT_MAX_EVENT_BYTES));
 
@@ -73,20 +74,20 @@ final class KafkaPublisherTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessageIsOrContains('queue.buffering.max.kbytes must be at least 257');
 
-        new KafkaPublisher(['bootstrap.servers' => '127.0.0.1:9', 'queue.buffering.max.kbytes' => '256'], OutboxEmitter::DEFAULT_MAX_EVENT_BYTES, new NullLogger());
+        new KafkaPublisher(['bootstrap.servers' => '127.0.0.1:9', 'queue.buffering.max.kbytes' => '256'], OutboxEmitter::DEFAULT_MAX_EVENT_BYTES, new KafkaLog(new NullLogger()));
     }
 
     public function testMessageMaxBytesFollowsOnlyFromTheLargestEvent(): void
     {
         $this->expectException(InvalidArgumentException::class);
 
-        new KafkaPublisher(['bootstrap.servers' => '127.0.0.1:9', 'message.max.bytes' => '100000000'], OutboxEmitter::DEFAULT_MAX_EVENT_BYTES, new NullLogger());
+        new KafkaPublisher(['bootstrap.servers' => '127.0.0.1:9', 'message.max.bytes' => '100000000'], OutboxEmitter::DEFAULT_MAX_EVENT_BYTES, new KafkaLog(new NullLogger()));
     }
 
     private static function publisher(int $largest): KafkaPublisher
     {
         // Nothing listens there; librdkafka refuses an oversized record before it connects.
-        return new KafkaPublisher(['bootstrap.servers' => '127.0.0.1:9', 'log_level' => '0'], $largest, new NullLogger());
+        return new KafkaPublisher(['bootstrap.servers' => '127.0.0.1:9'], $largest, new KafkaLog(new NullLogger()));
     }
 
     private static function event(int $position, int $bytes): PendingEvent
