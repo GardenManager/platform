@@ -222,23 +222,32 @@ final class TenantSchemaGuardTest extends TestCase
     {
         $this->db->executeStatement(<<<'SQL'
             CREATE TABLE guard.account (id uuid PRIMARY KEY);
-            CREATE TABLE guard.root (tenant_id uuid PRIMARY KEY);
+            CREATE TABLE guard.root (tenant_id uuid PRIMARY KEY, account_id uuid,
+                CONSTRAINT root_account FOREIGN KEY (account_id) REFERENCES guard.account);
             CREATE TABLE guard.item (tenant_id uuid, id uuid, PRIMARY KEY (tenant_id, id));
             CREATE TABLE guard.child (tenant_id uuid, id uuid, item_id uuid, account_id uuid, PRIMARY KEY (tenant_id, id),
                 CONSTRAINT child_root FOREIGN KEY (tenant_id) REFERENCES guard.root,
                 CONSTRAINT child_item FOREIGN KEY (tenant_id, item_id) REFERENCES guard.item (tenant_id, id),
                 CONSTRAINT child_account FOREIGN KEY (account_id) REFERENCES guard.account);
             CREATE TABLE guard.cell (id uuid PRIMARY KEY, tenant_id uuid, account_id uuid,
-                CONSTRAINT cell_account FOREIGN KEY (account_id) REFERENCES guard.account)
+                CONSTRAINT cell_account FOREIGN KEY (account_id) REFERENCES guard.account);
+            CREATE TABLE guard.replay (id uuid PRIMARY KEY, tenant_id uuid DEFAULT NULLIF(current_setting('app.tenant_id', true), '')::uuid,
+                principal text, idempotency_key text, account_id uuid,
+                CONSTRAINT replay_key UNIQUE NULLS NOT DISTINCT (tenant_id, principal, idempotency_key),
+                CONSTRAINT replay_account FOREIGN KEY (account_id) REFERENCES guard.account)
             SQL);
         foreach (['guard.root', 'guard.item', 'guard.child'] as $name) {
             $this->protect($name);
         }
         $this->protect('guard.cell', 'tenant_id IS NOT DISTINCT FROM ' . self::SETTING);
-        $exceptions = substr(self::ROOT, 0, -1) . ',' . substr(self::CELL, 1);
+        $this->protect('guard.replay', 'tenant_id IS NOT DISTINCT FROM ' . self::SETTING);
+        $exceptions = '[' . implode(',', array_map(static fn(string $json): string => substr($json, 1, -1), [self::ROOT, self::CELL, self::REPLAY])) . ']';
         self::assertSame([], $this->violations($exceptions));
 
         $this->db->executeStatement(<<<'SQL'
+            ALTER TABLE guard.root
+                ADD CONSTRAINT root_unenforced FOREIGN KEY (account_id) REFERENCES guard.account NOT ENFORCED,
+                ADD CONSTRAINT root_unvalidated FOREIGN KEY (account_id) REFERENCES guard.account NOT VALID;
             ALTER TABLE guard.child
                 ADD CONSTRAINT root_unenforced FOREIGN KEY (tenant_id) REFERENCES guard.root NOT ENFORCED,
                 ADD CONSTRAINT root_unvalidated FOREIGN KEY (tenant_id) REFERENCES guard.root NOT VALID,
@@ -248,7 +257,10 @@ final class TenantSchemaGuardTest extends TestCase
                 ADD CONSTRAINT account_unvalidated FOREIGN KEY (account_id) REFERENCES guard.account NOT VALID;
             ALTER TABLE guard.cell
                 ADD CONSTRAINT cell_unenforced FOREIGN KEY (account_id) REFERENCES guard.account NOT ENFORCED,
-                ADD CONSTRAINT cell_unvalidated FOREIGN KEY (account_id) REFERENCES guard.account NOT VALID
+                ADD CONSTRAINT cell_unvalidated FOREIGN KEY (account_id) REFERENCES guard.account NOT VALID;
+            ALTER TABLE guard.replay
+                ADD CONSTRAINT replay_unenforced FOREIGN KEY (account_id) REFERENCES guard.account NOT ENFORCED,
+                ADD CONSTRAINT replay_unvalidated FOREIGN KEY (account_id) REFERENCES guard.account NOT VALID
             SQL);
         self::assertSame([
             'guard.cell: FOREIGN KEY cell_unenforced to guard.account must be enforced and valid',
@@ -259,9 +271,14 @@ final class TenantSchemaGuardTest extends TestCase
             'guard.child: FOREIGN KEY item_unvalidated to guard.item must be enforced and valid',
             'guard.child: FOREIGN KEY root_unenforced to guard.root must be enforced and valid',
             'guard.child: FOREIGN KEY root_unvalidated to guard.root must be enforced and valid',
+            'guard.replay: FOREIGN KEY replay_unenforced to guard.account must be enforced and valid',
+            'guard.replay: FOREIGN KEY replay_unvalidated to guard.account must be enforced and valid',
+            'guard.root: FOREIGN KEY root_unenforced to guard.account must be enforced and valid',
+            'guard.root: FOREIGN KEY root_unvalidated to guard.account must be enforced and valid',
         ], $this->violations($exceptions));
 
         $this->db->executeStatement(<<<'SQL'
+            ALTER TABLE guard.root ALTER CONSTRAINT root_unenforced ENFORCED, VALIDATE CONSTRAINT root_unvalidated;
             ALTER TABLE guard.child
                 ALTER CONSTRAINT root_unenforced ENFORCED,
                 ALTER CONSTRAINT item_unenforced ENFORCED,
@@ -269,7 +286,8 @@ final class TenantSchemaGuardTest extends TestCase
                 VALIDATE CONSTRAINT root_unvalidated,
                 VALIDATE CONSTRAINT item_unvalidated,
                 VALIDATE CONSTRAINT account_unvalidated;
-            ALTER TABLE guard.cell ALTER CONSTRAINT cell_unenforced ENFORCED, VALIDATE CONSTRAINT cell_unvalidated
+            ALTER TABLE guard.cell ALTER CONSTRAINT cell_unenforced ENFORCED, VALIDATE CONSTRAINT cell_unvalidated;
+            ALTER TABLE guard.replay ALTER CONSTRAINT replay_unenforced ENFORCED, VALIDATE CONSTRAINT replay_unvalidated
             SQL);
         self::assertSame([], $this->violations($exceptions));
     }
