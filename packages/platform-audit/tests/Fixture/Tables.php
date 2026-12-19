@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Schema\Column;
 use Doctrine\DBAL\Schema\ForeignKeyConstraint;
+use Doctrine\DBAL\Schema\ForeignKeyConstraint\MatchType;
 use Doctrine\DBAL\Schema\Index;
 use Doctrine\DBAL\Schema\PrimaryKeyConstraint;
 use Doctrine\DBAL\Schema\Table;
@@ -19,7 +20,8 @@ use LogicException;
  * The tables of the audit fixtures in platform_test, created again by platform_owner: the outbox of the service
  * template, the gardens, which belong to no tenant, the beds, a tenant table, and their neighbouring gardens, the
  * seedlings in beds and trays, a tenant table, and the trays and their allotments, which have no row-level security, so
- * that a test reaches the tray of another tenant.
+ * that a test reaches the tray of another tenant. The optional tray of a seedling and bed of a tray are optional
+ * references: a foreign key MATCH FULL and a CHECK that ties its tenant column to tenant_id.
  * platform_system reads them past row-level security.
  */
 final class Tables
@@ -49,7 +51,9 @@ final class Tables
                 ...self::policy('audit_bed_neighbour', '='),
                 ...$platform->getCreateTableSQL(self::allotments()),
                 ...$platform->getCreateTableSQL(self::trays()),
+                'ALTER TABLE audit_tray ADD CONSTRAINT audit_tray_bed_tenant CHECK (bed_tenant_id = tenant_id)',
                 ...$platform->getCreateTableSQL(self::seedlings()),
+                'ALTER TABLE audit_seedling ADD CONSTRAINT audit_seedling_tray_tenant CHECK (tray_tenant_id = tenant_id)',
                 ...self::policy('audit_seedling', '='),
             ] as $statement) {
                 $owner->executeStatement($statement);
@@ -184,6 +188,7 @@ final class Tables
                     ->setUnquotedReferencingColumnNames('bed_tenant_id', 'bed_id')
                     ->setUnquotedReferencedTableName('audit_bed')
                     ->setUnquotedReferencedColumnNames('tenant_id', 'id')
+                    ->setMatchType(MatchType::FULL)
                     ->create(),
                 ForeignKeyConstraint::editor()
                     ->setUnquotedName('audit_tray_allotment')
@@ -225,6 +230,7 @@ final class Tables
                     ->setUnquotedReferencingColumnNames('tray_tenant_id', 'tray_id')
                     ->setUnquotedReferencedTableName('audit_tray')
                     ->setUnquotedReferencedColumnNames('tenant_id', 'id')
+                    ->setMatchType(MatchType::FULL)
                     ->create(),
             )
             ->create();

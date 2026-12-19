@@ -88,7 +88,7 @@ final class ExampleApiTest extends WebTestCase
             'resourceType' => 'skeleton.example',
             'resourceId' => Ulid::fromString($created['id'])->toRfc4122(),
             'before' => [],
-            'after' => ['name' => 'Rose bed'],
+            'after' => ['name' => 'Rose bed', 'parent' => null],
         ], $event['data'] ?? null);
     }
 
