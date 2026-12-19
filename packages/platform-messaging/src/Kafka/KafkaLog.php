@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Kafka;
 
+use OpenTelemetry\API\Trace\Span;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
 use RdKafka\Conf;
@@ -12,7 +13,7 @@ use RdKafka\Conf;
  * The log lines and the errors of a librdkafka client as records of the kafka channel: the text of a line is the
  * message, its facility, the client and the thread of librdkafka are in the context. librdkafka queues both, and the
  * poll(), consume() and flush() of the client serve them in the PHP thread; what is still queued when the client is
- * destroyed is dropped.
+ * destroyed is dropped. A record belongs to no trace, also when a span of the record in process is active.
  */
 final readonly class KafkaLog
 {
@@ -65,7 +66,7 @@ final readonly class KafkaLog
             $context['thread'] = $thread[1];
             $message = substr($message, strlen($thread[0]));
         }
-        $this->logger->log(self::level($level, $facility, $message), $message, $context);
+        $this->log(self::level($level, $facility, $message), $message, $context);
     }
 
     /**
@@ -74,11 +75,24 @@ final readonly class KafkaLog
      */
     public function error(string $client, int $error, string $reason): void
     {
-        $this->logger->log(
+        $this->log(
             RD_KAFKA_RESP_ERR__ALL_BROKERS_DOWN === $error ? LogLevel::WARNING : LogLevel::DEBUG,
             'The Kafka client {client} reported {error}: {reason}',
             ['client' => $client, 'error' => rd_kafka_err2str($error), 'reason' => $reason, 'code' => $error],
         );
+    }
+
+    /**
+     * @param array<string, mixed> $context
+     */
+    private function log(string $level, string $message, array $context): void
+    {
+        $scope = Span::getInvalid()->activate();
+        try {
+            $this->logger->log($level, $message, $context);
+        } finally {
+            $scope->detach();
+        }
     }
 
     private static function level(int $level, string $facility, string $message): string

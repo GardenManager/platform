@@ -6,10 +6,14 @@ namespace GardenManager\Platform\Messaging\Tests\Unit\Kafka;
 
 use GardenManager\Platform\Messaging\Kafka\KafkaLog;
 use GardenManager\Platform\Messaging\Tests\Fixture\Relay\RecordingLogger;
+use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanContext;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\AbstractLogger;
 use Psr\Log\LogLevel;
+use Stringable;
 
 #[CoversClass(KafkaLog::class)]
 final class KafkaLogTest extends TestCase
@@ -96,5 +100,30 @@ final class KafkaLogTest extends TestCase
         $this->log->error('dead-letters', $error, 'kafka:9092/1: Connect to ipv4#172.25.0.3:9092 failed: Connection refused (after 1ms in state CONNECT)');
 
         self::assertSame(LogLevel::DEBUG, $this->logger->records[0]['level'] ?? null);
+    }
+
+    public function testALineBelongsToNoTraceWhileTheSpanOfARecordIsActive(): void
+    {
+        $logger = new class extends AbstractLogger {
+            /** @var list<bool> whether a span was current at each record */
+            public array $traced = [];
+
+            public function log(mixed $level, string|Stringable $message, array $context = []): void
+            {
+                $this->traced[] = Span::getCurrent()->getContext()->isValid();
+            }
+        };
+        $log = new KafkaLog($logger);
+        $scope = Span::wrap(SpanContext::create('4bf92f3577b34da6a3ce929d0e0e4736', '00f067aa0ba902b7'))->activate();
+        try {
+            $log->line('consumer', 3, 'FAIL', 'kafka:9092/1: Connect to ipv4#172.25.0.3:9092 failed: Connection refused (after 1ms in state CONNECT)');
+            $log->error('consumer', RD_KAFKA_RESP_ERR__ALL_BROKERS_DOWN, '1/1 brokers are down');
+
+            self::assertTrue(Span::getCurrent()->getContext()->isValid());
+        } finally {
+            $scope->detach();
+        }
+
+        self::assertSame([false, false], $logger->traced);
     }
 }
