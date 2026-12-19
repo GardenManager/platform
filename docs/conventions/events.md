@@ -101,7 +101,9 @@ librdkafka queues the lines, and the `poll()`, `consume()` and `flush()` of the 
 
 - the relay serves its producer at every empty read of the outbox;
 - the consumer serves its producer of dead letters at every poll;
-- the replay serves its producer at every dead letter it reads, and its consumer once more when it closes it. A run that cannot reach the broker therefore logs why. `Conf::setLogCb()` of ext-rdkafka sets `log.queue`; never set it back to `false`, or librdkafka calls PHP from a thread of its own. Its `log_level` stays at its default, 6: the `LOG_LEVEL` of the service filters the lines, and librdkafka writes `debug` lines only for the contexts of its `debug` setting.
+- the replay serves its producer at every dead letter it reads, and its consumer once more when it closes it. A run that cannot reach the broker therefore logs why.
+
+`Conf::setLogCb()` of ext-rdkafka sets `log.queue`; never set it back to `false`, or librdkafka calls PHP from a thread of its own. The `log_level` of librdkafka stays at its default, 6: the `LOG_LEVEL` of the service filters the lines, and librdkafka writes `debug` lines only for the contexts of its `debug` setting. Both hold for all five clients.
 
 ## Structured JSON
 
