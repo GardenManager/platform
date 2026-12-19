@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace GardenManager\Skeleton\Tests\Integration\Example\Infrastructure\Persistence;
 
+use Closure;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Platform\Audit\Testing\CommandFlush;
 use GardenManager\Platform\Persistence\TenantTransaction;
@@ -21,6 +24,9 @@ use Symfony\Component\Uid\Ulid;
 #[CoversClass(DoctrineExampleRepository::class)]
 final class DoctrineExampleRepositoryTest extends KernelTestCase
 {
+    private const string PARENT_TENANT = 'example_parent_tenant';
+    private const string PARENT = 'fk_6eec9b9f61780ec4727aca70';
+
     private Ulid $tenantId;
 
     protected function setUp(): void
@@ -71,6 +77,117 @@ final class DoctrineExampleRepositoryTest extends KernelTestCase
 
         $this->expectExceptionMessageIsOrContains('new row violates row-level security policy for table "example"');
         CommandFlush::run(self::getContainer());
+    }
+
+    public function testAnExampleHasAParentOfItsTenantOnlyWhileOneIsSet(): void
+    {
+        $garden = new Example($this->tenantId, new Ulid(), 'Garden');
+        $bed = new Example($this->tenantId, new Ulid(), 'Rose bed');
+        $border = new Example($this->tenantId, new Ulid(), 'Border');
+        $border->changeParent($garden);
+        foreach ([$garden, $bed, $border] as $example) {
+            $this->repository()->add($example);
+        }
+        CommandFlush::run(self::getContainer());
+        $this->entityManager()->clear();
+        self::assertNull($this->stored($bed)->parent());
+        self::assertSame('Garden', $this->stored($border)->parent()?->name());
+
+        $this->stored($bed)->changeParent($this->stored($garden));
+        CommandFlush::run(self::getContainer());
+        $this->entityManager()->clear();
+        self::assertTrue($this->stored($bed)->parent()?->id()->equals($garden->id()));
+
+        $this->stored($bed)->changeParent(null);
+        CommandFlush::run(self::getContainer());
+        $this->entityManager()->clear();
+        self::assertNull($this->stored($bed)->parent());
+    }
+
+    public function testTheDatabaseRefusesAParentOfAnotherTenantAsTheAppRole(): void
+    {
+        [$elsewhere, $other] = $this->exampleOfAnotherTenant();
+        $bed = new Example($this->tenantId, new Ulid(), 'Rose bed');
+        $this->repository()->add($bed);
+        CommandFlush::run(self::getContainer());
+        $row = ['tenant_id' => $this->tenantId->toRfc4122(), 'id' => $bed->id()->toRfc4122()];
+
+        self::assertSame('skeleton_app', $this->connection()->fetchOne('SELECT current_user'));
+        $this->assertRefused(self::PARENT_TENANT, static fn(Connection $connection): int|string => $connection->insert('example', [
+            'tenant_id' => $row['tenant_id'], 'id' => new Ulid()->toRfc4122(), 'name' => 'Border',
+            'parent_tenant_id' => $elsewhere->toRfc4122(), 'parent_id' => $other->toRfc4122(),
+        ]));
+        foreach ([
+            self::PARENT_TENANT => [$elsewhere, $other],
+            self::PARENT => [$this->tenantId, $other],
+        ] as $constraint => [$parentTenant, $parentId]) {
+            $this->assertRefused($constraint, static fn(Connection $connection): int|string => $connection->update('example', [
+                'parent_tenant_id' => $parentTenant->toRfc4122(), 'parent_id' => $parentId->toRfc4122(),
+            ], $row));
+        }
+        foreach ([['parent_tenant_id' => null, 'parent_id' => $other->toRfc4122()], ['parent_tenant_id' => $row['tenant_id'], 'parent_id' => null]] as $half) {
+            $this->assertRefused(self::PARENT, static fn(Connection $connection): int|string => $connection->update('example', $half, $row));
+        }
+    }
+
+    public function testTheAuditRefusesAParentOfAnotherTenantAtTheFlush(): void
+    {
+        [$elsewhere, $other] = $this->exampleOfAnotherTenant();
+        $bed = new Example($this->tenantId, new Ulid(), 'Rose bed');
+        $bed->changeParent($this->entityManager()->getReference(Example::class, ['tenantId' => $elsewhere, 'id' => $other]));
+        $this->repository()->add($bed);
+
+        $this->expectExceptionMessageIsOrContains(Example::class . '::$parent refers to another tenant.');
+        CommandFlush::run(self::getContainer());
+    }
+
+    private function stored(Example $example): Example
+    {
+        return $this->repository()->get($example->tenantId(), $example->id());
+    }
+
+    /**
+     * An example committed in a tenant of its own, without the audit, between the transactions of the test.
+     *
+     * @return array{Ulid, Ulid}
+     */
+    private function exampleOfAnotherTenant(): array
+    {
+        [$tenantId, $id] = [new Ulid(), new Ulid()];
+        $this->transaction()->rollBack();
+        $this->context()->reset();
+        $this->context()->enter($tenantId);
+        $this->transaction()->run(fn(): int|string => $this->connection()->insert('example', [
+            'tenant_id' => $tenantId->toRfc4122(), 'id' => $id->toRfc4122(), 'name' => 'Elsewhere',
+        ]));
+        $this->context()->reset();
+        $this->context()->enter($this->tenantId);
+        $this->transaction()->begin();
+
+        return [$tenantId, $id];
+    }
+
+    /**
+     * @param Closure(Connection): (int|string) $statement
+     */
+    private function assertRefused(string $constraint, Closure $statement): void
+    {
+        try {
+            $this->connection()->transactional($statement);
+        } catch (DriverException $refusal) {
+            self::assertStringContainsString(sprintf('constraint "%s"', $constraint), $refusal->getMessage());
+
+            return;
+        }
+        self::fail(sprintf('The database did not refuse the row with %s.', $constraint));
+    }
+
+    private function connection(): Connection
+    {
+        $connection = self::getContainer()->get(Connection::class);
+        self::assertInstanceOf(Connection::class, $connection);
+
+        return $connection;
     }
 
     private function context(): TenantContext
