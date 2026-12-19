@@ -31,7 +31,10 @@ each group of a service:
 Each consumer process is a series of its own, labelled with its host and process, and VictoriaMetrics answers the last
 sample of a series for 5 minutes after its consumer stopped, so `ConsumerStalled` reads the lag of the last 30 seconds
 only. A group none of whose members runs, or reaches a broker, reports no lag and raises no alert. `ConsumerDeadLettered`
-clears 15 minutes after the last dead letter of its topic and reason.
+clears 15 minutes after the last dead letter of its topic and reason. When VictoriaMetrics received nothing of a
+consumer for more than 20 minutes, as when the Collector or VictoriaMetrics was away, or `obs` started after `events` in
+development, it fires again for 15 minutes for each topic and reason that the consumer dead-lettered since it started:
+`dlq-time` of the dead letters tells whether they are new.
 
 VictoriaMetrics answers a query without the samples of the last 30 seconds, unless it passes `latency_offset=1ms`, and
 vmalert reads 30 seconds back, so an alert follows the consumers 30 to 45 seconds late. In development the alerts are in
