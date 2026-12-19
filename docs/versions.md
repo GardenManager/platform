@@ -352,10 +352,16 @@ The implementing session chose:
 - `KafkaLog` in `Kafka` of `platform-messaging`, a service with the `monolog.logger` tag of the channel `kafka`, given to the five clients. It has `attach(Conf, string $client)`, which sets both callbacks, and `line()` and `error()`, which the callbacks call.
 - The message is the text of the line without the `[thrd:…]` prefix, and `facility`, `client` and `thread` are in the context. The client names are `relay`, `consumer`, `dead-letters`, `replay-consumer` and `replay-producer`.
 - The error callback writes `The Kafka client <client> reported <error>: <reason>` with `client`, `error`, `reason` and `code`. It replaces the five messages of the clients' own error callbacks.
-- `Publisher::poll()`, which the relay calls at every empty read of the outbox, and `DeadLetters::poll()`, which the consumer calls at every poll. An idle producer would otherwise hold its lines until its next send, and lose them when it is released. The producer of the replay is served only while it sends, since a run of the replay is short.
+- `KafkaLog` writes outside the current span, so a line belongs to no trace: the consumer activates the span of a record while it retries it or sends its dead letter, and polls meanwhile (after review round 1).
+- Clients that would otherwise hold their lines until their next send, and drop them when they are released, are served:
+  - `Publisher::poll()`, which the relay calls at every empty read of the outbox;
+  - `DeadLetters::poll()`, which the consumer calls at every poll;
+  - `ReplayPublisher::poll()`, which the replay calls at every dead letter it reads (after review round 1);
+  - `KafkaDeadLetterStream::close()`, which consumes once more before it releases its consumer, so a run that cannot reach the broker logs why; a record it fetches stays uncommitted for the next run (after review round 1).
 - `KafkaLogTest` covers `KafkaLog` in two places:
   - The unit tests cover the mapping, the expected lines and the error callback.
   - The integration tests use clients that reach no broker. A producer logs nothing before it is polled, even a second after it started, and then its `CONFWARN` at `info`, its `FAIL` at `error` and the error callback. A consumer serves its `FAIL` line in `receive()`. The fixture kernel of the consumer writes a line of librdkafka as a JSON line of the channel `kafka`, with every field of the service's lines.
+  - After review round 1, each of the three producers refuses an oversized record, logs nothing until `poll()`, and then logs its `CONFWARN` with its client. For the relay that is the gapless warning at `info`; for the producer of dead letters and the producer of the replay it is the warning about a consumer setting. Without `attach()`, the tests of the last two fail. The consumer of the replay is covered by `make test-audit-consumer`: its run without a broker must log a `FAIL` line at `error` of `replay-consumer`. A package test of it would wait 10 s for the broker.
 - The two checks read every line through `LogLines` of the package's fixtures, which requires a JSON line with the ten fields of the service. A line of librdkafka must also carry its client and facility, or its error code, and the expected lines must be at `info`.
   - `make test-relay` requires a `FAIL` line at `error` of the leader while the broker is stopped, and a `CONFWARN` at `info` of each relay.
   - `make test-consumer` stops the broker in a new last step. It requires a `FAIL` line at `error` of `consumer-impatient`, and events produced once the broker is back handled once.
@@ -365,7 +371,7 @@ The implementing session chose:
 ### Surprises
 
 - A line is written when its client is next served, with the time of that moment. In the reproduction the consumer waited 46 s in the synchronous offset commit of its last record for the stopped broker, and that commit serves only its own reply queue, so its error callbacks arrived when the broker was back. Its log lines, then still written by librdkafka itself, were on time. Since the change, its log lines also wait for the commit to return; an idle consumer serves them within a poll.
-- `FAIL` lines and error callbacks come in pairs for a clean `Disconnected` too, which librdkafka logs at `info` while the callback reported it as a warning.
+- `FAIL` lines and error callbacks come in pairs for a clean `Disconnected` too, which the callback reported as a warning. `rd_kafka_broker_conn_closed()` logs it at `info`, at `warning` with more than one request in flight, and not at all for a connection idle for 60 s or more, which the broker's reaper of idle connections closes (after review round 1).
 - `make test-consumer` shows further warnings of librdkafka, which stay warnings: `METADATA` and `SESSTMOUT` while the broker is stopped, and `MAXPOLL` of the consumer whose handler blocks past `max.poll.interval.ms`.
 
 ## platform-cqrs
