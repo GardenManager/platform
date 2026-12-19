@@ -6,13 +6,17 @@ namespace GardenManager\Platform\Messaging\Tests\Fixture\Relay;
 
 use GardenManager\Platform\Messaging\Relay\Backlog;
 use GardenManager\Platform\Messaging\Relay\OutboxRepository;
+use Psr\Log\LoggerInterface;
 
 /**
  * An outbox whose relay dies by SIGKILL between the delivery reports and the mark, as a crashed process would.
  */
 final readonly class KillBeforeMark implements OutboxRepository
 {
-    public function __construct(private OutboxRepository $outbox) {}
+    public function __construct(
+        private OutboxRepository $outbox,
+        private LoggerInterface $logger,
+    ) {}
 
     public function pending(int $limit): array
     {
@@ -21,7 +25,7 @@ final readonly class KillBeforeMark implements OutboxRepository
 
     public function markPublished(array $positions): void
     {
-        fwrite(STDERR, sprintf("Killing the relay before it marks %d confirmed events.\n", count($positions)));
+        $this->logger->warning('Killing the relay before it marks {count} confirmed events.', ['count' => count($positions)]);
         posix_kill(posix_getpid(), SIGKILL);
     }
 

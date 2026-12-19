@@ -2,9 +2,10 @@
 # Checks the outbox relay of platform-messaging in a private Compose project with PostgreSQL, Kafka, the Collector and
 # VictoriaMetrics: one leader of two relays and the takeover after a kill, the order of each aggregate on the topic, an
 # event that commits after a later one was published, an event as long as the emitter's limit, nothing marked while the
-# broker is stopped and the lag rising meanwhile, a re-publish after a kill between produce and mark, SIGTERM with
-# deliveries outstanding, and PostgreSQL stopped for 30 s, which each relay logs once when it loses the connection and
-# once when it is back.
+# broker is stopped, the lag rising and the unreachable broker logged at error meanwhile, a re-publish after a kill
+# between produce and mark, SIGTERM with deliveries outstanding, PostgreSQL stopped for 30 s, which each relay logs once
+# when it loses the connection and once when it is back, and every line of the relays a JSON line, those of librdkafka
+# among them.
 set -eu
 
 COMPOSE_PROJECT_NAME="gm-relay-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
@@ -99,6 +100,7 @@ check topic largest once
 ok 'the relay published an event of the largest size the emitter stores, byte for byte'
 
 step 'Broker stopped'
+broker_stopped=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker compose stop kafka
 check write outage 2 5
 sleep 3
@@ -109,6 +111,8 @@ ok 'no event was marked while the broker was stopped'
 docker compose up --detach --wait --wait-timeout 120 --no-deps kafka
 check drained 120
 check topic outage at-least-once
+docker compose logs --no-color --no-log-prefix --since "$broker_stopped" relay-b | check log-lines FAIL:error
+ok 'relay-b logged the broker it could not reach as JSON lines at error, with the facility of librdkafka'
 
 step 'Kill between produce and mark'
 docker compose stop relay-b
@@ -194,3 +198,9 @@ for relay in relay-a relay-b; do
     ok "$relay logged the loss once and its return once, after $seconds s"
 done
 ok 'the relays published the outbox once PostgreSQL was back'
+
+step 'Every line of the relays a JSON line'
+for relay in relay-a relay-b relay-faulty; do
+    lines=$(logs "$relay" | check log-lines CONFWARN:info)
+    ok "$relay: $lines"
+done

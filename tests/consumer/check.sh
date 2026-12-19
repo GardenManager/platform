@@ -3,7 +3,8 @@
 # VictoriaMetrics and VictoriaTraces: each event handled once in its tenant and its trace, a duplicate absorbed by
 # the inbox, a retry in place that later records of the key wait for, a handler kept out of another tenant, dead
 # letters of refused records, two members of a group and a killed one, SIGTERM with a record in process, a retry
-# longer than max.poll.interval.ms, a handler that blocks past it, the pruning of the inbox and the metrics.
+# longer than max.poll.interval.ms, a handler that blocks past it, the pruning of the inbox, the metrics, the broker
+# stopped, which a consumer logs at error, and every line of the consumers a JSON line, those of librdkafka among them.
 set -eu
 
 COMPOSE_PROJECT_NAME="gm-consumer-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
@@ -39,6 +40,11 @@ assigned_at_least() {
     [ "$(assignments "$1")" -ge "$2" ]
 }
 logged() { logs "$1" | grep -qF "$2"; }
+# A line of librdkafka at error with the facility FAIL since the broker stopped.
+broker_failed() {
+    docker compose logs --no-color --no-log-prefix --since "$broker_stopped" "$1" \
+        | grep -F '"level":"error","channel":"kafka"' | grep -qF '"facility":"FAIL"'
+}
 
 wait_for() {
     seconds=$1
@@ -157,3 +163,20 @@ ok 'the offset commit after the blocked handler failed, and the inbox absorbed t
 
 step 'Metrics'
 check metrics
+
+step 'Broker stopped'
+broker_stopped=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+docker compose stop kafka
+wait_for 30 'consumer-impatient logs the broker it cannot reach' broker_failed consumer-impatient
+docker compose up --detach --wait --wait-timeout 120 --no-deps kafka
+check produce back ok 2 2
+check handled back 120
+check once back
+docker compose logs --no-color --no-log-prefix --since "$broker_stopped" consumer-impatient | check log-lines FAIL:error
+ok 'consumer-impatient logged the broker it could not reach as JSON lines at error, with the facility of librdkafka, and went on once it was back'
+
+step 'Every line of the consumers a JSON line'
+for consumer in consumer-a consumer-b consumer-impatient; do
+    lines=$(logs "$consumer" | check log-lines)
+    ok "$consumer: $lines"
+done

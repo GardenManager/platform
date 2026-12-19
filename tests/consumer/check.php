@@ -22,10 +22,14 @@ declare(strict_types=1);
 //   committed <batch> <seconds>    waits until the group committed the offset after each record of the batch
 //   pruned <seconds>               waits until the inbox row older than the retention is gone
 //   metrics                        VictoriaMetrics holds the counters and the lag of the consumer
+//   log-lines [<facility>:<level> ...]
+//                                  checks the log of a consumer on the standard input: JSON lines of the service, those
+//                                  of librdkafka with their facility, and one of librdkafka for each pair
 
 use GardenManager\Platform\Messaging\Contract\EventSchema;
 use GardenManager\Platform\Messaging\Tests\Fixture\Consumer\Samples;
 use GardenManager\Platform\Messaging\Tests\Fixture\InboxTables;
+use GardenManager\Platform\Messaging\Tests\Fixture\LogLines;
 use GardenManager\Platform\Messaging\Tests\Fixture\OutboxTable;
 use Opis\JsonSchema\Validator;
 use RdKafka\Conf;
@@ -487,6 +491,14 @@ switch ($action) {
             fail('VictoriaMetrics shows the dead letters of ' . json_encode($reasons));
         }
         echo "VictoriaMetrics shows the handled, duplicate, retried and dead-lettered records and the lag of the consumer.\n";
+        break;
+
+    case 'log-lines':
+        try {
+            echo LogLines::check((string) stream_get_contents(STDIN), array_values(array_slice($argv, 2))), "\n";
+        } catch (RuntimeException $exception) {
+            fail($exception->getMessage());
+        }
         break;
 
     default:
