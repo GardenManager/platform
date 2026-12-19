@@ -92,9 +92,15 @@ expect 'every topic belongs to the Kafka cluster of the cell' \
     'kafka' "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "KafkaTopic") | .metadata.labels["strimzi.io/cluster"]' | sort -u)"
 
 printf '\n== Alerts\n'
-expect 'the VMRule holds the rule groups of docker/vmalert/rules/audit.yaml as they are' \
-    "$(yq -o=json -I=0 '.groups | sort_keys(..)' docker/vmalert/rules/audit.yaml)" \
-    "$(printf '%s\n' "$manifests" | yq -o=json -I=0 'select(.kind == "VMRule") | .spec.groups | sort_keys(..)')"
+for rules in docker/vmalert/rules/*.yaml; do
+    name=$(basename "$rules" .yaml)
+    expect "the VMRule $name holds the rule groups of $rules as they are" \
+        "$(yq -o=json -I=0 '.groups | sort_keys(..)' "$rules")" \
+        "$(printf '%s\n' "$manifests" | yq -o=json -I=0 "select(.kind == \"VMRule\" and .metadata.name == \"$name\") | .spec.groups | sort_keys(..)")"
+done
+expect 'the VMRules are those of the files of docker/vmalert/rules' \
+    "$(for rules in docker/vmalert/rules/*.yaml; do basename "$rules" .yaml; done | sort)" \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "VMRule") | .metadata.name' | sort)"
 
 printf '\n== Databases\n'
 expect 'over the network only the roles of each service reach its database, and nothing reaches postgres or template1' \
@@ -133,7 +139,7 @@ else
     fail "the databases, Kafka and the secrets (wave $stores) come before the migrations ($migrations), and these before the workloads ($workloads)"
 fi
 partitions=$(wave '.metadata.name == "audit-partitions-sync"')
-alerts=$(wave '.kind == "VMRule"')
+alerts=$(wave '.kind == "VMRule"' | head -n 1)
 if [ "$migrations" -lt "$partitions" ] && [ "$partitions" -lt "$alerts" ]; then
     ok "the partition job of the sync (wave $partitions) runs after the migrations ($migrations) and before the alerts ($alerts)"
 else
