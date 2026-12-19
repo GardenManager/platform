@@ -251,7 +251,7 @@ Decided by the owner on 2026-12-18 for `GM-134`: a relay logs the loss of its da
 - A command that the console registers without a description is built by `bin/console list`; the relay command carries its description in its tag, so that listing the commands of a container without `DATABASE_SYSTEM_URL` does not build the system connection.
 - `docker compose pause` of the broker leaves the produce requests of the relay outstanding, which `make test-relay` uses for SIGTERM with deliveries in flight. The relay then holds only the events of its first read, since it reads again only after every report of that batch; those steps commit their batch in one transaction.
 - `flush()` of librdkafka sends what is queued at once, past `linger.ms`; the relay polls after each send and flushes only to wait.
-- librdkafka 2.8.0 warns at start that `enable.gapless.guarantee` is experimental, and on a fresh broker the idempotent producer retries its producer id while the transaction coordinator loads.
+- librdkafka 2.8.0 warns at start that `enable.gapless.guarantee` is experimental, and on a fresh broker the idempotent producer retries its producer id while the transaction coordinator loads; both are logged at `info` since GM-133 ([Logs of librdkafka](#logs-of-librdkafka)).
 - `extends` of Compose merges the `profiles` of the service it extends: the relay of the template overrides them with `!override [events]`, or it would start with `core` and depend on `kafka-init`, which `core` does not define.
 - After `docker compose unpause` the broker stays unhealthy until its next health check, and `docker compose start` of a service that depends on it waits for it; the check starts the relays with `up --no-deps`.
 - One stop of PostgreSQL shows three causes: `docker compose stop` ends the sessions with `terminating connection due to administrator command` (DBAL `ConnectionLost`), a stopped container's name no longer resolves (`could not translate host name "postgres"`), and right after the start the connection is refused, all `ConnectionException` with SQLSTATE 08006 (GM-134).
@@ -311,6 +311,62 @@ For the callbacks of librdkafka under ZTS (GM-133):
 - `Conf::setLogCb()` of ext-rdkafka 6.0.5 also sets `log.queue=true`, so librdkafka 2.8.0 creates the log queue of a handle in `rd_kafka_new()` before it starts a thread and queues every line of the handle there; ext-rdkafka forwards that queue to the one `poll()` or `consume()` serves. The callback runs in a thread of librdkafka only when `log.queue` is set back to `false` after `setLogCb()`, and PHP code must not run in such a thread. A line logged while the handle is destroyed has no queue left and is dropped (corrected after review round 1).
 - The free handler of a consumer drops its PHP callbacks before it closes the consumer, so the last revoke goes through the default assignment of ext-rdkafka, without the rebalance callback of `KafkaEventSource` and its log line, and a failed close is a PHP warning, `rd_kafka_consumer_close failed`.
 - A destroyed handle has no thread left that could call back.
+
+## Logs of librdkafka
+
+Verified on 2026-12-19 by `GM-133` with ext-rdkafka 6.0.5 and librdkafka 2.8.0 against Apache Kafka 4.3.2, on PHP 8.6.0 ZTS. `KafkaLogTest` of `platform-messaging` and `make test-relay` and `make test-consumer` pin the behaviour. [Event contracts](conventions/events.md#logs-of-librdkafka) states the rules.
+
+Before the change, a relay and a consumer of the checks wrote these lines of librdkafka to the standard error, in its own format `%<level>|<time>|<facility>|<client>| [thrd:<thread>]: <text>`, while every other line was a JSON line. The broker was fresh, and then stopped for 40 s.
+
+| Client | Line | When |
+|---|---|---|
+| producer of the relay | `%4 CONFWARN … enable.gapless.guarantee is experimental …` | At every start of the producer |
+| producer of the relay, producer of dead letters | `%4 GETPID … Failed to acquire idempotence PID from broker kafka:9092/1: Broker: Coordinator load in progress: retrying` | On a fresh broker |
+| every client | `%6 FAIL … kafka:9092/1: Disconnected (after <n>ms in state UP)` | The broker went away |
+| every client | `%3 FAIL … Connect to … failed: Connection refused`, `… Failed to resolve 'kafka:9092' …`, `… No route to host` | While the broker is away, an identical one at most every 30 s |
+| consumer | `%4 SESSTMOUT … Consumer group session timed out … revoking assignment and rejoining group` | After `session.timeout.ms` without the broker |
+
+In the sources of ext-rdkafka 6.0.5 and librdkafka 2.8.0:
+
+- `Conf::setLogCb()` sets `log.queue=true`, and the constructor of a client calls `rd_kafka_set_log_queue(rk, NULL)`, which forwards the log queue to the main queue. That is the queue `poll()` and `flush()` serve; `rd_kafka_poll_set_consumer()` of a `KafkaConsumer` forwards it to the queue `consume()` serves. With `log.queue`, `rd_kafka_log_buf()` only queues a line, and drops it once `rk_logq` is gone at the end of a destroy, so the callback never runs in a thread of librdkafka. The free handler of a client drops the PHP callbacks before it purges and destroys, so nothing queued by then reaches PHP.
+- `rd_kafka_broker_set_error()` logs `FAIL` and sends the same text to the error callback, both or neither, with one suppression of identical errors for 30 s. A clean `Disconnected` is level 6 and still reaches the error callback. `rd_kafka_set_fatal_error0()` logs `FATAL` at level 0 only when an error callback is set, and sends `Local: Fatal error` to it as well. `Local: All broker connections are down` reaches only the error callback. Of the other error operations, `CRIT_SYS_RESOURCE` comes with a `THREAD` line at level 2, and the rest belong to features the clients do not use: the offset file store and OAUTHBEARER.
+- ext-rdkafka exposes no `rd_kafka_name()`, so the callback cannot name the handle (`rdkafka#producer-1`): `KafkaLog` names the client by its role.
+
+| Setting | Value | Why |
+|---|---|---|
+| Channel | `kafka` | One channel to search and filter librdkafka by; the lines of the relay and the consumer themselves stay in `app` |
+| Level | syslog 0 to 7 as `emergency` to `debug`, one to one | The level librdkafka gives each line |
+| Expected lines | `CONFWARN` with `enable.gapless.guarantee is experimental` and `GETPID` with `Coordinator load in progress: retrying` at `info` | Normal operation: the relay sets the gapless guarantee on purpose, and a fresh broker loads its transaction coordinator. Any other `GETPID`, such as one of a broker the producer cannot reach, stays a warning |
+| Error callback | `debug`, `warning` for `Local: All broker connections are down` | Every other error comes with a log line that says the same, with its facility |
+| `log_level` of librdkafka | 6, its default | `LOG_LEVEL` of the service filters; librdkafka writes level 7 only for the contexts of `debug` |
+
+Decided by the owner on 2026-12-19 for `GM-133`, after the questions on the clients, the expected lines, the error callback and the channel:
+
+- All five clients log through one shared piece, the replay of `audit-replay` included.
+- The `CONFWARN` of the gapless guarantee and the `GETPID` retry of a loading coordinator are `info`, matched by facility and a part of the text; every other line keeps its level one to one, so a `FATAL` line is `emergency`.
+- The log line is the one that counts: the error callback logs at `debug` what a log line says as well, and keeps `warning` only for `Local: All broker connections are down`. The runbook of a stuck outbox names the `FAIL` and `FATAL` lines.
+- The lines go to a channel `kafka` of their own, and the `log_level` of librdkafka stays at its default.
+
+The implementing session chose:
+
+- `KafkaLog` in `Kafka` of `platform-messaging`, a service with the `monolog.logger` tag of the channel `kafka`, given to the five clients. It has `attach(Conf, string $client)`, which sets both callbacks, and `line()` and `error()`, which the callbacks call.
+- The message is the text of the line without the `[thrd:…]` prefix, and `facility`, `client` and `thread` are in the context. The client names are `relay`, `consumer`, `dead-letters`, `replay-consumer` and `replay-producer`.
+- The error callback writes `The Kafka client <client> reported <error>: <reason>` with `client`, `error`, `reason` and `code`. It replaces the five messages of the clients' own error callbacks.
+- `Publisher::poll()`, which the relay calls at every empty read of the outbox, and `DeadLetters::poll()`, which the consumer calls at every poll. An idle producer would otherwise hold its lines until its next send, and lose them when it is released. The producer of the replay is served only while it sends, since a run of the replay is short.
+- `KafkaLogTest` covers `KafkaLog` in two places:
+  - The unit tests cover the mapping, the expected lines and the error callback.
+  - The integration tests use clients that reach no broker. A producer logs nothing before it is polled, even a second after it started, and then its `CONFWARN` at `info`, its `FAIL` at `error` and the error callback. A consumer serves its `FAIL` line in `receive()`. The fixture kernel of the consumer writes a line of librdkafka as a JSON line of the channel `kafka`, with every field of the service's lines.
+- The two checks read every line through `LogLines` of the package's fixtures, which requires a JSON line with the ten fields of the service. A line of librdkafka must also carry its client and facility, or its error code, and the expected lines must be at `info`.
+  - `make test-relay` requires a `FAIL` line at `error` of the leader while the broker is stopped, and a `CONFWARN` at `info` of each relay.
+  - `make test-consumer` stops the broker in a new last step. It requires a `FAIL` line at `error` of `consumer-impatient`, and events produced once the broker is back handled once.
+  - `KillBeforeMark`, the fixture of `relay-faulty`, logs its line before the kill through the logger, so every line of that relay is a JSON line as well.
+- The clients of the checks in `tests/` keep their own `Conf`, without a log callback. They are tools of the checks, and their lines of librdkafka go to the output of the check, not to a log of a service.
+
+### Surprises
+
+- A line is written when its client is next served, with the time of that moment. In the reproduction the consumer waited 46 s in the synchronous offset commit of its last record for the stopped broker, and that commit serves only its own reply queue, so its error callbacks arrived when the broker was back. Its log lines, then still written by librdkafka itself, were on time. Since the change, its log lines also wait for the commit to return; an idle consumer serves them within a poll.
+- `FAIL` lines and error callbacks come in pairs for a clean `Disconnected` too, which librdkafka logs at `info` while the callback reported it as a warning.
+- `make test-consumer` shows further warnings of librdkafka, which stay warnings: `METADATA` and `SESSTMOUT` while the broker is stopped, and `MAXPOLL` of the consumer whose handler blocks past `max.poll.interval.ms`.
 
 ## platform-cqrs
 
