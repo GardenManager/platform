@@ -1,0 +1,127 @@
+# The unit tests of rules/consumer.yaml for vmalert-tool unittest, with the samples a consumer exports every 5 s. Each
+# consumer process is a series of its own, named here by its host.
+rule_files:
+  - ../rules/consumer.yaml
+evaluation_interval: 15s
+tests:
+  - name: a member that retries a record for 8 minutes
+    interval: 5s
+    input_series:
+      # It processes a record every 5 s until 5m, retries the next one until 13m and goes on.
+      - series: 'consumer.processed{service.name="audit",host.name="consumer-1",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",outcome="handled"}'
+        values: '0+1x59 60x95 61+1x40'
+      - series: 'consumer.lag{service.name="audit",host.name="consumer-1",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",messaging.destination.partition.id="0"}'
+        values: '0x59 1x95 0x40'
+      - series: 'consumer.lag{service.name="audit",host.name="consumer-1",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",messaging.destination.partition.id="1"}'
+        values: '0x59 2x95 0x40'
+    alert_rule_test:
+      - {eval_time: 10m45s, groupname: consumer, alertname: ConsumerStalled, exp_alerts: []}
+      - eval_time: 11m15s
+        groupname: consumer
+        alertname: ConsumerStalled
+        exp_alerts:
+          - exp_labels: {severity: critical, service.name: audit, messaging.consumer.group.name: audit.entries}
+            exp_annotations:
+              summary: The consumer group audit.entries of audit has stopped processing.
+              description: >-
+                Members of the group are 3 records behind and processed none for 5 minutes. A handler that retries a
+                transient failure, such as a database that is away, holds every partition of its member.
+              runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/event-consumer.md
+      - {eval_time: 13m15s, groupname: consumer, alertname: ConsumerStalled, exp_alerts: []}
+
+  - name: one member stalled while the other processes
+    interval: 5s
+    input_series:
+      - series: 'consumer.processed{service.name="audit",host.name="consumer-1",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",outcome="handled"}'
+        values: '5x120'
+      - series: 'consumer.lag{service.name="audit",host.name="consumer-1",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",messaging.destination.partition.id="0"}'
+        values: '4x120'
+      - series: 'consumer.processed{service.name="audit",host.name="consumer-2",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",outcome="handled"}'
+        values: '0+1x120'
+      - series: 'consumer.lag{service.name="audit",host.name="consumer-2",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",messaging.destination.partition.id="1"}'
+        values: '2x120'
+    alert_rule_test:
+      - eval_time: 7m
+        groupname: consumer
+        alertname: ConsumerStalled
+        exp_alerts:
+          - exp_labels: {severity: critical, service.name: audit, messaging.consumer.group.name: audit.entries}
+            exp_annotations:
+              summary: The consumer group audit.entries of audit has stopped processing.
+              description: >-
+                Members of the group are 4 records behind and processed none for 5 minutes. A handler that retries a
+                transient failure, such as a database that is away, holds every partition of its member.
+              runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/event-consumer.md
+
+  - name: a member behind under load that keeps processing
+    interval: 5s
+    input_series:
+      - series: 'consumer.processed{service.name="audit",host.name="consumer-1",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",outcome="handled"}'
+        values: '0+20x120'
+      - series: 'consumer.lag{service.name="audit",host.name="consumer-1",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",messaging.destination.partition.id="0"}'
+        values: '500x120'
+    alert_rule_test:
+      - {eval_time: 10m, groupname: consumer, alertname: ConsumerStalled, exp_alerts: []}
+
+  - name: an idle member
+    interval: 5s
+    input_series:
+      - series: 'consumer.processed{service.name="audit",host.name="consumer-1",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",outcome="handled"}'
+        values: '7x120'
+      - series: 'consumer.lag{service.name="audit",host.name="consumer-1",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",messaging.destination.partition.id="0"}'
+        values: '0x120'
+    alert_rule_test:
+      - {eval_time: 10m, groupname: consumer, alertname: ConsumerStalled, exp_alerts: []}
+
+  - name: a member killed with records behind, and a new pod that takes its partition
+    interval: 5s
+    input_series:
+      - series: 'consumer.processed{service.name="audit",host.name="consumer-1",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",outcome="handled"}'
+        values: '0+1x59'
+      - series: 'consumer.lag{service.name="audit",host.name="consumer-1",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",messaging.destination.partition.id="0"}'
+        values: '0x58 9'
+      # The new pod has processed nothing yet when it first reports its lag.
+      - series: 'consumer.lag{service.name="audit",host.name="consumer-2",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",messaging.destination.partition.id="0"}'
+        values: '_x63 9 3 0x60'
+      - series: 'consumer.processed{service.name="audit",host.name="consumer-2",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",outcome="handled"}'
+        values: '_x64 6 9x60'
+    alert_rule_test:
+      - {eval_time: 7m, groupname: consumer, alertname: ConsumerStalled, exp_alerts: []}
+      - {eval_time: 11m, groupname: consumer, alertname: ConsumerStalled, exp_alerts: []}
+
+  - name: a dead letter
+    interval: 5s
+    input_series:
+      # A counter is exported from the first record it counts.
+      - series: 'consumer.dead_lettered{service.name="audit",host.name="consumer-1",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",reason="retries-exhausted"}'
+        values: '_x59 1x240'
+    alert_rule_test:
+      - {eval_time: 4m55s, groupname: consumer, alertname: ConsumerDeadLettered, exp_alerts: []}
+      - eval_time: 5m15s
+        groupname: consumer
+        alertname: ConsumerDeadLettered
+        exp_alerts: &dead-lettered
+          - exp_labels:
+              severity: warning
+              service.name: audit
+              messaging.consumer.group.name: audit.entries
+              messaging.destination.name: audit.events.v1
+              reason: retries-exhausted
+            exp_annotations:
+              summary: The consumer group audit.entries dead-lettered records of audit.events.v1.
+              description: >-
+                The group sent 1 records of audit.events.v1 to audit.events.v1.dlq in the last 15 minutes, for the
+                reason retries-exhausted. Their events are not handled until someone replays them.
+              runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/event-consumer.md
+      - {eval_time: 19m45s, groupname: consumer, alertname: ConsumerDeadLettered, exp_alerts: *dead-lettered}
+      - {eval_time: 20m15s, groupname: consumer, alertname: ConsumerDeadLettered, exp_alerts: []}
+
+  - name: a dead letter of a consumer restarted in place
+    interval: 5s
+    input_series:
+      # The counter starts again from 0 on the same series.
+      - series: 'consumer.dead_lettered{service.name="audit",host.name="consumer-1",messaging.consumer.group.name="audit.entries",messaging.destination.name="audit.events.v1",reason="retries-exhausted"}'
+        values: '3x239 _x59 1x60'
+    alert_rule_test:
+      - {eval_time: 24m55s, groupname: consumer, alertname: ConsumerDeadLettered, exp_alerts: []}
+      - {eval_time: 25m15s, groupname: consumer, alertname: ConsumerDeadLettered, exp_alerts: *dead-lettered}

@@ -22,6 +22,9 @@ declare(strict_types=1);
 //   committed <batch> <seconds>    waits until the group committed the offset after each record of the batch
 //   pruned <seconds>               waits until the inbox row older than the retention is gone
 //   metrics                        VictoriaMetrics holds the counters and the lag of the consumer
+//   alert <name> pending|firing|inactive <seconds> [<label>=<value> ...]
+//                                  waits until vmalert reports an alert of the consumers with those labels in that state
+//   fired <name> <seconds>         prints how many evaluations of the last seconds found the alert firing
 //   log-lines [<facility>:<level> ...]
 //                                  checks the log of a consumer on the standard input: JSON lines of the service, those
 //                                  of librdkafka with their facility, and one of librdkafka for each pair
@@ -184,6 +187,26 @@ function metric(string $query): array
 /**
  * The traceparent of a new trace, the span of the producing request as its parent.
  */
+/**
+ * The pending and firing alerts of a rule for the service of the consumers, with the given labels.
+ *
+ * @param array<string, string> $labels
+ *
+ * @return list<array<mixed>>
+ */
+function alerts(string $name, array $labels): array
+{
+    $answer = file_get_contents(getenv('VMALERT_URL') . '/api/v1/alerts');
+    $body = false === $answer ? null : json_decode($answer, true, flags: JSON_THROW_ON_ERROR);
+    $labels += ['service.name' => (string) getenv('OTEL_SERVICE_NAME')];
+
+    return array_values(array_filter(
+        is_array($body) && is_array($body['data']['alerts'] ?? null) ? $body['data']['alerts'] : [],
+        static fn(mixed $alert): bool => is_array($alert) && $name === ($alert['name'] ?? null) && is_array($alert['labels'] ?? null)
+            && $labels === array_intersect_key($alert['labels'], $labels),
+    ));
+}
+
 function traceparent(): string
 {
     return sprintf('00-%s-%s-01', bin2hex(random_bytes(16)), bin2hex(random_bytes(8)));
@@ -491,6 +514,31 @@ switch ($action) {
             fail('VictoriaMetrics shows the dead letters of ' . json_encode($reasons));
         }
         echo "VictoriaMetrics shows the handled, duplicate, retried and dead-lettered records and the lag of the consumer.\n";
+        break;
+
+    case 'alert':
+        [, , $name, $state, $seconds] = $argv + [null, null, '', '', '60'];
+        $labels = [];
+        foreach (array_slice($argv, 5) as $pair) {
+            [$label, $value] = explode('=', $pair, 2) + [1 => ''];
+            $labels[$label] = $value;
+        }
+        $last = [];
+        wait_until((int) $seconds, static function () use ($name, $state, $labels, &$last): bool {
+            $last = alerts($name, $labels);
+            if ('inactive' === $state) {
+                return [] === $last;
+            }
+
+            return [] !== array_filter($last, static fn(array $alert): bool => $state === ($alert['state'] ?? null));
+        }, sprintf('The alert %s %s is not %s within %d s: %s', $name, json_encode($labels), $state, $seconds, json_encode($last)));
+        echo "The alert $name ", json_encode($labels), " is $state.\n";
+        break;
+
+    case 'fired':
+        [, , $name, $seconds] = $argv + [null, null, '', '60'];
+        $query = sprintf('count_over_time(ALERTS{alertname="%s", alertstate="firing"}[%ds])', $name, (int) $seconds);
+        echo (int) array_sum(array_column(metric($query), 'value')), "\n";
         break;
 
     case 'log-lines':

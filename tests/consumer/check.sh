@@ -1,10 +1,12 @@
 #!/bin/sh
 # Checks the event consumer of platform-messaging in a private Compose project with PostgreSQL, Kafka, the Collector,
-# VictoriaMetrics and VictoriaTraces: each event handled once in its tenant and its trace, a duplicate absorbed by
-# the inbox, a retry in place that later records of the key wait for, a handler kept out of another tenant, dead
-# letters of refused records, two members of a group and a killed one, SIGTERM with a record in process, a retry
-# longer than max.poll.interval.ms, a handler that blocks past it, the pruning of the inbox, the metrics, the broker
-# stopped, which a consumer logs at error, and every line of the consumers a JSON line, those of librdkafka among them.
+# VictoriaMetrics, VictoriaTraces and vmalert, after the unit tests of the consumer alerts: each event handled once in
+# its tenant and its trace, a duplicate absorbed by the inbox, a retry in place that later records of the key wait for,
+# a handler kept out of another tenant, dead letters of refused records and their alert for each reason, two members of
+# a group and a killed one, SIGTERM with a record in process, a retry longer than max.poll.interval.ms, a handler that
+# blocks past it, the pruning of the inbox, the metrics, a record retried for a minute and a half, whose stall alert is
+# pending until it is handled, no stall alert firing through it all, the broker stopped, which a consumer logs at error,
+# and every line of the consumers a JSON line, those of librdkafka among them.
 set -eu
 
 COMPOSE_PROJECT_NAME="gm-consumer-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
@@ -16,7 +18,7 @@ export COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES CONSUMER_STATE
 cleanup() {
     status=$?
     if [ "$status" -ne 0 ]; then
-        docker compose logs --no-color consumer-a consumer-b consumer-impatient kafka-init >&2 || true
+        docker compose logs --no-color consumer-a consumer-b consumer-impatient kafka-init vmalert >&2 || true
     fi
     docker compose down --volumes --remove-orphans --timeout 5
     rm -rf "$CONSUMER_STATE"
@@ -57,12 +59,16 @@ wait_for() {
     done
 }
 
+step 'The unit tests of the consumer alerts'
+docker compose run --rm --no-deps -T vmalert-tool unittest --files tests/consumer.yaml
+
 step 'Start'
 docker compose build --quiet consumer-a consumer-check
-if ! docker compose up --detach --wait --wait-timeout 300 postgres postgres-init kafka kafka-init otel-collector victoria-metrics victoria-traces; then
+if ! docker compose up --detach --wait --wait-timeout 300 postgres postgres-init kafka kafka-init otel-collector victoria-metrics victoria-traces vmalert; then
     sh docker/init-logs.sh postgres-init kafka-init
     fail 'the data services start'
 fi
+started=$(date +%s)
 check setup
 
 step 'Each event handled once, in its tenant and its trace'
@@ -113,6 +119,10 @@ check unhandled refused
 check dead-letters invalid
 check dead-letters refused
 ok 'the schema-invalid, undecodable and unprocessable records are dead letters, and the consumer went on'
+for reason in retries-exhausted schema-invalid undecodable unprocessable; do
+    check alert ConsumerDeadLettered firing 120 messaging.consumer.group.name=consumer-check reason="$reason"
+done
+ok 'the dead-letter alert of the group fires for each reason'
 
 step 'Two members, and the partitions of a killed one'
 docker compose up --detach --no-deps consumer-b
@@ -163,6 +173,18 @@ ok 'the offset commit after the blocked handler failed, and the inbox absorbed t
 
 step 'Metrics'
 check metrics
+
+step 'A record retried for a minute and a half'
+# The rule looks a minute back for a processed record; the span of a record holds one event per failed attempt, at most
+# 128.
+sleep 60
+check produce stalled outage 100
+check alert ConsumerStalled pending 90 messaging.consumer.group.name=consumer-check
+check handled stalled 120
+check alert ConsumerStalled inactive 120 messaging.consumer.group.name=consumer-check
+fired=$(check fired ConsumerStalled $(($(date +%s) - started + 60)) | tr -d '\r')
+[ "$fired" = 0 ] || fail "ConsumerStalled fired in $fired evaluations"
+ok 'the stall alert was pending while the record was retried, cleared once it was handled, and never fired'
 
 step 'Broker stopped'
 broker_stopped=$(date -u +%Y-%m-%dT%H:%M:%SZ)
