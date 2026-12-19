@@ -6,7 +6,7 @@ namespace GardenManager\Platform\Messaging\DeadLetter;
 
 use GardenManager\PHPStan\WorkerState;
 use GardenManager\Platform\Messaging\Consumer\KafkaDeadLetters;
-use Psr\Log\LoggerInterface;
+use GardenManager\Platform\Messaging\Kafka\KafkaLog;
 use RdKafka\Conf;
 use RdKafka\Exception as KafkaException;
 use RdKafka\Message;
@@ -19,6 +19,11 @@ use RdKafka\ProducerTopic;
 #[WorkerState(reason: 'The producer lives as long as the replay process; it holds no state of a record once send() returns.')]
 final class KafkaReplayPublisher implements ReplayPublisher
 {
+    /**
+     * The client in the context of its log lines.
+     */
+    public const string CLIENT = 'replay-producer';
+
     private const int FLUSH_MILLISECONDS = 15000;
 
     private ?Producer $producer = null;
@@ -32,7 +37,7 @@ final class KafkaReplayPublisher implements ReplayPublisher
      */
     public function __construct(
         private readonly array $settings,
-        private readonly LoggerInterface $logger,
+        private readonly KafkaLog $log,
     ) {}
 
     public function send(string $topic, ?string $key, ?string $value, array $headers): void
@@ -63,9 +68,7 @@ final class KafkaReplayPublisher implements ReplayPublisher
         $conf->setDrMsgCb(function (Producer $producer, Message $message): void {
             $this->reports[] = $message->err;
         });
-        $conf->setErrorCb(function (mixed $kafka, int $error, string $reason): void {
-            $this->logger->warning('The Kafka producer of the dead-letter replay reported {error}: {reason}', ['error' => rd_kafka_err2str($error), 'reason' => $reason, 'code' => $error]);
-        });
+        $this->log->attach($conf, self::CLIENT);
 
         return new Producer($conf);
     }

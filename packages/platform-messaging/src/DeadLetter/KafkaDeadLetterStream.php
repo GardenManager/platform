@@ -6,6 +6,7 @@ namespace GardenManager\Platform\Messaging\DeadLetter;
 
 use GardenManager\PHPStan\WorkerState;
 use GardenManager\Platform\Messaging\Consumer\Record;
+use GardenManager\Platform\Messaging\Kafka\KafkaLog;
 use LogicException;
 use Psr\Log\LoggerInterface;
 use RdKafka\Conf;
@@ -32,6 +33,11 @@ final class KafkaDeadLetterStream implements DeadLetterStream
         'enable.partition.eof' => 'true',
     ];
 
+    /**
+     * The client in the context of its log lines.
+     */
+    public const string CLIENT = 'replay-consumer';
+
     private const int BROKER_MILLISECONDS = 10000;
     private const int POLL_MILLISECONDS = 500;
 
@@ -45,6 +51,7 @@ final class KafkaDeadLetterStream implements DeadLetterStream
     public function __construct(
         private readonly array $settings,
         private readonly LoggerInterface $logger,
+        private readonly KafkaLog $log,
     ) {}
 
     public function open(array $topics): void
@@ -53,9 +60,7 @@ final class KafkaDeadLetterStream implements DeadLetterStream
         foreach ([...$this->settings, ...self::SETTINGS] as $name => $value) {
             $conf->set($name, $value);
         }
-        $conf->setErrorCb(function (mixed $kafka, int $error, string $reason): void {
-            $this->logger->warning('The Kafka consumer of the dead-letter replay reported {error}: {reason}', ['error' => rd_kafka_err2str($error), 'reason' => $reason, 'code' => $error]);
-        });
+        $this->log->attach($conf, self::CLIENT);
         $consumer = new KafkaConsumer($conf);
         $this->consumer = $consumer;
         $this->reading = [];

@@ -25,6 +25,7 @@ final class ScriptedPublisher implements Publisher
     /** the moment, in milliseconds of the clock, until which the broker does not answer */
     public int $downUntil = 0;
     public int $restarts = 0;
+    public int $polls = 0;
     public int $abandoned = 0;
     /** @var Closure(self): void|null runs before each wait */
     public ?Closure $beforeWait = null;
@@ -81,6 +82,11 @@ final class ScriptedPublisher implements Publisher
     public function outstanding(): int
     {
         return count($this->outstanding);
+    }
+
+    public function poll(): void
+    {
+        ++$this->polls;
     }
 
     public function abandon(): array

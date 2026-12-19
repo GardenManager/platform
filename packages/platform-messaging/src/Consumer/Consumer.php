@@ -76,6 +76,7 @@ final class Consumer
             while (!$this->stopping) {
                 $this->report();
                 $this->prune();
+                $this->deadLetters->poll();
                 $record = array_shift($this->later) ?? $this->source->receive($this->options->pollTimeout);
                 if (null !== $record && $this->source->owns($record)) {
                     $this->consume($record);

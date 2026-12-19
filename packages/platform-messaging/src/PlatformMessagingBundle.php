@@ -29,6 +29,7 @@ use GardenManager\Platform\Messaging\DeadLetter\ReplayMetrics;
 use GardenManager\Platform\Messaging\DeadLetter\ReplayOptions;
 use GardenManager\Platform\Messaging\DeadLetter\ReplayPublisher;
 use GardenManager\Platform\Messaging\DependencyInjection\EventHandlerPass;
+use GardenManager\Platform\Messaging\Kafka\KafkaLog;
 use GardenManager\Platform\Messaging\Outbox\CommandScope;
 use GardenManager\Platform\Messaging\Outbox\EventTopics;
 use GardenManager\Platform\Messaging\Outbox\EventTrace;
@@ -162,6 +163,9 @@ final class PlatformMessagingBundle extends AbstractBundle
         $builder->registerAttributeForAutoconfiguration(AsEventHandler::class, static function (ChildDefinition $definition, AsEventHandler $handler): void {
             $definition->addTag(EventHandlers::TAG, ['type' => $handler->type]);
         });
+        $services->set(KafkaLog::class)
+            ->args([service('logger')])
+            ->tag('monolog.logger', ['channel' => KafkaLog::CHANNEL]);
         $services->set(DbalInboxRepository::class)->args([$connection, inline_service(NativeClock::class)]);
         $services->alias(InboxRepository::class, DbalInboxRepository::class);
 
@@ -248,9 +252,9 @@ final class PlatformMessagingBundle extends AbstractBundle
         $services = $container->services();
         $services->set(EventHandlers::class)->args([tagged_locator(EventHandlers::TAG, 'type')]);
         $services->set(EventDecoder::class)->args([$contracts, service(EventHandlers::class)]);
-        $services->set(KafkaEventSource::class)->args([['group.id' => $group] + $settings, $consumed, service('logger')]);
+        $services->set(KafkaEventSource::class)->args([['group.id' => $group] + $settings, $consumed, service('logger'), service(KafkaLog::class)]);
         $services->alias(EventSource::class, KafkaEventSource::class);
-        $services->set(KafkaDeadLetters::class)->args([array_diff_key($settings, array_flip(['max.poll.interval.ms', 'session.timeout.ms', 'heartbeat.interval.ms'])), service('logger')]);
+        $services->set(KafkaDeadLetters::class)->args([array_diff_key($settings, array_flip(['max.poll.interval.ms', 'session.timeout.ms', 'heartbeat.interval.ms'])), service(KafkaLog::class)]);
         $services->alias(DeadLetters::class, KafkaDeadLetters::class);
         $services->set(TenantEventProcessor::class)->args([
             service(TenantContext::class),
@@ -303,9 +307,9 @@ final class PlatformMessagingBundle extends AbstractBundle
         $settings = ['bootstrap.servers' => $consumer['brokers'] ?? ''] + (is_array($consumer['settings'] ?? null) ? $consumer['settings'] : []);
 
         $services = $container->services();
-        $services->set(KafkaDeadLetterStream::class)->args([['group.id' => $replayGroup] + $settings, service('logger')]);
+        $services->set(KafkaDeadLetterStream::class)->args([['group.id' => $replayGroup] + $settings, service('logger'), service(KafkaLog::class)]);
         $services->alias(DeadLetterStream::class, KafkaDeadLetterStream::class);
-        $services->set(KafkaReplayPublisher::class)->args([array_diff_key($settings, array_flip(['max.poll.interval.ms', 'session.timeout.ms', 'heartbeat.interval.ms'])), service('logger')]);
+        $services->set(KafkaReplayPublisher::class)->args([array_diff_key($settings, array_flip(['max.poll.interval.ms', 'session.timeout.ms', 'heartbeat.interval.ms'])), service(KafkaLog::class)]);
         $services->alias(ReplayPublisher::class, KafkaReplayPublisher::class);
         $services->set(ReplayMetrics::class)->args([inline_service()->factory([Globals::class, 'meterProvider']), $replayGroup]);
         $services->set(DeadLetterReplay::class)->args([
@@ -334,7 +338,7 @@ final class PlatformMessagingBundle extends AbstractBundle
             ->tag('kernel.reset', ['method' => 'reset']);
         $services->alias(LeaderLock::class, AdvisoryLeaderLock::class);
         $services->set(KafkaPublisher::class)
-            ->args([['bootstrap.servers' => $relay['brokers'] ?? ''] + $producer, $maxEventBytes, service('logger')])
+            ->args([['bootstrap.servers' => $relay['brokers'] ?? ''] + $producer, $maxEventBytes, service(KafkaLog::class)])
             ->tag('kernel.reset', ['method' => 'reset']);
         $services->alias(Publisher::class, KafkaPublisher::class);
         $services->set(RelayMetrics::class)->args([inline_service()->factory([Globals::class, 'meterProvider'])]);

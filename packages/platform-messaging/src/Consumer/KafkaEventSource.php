@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Messaging\Consumer;
 
 use GardenManager\PHPStan\WorkerState;
+use GardenManager\Platform\Messaging\Kafka\KafkaLog;
 use LogicException;
 use Psr\Log\LoggerInterface;
 use RdKafka\Conf;
@@ -38,6 +39,11 @@ final class KafkaEventSource implements EventSource
      */
     public const array RESERVED = ['bootstrap.servers' => true, 'group.id' => true];
 
+    /**
+     * The client in the context of its log lines.
+     */
+    public const string CLIENT = 'consumer';
+
     private const int METADATA_MILLISECONDS = 2000;
 
     private ?KafkaConsumer $consumer = null;
@@ -54,6 +60,7 @@ final class KafkaEventSource implements EventSource
         private readonly array $settings,
         private readonly array $topics,
         private readonly LoggerInterface $logger,
+        private readonly KafkaLog $log,
     ) {}
 
     public function open(): void
@@ -66,9 +73,7 @@ final class KafkaEventSource implements EventSource
             $conf->set($name, $value);
         }
         $conf->setRebalanceCb($this->rebalance(...));
-        $conf->setErrorCb(function (mixed $kafka, int $error, string $reason): void {
-            $this->logger->warning('The Kafka consumer reported {error}: {reason}', ['error' => rd_kafka_err2str($error), 'reason' => $reason, 'code' => $error]);
-        });
+        $this->log->attach($conf, self::CLIENT);
         $this->consumer = new KafkaConsumer($conf);
         $this->consumer->subscribe($this->topics);
     }

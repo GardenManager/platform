@@ -404,6 +404,17 @@ final class ConsumerTest extends TestCase
         self::assertSame(['audit.events.v1/0@0'], $this->source->commits);
     }
 
+    public function testTheProducerOfDeadLettersIsServedAtEveryPoll(): void
+    {
+        $this->source->add(Samples::record(0), Samples::record(1));
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        self::assertGreaterThanOrEqual(3, $this->source->receives);
+        self::assertSame($this->source->receives, $this->deadLetters->polls);
+    }
+
     public function testADeadLetterTheBrokerDidNotConfirmIsSentAgainBeforeTheRecordIsCommitted(): void
     {
         $this->source->add(Samples::raw(0, 'not json'));

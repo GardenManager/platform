@@ -14,6 +14,7 @@ use GardenManager\Platform\Messaging\DeadLetter\KafkaDeadLetterStream;
 use GardenManager\Platform\Messaging\DeadLetter\KafkaReplayPublisher;
 use GardenManager\Platform\Messaging\DeadLetter\ReplayMetrics;
 use GardenManager\Platform\Messaging\DependencyInjection\EventHandlerPass;
+use GardenManager\Platform\Messaging\Kafka\KafkaLog;
 use GardenManager\Platform\Messaging\Outbox\EventTopics;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
 use GardenManager\Platform\Messaging\PlatformMessagingBundle;
@@ -30,6 +31,7 @@ use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\Resource\FileResource;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\DependencyInjection\Reference;
 
 #[CoversClass(PlatformMessagingBundle::class)]
 final class PlatformMessagingBundleTest extends TestCase
@@ -252,6 +254,24 @@ final class PlatformMessagingBundleTest extends TestCase
         $options = $container->getDefinition(DeadLetterReplay::class)->getArgument(4);
         self::assertInstanceOf(Definition::class, $options);
         self::assertSame(['$group' => 'audit.entries', '$topics' => ['audit.events.v1'], '$timeout' => 30000], $options->getArguments());
+    }
+
+    public function testEveryKafkaClientLogsThroughTheKafkaChannel(): void
+    {
+        $container = $this->load([
+            'relay' => ['brokers' => 'kafka:9092'],
+            'consumer' => ['brokers' => 'kafka:9092', 'group' => 'audit.entries', 'topics' => ['audit.events.v1']],
+            'replay' => ['group' => 'audit.replay'],
+        ]);
+
+        self::assertSame([['channel' => 'kafka']], $container->getDefinition(KafkaLog::class)->getTag('monolog.logger'));
+        self::assertEquals(new Reference('logger'), $container->getDefinition(KafkaLog::class)->getArgument(0));
+        $log = new Reference(KafkaLog::class);
+        self::assertEquals($log, $container->getDefinition(KafkaPublisher::class)->getArgument(2));
+        self::assertEquals($log, $container->getDefinition(KafkaEventSource::class)->getArgument(3));
+        self::assertEquals($log, $container->getDefinition(KafkaDeadLetters::class)->getArgument(1));
+        self::assertEquals($log, $container->getDefinition(KafkaDeadLetterStream::class)->getArgument(2));
+        self::assertEquals($log, $container->getDefinition(KafkaReplayPublisher::class)->getArgument(1));
     }
 
     public function testTheReplayNeedsTheConsumer(): void

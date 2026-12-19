@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Messaging\Tests\Integration\Consumer;
 
 use GardenManager\Platform\Messaging\Consumer\KafkaEventSource;
+use GardenManager\Platform\Messaging\Kafka\KafkaLog;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -17,7 +18,7 @@ final class KafkaEventSourceTest extends TestCase
     {
         $before = self::threads();
         // No broker listens there; librdkafka starts its threads all the same.
-        $source = new KafkaEventSource(['bootstrap.servers' => '127.0.0.1:1', 'group.id' => 'event-source-' . new Ulid(), 'log_level' => '0'], ['sample.events.v1'], new NullLogger());
+        $source = new KafkaEventSource(['bootstrap.servers' => '127.0.0.1:1', 'group.id' => 'event-source-' . new Ulid()], ['sample.events.v1'], new NullLogger(), new KafkaLog(new NullLogger()));
 
         $source->open();
         self::assertGreaterThan($before, self::threads());
