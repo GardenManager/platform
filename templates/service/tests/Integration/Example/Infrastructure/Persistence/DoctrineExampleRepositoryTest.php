@@ -19,7 +19,8 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Each test runs in a transaction of a new tenant that it rolls back.
+ * Each test runs in a transaction of a new tenant that it rolls back. An example of another tenant that a test needs is
+ * committed beside it and deleted after the test.
  */
 #[CoversClass(DoctrineExampleRepository::class)]
 final class DoctrineExampleRepositoryTest extends KernelTestCase
@@ -28,6 +29,9 @@ final class DoctrineExampleRepositoryTest extends KernelTestCase
     private const string PARENT = 'fk_6eec9b9f61780ec4727aca70';
 
     private Ulid $tenantId;
+
+    /** @var list<array{Ulid, Ulid}> */
+    private array $elsewhere = [];
 
     protected function setUp(): void
     {
@@ -39,6 +43,11 @@ final class DoctrineExampleRepositoryTest extends KernelTestCase
     protected function tearDown(): void
     {
         $this->transaction()->rollBack();
+        foreach ($this->elsewhere as [$tenantId, $id]) {
+            $this->inTenant($tenantId, fn(): int|string => $this->connection()->delete('example', [
+                'tenant_id' => $tenantId->toRfc4122(), 'id' => $id->toRfc4122(),
+            ]));
+        }
         $this->context()->reset();
         parent::tearDown();
     }
@@ -155,16 +164,28 @@ final class DoctrineExampleRepositoryTest extends KernelTestCase
     {
         [$tenantId, $id] = [new Ulid(), new Ulid()];
         $this->transaction()->rollBack();
-        $this->context()->reset();
-        $this->context()->enter($tenantId);
-        $this->transaction()->run(fn(): int|string => $this->connection()->insert('example', [
-            'tenant_id' => $tenantId->toRfc4122(), 'id' => $id->toRfc4122(), 'name' => 'Elsewhere',
-        ]));
-        $this->context()->reset();
-        $this->context()->enter($this->tenantId);
-        $this->transaction()->begin();
+        try {
+            $this->inTenant($tenantId, fn(): int|string => $this->connection()->insert('example', [
+                'tenant_id' => $tenantId->toRfc4122(), 'id' => $id->toRfc4122(), 'name' => 'Elsewhere',
+            ]));
+            $this->elsewhere[] = [$tenantId, $id];
+        } finally {
+            $this->context()->reset();
+            $this->context()->enter($this->tenantId);
+            $this->transaction()->begin();
+        }
 
         return [$tenantId, $id];
+    }
+
+    /**
+     * @param Closure(): (int|string) $work
+     */
+    private function inTenant(Ulid $tenantId, Closure $work): void
+    {
+        $this->context()->reset();
+        $this->context()->enter($tenantId);
+        $this->transaction()->run($work);
     }
 
     /**
