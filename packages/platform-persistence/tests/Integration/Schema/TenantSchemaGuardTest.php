@@ -292,7 +292,7 @@ final class TenantSchemaGuardTest extends TestCase
         self::assertSame([], $this->violations($exceptions));
     }
 
-    public function testAKeyIsReportedOnEachPartitionOfItsTableAndOnceForAPartitionedTarget(): void
+    public function testAKeyIsReportedOnEachPartitionOfItsTableOnceForAPartitionedTargetAndForAPartitionItRefersTo(): void
     {
         $this->db->executeStatement(<<<'SQL'
             CREATE TABLE guard.item (tenant_id uuid, id uuid, PRIMARY KEY (tenant_id, id));
@@ -304,7 +304,9 @@ final class TenantSchemaGuardTest extends TestCase
             ALTER TABLE guard.events ADD CONSTRAINT events_item FOREIGN KEY (tenant_id, item_id)
                 REFERENCES guard.item (tenant_id, id) NOT ENFORCED;
             ALTER TABLE guard.link ADD CONSTRAINT link_event FOREIGN KEY (tenant_id, event_id, month)
-                REFERENCES guard.events (tenant_id, id, month) NOT VALID
+                REFERENCES guard.events (tenant_id, id, month) NOT VALID;
+            ALTER TABLE guard.link ADD CONSTRAINT link_january FOREIGN KEY (tenant_id, event_id, month)
+                REFERENCES guard.january (tenant_id, id, month) NOT VALID
             SQL);
         foreach (['guard.item', 'guard.events', 'guard.january', 'guard.february', 'guard.link'] as $name) {
             $this->protect($name);
@@ -314,6 +316,7 @@ final class TenantSchemaGuardTest extends TestCase
             'guard.february: FOREIGN KEY events_item to guard.item must be enforced and valid',
             'guard.january: FOREIGN KEY events_item to guard.item must be enforced and valid',
             'guard.link: FOREIGN KEY link_event to guard.events must be enforced and valid',
+            'guard.link: FOREIGN KEY link_january to guard.january must be enforced and valid',
         ], $this->violations());
     }
 
