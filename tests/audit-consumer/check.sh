@@ -5,8 +5,8 @@
 # after the inbox forgot the event, which is then claimed again and committed without a retry or a dead letter; a record
 # that is no valid audit event and an event of a month without a partition go to the dead-letter topic while the later
 # events are recorded; audit-replay sends an event of a month without a partition back once the partition job created
-# the month, where it is recorded once, reads no further than a dead letter that waits, fails without a broker, and
-# leaves every other dead letter; while PostgreSQL is stopped the group commits nothing and the consumer logs the loss
+# the month, where it is recorded once, reads no further than a dead letter that waits, fails without a broker, which
+# it logs at error, and leaves every other dead letter; while PostgreSQL is stopped the group commits nothing and the consumer logs the loss
 # of its database once, and once it is back it logs the return once and records every entry in the order of its offset;
 # the metrics of the group and the sums of the runs of the replay. Removes the project and its volumes on exit.
 set -eu
@@ -136,6 +136,8 @@ if errors=$(docker compose exec -T -e KAFKA_BROKERS=nowhere.invalid:9092 audit-r
     fail 'the replay succeeded without a broker'
 fi
 printf '%s\n' "$errors" | grep -qF 'The broker did not open the dead-letter topics' || fail "the replay without a broker failed otherwise: $errors"
+printf '%s\n' "$errors" | grep -F '"level":"error","channel":"kafka"' | grep -F '"facility":"FAIL"' | grep -qF '"client":"replay-consumer"' \
+    || fail "the replay without a broker did not log the broker it cannot reach: $errors"
 maintain
 [ "$(replay)" = 'Replayed 1, left 1 and kept 0 waiting.' ] || fail 'the replay did not send the event back once its month had a partition'
 check entries missing 60

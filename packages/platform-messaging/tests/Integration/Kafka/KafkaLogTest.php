@@ -5,11 +5,19 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Messaging\Tests\Integration\Kafka;
 
 use DateTimeImmutable;
+use GardenManager\Platform\Messaging\Consumer\DeadLetter;
+use GardenManager\Platform\Messaging\Consumer\DeadLetterFailed;
+use GardenManager\Platform\Messaging\Consumer\DeadLetterReason;
+use GardenManager\Platform\Messaging\Consumer\KafkaDeadLetters;
 use GardenManager\Platform\Messaging\Consumer\KafkaEventSource;
+use GardenManager\Platform\Messaging\Consumer\Record;
+use GardenManager\Platform\Messaging\DeadLetter\KafkaReplayPublisher;
+use GardenManager\Platform\Messaging\DeadLetter\ReplayFailed;
 use GardenManager\Platform\Messaging\Kafka\KafkaLog;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
 use GardenManager\Platform\Messaging\Relay\KafkaPublisher;
 use GardenManager\Platform\Messaging\Relay\PendingEvent;
+use GardenManager\Platform\Messaging\Relay\PublishFailed;
 use GardenManager\Platform\Messaging\Tests\Fixture\Consumer\ConsumerKernel;
 use GardenManager\Platform\Messaging\Tests\Fixture\Relay\RecordingLogger;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
@@ -28,6 +36,10 @@ final class KafkaLogTest extends TestCase
 {
     private const string NOWHERE = '127.0.0.1:1';
     private const string TRACEPARENT = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
+    // Past the default message.max.bytes, so that librdkafka refuses it before it is queued.
+    private const int OVERSIZED = 1_000_001;
+    // A setting of consumers, which librdkafka warns of in a producer.
+    private const array CONSUMER_SETTING = ['fetch.wait.max.ms' => '100'];
 
     public function testTheLinesOfAProducerWaitInItsQueueUntilItIsPolled(): void
     {
@@ -62,6 +74,55 @@ final class KafkaLogTest extends TestCase
         }
         self::assertContains(LogLevel::DEBUG, $transport);
         self::assertSame([], array_values(array_filter($transport, static fn(mixed $level): bool => LogLevel::DEBUG !== $level)));
+    }
+
+    public function testTheProducerOfTheRelayServesItsLinesWhenPolled(): void
+    {
+        $logger = new RecordingLogger();
+        $publisher = new KafkaPublisher(['bootstrap.servers' => self::NOWHERE], OutboxEmitter::DEFAULT_MAX_EVENT_BYTES, new KafkaLog($logger));
+        try {
+            $publisher->send(new PendingEvent(1, new Ulid()->toRfc4122(), 'audit.events.v1', new Ulid()->toRfc4122(), str_repeat('x', OutboxEmitter::DEFAULT_MAX_EVENT_BYTES + KafkaPublisher::RECORD_HEADROOM), self::TRACEPARENT, new DateTimeImmutable()));
+            self::fail('The producer of the relay took a record larger than its message.max.bytes.');
+        } catch (PublishFailed) {
+        }
+        self::assertSame([], self::records($logger));
+
+        $publisher->poll();
+
+        self::assertSame(['level' => LogLevel::INFO, 'context' => ['facility' => 'CONFWARN', 'client' => KafkaPublisher::CLIENT, 'thread' => 'app']], self::levelAndContext(self::find($logger, 'CONFWARN')));
+    }
+
+    public function testTheProducerOfDeadLettersServesItsLinesWhenPolled(): void
+    {
+        $logger = new RecordingLogger();
+        $deadLetters = new KafkaDeadLetters(['bootstrap.servers' => self::NOWHERE, ...self::CONSUMER_SETTING], new KafkaLog($logger));
+        $record = new Record('audit.events.v1', 0, 7, 'key', str_repeat('x', self::OVERSIZED));
+        try {
+            $deadLetters->send($record, new DeadLetter(DeadLetterReason::Unprocessable, 'refused', 'Refused.', 1, 'audit.entries', new DateTimeImmutable()));
+            self::fail('The producer of dead letters took a record larger than its message.max.bytes.');
+        } catch (DeadLetterFailed) {
+        }
+        self::assertSame([], self::records($logger));
+
+        $deadLetters->poll();
+
+        self::assertSame(['level' => LogLevel::WARNING, 'context' => ['facility' => 'CONFWARN', 'client' => KafkaDeadLetters::CLIENT, 'thread' => 'app']], self::levelAndContext(self::find($logger, 'CONFWARN')));
+    }
+
+    public function testTheProducerOfTheReplayServesItsLinesWhenPolled(): void
+    {
+        $logger = new RecordingLogger();
+        $publisher = new KafkaReplayPublisher(['bootstrap.servers' => self::NOWHERE, ...self::CONSUMER_SETTING], new KafkaLog($logger));
+        try {
+            $publisher->send('audit.events.v1', 'key', str_repeat('x', self::OVERSIZED), []);
+            self::fail('The producer of the replay took a record larger than its message.max.bytes.');
+        } catch (ReplayFailed) {
+        }
+        self::assertSame([], self::records($logger));
+
+        $publisher->poll();
+
+        self::assertSame(['level' => LogLevel::WARNING, 'context' => ['facility' => 'CONFWARN', 'client' => KafkaReplayPublisher::CLIENT, 'thread' => 'app']], self::levelAndContext(self::find($logger, 'CONFWARN')));
     }
 
     public function testTheConsumerServesItsLinesWhileItWaitsForRecords(): void
