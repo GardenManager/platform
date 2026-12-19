@@ -41,7 +41,7 @@ keys AS (
     LEFT JOIN unique_keys pk ON pk.indrelid = t.oid AND pk.indisprimary
 ),
 foreign_keys AS (
-    SELECT f.conname, src.label, dst.label AS target, dst.rule, dst.pk,
+    SELECT f.conname, f.conrelid, f.confmatchtype, src.label, src.rule AS source_rule, dst.label AS target, dst.rule, dst.pk,
            ARRAY(SELECT a.attname::text FROM unnest(f.conkey) WITH ORDINALITY k(num, pos)
                  JOIN pg_attribute a ON a.attrelid = f.conrelid AND a.attnum = k.num ORDER BY k.pos) AS local_cols,
            ARRAY(SELECT a.attname::text FROM unnest(f.confkey) WITH ORDINALITY k(num, pos)
@@ -50,6 +50,18 @@ foreign_keys AS (
     JOIN tenants src ON src.oid = f.conrelid
     JOIN keys dst ON dst.oid = f.confrelid
     WHERE f.contype = 'f'
+),
+-- An optional reference has a tenant column of its own, which its CHECK ties to tenant_id while it is set.
+reference_keys AS (
+    SELECT k.*,
+           k.rule <> 'tenant-root' AND k.local_cols[1] <> 'tenant_id' AS optional,
+           CASE WHEN k.rule = 'tenant-root'
+               THEN k.local_cols[1] = 'tenant_id' AND k.target_cols = ARRAY['tenant_id']
+               ELSE k.target_cols[1:2] = ARRAY['tenant_id', 'id']
+                    AND NOT (cardinality(k.target_cols) > 2 AND k.target_cols IS DISTINCT FROM k.pk)
+                    AND (k.local_cols[1] = 'tenant_id' OR k.source_rule IN ('standard', 'tenant-root'))
+           END AS mapped
+    FROM foreign_keys k
 ),
 violations AS (
     SELECT format('%I.%I: exception %s has no tenant table', e.schema, e."table", e.rule) AS message
@@ -109,12 +121,21 @@ violations AS (
     UNION ALL
     SELECT format('%s: FOREIGN KEY %I to %s must map %s', label, conname, target,
                   CASE WHEN rule = 'tenant-root' THEN 'tenant_id to tenant_id'
+                       WHEN source_rule IN ('standard', 'tenant-root')
+                           THEN '(tenant_id, <reference>, ...), or (<name>_tenant_id, <reference>, ...) when optional, to (tenant_id, id, ...)'
                        ELSE '(tenant_id, <reference>, ...) to (tenant_id, id, ...)' END)
-    FROM foreign_keys
-    WHERE local_cols[1] <> 'tenant_id' OR CASE WHEN rule = 'tenant-root'
-        THEN target_cols <> ARRAY['tenant_id']
-        ELSE target_cols[1:2] <> ARRAY['tenant_id', 'id']
-             OR (cardinality(target_cols) > 2 AND target_cols IS DISTINCT FROM pk)
-    END
+    FROM reference_keys
+    WHERE mapped IS NOT TRUE
+    UNION ALL
+    SELECT format('%s: FOREIGN KEY %I to %s over %I must be MATCH FULL', label, conname, target, local_cols[1])
+    FROM reference_keys
+    WHERE mapped AND optional AND confmatchtype <> 'f'
+    UNION ALL
+    SELECT format('%s: FOREIGN KEY %I to %s over %I needs CHECK (%I = tenant_id)', label, conname, target, local_cols[1], local_cols[1])
+    FROM reference_keys r
+    WHERE mapped AND optional AND NOT EXISTS (
+        SELECT FROM pg_constraint c WHERE c.conrelid = r.conrelid AND c.contype = 'c'
+          AND pg_get_expr(c.conbin, c.conrelid) = format('(%I = tenant_id)', r.local_cols[1])
+    )
 )
 SELECT message FROM violations ORDER BY message

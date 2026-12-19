@@ -151,6 +151,51 @@ final class TenantSchemaGuardTest extends TestCase
         }
     }
 
+    public function testAnOptionalReferenceMatchesFullyAndItsTenantColumnIsCheckedAgainstTheTenant(): void
+    {
+        $this->db->executeStatement(<<<'SQL'
+            CREATE TABLE guard.item (tenant_id uuid, id uuid, PRIMARY KEY (tenant_id, id));
+            CREATE TABLE guard.child (tenant_id uuid, id uuid, item_tenant_id uuid, item_id uuid, PRIMARY KEY (tenant_id, id),
+                CONSTRAINT child_item_tenant CHECK (item_tenant_id = tenant_id),
+                CONSTRAINT child_item FOREIGN KEY (item_tenant_id, item_id) REFERENCES guard.item (tenant_id, id) MATCH FULL);
+            CREATE TABLE guard.events (tenant_id uuid, id uuid, month int, item_tenant_id uuid, item_id uuid,
+                PRIMARY KEY (tenant_id, id, month), CHECK (item_tenant_id = tenant_id),
+                FOREIGN KEY (item_tenant_id, item_id) REFERENCES guard.item (tenant_id, id) MATCH FULL) PARTITION BY RANGE (month);
+            CREATE TABLE guard.january PARTITION OF guard.events FOR VALUES FROM (1) TO (2)
+            SQL);
+        foreach (['guard.item', 'guard.child', 'guard.events', 'guard.january'] as $name) {
+            $this->protect($name);
+        }
+        self::assertSame([], $this->violations());
+
+        $this->db->executeStatement(<<<'SQL'
+            ALTER TABLE guard.child DROP CONSTRAINT child_item_tenant,
+                ADD CONSTRAINT child_item_tenant CHECK (item_tenant_id IS NULL OR item_tenant_id = tenant_id),
+                ADD CONSTRAINT simple FOREIGN KEY (item_tenant_id, item_id) REFERENCES guard.item (tenant_id, id)
+            SQL);
+        self::assertSame([
+            'guard.child: FOREIGN KEY child_item to guard.item over item_tenant_id needs CHECK (item_tenant_id = tenant_id)',
+            'guard.child: FOREIGN KEY simple to guard.item over item_tenant_id must be MATCH FULL',
+            'guard.child: FOREIGN KEY simple to guard.item over item_tenant_id needs CHECK (item_tenant_id = tenant_id)',
+        ], $this->violations());
+    }
+
+    public function testATableWithRowsOfNoTenantHasNoOptionalReference(): void
+    {
+        $this->db->executeStatement(<<<'SQL'
+            CREATE TABLE guard.item (tenant_id uuid, id uuid, PRIMARY KEY (tenant_id, id));
+            CREATE TABLE guard.cell (id uuid PRIMARY KEY, tenant_id uuid, item_tenant_id uuid, item_id uuid,
+                CHECK (item_tenant_id = tenant_id),
+                CONSTRAINT cell_item FOREIGN KEY (item_tenant_id, item_id) REFERENCES guard.item (tenant_id, id) MATCH FULL)
+            SQL);
+        $this->protect('guard.item');
+        $this->protect('guard.cell', 'tenant_id IS NOT DISTINCT FROM ' . self::SETTING);
+        self::assertSame(
+            ['guard.cell: FOREIGN KEY cell_item to guard.item must map (tenant_id, <reference>, ...) to (tenant_id, id, ...)'],
+            $this->violations(self::CELL),
+        );
+    }
+
     public function testTheReplayExceptionStillRequiresTheExactPolicyAndKey(): void
     {
         $this->db->executeStatement(<<<'SQL'
