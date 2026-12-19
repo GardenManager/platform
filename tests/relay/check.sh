@@ -68,7 +68,7 @@ if ! docker compose up --detach --wait --wait-timeout 300 postgres postgres-init
     sh docker/init-logs.sh postgres-init kafka-init
     fail 'the data services start'
 fi
-started=$(date +%s)
+run_started=$(date +%s)
 check setup
 
 step 'One leader of two relays'
@@ -116,14 +116,16 @@ check lag-rises
 ok 'no event was marked while the broker was stopped'
 check alert OutboxLagHigh pending 180
 ok 'the lag passed 60 s, and its alert is pending'
+docker compose stop relay-b
+docker compose logs --no-color --no-log-prefix --since "$broker_stopped" relay-b | check log-lines FAIL:error
+ok 'relay-b logged the broker it could not reach as JSON lines at error, with the facility of librdkafka'
+logs relay-b > "$RELAY_STATE/relay-b-replaced.log"
 # A new container is a series of its own; the last lag of the one it replaces stays in VictoriaMetrics for 5 minutes.
 docker compose up --detach --no-deps --force-recreate relay-b
 wait_for 60 'the new relay-b takes the leader lock' leads_at_least relay-b 1
 docker compose up --detach --wait --wait-timeout 120 --no-deps kafka
 check drained 120
 check topic outage at-least-once
-docker compose logs --no-color --no-log-prefix --since "$broker_stopped" relay-b | check log-lines FAIL:error
-ok 'relay-b logged the broker it could not reach as JSON lines at error, with the facility of librdkafka'
 check alert OutboxLagHigh inactive 90
 ok 'the lag alert cleared once the outbox drained, although the relay that reported the lag was replaced'
 
@@ -181,7 +183,7 @@ check topic abandoned at-least-once
 
 step 'No alert fired'
 for alert in OutboxLagHigh OutboxLeaderMissing; do
-    fired=$(check fired "$alert" $(($(date +%s) - started + 60)) | tr -d '\r')
+    fired=$(check fired "$alert" $(($(date +%s) - run_started + 60)) | tr -d '\r')
     [ "$fired" = 0 ] || fail "$alert fired in $fired evaluations"
 done
 ok 'neither alert fired through the outage of the broker, the kills, the stops and the replaced relay'
@@ -233,3 +235,5 @@ for relay in relay-a relay-b relay-faulty; do
     lines=$(logs "$relay" | check log-lines CONFWARN:info)
     ok "$relay: $lines"
 done
+lines=$(check log-lines CONFWARN:info < "$RELAY_STATE/relay-b-replaced.log")
+ok "relay-b before it was replaced: $lines"

@@ -68,7 +68,7 @@ if ! docker compose up --detach --wait --wait-timeout 300 postgres postgres-init
     sh docker/init-logs.sh postgres-init kafka-init
     fail 'the data services start'
 fi
-started=$(date +%s)
+run_started=$(date +%s)
 check setup
 
 step 'Each event handled once, in its tenant and its trace'
@@ -182,7 +182,7 @@ check produce stalled outage 100
 check alert ConsumerStalled pending 90 messaging.consumer.group.name=consumer-check
 check handled stalled 120
 check alert ConsumerStalled inactive 120 messaging.consumer.group.name=consumer-check
-fired=$(check fired ConsumerStalled $(($(date +%s) - started + 60)) | tr -d '\r')
+fired=$(check fired ConsumerStalled $(($(date +%s) - run_started + 60)) | tr -d '\r')
 [ "$fired" = 0 ] || fail "ConsumerStalled fired in $fired evaluations"
 ok 'the stall alert was pending while the record was retried, cleared once it was handled, and never fired'
 
