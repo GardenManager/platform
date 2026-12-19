@@ -155,9 +155,10 @@ final class TenantSchemaGuardTest extends TestCase
     {
         $this->db->executeStatement(<<<'SQL'
             CREATE TABLE guard.root (tenant_id uuid PRIMARY KEY, item_tenant_id uuid, item_id uuid,
-                CHECK (item_tenant_id = tenant_id));
+                CONSTRAINT root_item_tenant CHECK (item_tenant_id = tenant_id));
             CREATE TABLE guard.item (tenant_id uuid, id uuid, PRIMARY KEY (tenant_id, id));
-            ALTER TABLE guard.root ADD FOREIGN KEY (item_tenant_id, item_id) REFERENCES guard.item (tenant_id, id) MATCH FULL;
+            ALTER TABLE guard.root ADD CONSTRAINT root_item FOREIGN KEY (item_tenant_id, item_id)
+                REFERENCES guard.item (tenant_id, id) MATCH FULL;
             CREATE TABLE guard.child (tenant_id uuid, id uuid, item_tenant_id uuid, item_id uuid, PRIMARY KEY (tenant_id, id),
                 CONSTRAINT child_item_tenant CHECK (item_tenant_id = tenant_id),
                 CONSTRAINT child_item FOREIGN KEY (item_tenant_id, item_id) REFERENCES guard.item (tenant_id, id) MATCH FULL);
@@ -174,12 +175,14 @@ final class TenantSchemaGuardTest extends TestCase
         $this->db->executeStatement(<<<'SQL'
             ALTER TABLE guard.child DROP CONSTRAINT child_item_tenant,
                 ADD CONSTRAINT child_item_tenant CHECK (item_tenant_id IS NULL OR item_tenant_id = tenant_id),
-                ADD CONSTRAINT simple FOREIGN KEY (item_tenant_id, item_id) REFERENCES guard.item (tenant_id, id)
+                ADD CONSTRAINT simple FOREIGN KEY (item_tenant_id, item_id) REFERENCES guard.item (tenant_id, id);
+            ALTER TABLE guard.root DROP CONSTRAINT root_item_tenant
             SQL);
         self::assertSame([
             'guard.child: FOREIGN KEY child_item to guard.item over item_tenant_id needs CHECK (item_tenant_id = tenant_id), enforced and valid',
             'guard.child: FOREIGN KEY simple to guard.item over item_tenant_id must be MATCH FULL, enforced and valid',
             'guard.child: FOREIGN KEY simple to guard.item over item_tenant_id needs CHECK (item_tenant_id = tenant_id), enforced and valid',
+            'guard.root: FOREIGN KEY root_item to guard.item over item_tenant_id needs CHECK (item_tenant_id = tenant_id), enforced and valid',
         ], $this->violations(self::ROOT));
     }
 
