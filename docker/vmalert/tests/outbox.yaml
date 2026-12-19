@@ -30,6 +30,37 @@ tests:
               runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/stuck-outbox.md
       - {eval_time: 8m15s, groupname: outbox, alertname: OutboxLagHigh, exp_alerts: []}
 
+  - name: a stuck outbox while a relay without its database reports the empty backlog it read last
+    interval: 5s
+    input_series:
+      - series: 'outbox.lag{service.name="identity",host.name="relay-1"}'
+        values: '0+5x95'
+      - series: 'outbox.lag{service.name="identity",host.name="relay-2"}'
+        values: '0x95'
+    alert_rule_test:
+      - eval_time: 6m30s
+        groupname: outbox
+        alertname: OutboxLagHigh
+        exp_alerts: &lag-high-6m30s
+          - exp_labels: {severity: critical, service.name: identity}
+            exp_annotations:
+              summary: The outbox of identity has not been published for more than a minute.
+              description: >-
+                The oldest unpublished event of identity is 6m 30s old, and no later event of the service is published.
+                A row that the producer or the broker refuses, a broker that is away and a database that is away all
+                show so.
+              runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/stuck-outbox.md
+
+  - name: a relay without its database reports a rising lag while another drains the outbox
+    interval: 5s
+    input_series:
+      - series: 'outbox.lag{service.name="identity",host.name="relay-1"}'
+        values: '0x95'
+      - series: 'outbox.lag{service.name="identity",host.name="relay-2"}'
+        values: '0+5x95'
+    alert_rule_test:
+      - {eval_time: 6m30s, groupname: outbox, alertname: OutboxLagHigh, exp_alerts: *lag-high-6m30s}
+
   - name: a lag above 60 s for less than 5 minutes
     interval: 5s
     input_series:
