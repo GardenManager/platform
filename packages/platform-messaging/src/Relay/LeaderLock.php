@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Relay;
 
+use Doctrine\DBAL\Exception as DbalException;
+
 /**
  * The lock that makes one relay of a service the leader, the only one that publishes.
  */
@@ -15,7 +17,10 @@ interface LeaderLock
     public function acquire(): bool;
 
     /**
-     * Whether this relay still holds the lock, as the database sees it.
+     * Whether this relay still holds the lock, as the database sees it. A failure of the database loses the lock and
+     * is thrown.
+     *
+     * @throws DbalException
      */
     public function held(): bool;
 

@@ -217,7 +217,7 @@ test-kafka: .env ## Check the topics kafka-init creates and restores, topic upda
 	@sh tests/kafka/check.sh
 
 .PHONY: test-relay
-test-relay: .env ## Check the outbox relay in a private stack: one leader of two and the takeover after a kill, the order of each aggregate, a late commit, an event as long as the emitter's limit, a stopped broker and the lag meanwhile, a kill between produce and mark, and SIGTERM with deliveries outstanding
+test-relay: .env ## Check the outbox relay in a private stack: one leader of two and the takeover after a kill, the order of each aggregate, a late commit, an event as long as the emitter's limit, a stopped broker and the lag meanwhile, a kill between produce and mark, SIGTERM with deliveries outstanding, and PostgreSQL stopped for 30 s, logged once at its loss and once at its return
 	@$(QA_RUN) tools/qa install packages/platform-messaging
 	@sh tests/relay/check.sh
 
@@ -232,7 +232,7 @@ test-identity-events: .env $(ROOT_CA) ## Check the events of identity from the A
 	@sh tests/identity-events/check.sh
 
 .PHONY: test-audit-consumer
-test-audit-consumer: .env $(ROOT_CA) ## Check audit-consumer in a private stack: it waits for the migrations, one entry per audit event in its tenant and trace, a delivery again, also after the inbox forgot it, dead letters of invalid records and of a month without a partition, their replay by audit-replay once the partition job created the month, PostgreSQL stopped and the order afterwards, and the metrics of both
+test-audit-consumer: .env $(ROOT_CA) ## Check audit-consumer in a private stack: it waits for the migrations, one entry per audit event in its tenant and trace, a delivery again, also after the inbox forgot it, dead letters of invalid records and of a month without a partition, their replay by audit-replay once the partition job created the month, PostgreSQL stopped, logged once at its loss and once at its return, and the order afterwards, and the metrics of both
 	@$(QA_RUN) tools/qa install apps/audit
 	@sh tests/audit-consumer/check.sh
 

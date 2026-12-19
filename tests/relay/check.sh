@@ -2,8 +2,9 @@
 # Checks the outbox relay of platform-messaging in a private Compose project with PostgreSQL, Kafka, the Collector and
 # VictoriaMetrics: one leader of two relays and the takeover after a kill, the order of each aggregate on the topic, an
 # event that commits after a later one was published, an event as long as the emitter's limit, nothing marked while the
-# broker is stopped and the lag rising meanwhile, a re-publish after a kill between produce and mark, and SIGTERM with
-# deliveries outstanding.
+# broker is stopped and the lag rising meanwhile, a re-publish after a kill between produce and mark, SIGTERM with
+# deliveries outstanding, and PostgreSQL stopped for 30 s, which each relay logs once when it loses the connection and
+# once when it is back.
 set -eu
 
 COMPOSE_PROJECT_NAME="gm-relay-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
@@ -39,6 +40,9 @@ leads_at_least() {
 exit_code() { docker inspect --format '{{.State.ExitCode}}' "$(docker compose ps --all --quiet "$1")"; }
 exited() { docker compose ps --all --status exited --services | grep -qx "$1"; }
 pending() { check pending | tr -d '\r'; }
+# The log of a relay since PostgreSQL was stopped.
+since_stop() { docker compose logs --no-color --no-log-prefix --since "$since" "$1"; }
+reconnected() { since_stop "$1" | grep -qF 'The outbox relay reconnected to its database after'; }
 leaders_are() { [ "$(check leaders | tr -d '\r')" = "$1" ]; }
 
 wait_for() {
@@ -157,3 +161,36 @@ docker compose unpause kafka
 docker compose up --detach --no-deps relay-a
 check drained 60
 check topic abandoned at-least-once
+
+step 'PostgreSQL stopped for 30 s'
+docker compose up --detach --no-deps relay-b
+wait_for 30 'VictoriaMetrics shows two relays, one of them the leader' leaders_are '2 1'
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+docker compose stop postgres
+down=$(date +%s)
+wait_for 20 'VictoriaMetrics shows two relays, neither of them the leader' leaders_are '2 0'
+# Whole seconds: from down + 31 on, at least 30 s have passed since the stop returned.
+left=$((down + 31 - $(date +%s)))
+[ "$left" -le 0 ] || sleep "$left"
+docker compose start postgres
+for relay in relay-a relay-b; do
+    wait_for 60 "$relay reconnects to PostgreSQL" reconnected "$relay"
+done
+check write database 2 5
+check drained 60
+check topic database once
+for relay in relay-a relay-b; do
+    errors=$(since_stop "$relay" | grep -cF '"level":"error"' || true)
+    losses=$(since_stop "$relay" | grep -cF 'The outbox relay lost its database connection.' || true)
+    returns=$(since_stop "$relay" | grep -cF 'The outbox relay reconnected to its database after' || true)
+    [ "$losses" -eq 1 ] || fail "$relay logged the loss of its connection $losses times, not once"
+    [ "$errors" -eq 1 ] || fail "$relay logged $errors error lines, not only the loss"
+    [ "$returns" -eq 1 ] || fail "$relay logged its return $returns times, not once"
+    if since_stop "$relay" | grep -qF -e 'without its database connection' -e 'lost the leader lock'; then
+        fail "$relay logged more than the loss and the return"
+    fi
+    seconds=$(since_stop "$relay" | sed -n 's/.*The outbox relay reconnected to its database after \([0-9.]*\) s\..*/\1/p')
+    awk -v seconds="$seconds" 'BEGIN { exit !(seconds >= 30) }' || fail "$relay reconnected after $seconds s, not 30 s or more"
+    ok "$relay logged the loss once and its return once, after $seconds s"
+done
+ok 'the relays published the outbox once PostgreSQL was back'
