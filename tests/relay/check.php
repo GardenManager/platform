@@ -17,6 +17,11 @@ declare(strict_types=1);
 //                                      last 5 s and how many of them lead
 //   log-lines [<facility>:<level> ...] checks the log of a relay on the standard input: JSON lines of the service,
 //                                      those of librdkafka with their facility, and one of librdkafka for each pair
+//   alert <name> pending|firing|inactive <seconds>
+//                                      waits until vmalert reports the alert of the relays in that state
+//   fired <name> <seconds>             prints how many evaluations of the last seconds found the alert firing
+//   latest <metric>                    prints the highest of the samples VictoriaMetrics answers for the metric without a
+//                                      window, the last of each series for 5 minutes after it stopped
 
 use Doctrine\DBAL\Connection;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
@@ -133,6 +138,32 @@ function metric(string $query): array
     }
 
     return $samples;
+}
+
+/**
+ * @return array<mixed>
+ */
+function get(string $url): array
+{
+    $answer = file_get_contents($url);
+    $body = false === $answer ? null : json_decode($answer, true, flags: JSON_THROW_ON_ERROR);
+
+    return is_array($body) ? $body : fail("$url answered no JSON object.");
+}
+
+/**
+ * The pending and firing alerts of a rule for the service of the relays.
+ *
+ * @return list<array<mixed>>
+ */
+function alerts(string $name): array
+{
+    $alerts = get(getenv('VMALERT_URL') . '/api/v1/alerts')['data']['alerts'] ?? [];
+
+    return array_values(array_filter(
+        is_array($alerts) ? $alerts : [],
+        static fn(mixed $alert): bool => is_array($alert) && $name === ($alert['name'] ?? null) && getenv('OTEL_SERVICE_NAME') === ($alert['labels']['service.name'] ?? null),
+    ));
 }
 
 /**
@@ -294,6 +325,32 @@ switch ($action) {
     case 'leaders':
         $flags = metric('last_over_time({__name__="outbox.leader"}[5s])');
         printf("%d %d\n", count($flags), array_sum($flags));
+        break;
+
+    case 'alert':
+        [, , $name, $state, $seconds] = $argv + [null, null, '', '', '60'];
+        $last = [];
+        wait_until((int) $seconds, static function () use ($name, $state, &$last): bool {
+            $last = alerts($name);
+            if ('inactive' === $state) {
+                return [] === $last;
+            }
+
+            return [] !== array_filter($last, static fn(array $alert): bool => $state === ($alert['state'] ?? null));
+        }, sprintf('The alert %s is not %s within %d s: %s', $name, $state, $seconds, json_encode($last)));
+        echo "The alert $name is $state.\n";
+        break;
+
+    case 'fired':
+        [, , $name, $seconds] = $argv + [null, null, '', '60'];
+        $query = sprintf('count_over_time(ALERTS{alertname="%s", alertstate="firing"}[%ds])', $name, (int) $seconds);
+        echo (int) array_sum(metric($query)), "\n";
+        break;
+
+    case 'latest':
+        $name = $argv[2] ?? fail('Usage: check.php latest <metric>');
+        $values = metric(sprintf('{__name__="%s"}', $name));
+        echo [] === $values ? 'none' : max($values), "\n";
         break;
 
     case 'log-lines':

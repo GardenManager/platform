@@ -1,0 +1,180 @@
+# The unit tests of rules/outbox.yaml for vmalert-tool unittest, with the samples a relay exports every 5 s. Each relay
+# process is a series of its own, named here by its host.
+rule_files:
+  - ../rules/outbox.yaml
+evaluation_interval: 15s
+tests:
+  - name: a broker away for 8 minutes
+    interval: 5s
+    input_series:
+      # The lag of the oldest event rises from the stop of the broker and falls to 0 once it is back.
+      - series: 'outbox.lag{service.name="identity",host.name="relay-1"}'
+        values: '0+5x95 0x60'
+      - series: 'outbox.lag{service.name="identity",host.name="relay-2"}'
+        values: '0+5x95 0x60'
+      - series: 'outbox.lag{service.name="audit",host.name="relay-3"}'
+        values: '0x156'
+    alert_rule_test:
+      - {eval_time: 6m, groupname: outbox, alertname: OutboxLagHigh, exp_alerts: []}
+      - eval_time: 6m30s
+        groupname: outbox
+        alertname: OutboxLagHigh
+        exp_alerts:
+          - exp_labels: {severity: critical, service.name: identity}
+            exp_annotations:
+              summary: The outbox of identity has not been published for more than a minute.
+              description: >-
+                The oldest unpublished event of identity is 6m 30s old, and no later event of the service is published.
+                A row that the producer or the broker refuses, a broker that is away and a database that is away all
+                show so.
+              runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/stuck-outbox.md
+      - {eval_time: 8m15s, groupname: outbox, alertname: OutboxLagHigh, exp_alerts: []}
+
+  - name: a lag above 60 s for less than 5 minutes
+    interval: 5s
+    input_series:
+      - series: 'outbox.lag{service.name="identity",host.name="relay-1"}'
+        values: '0+5x59 0x60'
+    alert_rule_test:
+      - {eval_time: 5m15s, groupname: outbox, alertname: OutboxLagHigh, exp_alerts: []}
+      - {eval_time: 7m, groupname: outbox, alertname: OutboxLagHigh, exp_alerts: []}
+
+  - name: a relay replaced by a new pod while the outbox is stuck
+    interval: 5s
+    input_series:
+      # The old pod stops at 7m55s with the lag of that moment, the new one reports from 8m and drains at 10m.
+      - series: 'outbox.lag{service.name="identity",host.name="relay-1"}'
+        values: '0+5x95'
+      - series: 'outbox.lag{service.name="identity",host.name="relay-2"}'
+        values: '_x96 480+5x23 0x60'
+    alert_rule_test:
+      - eval_time: 9m
+        groupname: outbox
+        alertname: OutboxLagHigh
+        exp_alerts:
+          - exp_labels: {severity: critical, service.name: identity}
+            exp_annotations:
+              summary: The outbox of identity has not been published for more than a minute.
+              description: >-
+                The oldest unpublished event of identity is 9m 0s old, and no later event of the service is published.
+                A row that the producer or the broker refuses, a broker that is away and a database that is away all
+                show so.
+              runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/stuck-outbox.md
+      # The last sample of the old pod stays in VictoriaMetrics until 12m55s.
+      - {eval_time: 10m30s, groupname: outbox, alertname: OutboxLagHigh, exp_alerts: []}
+
+  - name: one leader of two relays
+    interval: 5s
+    input_series:
+      - series: 'outbox.leader{service.name="identity",host.name="relay-1"}'
+        values: '1x120'
+      - series: 'outbox.leader{service.name="identity",host.name="relay-2"}'
+        values: '0x120'
+    alert_rule_test:
+      - {eval_time: 10m, groupname: outbox, alertname: OutboxLeaderMissing, exp_alerts: []}
+
+  - name: every relay of a service killed, then one back on a new pod
+    interval: 5s
+    input_series:
+      # Killed at 5m: the last sample of the leader is 1.
+      - series: 'outbox.leader{service.name="identity",host.name="relay-1"}'
+        values: '1x59'
+      - series: 'outbox.leader{service.name="identity",host.name="relay-2"}'
+        values: '0x59'
+      - series: 'outbox.leader{service.name="identity",host.name="relay-3"}'
+        values: '_x119 1x60'
+      - series: 'outbox.leader{service.name="audit",host.name="relay-4"}'
+        values: '1x180'
+    alert_rule_test:
+      - {eval_time: 6m, groupname: outbox, alertname: OutboxLeaderMissing, exp_alerts: []}
+      - eval_time: 7m
+        groupname: outbox
+        alertname: OutboxLeaderMissing
+        exp_alerts: &leader-missing
+          - exp_labels: {severity: critical, service.name: identity}
+            exp_annotations:
+              summary: No relay publishes the outbox of identity.
+              description: >-
+                No relay of identity has held the leader lock for a minute: none runs, or none reaches PostgreSQL. The
+                events of the service stay in its outbox meanwhile.
+              runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/stuck-outbox.md
+      # Still firing once VictoriaMetrics no longer answers the series of the killed relays.
+      - eval_time: 9m45s
+        groupname: outbox
+        alertname: OutboxLeaderMissing
+        exp_alerts: *leader-missing
+      - {eval_time: 10m15s, groupname: outbox, alertname: OutboxLeaderMissing, exp_alerts: []}
+
+  - name: every relay stopped
+    interval: 5s
+    input_series:
+      # SIGTERM: the leader reports 0 as it releases the lock.
+      - series: 'outbox.leader{service.name="identity",host.name="relay-1"}'
+        values: '1x59 0'
+      - series: 'outbox.leader{service.name="identity",host.name="relay-2"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 7m
+        groupname: outbox
+        alertname: OutboxLeaderMissing
+        exp_alerts: *leader-missing
+
+  - name: the database away from both relays for 2 minutes
+    interval: 5s
+    input_series:
+      - series: 'outbox.leader{service.name="identity",host.name="relay-1"}'
+        values: '1x59 0x23 1x60'
+      - series: 'outbox.leader{service.name="identity",host.name="relay-2"}'
+        values: '0x143'
+    alert_rule_test:
+      - eval_time: 6m30s
+        groupname: outbox
+        alertname: OutboxLeaderMissing
+        exp_alerts: *leader-missing
+      - {eval_time: 7m15s, groupname: outbox, alertname: OutboxLeaderMissing, exp_alerts: []}
+
+  - name: the only relay replaced by a new pod
+    interval: 5s
+    input_series:
+      # The old pod releases the lock at 5m, the new one reports as a follower at 5m5s and leads from 5m10s.
+      - series: 'outbox.leader{service.name="identity",host.name="relay-1"}'
+        values: '1x59 0'
+      - series: 'outbox.leader{service.name="identity",host.name="relay-2"}'
+        values: '_x61 0 1x60'
+    alert_rule_test:
+      - {eval_time: 6m, groupname: outbox, alertname: OutboxLeaderMissing, exp_alerts: []}
+      - {eval_time: 10m, groupname: outbox, alertname: OutboxLeaderMissing, exp_alerts: []}
+
+  - name: the leader killed and its follower taking over
+    interval: 5s
+    input_series:
+      - series: 'outbox.leader{service.name="identity",host.name="relay-1"}'
+        values: '1x59'
+      - series: 'outbox.leader{service.name="identity",host.name="relay-2"}'
+        values: '0x60 1x60'
+    alert_rule_test:
+      - {eval_time: 6m, groupname: outbox, alertname: OutboxLeaderMissing, exp_alerts: []}
+      - {eval_time: 10m, groupname: outbox, alertname: OutboxLeaderMissing, exp_alerts: []}
+
+  - name: the leader killed and a new pod leading 25 s later
+    interval: 5s
+    input_series:
+      - series: 'outbox.leader{service.name="identity",host.name="relay-1"}'
+        values: '1x59'
+      - series: 'outbox.leader{service.name="identity",host.name="relay-2"}'
+        values: '_x64 1x60'
+    alert_rule_test:
+      - {eval_time: 6m, groupname: outbox, alertname: OutboxLeaderMissing, exp_alerts: []}
+      - {eval_time: 10m, groupname: outbox, alertname: OutboxLeaderMissing, exp_alerts: []}
+
+  - name: a service without a relay for a day
+    interval: 5s
+    input_series:
+      - series: 'outbox.leader{service.name="identity",host.name="relay-1"}'
+        values: '1x59'
+    alert_rule_test:
+      - eval_time: 23h
+        groupname: outbox
+        alertname: OutboxLeaderMissing
+        exp_alerts: *leader-missing
+      - {eval_time: 24h6m, groupname: outbox, alertname: OutboxLeaderMissing, exp_alerts: []}
