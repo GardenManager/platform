@@ -185,9 +185,6 @@ function metric(string $query): array
 }
 
 /**
- * The traceparent of a new trace, the span of the producing request as its parent.
- */
-/**
  * The pending and firing alerts of a rule for the service of the consumers, with the given labels.
  *
  * @param array<string, string> $labels
@@ -203,10 +200,13 @@ function alerts(string $name, array $labels): array
     return array_values(array_filter(
         is_array($body) && is_array($body['data']['alerts'] ?? null) ? $body['data']['alerts'] : [],
         static fn(mixed $alert): bool => is_array($alert) && $name === ($alert['name'] ?? null) && is_array($alert['labels'] ?? null)
-            && $labels === array_intersect_key($alert['labels'], $labels),
+            && $labels == array_intersect_key($alert['labels'], $labels),
     ));
 }
 
+/**
+ * The traceparent of a new trace, the span of the producing request as its parent.
+ */
 function traceparent(): string
 {
     return sprintf('00-%s-%s-01', bin2hex(random_bytes(16)), bin2hex(random_bytes(8)));
