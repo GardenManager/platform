@@ -154,7 +154,10 @@ final class TenantSchemaGuardTest extends TestCase
     public function testAnOptionalReferenceMatchesFullyAndItsTenantColumnIsCheckedAgainstTheTenant(): void
     {
         $this->db->executeStatement(<<<'SQL'
+            CREATE TABLE guard.root (tenant_id uuid PRIMARY KEY, item_tenant_id uuid, item_id uuid,
+                CHECK (item_tenant_id = tenant_id));
             CREATE TABLE guard.item (tenant_id uuid, id uuid, PRIMARY KEY (tenant_id, id));
+            ALTER TABLE guard.root ADD FOREIGN KEY (item_tenant_id, item_id) REFERENCES guard.item (tenant_id, id) MATCH FULL;
             CREATE TABLE guard.child (tenant_id uuid, id uuid, item_tenant_id uuid, item_id uuid, PRIMARY KEY (tenant_id, id),
                 CONSTRAINT child_item_tenant CHECK (item_tenant_id = tenant_id),
                 CONSTRAINT child_item FOREIGN KEY (item_tenant_id, item_id) REFERENCES guard.item (tenant_id, id) MATCH FULL);
@@ -163,10 +166,10 @@ final class TenantSchemaGuardTest extends TestCase
                 FOREIGN KEY (item_tenant_id, item_id) REFERENCES guard.item (tenant_id, id) MATCH FULL) PARTITION BY RANGE (month);
             CREATE TABLE guard.january PARTITION OF guard.events FOR VALUES FROM (1) TO (2)
             SQL);
-        foreach (['guard.item', 'guard.child', 'guard.events', 'guard.january'] as $name) {
+        foreach (['guard.root', 'guard.item', 'guard.child', 'guard.events', 'guard.january'] as $name) {
             $this->protect($name);
         }
-        self::assertSame([], $this->violations());
+        self::assertSame([], $this->violations(self::ROOT));
 
         $this->db->executeStatement(<<<'SQL'
             ALTER TABLE guard.child DROP CONSTRAINT child_item_tenant,
@@ -174,9 +177,41 @@ final class TenantSchemaGuardTest extends TestCase
                 ADD CONSTRAINT simple FOREIGN KEY (item_tenant_id, item_id) REFERENCES guard.item (tenant_id, id)
             SQL);
         self::assertSame([
-            'guard.child: FOREIGN KEY child_item to guard.item over item_tenant_id needs CHECK (item_tenant_id = tenant_id)',
-            'guard.child: FOREIGN KEY simple to guard.item over item_tenant_id must be MATCH FULL',
-            'guard.child: FOREIGN KEY simple to guard.item over item_tenant_id needs CHECK (item_tenant_id = tenant_id)',
+            'guard.child: FOREIGN KEY child_item to guard.item over item_tenant_id needs CHECK (item_tenant_id = tenant_id), enforced and valid',
+            'guard.child: FOREIGN KEY simple to guard.item over item_tenant_id must be MATCH FULL, enforced and valid',
+            'guard.child: FOREIGN KEY simple to guard.item over item_tenant_id needs CHECK (item_tenant_id = tenant_id), enforced and valid',
+        ], $this->violations(self::ROOT));
+    }
+
+    public function testTheCheckAndTheForeignKeyOfAnOptionalReferenceAreEnforcedAndValid(): void
+    {
+        $this->db->executeStatement(<<<'SQL'
+            CREATE TABLE guard.item (tenant_id uuid, id uuid, PRIMARY KEY (tenant_id, id));
+            CREATE TABLE guard.child (tenant_id uuid, id uuid, item_tenant_id uuid, item_id uuid, PRIMARY KEY (tenant_id, id),
+                CONSTRAINT child_item FOREIGN KEY (item_tenant_id, item_id) REFERENCES guard.item (tenant_id, id) MATCH FULL);
+            ALTER TABLE guard.child ADD CONSTRAINT child_item_tenant CHECK (item_tenant_id = tenant_id) NOT ENFORCED
+            SQL);
+        $this->protect('guard.item');
+        $this->protect('guard.child');
+        $needsCheck = 'guard.child: FOREIGN KEY child_item to guard.item over item_tenant_id needs CHECK (item_tenant_id = tenant_id), enforced and valid';
+        self::assertSame([$needsCheck], $this->violations());
+
+        $this->db->executeStatement(<<<'SQL'
+            ALTER TABLE guard.child DROP CONSTRAINT child_item_tenant;
+            ALTER TABLE guard.child ADD CONSTRAINT child_item_tenant CHECK (item_tenant_id = tenant_id) NOT VALID
+            SQL);
+        self::assertSame([$needsCheck], $this->violations());
+
+        $this->db->executeStatement(<<<'SQL'
+            ALTER TABLE guard.child VALIDATE CONSTRAINT child_item_tenant;
+            ALTER TABLE guard.child ADD CONSTRAINT unenforced FOREIGN KEY (item_tenant_id, item_id)
+                REFERENCES guard.item (tenant_id, id) MATCH FULL NOT ENFORCED;
+            ALTER TABLE guard.child ADD CONSTRAINT unvalidated FOREIGN KEY (item_tenant_id, item_id)
+                REFERENCES guard.item (tenant_id, id) MATCH FULL NOT VALID
+            SQL);
+        self::assertSame([
+            'guard.child: FOREIGN KEY unenforced to guard.item over item_tenant_id must be MATCH FULL, enforced and valid',
+            'guard.child: FOREIGN KEY unvalidated to guard.item over item_tenant_id must be MATCH FULL, enforced and valid',
         ], $this->violations());
     }
 

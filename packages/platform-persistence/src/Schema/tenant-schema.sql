@@ -41,7 +41,7 @@ keys AS (
     LEFT JOIN unique_keys pk ON pk.indrelid = t.oid AND pk.indisprimary
 ),
 foreign_keys AS (
-    SELECT f.conname, f.conrelid, f.confmatchtype, src.label, src.rule AS source_rule, dst.label AS target, dst.rule, dst.pk,
+    SELECT f.conname, f.conrelid, f.confmatchtype, f.conenforced, f.convalidated, src.label, src.rule AS source_rule, dst.label AS target, dst.rule, dst.pk,
            ARRAY(SELECT a.attname::text FROM unnest(f.conkey) WITH ORDINALITY k(num, pos)
                  JOIN pg_attribute a ON a.attrelid = f.conrelid AND a.attnum = k.num ORDER BY k.pos) AS local_cols,
            ARRAY(SELECT a.attname::text FROM unnest(f.confkey) WITH ORDINALITY k(num, pos)
@@ -127,14 +127,14 @@ violations AS (
     FROM reference_keys
     WHERE mapped IS NOT TRUE
     UNION ALL
-    SELECT format('%s: FOREIGN KEY %I to %s over %I must be MATCH FULL', label, conname, target, local_cols[1])
+    SELECT format('%s: FOREIGN KEY %I to %s over %I must be MATCH FULL, enforced and valid', label, conname, target, local_cols[1])
     FROM reference_keys
-    WHERE mapped AND optional AND confmatchtype <> 'f'
+    WHERE mapped AND optional AND (confmatchtype <> 'f' OR NOT conenforced OR NOT convalidated)
     UNION ALL
-    SELECT format('%s: FOREIGN KEY %I to %s over %I needs CHECK (%I = tenant_id)', label, conname, target, local_cols[1], local_cols[1])
+    SELECT format('%s: FOREIGN KEY %I to %s over %I needs CHECK (%I = tenant_id), enforced and valid', label, conname, target, local_cols[1], local_cols[1])
     FROM reference_keys r
     WHERE mapped AND optional AND NOT EXISTS (
-        SELECT FROM pg_constraint c WHERE c.conrelid = r.conrelid AND c.contype = 'c'
+        SELECT FROM pg_constraint c WHERE c.conrelid = r.conrelid AND c.contype = 'c' AND c.conenforced AND c.convalidated
           AND pg_get_expr(c.conbin, c.conrelid) = format('(%I = tenant_id)', r.local_cols[1])
     )
 )
