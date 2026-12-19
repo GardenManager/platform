@@ -23,7 +23,7 @@ vmalert evaluates the rules of [docker/vmalert/rules/audit.yaml](../../docker/vm
 | `AuditPartitionMissing` | the last `audit.partitions.ahead` of the past 3 hours is below 1 | The next month has no partition. From its first second on, its audit events are dead-lettered |
 | `AuditPartitionJobSilent` | no `audit.partitions.ahead` for 3 hours, and still none 10 minutes later | The job does not run, fails before it reports, or its metrics do not arrive |
 
-In development the alerts are in the vmalert API, `docker compose exec vmalert wget -qO- http://localhost:8880/api/v1/alerts`,
+In development the alerts are in the vmalert API, `docker compose exec vmalert wget -qO- http://127.0.0.1:8880/api/v1/alerts`,
 and in the series `ALERTS` of VictoriaMetrics, which Explore of Grafana shows at `https://grafana.gm.localtest.me`.
 
 ## Find the cause

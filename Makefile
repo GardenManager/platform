@@ -217,12 +217,12 @@ test-kafka: .env ## Check the topics kafka-init creates and restores, topic upda
 	@sh tests/kafka/check.sh
 
 .PHONY: test-relay
-test-relay: .env ## Check the outbox relay in a private stack: one leader of two and the takeover after a kill, the order of each aggregate, a late commit, an event as long as the emitter's limit, a stopped broker, the lag and the error line of librdkafka meanwhile, a kill between produce and mark, SIGTERM with deliveries outstanding, PostgreSQL stopped for 30 s, logged once at its loss and once at its return, and only JSON lines, those of librdkafka included
+test-relay: .env ## Check the outbox relay in a private stack after the unit tests of its alerts: one leader of two and the takeover after a kill, the order of each aggregate, a late commit, an event as long as the emitter's limit, a stopped broker, the lag, its alert and the error line of librdkafka meanwhile, the alert clearing after a replaced relay, a kill between produce and mark, SIGTERM with deliveries outstanding, PostgreSQL stopped for 30 s, logged once at its loss and once at its return, the leader alert with every relay killed, and only JSON lines, those of librdkafka included
 	@$(QA_RUN) tools/qa install packages/platform-messaging
 	@sh tests/relay/check.sh
 
 .PHONY: test-consumer
-test-consumer: .env ## Check the event consumer in a private stack: once per event in its tenant and trace, a duplicate, a retry the later records wait for, another tenant refused, dead letters, a killed member, SIGTERM with a record in process, max.poll.interval.ms, inbox pruning, metrics, a stopped broker logged at error, and only JSON lines, those of librdkafka included
+test-consumer: .env ## Check the event consumer in a private stack after the unit tests of its alerts: once per event in its tenant and trace, a duplicate, a retry the later records wait for, another tenant refused, dead letters and their alert, a killed member, SIGTERM with a record in process, max.poll.interval.ms, inbox pruning, metrics, a record retried for a minute and a half and the stall alert, a stopped broker logged at error, and only JSON lines, those of librdkafka included
 	@$(QA_RUN) tools/qa install packages/platform-messaging
 	@sh tests/consumer/check.sh
 
