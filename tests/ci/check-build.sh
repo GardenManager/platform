@@ -1,6 +1,6 @@
 #!/bin/sh
-# Checks the bake definition tools/build hands to BuildKit, without building: a docker in var/test-ci prints what
-# `docker buildx bake` would build. `make test-ci` runs it on the host, with the root .env.
+# Checks the bake definitions tools/build hands to BuildKit, without building: a docker in var/test-ci prints what
+# each `docker buildx bake` would build, one definition per call. `make test-ci` runs it on the host, with the root .env.
 
 set -u
 
@@ -47,6 +47,52 @@ list() {
     '
 }
 
+# The object <key> of the target <target> of $output as <name>=<value> joined by commas, such as base=docker-image://x.
+object() {
+    printf '%s\n' "$output" | awk -v target="$1" -v key="$2" '
+        $0 == "    \"" target "\": {" { in_target = 1; next }
+        in_target && /^    }/ { exit }
+        in_target && $0 == "      \"" key "\": {" { in_object = 1; next }
+        in_object && /^      }/ { exit }
+        in_object { gsub(/[ \t",]/, ""); sub(/:/, "="); value = value (value == "" ? "" : ",") $0 }
+        END { print value }
+    '
+}
+
+# The number of the bake call of $output that builds the target <target>, counted from 1, or 0.
+call_of() {
+    printf '%s\n' "$output" | awk -v target="$1" '
+        /^\{$/ { call++ }
+        $0 == "    \"" target "\": {" { print call; found = 1; exit }
+        END { if (!found) print 0 }
+    '
+}
+
+# expect_calls <description> <call> <target ...>: each target is built by the bake call <call>
+expect_calls() {
+    description=$1
+    expected=$2
+    shift 2
+    for name in "$@"; do
+        actual=$(call_of "$name")
+        if [ "$actual" != "$expected" ]; then
+            fail "$description ($name is built by call $actual, expected $expected)"
+            return
+        fi
+    done
+    ok "$description"
+}
+
+# expect_contexts <description> <target> <expected>: the contexts of a target, such as base=docker-image://x
+expect_contexts() {
+    actual=$(object "$2" contexts)
+    if [ "$actual" = "$3" ]; then
+        ok "$1"
+    else
+        fail "$1 (contexts of $2 are '$actual', expected '$3')"
+    fi
+}
+
 # expect_list <description> <target> <key> <expected>
 expect_list() {
     actual=$(list "$2" "$3")
@@ -70,13 +116,14 @@ expect_outputs() {
 }
 
 # expect_caches <description> <target> <key> <expected>: the caches of the list <key>, cache-from or cache-to, as
-# <type>:<scope>[:<mode>] joined by commas, such as gha:qa:max; the other attributes differ between versions of Buildx.
+# <type>:<scope or directory>[:<mode>] joined by commas, such as gha:qa:max; the other attributes differ between versions
+# of Buildx.
 expect_caches() {
     actual=$(list "$2" "$3" | tr '}' '\n' | awk -F'"' '{
         type = ""; scope = ""; mode = ""
         for (i = 2; i + 2 <= NF; i += 4) {
             if ($i == "type") type = $(i + 2)
-            else if ($i == "scope") scope = $(i + 2)
+            else if ($i == "scope" || $i == "src" || $i == "dest") scope = $(i + 2)
             else if ($i == "mode") mode = $(i + 2)
         }
         if (type != "") print type ":" scope (mode == "" ? "" : ":" mode)
@@ -112,21 +159,31 @@ expect_run() {
 main() {
     printing_docker
     echo '== tools/build'
+    project=$(cd "$root" && docker compose config | sed -n '1s/^name: //p')
+    dev="docker-image://$project-frankenphp-dev"
+    prod="docker-image://$project-frankenphp-prod"
 
     run sh tools/publish-images --cache=gha registry.test/gm check
-    if expect_run 'tools/publish-images hands BuildKit a definition'; then
+    if expect_run 'tools/publish-images hands BuildKit two definitions'; then
+        expect_calls 'the first bake call builds the base images' 1 frankenphp-dev frankenphp-prod
+        expect_calls 'the second bake call builds the published images' 2 web identity audit
+        expect_caches 'the base image frankenphp-dev reads its own scope' frankenphp-dev cache-from gha:frankenphp-dev
+        expect_caches 'the base image frankenphp-prod reads its own scope' frankenphp-prod cache-from gha:frankenphp-prod
         for app in web identity audit; do
+            expect_contexts "the published image of $app takes the base images from the local image store" \
+                "$app" "base-dev=$dev,base-prod=$prod"
             expect_outputs "the published image of $app has one output, the push to the registry" "$app" registry
             expect_list "the published image of $app is tagged <registry>/$app:<tag>" \
                 "$app" tags "\"registry.test/gm/$app:check\""
             expect_caches "the published image of $app reads the scopes of the prod images" \
                 "$app" cache-from gha:web-prod,gha:identity-prod,gha:audit-prod
         done
+        expect_outputs 'the base image frankenphp-prod goes to the local image store' frankenphp-prod docker
         expect_writers 'tools/publish-images --cache=gha writes no cache' 0
     fi
 
     run sh tools/publish-images --cache=gha-write registry.test/gm check
-    if expect_run 'tools/publish-images --cache=gha-write hands BuildKit a definition'; then
+    if expect_run 'tools/publish-images --cache=gha-write hands BuildKit two definitions'; then
         for app in web identity audit; do
             expect_caches "the published image of $app writes the scope $app-prod with mode=max" \
                 "$app" cache-to "gha:$app-prod:max"
@@ -135,38 +192,69 @@ main() {
     fi
 
     run sh tools/build qa
-    if expect_run 'a build without a cache hands BuildKit a definition'; then
+    if expect_run 'a build without a cache hands BuildKit two definitions'; then
+        expect_calls 'the base image of qa is built by the first bake call' 1 frankenphp-dev
+        expect_calls 'qa is built by the second bake call' 2 qa
+        expect_contexts 'qa takes its base image from the local image store' qa "base=$dev"
         expect_caches 'a build without a cache reads none' qa cache-from ''
         expect_writers 'a build without a cache writes none' 0
     fi
 
     run sh tools/build --cache=gha qa
-    if expect_run 'a build with --cache=gha hands BuildKit a definition'; then
+    if expect_run 'a build with --cache=gha hands BuildKit two definitions'; then
         expect_caches 'a build with --cache=gha reads the scope of its service' qa cache-from gha:qa
-        expect_caches 'the base image of a build with --cache=gha reads the scope of the service' \
-            frankenphp-dev cache-from gha:qa
+        expect_caches 'the base image of a build with --cache=gha reads its own scope' \
+            frankenphp-dev cache-from gha:frankenphp-dev
         expect_writers 'a build with --cache=gha writes no cache' 0
     fi
 
     run sh tools/build --cache=gha-write qa
-    if expect_run 'a build with --cache=gha-write hands BuildKit a definition'; then
+    if expect_run 'a build with --cache=gha-write hands BuildKit two definitions'; then
         expect_caches 'a build with --cache=gha-write reads the scope of its service' qa cache-from gha:qa
         expect_caches 'a build with --cache=gha-write writes the scope of its service with mode=max' \
             qa cache-to gha:qa:max
         expect_writers 'a build with --cache=gha-write writes only the scope of the service it names' 1
     fi
 
-    run sh tools/build --cache=gha-read qa
-    if [ "$status" -eq 2 ] && [ -z "$output" ]; then
-        ok 'tools/build refuses an unknown cache'
-    else
-        fail "tools/build accepts --cache=gha-read (exit $status)"
+    run sh tools/build --cache=gha-write frankenphp-dev qa
+    if expect_run 'a build of a base image with --cache=gha-write hands BuildKit two definitions'; then
+        expect_caches 'a base image that a build names writes its own scope with mode=max' \
+            frankenphp-dev cache-to gha:frankenphp-dev:max
+        expect_writers 'a build with --cache=gha-write writes the scopes of the base image and the service it names' 2
     fi
 
+    mkdir -p "$work/cache/qa"
+    run sh tools/build --cache=local:"$work/cache" qa
+    if expect_run 'a build with --cache=local:<dir> hands BuildKit two definitions'; then
+        expect_caches 'a build with --cache=local:<dir> reads the directory of the scope of its service' \
+            qa cache-from "local:$work/cache/qa"
+        expect_caches 'a build with --cache=local:<dir> reads no directory that is missing' frankenphp-dev cache-from ''
+        expect_writers 'a build with --cache=local:<dir> writes no cache' 0
+    fi
+
+    run sh tools/build --cache=local-write:"$work/cache" frankenphp-dev qa
+    if expect_run 'a build with --cache=local-write:<dir> hands BuildKit two definitions'; then
+        expect_caches 'a build with --cache=local-write:<dir> writes the directory of each scope it names' \
+            frankenphp-dev cache-to "local:$work/cache/frankenphp-dev:max"
+        expect_caches 'a build with --cache=local-write:<dir> writes the directory of its service with mode=max' \
+            qa cache-to "local:$work/cache/qa:max"
+    fi
+
+    for cache in gha-read local: local-write:; do
+        run sh tools/build --cache="$cache" qa
+        if [ "$status" -eq 2 ] && [ -z "$output" ]; then
+            ok "tools/build refuses --cache=$cache"
+        else
+            fail "tools/build accepts --cache=$cache (exit $status)"
+        fi
+    done
+
     run sh tools/build --target=prod web identity audit
-    if expect_run 'a prod build without a registry hands BuildKit a definition'; then
+    if expect_run 'a prod build without a registry hands BuildKit two definitions'; then
         for app in web identity audit; do
             expect_outputs "the prod image of $app has one output, the local image store" "$app" docker
+            expect_contexts "the prod image of $app takes the base images from the local image store" \
+                "$app" "base-dev=$dev,base-prod=$prod"
         done
     fi
 
