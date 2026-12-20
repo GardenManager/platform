@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz'
+CHECKS='cross-cutting test-images test-build-cache test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -119,6 +119,13 @@ classify() {
         apps/audit/* | tests/audit-partitions/* | docker/vmalert/* | docker/postgres/* | docker/frankenphp/* | \
         docker/otel-collector/*) turn_on test-audit-partitions ;;
     esac
+    # The build cache check builds qa and the published images through tools/build from their Dockerfiles and the
+    # contexts their Compose files give.
+    case $1 in
+        tools/build | tests/build-cache/* | docker/frankenphp/* | docker/qa/* | apps/web/Dockerfile* | \
+        apps/identity/Dockerfile* | apps/audit/Dockerfile* | apps/web/compose.yaml | apps/identity/compose.yaml | \
+        apps/audit/compose.yaml) turn_on test-build-cache ;;
+    esac
     # The OpenFGA check reads the environment that the Compose files of identity and audit give.
     case $1 in
         apps/identity/compose.yaml | apps/audit/compose.yaml) turn_on test-authz ;;
@@ -166,7 +173,8 @@ classify() {
         tests/obs/* | docker/otel-collector/* | docker/grafana/*) turn_on test-obs ;;
         tests/assets/*) turn_on test-assets ;;
         tests/e2e/*) turn_on test-e2e ;;
-        tests/isolation/* | tests/ci/* | tests/kafka-client/* | tests/authz-bench/* | tests/events/* | tests/chart/* | deploy/*) ;;
+        tests/isolation/* | tests/ci/* | tests/kafka-client/* | tests/authz-bench/* | tests/events/* | tests/chart/* | \
+        tests/build-cache/* | deploy/*) ;;
         docker/traefik/* | docker/mkcert/* | docker/doctor.sh | docker/check-doctor.sh) turn_on test-edge ;;
         docker/postgres/*) turn_on test-infra test-new-service ;;
         docker/authentik/*) turn_on test-new-service test-login test-obs test-conformance test-e2e ;;

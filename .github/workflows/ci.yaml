@@ -27,6 +27,7 @@ jobs:
       projects: ${{ steps.affected.outputs.projects }}
       cross-cutting: ${{ steps.affected.outputs.cross-cutting }}
       test-images: ${{ steps.affected.outputs.test-images }}
+      test-build-cache: ${{ steps.affected.outputs.test-build-cache }}
       test-edge: ${{ steps.affected.outputs.test-edge }}
       test-new-service: ${{ steps.affected.outputs.test-new-service }}
       test-qa: ${{ steps.affected.outputs.test-qa }}
@@ -121,6 +122,21 @@ jobs:
         with:
           composer: none
       - run: make test-images cache=gha
+
+  test-build-cache:
+    name: test-build-cache
+    needs: plan
+    if: needs.plan.outputs.test-build-cache == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          composer: none
+      - run: make test-build-cache cache=gha
 
   test-edge:
     name: test-edge
@@ -526,7 +542,7 @@ jobs:
   # The required check. A skipped job counts as passed; a failed or cancelled one fails it.
   ci:
     name: ci
-    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, fga-test, test-authz, publish-images, cache, test-ci, conventions]
+    needs: [plan, cross-cutting, project, test-images, test-build-cache, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, fga-test, test-authz, publish-images, cache, test-ci, conventions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
