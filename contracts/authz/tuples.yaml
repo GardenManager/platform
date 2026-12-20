@@ -1,0 +1,63 @@
+# The organization acme owns the tenants a1 and a2, the organization umbrella the tenant b1.
+- user: organization:acme
+  relation: organization
+  object: tenant:a1
+- user: organization:acme
+  relation: organization
+  object: tenant:a2
+- user: organization:umbrella
+  relation: organization
+  object: tenant:b1
+
+# anne owns a1 and bob is a member of it; grace owns b1.
+- user: user:anne
+  relation: owner
+  object: tenant:a1
+- user: user:bob
+  relation: member
+  object: tenant:a1
+- user: user:grace
+  relation: owner
+  object: tenant:b1
+
+# carol administers acme, without a membership of its tenants; dave is a member of acme.
+- user: user:carol
+  relation: admin
+  object: organization:acme
+- user: user:dave
+  relation: member
+  object: organization:acme
+
+# erin holds the role auditors of a1 herself, frank the role managers of a1 through the group ops of a1.
+- user: tenant:a1
+  relation: tenant
+  object: role:a1/auditors
+- user: user:erin
+  relation: assignee
+  object: role:a1/auditors
+- user: tenant:a1
+  relation: tenant
+  object: group:a1/ops
+- user: user:frank
+  relation: member
+  object: group:a1/ops
+- user: tenant:a1
+  relation: tenant
+  object: role:a1/managers
+- user: group:a1/ops#member
+  relation: assignee
+  object: role:a1/managers
+
+# The auditors of a1 view its audit log; its managers manage its members, groups and roles.
+- user: role:a1/auditors#assignee
+  relation: can_view_audit_log
+  object: tenant:a1
+- user: role:a1/managers#assignee
+  relation: can_manage_members
+  object: tenant:a1
+- user: role:a1/managers#assignee
+  relation: can_manage_groups
+  object: tenant:a1
+- user: role:a1/managers#assignee
+  relation: can_manage_roles
+  object: tenant:a1

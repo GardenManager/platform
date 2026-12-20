@@ -1,0 +1,219 @@
+name: identity
+model_file: ./fga.mod
+tuple_file: ./tuples.yaml
+tests:
+  - name: an organization admin administers the organization and is a member of it
+    check:
+      - user: user:carol
+        object: organization:acme
+        assertions:
+          admin: true
+          member: true
+          can_create_tenant: true
+          can_view_organization: true
+      - user: user:dave
+        object: organization:acme
+        assertions:
+          admin: false
+          member: true
+          can_create_tenant: false
+          can_view_organization: true
+      - user: user:anne
+        object: organization:acme
+        assertions:
+          admin: false
+          member: false
+          can_create_tenant: false
+          can_view_organization: false
+
+  - name: the owner of a tenant is its admin and member and holds every permission on it
+    check:
+      - user: user:anne
+        object: tenant:a1
+        assertions:
+          owner: true
+          member: true
+          admin: true
+          can_view_tenant: true
+          can_manage_tenant: true
+          can_manage_members: true
+          can_manage_groups: true
+          can_manage_roles: true
+
+  - name: a member of a tenant views it and manages nothing
+    check:
+      - user: user:bob
+        object: tenant:a1
+        assertions:
+          owner: false
+          member: true
+          admin: false
+          can_view_tenant: true
+          can_manage_tenant: false
+          can_manage_members: false
+          can_manage_groups: false
+          can_manage_roles: false
+
+  - name: an organization admin is admin of the organization's tenants without being a member
+    check:
+      - user: user:carol
+        object: tenant:a1
+        assertions:
+          owner: false
+          member: false
+          admin: true
+          can_view_tenant: true
+          can_manage_tenant: true
+          can_manage_members: true
+          can_manage_groups: true
+          can_manage_roles: true
+      - user: user:carol
+        object: tenant:a2
+        assertions:
+          admin: true
+          can_manage_tenant: true
+
+  - name: an organization admin holds nothing on the tenants of another organization
+    check:
+      - user: user:carol
+        object: tenant:b1
+        assertions:
+          member: false
+          admin: false
+          can_view_tenant: false
+          can_manage_tenant: false
+          can_manage_members: false
+          can_manage_groups: false
+          can_manage_roles: false
+
+  - name: a member of an organization holds nothing on its tenants
+    check:
+      - user: user:dave
+        object: tenant:a1
+        assertions:
+          member: false
+          admin: false
+          can_view_tenant: false
+          can_manage_tenant: false
+          can_manage_members: false
+
+  - name: a tenant belongs to its organization
+    check:
+      - user: organization:acme
+        object: tenant:a1
+        assertions:
+          organization: true
+      - user: organization:umbrella
+        object: tenant:a1
+        assertions:
+          organization: false
+
+  - name: groups and roles belong to their tenant
+    check:
+      - user: tenant:a1
+        object: group:a1/ops
+        assertions:
+          tenant: true
+      - user: tenant:b1
+        object: group:a1/ops
+        assertions:
+          tenant: false
+      - user: tenant:a1
+        object: role:a1/managers
+        assertions:
+          tenant: true
+      - user: tenant:b1
+        object: role:a1/managers
+        assertions:
+          tenant: false
+
+  - name: a role is assigned to a user directly and through the members of a group
+    check:
+      - user: user:frank
+        object: group:a1/ops
+        assertions:
+          member: true
+      - user: user:erin
+        object: group:a1/ops
+        assertions:
+          member: false
+      - user: user:erin
+        object: role:a1/auditors
+        assertions:
+          assignee: true
+      - user: user:frank
+        object: role:a1/managers
+        assertions:
+          assignee: true
+      - user: user:frank
+        object: role:a1/auditors
+        assertions:
+          assignee: false
+      - user: user:erin
+        object: role:a1/managers
+        assertions:
+          assignee: false
+
+  - name: a role grants the permissions given to it and nothing else
+    check:
+      - user: user:frank
+        object: tenant:a1
+        assertions:
+          member: false
+          admin: false
+          can_view_tenant: false
+          can_manage_tenant: false
+          can_manage_members: true
+          can_manage_groups: true
+          can_manage_roles: true
+      - user: user:erin
+        object: tenant:a1
+        assertions:
+          can_manage_members: false
+          can_manage_groups: false
+          can_manage_roles: false
+
+  - name: an assignee of a role of tenant a1 gains no permission on tenant b1
+    check:
+      - user: user:frank
+        object: tenant:b1
+        assertions:
+          member: false
+          admin: false
+          can_view_tenant: false
+          can_manage_tenant: false
+          can_manage_members: false
+          can_manage_groups: false
+          can_manage_roles: false
+      - user: user:erin
+        object: tenant:b1
+        assertions:
+          can_view_tenant: false
+          can_manage_members: false
+
+  - name: the owner of one tenant holds nothing on another
+    check:
+      - user: user:grace
+        object: tenant:a1
+        assertions:
+          owner: false
+          member: false
+          admin: false
+          can_view_tenant: false
+          can_manage_tenant: false
+      - user: user:anne
+        object: tenant:b1
+        assertions:
+          owner: false
+          admin: false
+          can_view_tenant: false
+
+  - name: a service holds no permission of its own
+    check:
+      - user: service:audit
+        object: tenant:a1
+        assertions:
+          member: false
+          admin: false
+          can_view_tenant: false
+          can_manage_tenant: false
