@@ -651,10 +651,34 @@ A Collector 0.167.0 on a network of its own, sent one-span trace exports over OT
 ### Surprises
 
 - The sending queue counts an export until the batch it went into is sent or given up, so the exports waiting for the flush of a batch take room in it: the exports beyond the size of the queue within one flush of 200 ms are answered 503 whatever the backend answers, beyond 100 with the queue of before and beyond 1000 with the queue chosen.
-- The `batch` processor answered every export with success and dropped what it could not queue. The sending queue answers an export that finds it full with 503, so without `obs` the services see 503 once 1000 exports wait out their retries of 30 s. GM-23 saw 503 with the processor under the load of the isolation suite; at the rates above it answered none.
+- The `batch` processor answered every export with success and dropped what it could not queue. The sending queue answers an export that finds it full with 503, so without `obs` the services see 503 once 1000 exports wait out their retries of 30 s. GM-23 saw 503 with the processor under the load of the isolation suite; at the rates above it answered none; GM-119 found the memory limiter behind it and turned off the retries in development (see [Collector without obs](#collector-without-obs)).
 - `otelcol validate` passes a configuration with either deprecation without a word. Only the start logs them: the alias at `warn`, the processor at `info` (`Deprecated component`) and at `warn`.
 - With its defaults the `queue_batch` processor took about 50 exports a second: its queue of 10 requests blocks the receiver while its single consumer waits for the flush of a batch.
 - The `queue_batch` processor is in the contrib image of 0.167.0, although its README lists it in no distribution.
+
+## Collector without obs
+
+Verified on 2026-12-20 for `GM-119` with the Collector contrib 0.167.0 in the configuration of development and `open-telemetry/sdk` 1.19.0 in `web`, with only `core` running. `make test-obs` checks it with a second Collector of that configuration on a network without the backends of `obs`.
+
+| Component | Version | Notes |
+|---|---|---|
+| OpenTelemetry Collector contrib | 0.167.0 | `retry_on_failure.enabled: false` drops a batch whose export failed at once and logs `Exporting failed. Dropping data.` at `error`, one line per batch. A backend whose container does not exist fails with `lookup <host> on 127.0.0.11:53: server misbehaving`, which the exporter takes for a retryable error. The sending queue answers an export that finds it full with 503 `sending queue is full`, and the memory limiter one that comes above its soft limit, 80 % of `limit_mib`, with 503 `data refused due to high memory usage` |
+| open-telemetry/sdk | 1.19.0 | `PsrTransport` sends an export again after a network error or a 429, 502, 503 or 504, up to 3 times, after 50 to 100, 100 to 200 and 200 to 400 ms, within `OTEL_EXPORTER_OTLP_TIMEOUT`; the number and the delay are arguments of `PsrTransportFactory::create()`, not settings of the environment. An export that fails for good is logged on the channel `opentelemetry` at `error` (GM-138) |
+
+Decided by the owner on 2026-12-20 for `GM-119`: the Collector of development does not retry a failed export, so that without `obs` it drops each batch at once, its queues never fill and it answers every export of the services; the SDK keeps its retries; the Collector of a cell keeps its retries of 30 s, because its backends run with it, and only a longer outage of them fills its queues; `make test-obs` pins the behaviour in a step of its own with a second Collector of the same configuration on a network without the backends of `obs`, which leaves a running `obs` alone; the services of the isolation suite run with the SDK again. The implementing session chose: 3000 requests to `web` on one worker thread before the 200 measured ones, three times the exports a queue holds; the p95 of the measured requests at most 25 ms above the p95 without the SDK, since a retry of the SDK waits 50 ms at least; the step also requires that the Collector logged `Dropping data`, so that it reached no backend, and neither `sending queue is full` nor `Refusing data`, and that `web` wrote no line on the channel `opentelemetry`; the isolation services depend on the Collector, as `identity` does.
+
+### Measured
+
+- The configuration of `GM-132`, with retries of 30 s, in the stack with only `core` running and `web` on one worker thread: 3000 sequential requests to `/login/failed` took 73.5 s. The median of each 250 stayed between 5.3 and 6.1 ms, but the p95 rose from 6 to 9 ms in the first 1000 to between 494 and 595 ms in four of the eight later windows. The Collector logged `sending queue is full` 70 times and `web` 81 lines `Export failure` with `Export retry limit exceeded`.
+- Without retries, in the same stack: 5000 requests took 29.6 s, the median of each 500 between 5.3 and 6.6 ms and the p95 between 6.6 and 9.6 ms, without a refused export or an export failure; without the SDK, 1500 requests had a median of 3.1 ms and a p95 between 4.0 and 4.5 ms.
+- `make test-isolation` with the SDK of its two services on and only `core` running: with the configuration of `GM-132` the Collector refused 70 exports with `sending queue is full` during the load, without retries none, while it dropped 101 batches; the checks of the suite passed with both.
+- A Collector without retries and without a backend on a private network, sent trace exports of 30 spans and log exports of 5 records by 16 clients in four runs of 8000 exports, each in about 1 s, and then 20 000 exports of 10 spans and 3 records by 4 clients: every export answered 200, the Collector at 92 MiB.
+- The configuration before `GM-132`, with the `batch` processor and an exporter queue of 100 batches, without a backend and with the same 16 clients: the first 8000 exports all answered 200, then 4164 of the next 8000 and every later one 503 `data refused due to high memory usage`, at 356 MiB.
+
+### Surprises
+
+- The 503 that `GM-23` saw under the load of the isolation suite came from the memory limiter, not from the queue: the batches waiting out their retries in the exporter queue of 100 batches held more than the soft limit of 160 MiB, and `Memory usage is above soft limit. Refusing data.` was logged at `warn`.
+- A median does not show the refused exports. When the retries of a batch end, the queue frees the room of all the exports of the batch at once, so the requests alternate between windows that run unhindered and windows in which every failed export holds the worker for about 0.5 s of the SDK's retries.
 
 ## Logs
 
@@ -797,7 +821,7 @@ The pooled path passed the same load with each combination of DBAL's default or 
 - Without the reset of the entity manager, `find()` of the other tenant's identifier returned its entity from the identity map of an earlier request, without a query, which row-level security would have refused.
 - Containers that mount the same app share its `var/cache`. In debug mode a kernel rebuilds its container when a resource is newer than the cache, so a configuration file mounted over the original in one container rebuilt the cache that `identity` used, and the original, older again, did not rebuild it back: a configuration of an experiment stayed in force for the next run, which the check of the named statements caught. The two services of the suite keep `var` in a tmpfs of their own.
 - A service that `extends` one of another Compose file keeps its labels, so `isolation-direct` and `isolation-pooled` replace them with `!override`, or they would take over the Traefik routers of `identity`.
-- The Collector of the stack answers 503 once its queue is full while the `obs` profile is not running, and every traced request then waits for the exporter's retries.
+- The Collector of the stack answers 503 once its queue is full while the `obs` profile is not running, and every traced request then waits for the exporter's retries. GM-119 found the memory limiter behind it, turned off the retries of the Collector in development and the SDK of the two services on again (see [Collector without obs](#collector-without-obs)).
 
 ## Worker state and Doctrine results
 
