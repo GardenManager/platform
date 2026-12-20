@@ -51,6 +51,8 @@ services:
       PLATFORM_TEST_DATABASE_URL: postgresql://platform_app:${POSTGRES_PASSWORD}@postgres:5432/platform_test?serverVersion=19.0&charset=utf8
       PLATFORM_TEST_OWNER_DATABASE_URL: postgresql://platform_owner:${POSTGRES_PASSWORD}@postgres:5432/platform_test?serverVersion=19.0&charset=utf8
       PLATFORM_TEST_SYSTEM_DATABASE_URL: postgresql://platform_system:${POSTGRES_PASSWORD}@postgres:5432/platform_test?serverVersion=19.0&charset=utf8
+      # The integration tests of platform-authz create a store of their own in it.
+      PLATFORM_TEST_OPENFGA_URL: http://openfga:8080
 
   traefik:
     image: traefik:v3.8.1@sha256:e7db1d52872c35deece0a5094549bd49ff8f63f940b88b92b9fc6a48a80c729a
@@ -516,6 +518,14 @@ services:
       <<: *openfga-environment
       OPENFGA_PLAYGROUND_ENABLED: "false"
       OPENFGA_LOG_FORMAT: json
+      # A Check of the default consistency may answer from these caches for up to their TTL after a write. A Check of a
+      # store whose last look for writes is a second old starts another look, which drops what a write changed.
+      OPENFGA_CHECK_QUERY_CACHE_ENABLED: "true"
+      OPENFGA_CHECK_QUERY_CACHE_TTL: 10s
+      OPENFGA_CHECK_ITERATOR_CACHE_ENABLED: "true"
+      OPENFGA_CHECK_ITERATOR_CACHE_TTL: 10s
+      OPENFGA_CACHE_CONTROLLER_ENABLED: "true"
+      OPENFGA_CACHE_CONTROLLER_TTL: 1s
     healthcheck:
       test: ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=127.0.0.1:8081"]
       interval: 5s

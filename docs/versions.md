@@ -162,12 +162,12 @@ Lift the workaround or add the set when:
 | Valkey | 9.2.2 | Image `valkey/valkey:9.2.2-trixie`, pinned by digest. Development stand-in for the Redis cluster that runs on the Kubernetes cluster |
 | Mailpit | 1.34.1 | Image `axllent/mailpit:v1.34.1`, pinned by digest. Development only |
 | PgBouncer | 1.26.1 | Image `ghcr.io/cloudnative-pg/pgbouncer:1.26.1`, pinned by digest, the image of the CloudNativePG Pooler. Transaction mode, in the isolation suite only; see [Tenant isolation](#tenant-isolation) |
-| k6 | 2.4.0 | Image `grafana/k6:2.4.0`, pinned by digest. The load of the isolation suite; see [Tenant isolation](#tenant-isolation) |
+| k6 | 2.4.0 | Image `grafana/k6:2.4.0`, pinned by digest. The load of the isolation suite and of `make bench-authz`; see [Tenant isolation](#tenant-isolation) and [Authorization](#authorization) |
 | Apache Kafka | 4.3.2 | [JVM image](https://kafka.apache.org/43/getting-started/docker/) `apache/kafka:4.3.2`, pinned by digest. KRaft only. The Kafka of a cell runs the same version through Strimzi |
 | Kafbat UI | 1.5.1 | [Image](https://github.com/kafbat/kafka-ui/releases/tag/v1.5.1) `ghcr.io/kafbat/kafka-ui:v1.5.1`, pinned by digest. [Read-only mode](https://ui.docs.kafbat.io/configuration/misc-configuration-properties) in development |
 | Strimzi | 1.4.0 | The operator of the cluster, not of the chart: the homelab runs chart 1.4.0 in `messaging`, watching every namespace. Needs Kubernetes 1.32+; v1 CRDs only. Runs Kafka 4.3.0 to 4.4.0; 1.3.1 ran 4.2.0 to 4.3.2 |
 | Temporal server / Helm chart | 1.32 / 1.9 | PostgreSQL is sufficient for visibility. Schema setup uses Helm hooks |
-| OpenFGA | 1.23.1 | Image `openfga/openfga:v1.23.1`, pinned by digest, with a PostgreSQL 19.0 of its own. Modular models (schema 1.2) need no flag. No official PHP SDK. See [Authorization](#authorization) |
+| OpenFGA | 1.23.1 | Image `openfga/openfga:v1.23.1`, pinned by digest, with a PostgreSQL 19.0 of its own. Modular models (schema 1.2) need no flag. No official PHP SDK: `packages/platform-authz` is the client. See [Authorization](#authorization) |
 | OpenFGA CLI | 0.9.0 | `fga` from the image `openfga/cli:v0.9.0`, pinned by digest, in [docker/openfga/Dockerfile](../docker/openfga/Dockerfile) on `alpine:3.25.1` (pinned by digest) with jq 1.8.2 and yq 4.54.1 (`yq-go`) from Alpine |
 | Authentik | 2026.11.0 | Image `ghcr.io/goauthentik/server:2026.11.0`, pinned by digest, with a PostgreSQL 18.7 of its own; see [Authentik](#authentik). No Redis since 2025.10. Issuer is per provider unless issuer mode is global |
 | Istio | 1.32 | Ambient mode is GA. See Confluence for the Cilium prerequisites |
@@ -207,6 +207,60 @@ For GM-96 the owner chose OpenFGA with a PostgreSQL of its own in the `authz` pr
 - Neither the OpenFGA image nor the CLI image has a shell. The server image ships `/usr/local/bin/grpc_health_probe`, which the health check runs against the gRPC port.
 - The CLI retries a request to an API it cannot reach without end, a lookup that fails included; `apply.sh` gives each call 30 s.
 - Docker creates a missing bind mount source as root. `make fga-apply` therefore creates `var/openfga` itself, and the bind mount of `fga` refuses to create it.
+
+### The client, caching and consistency
+
+Decided by the owner on 2026-12-20 for GM-99: the client is a package of its own, `packages/platform-authz`, which GM-102 hardens rather than rewrites: `OpenFgaClient` over Symfony HttpClient with Check, BatchCheck, Write and Read, the model id of its settings on every call, every Write with `on_duplicate: ignore` and `on_missing: ignore`, and one client per worker that keeps its connections. OpenFGA keeps the answers of Check for 10 s in its check query and iterator caches, with the cache controller at 1 s, in Compose and in a cell; the client caches nothing across requests, and only the checker of GM-102 remembers answers within one request. A check asks for `HIGHER_CONSISTENCY` when it guards a change of identity or permissions, when it is the first after a tenant switch, and for 10 s after its principal's own authorization write, the TTL of the query cache, because the controller shortens a stale answer only while the store gets checks. A check fails closed: a call takes at most 1 s, connecting included, the client does not retry, and the checker denies, logs an error and answers 503 for `OpenFgaUnavailable` and 500 for `OpenFgaRequestRefused`; the tuple projector of GM-105 leaves the retries to the consumer runtime. The latency is measured with k6 against a FrankenPHP worker in a private Compose project, by hand (`make bench-authz`); `make test` and `make qa` start OpenFGA for the integration tests.
+
+The implementing session chose: the names of the classes, `OpenFgaClient`, `OpenFgaSettings`, `TupleKey`, `TupleFilter`, `TuplePage`, `Consistency`, `OpenFgaUnavailable`, `OpenFgaRequestRefused` and `TestStores`; `PLATFORM_TEST_OPENFGA_URL` for the `qa` container; a store of its own per test, created from a small model in `tests/Fixture` as the JSON of `fga model transform`, and deleted after the test; the index of a check in its request as its correlation id, and the requests of a large batch sent at once; a 5xx, 429, 422 or aborted 409 as `OpenFgaUnavailable` and any other 4xx as `OpenFgaRequestRefused`; and the benchmark: three OpenFGA servers on one datastore, a worker of four threads on the prod base image, four virtual users, 3000 requests a variant, the model of `contracts/authz` with 1839 tuples of 20 organizations, 200 tenants and their roles, and 200 checks of the four permissions of `tenant`, 117 of them allowed.
+
+- The HTTP API covers the four calls. BatchCheck answers a map by correlation id, letters, digits and hyphens of at most 36 characters, and takes 50 checks a request by default; a 51st is a 400 `validation_error`. Write takes `on_duplicate` in `writes` and `on_missing` in `deletes`, since 1.10.0. Read takes no model id and answers pages of at most 100 tuples with an empty `continuation_token` on the last.
+- An error is `{code, message}`. Without the options a duplicate write and the delete of a missing tuple are each a 400 `write_failed_due_to_invalid_input`. An undefined relation is a 400 `validation_error` that names the tuple. An unknown model is a 400 `authorization_model_not_found`, also for an unknown store when a model id is given. More than 100 tuples are a 400 `exceeded_entity_limit`. A tuple among both the writes and the deletes is a 400 `cannot_allow_duplicate_tuples_in_one_request`.
+- A Write is all or nothing: one tuple that OpenFGA refuses writes none, and the error names the first. There are no partial results to report.
+- BatchCheck answers 200 with an `error` of `input_error` or `internal_error` for a check that failed, so the client fails the whole batch.
+- The JSON of a model has to reach OpenFGA as it is: decoded into PHP arrays and encoded again, `{}` becomes `[]`, which OpenFGA refuses as a syntax error.
+- With the check cache of 10 s and without the controller, a default Check gives the earlier answer for 10.0 s after a write. That holds for a revoke and a grant alike, and for a direct tuple, a computed relation and `admin from organization`. With the controller at 1 s the stale answer lasts 1.0 to 1.1 s while checks run, at no measurable cost. A controller of 10 s shortens nothing.
+- A check of higher consistency gives the new answer at once and stores it in the cache, so the next default check gives it too, whoever asks.
+- A cache in the client adds its TTL to the server's. Filled from the server cache 9 s after a revoke, a client cache of 10 s allowed the revoked tuple for 19 s.
+- A host that does not resolve fails within 2 to 8 ms and a closed port within 1 to 2 ms. An address that does not answer fails at the timeout. During a restart of OpenFGA one check timed out after 1 s; the kept connection then worked again at the next check without an error, because cURL opens a new connection when a kept one died, which `KeptConnectionTest` pins with a server it restarts.
+- Keeping the connection in the worker saves about 0.5 ms at p50 and 10 to 40 % of p99. BatchCheck of 10 costs about one cached Check, 1.36 against 0.94 ms at p50, where ten Checks in a row cost 8.45 ms; uncached, 7.65 against 16.16 ms.
+
+### Measured for the client
+
+`make bench-authz` on 2026-12-20: an Intel Core i5-10210U of 8 threads with 31 GiB, Linux 7.0, Docker Engine 29.10.1 and Compose 5.1.3, shared with five other Compose projects, load average 4.5 to 5.6 throughout. The worker runs FrankenPHP 1.14.1 with PHP 8.6.0 on the prod base image and Symfony HttpClient 8.2.2 over cURL 8.14.1; OpenFGA 1.23.1 runs on PostgreSQL 19.0. `compose` is OpenFGA as Compose runs it, `cache-only` the same without the controller, `uncached` without caches. The call is the time of the client method in the worker, in ms; requests draw from the 200 checks after 400 warm-up requests. Two earlier runs on the same day, before the controller was decided, agree within the noise of the load.
+
+| Variant | p50 | p95 | p99 |
+|---|---|---|---|
+| Check, `compose`, connection kept | 0.94 | 1.77 | 2.88 |
+| Check, `compose`, new connection | 1.46 | 2.99 | 4.83 |
+| Check, `compose`, higher consistency | 1.71 | 3.47 | 5.25 |
+| Check, `cache-only`, connection kept | 0.93 | 1.79 | 2.86 |
+| Check, `uncached`, connection kept | 2.33 | 5.59 | 8.80 |
+| Check, `uncached`, new connection | 3.76 | 7.49 | 10.56 |
+| Ten Checks in a row, `compose` | 8.45 | 16.05 | 24.18 |
+| Ten Checks in a row, `uncached` | 16.16 | 24.43 | 31.31 |
+| BatchCheck of 10, `compose`, connection kept | 1.36 | 2.50 | 3.48 |
+| BatchCheck of 10, `compose`, new connection | 1.86 | 3.48 | 5.38 |
+| BatchCheck of 10, `compose`, higher consistency | 7.53 | 12.91 | 18.08 |
+| BatchCheck of 10, `uncached`, connection kept | 7.65 | 13.08 | 17.26 |
+| BatchCheck of 10, `uncached`, new connection | 8.30 | 14.22 | 19.10 |
+| A cache in the client, in the memory of the worker thread, mostly hits | 0.01 | 2.08 | 3.00 |
+| A cache in the client, in Valkey, hits | 0.08 | 0.12 | 0.16 |
+
+| After a write | `compose` | `cache-only` | `uncached` |
+|---|---|---|---|
+| A revoked tuple still allowed, checks every 50 ms | 1.09 s | 10.01 s | 0.02 s |
+| A granted tuple still denied, checks every 50 ms | 1.00 s | 10.05 s | 0.01 s |
+| Right after a revoke: default, higher, default consistency | allowed, denied, denied | allowed, denied, denied | denied, denied, denied |
+| 3 s after a revoke without checks: two checks 0.3 s apart | allowed, denied | allowed, allowed | denied, denied |
+
+### Surprises of the client
+
+- The cache controller does not look for writes by itself. A Check of the store starts its look, at most once per TTL, and answers from the cache meanwhile, so a store without checks keeps a stale answer for its first check.
+- A check of higher consistency replaces the cached answer for every later default check, not only its own.
+- The cache keeps a denial as long as an allowance: a tuple granted right after a denied check stays denied for the TTL.
+- An unknown store is reported as an unknown model, `authorization_model_not_found`, when the request names a model.
+- `docker compose run` in a `while read` loop reads the loop's input; `bench.sh` gives it `/dev/null`.
 
 ## Event contracts
 

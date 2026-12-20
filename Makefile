@@ -32,6 +32,8 @@ QA_RUN = $(COMPOSE) --progress quiet $(ALL_PROFILES) run --rm --no-deps --build 
 QA_PROJECTS = $(addprefix apps/,$(service)) $(addprefix packages/,$(package)) $(if $(path),"$(path)")
 # PostgreSQL and Valkey for the integration tests, unless only the unit suite runs.
 QA_DATABASE = $(if $(filter unit,$(suite)),,$(COMPOSE) --progress quiet --profile core up --detach --wait postgres postgres-init valkey || { sh docker/init-logs.sh postgres-init; exit 1; })
+# The same with OpenFGA, for make test and make qa.
+QA_SERVICES = $(if $(filter unit,$(suite)),,$(COMPOSE) --progress quiet --profile core --profile authz up --detach --wait postgres postgres-init valkey openfga || { sh docker/init-logs.sh postgres-init; exit 1; })
 SERVICE_CHECK := tests/template/check-new-service.sh
 BUILD = sh tools/build $(if $(target),--target=$(target)) $(if $(cache),--cache=$(cache))
 # The fga CLI as the user of this machine, with OpenFGA unless --no-deps follows; model=<dir> replaces contracts/authz.
@@ -196,13 +198,13 @@ shellcheck: .env ## Check every shell script of the repository with ShellCheck
 	@$(QA_RUN) tools/qa shellcheck
 
 .PHONY: test
-test: .env ## Run PHPUnit, starting PostgreSQL first; suite=unit|integration picks one suite, service=, package= or path= one project
-	@$(QA_DATABASE)
+test: .env ## Run PHPUnit, starting PostgreSQL, Valkey and OpenFGA first; suite=unit|integration picks one suite, service=, package= or path= one project
+	@$(QA_SERVICES)
 	@$(QA_RUN) tools/qa test $(QA_PROJECTS)
 
 .PHONY: qa
-qa: .env ## Run lint, stan, deptrac, lint-translations and test; all of them run, and qa fails when one of them fails
-	@$(QA_DATABASE)
+qa: .env ## Run lint, stan, deptrac, lint-translations and test, PostgreSQL, Valkey and OpenFGA started first; all of them run, and qa fails when one of them fails
+	@$(QA_SERVICES)
 	@$(QA_RUN) tools/qa qa $(QA_PROJECTS)
 
 ##@ Tests
@@ -337,6 +339,11 @@ test-conformance: .env $(ROOT_CA) ## Start web, identity, audit and the mock OID
 test-rls: .env $(ROOT_CA) ## Migrate every database service or service=<name> on fresh PostgreSQL and check tenant policies and keys
 	@$(QA_RUN) tools/qa install $(addprefix apps/,$(service))
 	@sh tests/rls/check.sh "$(service)"
+
+.PHONY: bench-authz
+bench-authz: .env ## Measure Check and BatchCheck of platform-authz from a FrankenPHP worker, with and without connection reuse and the caches of OpenFGA, how long a check keeps its answer after a write and how soon it fails without OpenFGA, in a private stack; iterations=<n> per variant. Manual only
+	@$(QA_RUN) tools/qa install packages/platform-authz
+	@sh tests/authz-bench/bench.sh $(iterations)
 
 .PHONY: test-isolation
 test-isolation: .env $(ROOT_CA) ## Start identity, PgBouncer in transaction mode and two identity services of few workers, one connected directly and one through the pooler, then let k6 send the requests of two tenants to both at once and check that neither reads or writes the rows of the other, also when requests die mid-transaction, and that each mutant of the tenant reset, the setting and the entity manager fails the check

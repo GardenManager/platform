@@ -87,6 +87,7 @@ Follow [First cell operator](docs/runbooks/cell-bootstrap.md) for private issuan
 | `make test-audit-partitions` | Run `audit-partitions` against a private PostgreSQL, VictoriaMetrics and vmalert: it waits for the migrations, creates the partitions of the months ahead with a record and a log line each, reports their reach, and the alert of a missing next month fires after a dry run and clears after the next run. Remove the project and its volumes on exit |
 | `make test-events` | Validate [event contracts](docs/conventions/events.md), examples and AsyncAPI, run the tests of the checker and the messaging tests, PostgreSQL started first, and check against `base=<revision>` (default merge base with `origin/main`) that the schemas stay compatible, every topic stays and every event version stays on its topic |
 | `make test-kafka-client` | Compare direct rdkafka with Koco on a private broker. Check failed delivery, a mid-batch kill, in-place retry, trace headers, SIGTERM and group offsets after restart. Manual only |
+| `make bench-authz` | Measure p50, p95 and p99 of Check and BatchCheck of `platform-authz` from a FrankenPHP worker against OpenFGA with and without its caches, with and without connection reuse, how long a check keeps its answer after a write and how soon it fails without OpenFGA, in a private Compose project; `iterations=<n>` requests per variant. Prints the report with the machine and its load and keeps it in `var/authz-bench/`. Manual only |
 | `make test-infra` | Check the databases and roles, and reach PostgreSQL, Valkey and Mailpit from a container of the PHP development image |
 | `make test-authentik` | Check Authentik: the discovery document, the blueprints and what they provision, applying them again, the worker, a login of each test user and the token profile, from a container of the PHP development image and from the host; `tokens=write` writes the token fixtures again. Needs `curl` on the host |
 | `make test-login` | Sign in to the web application as `alice` through Traefik and Authentik and check the redirect, the session cookie, the session and token store in Valkey, the login hook the web application calls, the name of `identity` on the landing page, the endpoints of `identity` with her access token, and a new login when `identity` refuses it |
@@ -96,7 +97,7 @@ Follow [First cell operator](docs/runbooks/cell-bootstrap.md) for private issuan
 | `make stan` | Run PHPStan at the maximum level, including the architecture tests |
 | `make deptrac` | Check the layer rules with Deptrac |
 | `make shellcheck` | Check every shell script of the repository with ShellCheck |
-| `make test` | Run PHPUnit; `suite=unit` or `suite=integration` runs one suite. Starts PostgreSQL first, unless only the unit suite runs |
+| `make test` | Run PHPUnit; `suite=unit` or `suite=integration` runs one suite. Starts PostgreSQL, Valkey and OpenFGA first, unless only the unit suite runs |
 | `make qa` | Run `lint`, `stan`, `deptrac` and `test`; fails when any of them fails |
 | `make test-qa` | Check the QA toolchain itself against passing and failing fixtures |
 | `make test-ci` | Check the scripts that pick the CI jobs, check the naming rules and look for provider names against their cases |
@@ -201,6 +202,8 @@ make fga-apply                         # creates the store garden-manager once a
 ```
 
 `make fga-apply` writes `OPENFGA_API_URL`, `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID` to `var/openfga/<project>.env`, which the services read; `make up` runs it before it starts them. An `.env` created before OpenFGA came still has `COMPOSE_PROFILES=core`: add `authz` to it. OpenFGA answers at `http://openfga:8080` inside the Docker network only. Run the CLI against it with `docker compose --profile authz run --rm fga fga store list`.
+
+PHP code calls OpenFGA through `packages/platform-authz`, a thin client of its HTTP API that names the model of `OPENFGA_MODEL_ID` in every Check, BatchCheck and Write. OpenFGA keeps the answers of Check for 10 s and drops them about a second after a write while checks run, so a check right after a write may still give the earlier answer unless it asks for higher consistency. `make bench-authz` measures the client and the caches.
 
 ### Services
 
