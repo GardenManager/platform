@@ -1444,7 +1444,7 @@ Decided by the owner on 2026-12-16 for the smoke test of the vertical slice (`GM
 
 ## Continuous integration
 
-Verified on 2026-12-10 by `GM-51` on GitHub-hosted runners, in the run of the pull request that added the workflow and in a rerun of it. [.github/workflows/ci.yaml](../.github/workflows/ci.yaml) is the workflow; [.github/actions/setup](../.github/actions/setup/action.yaml) prepares Docker in every job that needs it.
+Verified on 2026-12-10 by `GM-51` on GitHub-hosted runners, in the run of the pull request that added the workflow and in a rerun of it. [.github/workflows/ci.yaml](../.github/workflows/ci.yaml) is the workflow; [.github/actions/setup](../.github/actions/setup/action.yaml) prepares Docker in every job that needs it but `test-ci`.
 
 | Component | Version | Notes |
 |---|---|---|
@@ -1452,7 +1452,7 @@ Verified on 2026-12-10 by `GM-51` on GitHub-hosted runners, in the run of the pu
 | Docker Engine | 28.0.4 | Preinstalled on the runner, already with the containerd image store, so the setup step leaves the daemon alone. Older than the 29.10 the local stack is verified with; every check passes on it |
 | Docker Compose | 5.1.3 | Installed by `docker/setup-compose-action`, the version of the local stack |
 | Buildx | 0.33.0 | Installed by `docker/setup-buildx-action` with the `docker` driver |
-| Docker Compose and Buildx of `test-ci` | 2.38.2 and 0.39.1 | Preinstalled on the runner, unpinned: `test-ci` goes without the setup step, and its `tests/ci/check-build.sh` only prints bake definitions |
+| Docker Compose and Buildx of `test-ci` | 2.38.2 and 0.39.1 | Preinstalled on the runner, unpinned: `test-ci` goes without the setup step, and its `tests/ci/check-build.sh` only prints bake definitions. Verified on 2026-12-20 by `GM-6` on runner image `ubuntu24/20261129.29` |
 | `actions/checkout` | 7.0.1 | Every action is pinned by commit SHA, the release in a comment |
 | `actions/cache` | 6.1.0 | Composer downloads in `var/qa/composer/cache`, one key per job |
 | `docker/setup-compose-action` | 2.4.0 | |
@@ -1492,7 +1492,7 @@ In the rerun every layer of the FrankenPHP base images came from the cache (`CAC
 - A matrix over an empty list fails the workflow; the per-project job is skipped when `plan` selects no project.
 - With `cancel-in-progress: false`, GitHub still cancels a queued run when a newer one joins the same concurrency group. Pushes to `main` therefore get a group per run.
 - `actions/cache` saves only under a key it did not restore exactly. With one key for every job, the first job to finish would fix the cache's content until a lockfile changes.
-- `docker buildx bake --print` gives the one output of a prod build without a registry as `{"type":"docker"}` with Compose 5.1.3 and Buildx 0.33.0, and as `{"load":"true","push":"false","type":"docker"}` with the runner's preinstalled Compose 2.38.2 and Buildx 0.39.1. `tests/ci/check-build.sh` therefore compares only the number and the types of the outputs. It reads the definition by the layout Buildx prints it in, the targets indented by four spaces and their keys by six; another layout fails every check of `tools/build`, and never passes one.
+- `docker buildx bake --print` gives the one output of a prod build without a registry as `{"type":"docker"}` with Compose 5.1.3 and Buildx 0.33.0, and as `{"load":"true","push":"false","type":"docker"}` with the runner's preinstalled Compose 2.38.2 and Buildx 0.39.1. `tests/ci/check-build.sh` therefore compares only the number and the types of the outputs. It reads the definition by the layout Buildx prints it in, the targets indented by four spaces and their keys by six; another layout fails every check of its outputs and tags, and never passes one.
 
 ## Deployment
 
