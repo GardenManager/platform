@@ -223,6 +223,17 @@ main() {
         expect_writers 'a build with --cache=gha-write writes the scopes of the base image and the service it names' 2
     fi
 
+    run sh tools/build --cache=gha-write
+    if expect_run 'a build of every service with --cache=gha-write hands BuildKit two definitions'; then
+        expect_calls 'a build of every service builds the base images in the first bake call' 1 frankenphp-dev frankenphp-prod
+        expect_calls 'a build of every service builds the services in the second bake call' 2 qa web identity audit
+        for base in frankenphp-dev frankenphp-prod; do
+            expect_caches "a build of every service writes the scope of the base image $base with mode=max" \
+                "$base" cache-to "gha:$base:max"
+        done
+        expect_caches 'a build of every service writes the scope of qa with mode=max' qa cache-to gha:qa:max
+    fi
+
     mkdir -p "$work/cache/qa"
     run sh tools/build --cache=local:"$work/cache" qa
     if expect_run 'a build with --cache=local:<dir> hands BuildKit two definitions'; then

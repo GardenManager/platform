@@ -74,7 +74,7 @@ definition=$(compose build --print $services) || exit 1
 
 named=$services
 if [ -z "$named" ]; then
-    named=$(printf '%s\n' "$definition" | sed -n '/"targets": \[/,/\]/s/^ *"\([a-z0-9_-]*\)",\{0,1\}$/\1/p')
+    named=$(printf '%s\n' "$definition" | sed -n '/"targets": \[/,/\]/s/^ *"\([a-z0-9_-]*\)",\{0,1\}$/\1/p' | tr '\n' ' ')
 fi
 
 # The `target:` contexts of the definition, one `<target> <context> <base>` per line.
