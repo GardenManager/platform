@@ -31,6 +31,8 @@ use GardenManager\Platform\Observability\Testing\RecordedSpans;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\SDK\Trace\EventInterface;
+use OpenTelemetry\SDK\Trace\SpanDataInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -105,6 +107,8 @@ final class ConsumerTest extends TestCase
         self::assertSame('audit.ingest', $span->getAttributes()->get('messaging.consumer.group.name'));
         self::assertSame(OutboxTable::TYPE, $span->getAttributes()->get('cloudevents.event_type'));
         self::assertSame(0, $span->getAttributes()->get('messaging.kafka.offset'));
+        self::assertSame([], $span->getEvents());
+        self::assertNull($span->getAttributes()->get(Consumer::FAILED_ATTEMPTS));
         self::assertSame([['value' => 1, 'attributes' => ['messaging.consumer.group.name' => 'audit.ingest', 'messaging.destination.name' => OutboxTable::TOPIC, 'outcome' => ConsumerMetrics::HANDLED]]], $this->metrics->points(ConsumerMetrics::PROCESSED));
     }
 
@@ -247,6 +251,50 @@ final class ConsumerTest extends TestCase
         self::assertSame(['audit.events.v1/0@0', 'audit.events.v1/0@1'], $this->source->commits);
         self::assertSame(4, $this->sum(ConsumerMetrics::RETRIED));
         self::assertSame([['value' => 1, 'attributes' => ['messaging.consumer.group.name' => 'audit.ingest', 'messaging.destination.name' => OutboxTable::TOPIC, 'reason' => 'retries-exhausted']]], $this->metrics->points(ConsumerMetrics::DEAD_LETTERED));
+        $span = $this->spans->spans()[0] ?? self::fail('No span was recorded.');
+        self::assertSame([1, 2, 3, 4, 5], self::attempts($span));
+        $last = $span->getEvents()[4] ?? self::fail('The span holds fewer than five events.');
+        self::assertSame('Attempt 5 of audit.sample.recorded.v1 fails.', $last->getAttributes()->get('exception.message'));
+        self::assertSame(5, $span->getAttributes()->get(Consumer::FAILED_ATTEMPTS));
+    }
+
+    public function testTheSpanOfARecordRetriedForLongHoldsTheFirstFailedAttemptsAndTheLast(): void
+    {
+        $this->source->add(Samples::record(0));
+        $this->processor->outcomes = array_fill(0, 150, static fn(ConsumedEvent $event, int $attempt): never => throw new SampleOutage(sprintf('Attempt %d meets an outage.', $attempt)));
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        self::assertSame(['audit.events.v1/0@0'], $this->source->commits);
+        $spans = $this->spans->spans();
+        self::assertCount(1, $spans);
+        $span = $spans[0];
+        self::assertSame([...range(1, Consumer::RECORDED_FAILURES), 150], self::attempts($span));
+        $last = $span->getEvents()[Consumer::RECORDED_FAILURES] ?? self::fail('The span holds no event of the last attempt.');
+        self::assertSame('Attempt 150 meets an outage.', $last->getAttributes()->get('exception.message'));
+        self::assertSame(SampleOutage::class, $last->getAttributes()->get('exception.type'));
+        self::assertSame(150, $span->getAttributes()->get(Consumer::FAILED_ATTEMPTS));
+        self::assertSame(0, $span->getTotalDroppedEvents());
+    }
+
+    public function testTheSpanOfARecordGivenUpDuringItsRetriesHoldsItsLastFailedAttempt(): void
+    {
+        $this->source->add(Samples::record(0));
+        $this->processor->outcomes = array_fill(0, 20, static fn(ConsumedEvent $event, int $attempt): never => throw new SampleOutage(sprintf('Attempt %d meets an outage.', $attempt)));
+        $this->source->onReceive = function (ScriptedSource $source): void {
+            if (12 === count($this->processor->attempts)) {
+                $this->consumer->stop();
+            }
+        };
+
+        $this->consumer->run();
+
+        self::assertSame([], $this->source->commits);
+        $span = $this->spans->spans()[0] ?? self::fail('No span was recorded.');
+        self::assertSame([...range(1, Consumer::RECORDED_FAILURES), 12], self::attempts($span));
+        self::assertSame(12, $span->getAttributes()->get(Consumer::FAILED_ATTEMPTS));
+        self::assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
     }
 
     /**
@@ -567,6 +615,16 @@ final class ConsumerTest extends TestCase
         self::assertSame([
             ['value' => 0, 'attributes' => ['messaging.consumer.group.name' => 'audit.ingest', 'messaging.destination.name' => OutboxTable::TOPIC, 'messaging.destination.partition.id' => '0']],
         ], $this->metrics->points(ConsumerMetrics::LAG));
+    }
+
+    /**
+     * The attempts of the exception events of a span.
+     *
+     * @return list<mixed>
+     */
+    private static function attempts(SpanDataInterface $span): array
+    {
+        return array_map(static fn(EventInterface $event): mixed => $event->getAttributes()->get(Consumer::ATTEMPT), $span->getEvents());
     }
 
     private static function failing(ConsumedEvent $event, int $attempt): never

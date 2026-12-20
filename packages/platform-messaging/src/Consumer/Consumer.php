@@ -37,11 +37,20 @@ use Throwable;
  * database once, a reminder with the latest cause once a minute and its return once, at the next attempt that reached
  * it. A record given up ends the outage without a line.
  *
- * Each record is processed in a consumer span, a child of the traceparent of its event.
+ * Each record is processed in a consumer span, a child of the traceparent of its event. The span holds the exceptions
+ * of the first failed attempts of its record as events, each with its attempt, then only that of the last one, which
+ * it records when it ends, and the number of failed attempts.
  */
 #[WorkerState(reason: 'The loop lives as long as the consumer process: its stop request, the records that arrived during a retry, the times of its housekeeping and an outage of its database. The services of each message are reset around it.')]
 final class Consumer
 {
+    /**
+     * How many failed attempts of a record have their exception on its span; of the later ones only the last has.
+     */
+    public const int RECORDED_FAILURES = 10;
+    public const string ATTEMPT = 'consumer.attempt';
+    public const string FAILED_ATTEMPTS = 'consumer.failed_attempts';
+
     private bool $stopping = false;
     /** @var list<Record> */
     private array $later = [];
@@ -124,59 +133,89 @@ final class Consumer
         $handler = $this->handlers->for($event->type) ?? throw new LogicException(sprintf('No handler takes %s.', $event->type));
         $context = ['type' => $event->type, 'event_id' => $event->id->toBase32(), 'position' => $record->position()];
         $attempt = 0;
+        $failed = 0;
         $failures = 0;
         $delay = $this->options->backoff;
-        while (true) {
-            ++$attempt;
-            try {
-                $outcome = $this->processor->process($event, $handler);
-            } catch (UnprocessableEvent $exception) {
-                $span->recordException($exception);
+        $unrecorded = null;
+        try {
+            while (true) {
+                ++$attempt;
+                try {
+                    $outcome = $this->processor->process($event, $handler);
+                } catch (UnprocessableEvent $exception) {
+                    $failed = $attempt;
+                    $unrecorded = self::failed($span, $exception, $attempt);
+                    $this->reconnected($context);
+                    $this->deadLetter($record, DeadLetterReason::Unprocessable, $exception::class, $exception->getMessage(), $attempt, $span);
+
+                    return;
+                } catch (Throwable $exception) {
+                    $failed = $attempt;
+                    $unrecorded = self::failed($span, $exception, $attempt);
+                    $unreachable = self::unreachable($exception);
+                    if (!$unreachable) {
+                        $this->reconnected($context);
+                    }
+                    $transient = self::transient($exception);
+                    if (!$transient && ++$failures >= $this->options->attempts) {
+                        $this->logger->error('The handler of {type} failed on {attempt} attempts of the event {event_id}.', [...$context, 'attempt' => $attempt, 'exception' => $exception]);
+                        $this->deadLetter($record, DeadLetterReason::RetriesExhausted, $exception::class, $exception->getMessage(), $attempt, $span);
+
+                        return;
+                    }
+                    if ($unreachable) {
+                        $this->lost($exception, $context);
+                    } else {
+                        $this->logger->warning('The handler of {type} failed on attempt {attempt} of the event {event_id}; it runs again in {delay} ms.', [...$context, 'attempt' => $attempt, 'delay' => $delay, 'transient' => $transient, 'exception' => $exception]);
+                    }
+                    $this->metrics->retried($record);
+                    if (!$this->hold($record, $delay)) {
+                        $this->outage->reset();
+                        $this->logger->info('The event consumer gave the event {event_id} up before it was processed; it is delivered again.', $context);
+                        $span->setStatus(StatusCode::STATUS_ERROR, 'given up');
+
+                        return;
+                    }
+                    $delay = min($delay * 2, $this->options->maxBackoff);
+
+                    continue;
+                }
                 $this->reconnected($context);
-                $this->deadLetter($record, DeadLetterReason::Unprocessable, $exception::class, $exception->getMessage(), $attempt, $span);
+                $this->commit($record);
+                $this->metrics->processed($record, ProcessOutcome::Handled === $outcome ? ConsumerMetrics::HANDLED : ConsumerMetrics::DUPLICATE);
+                match ($outcome) {
+                    ProcessOutcome::Handled => $this->logger->debug('The event consumer processed the event {event_id}.', $context),
+                    ProcessOutcome::HeldByInbox => $this->logger->info('The inbox already holds the event {event_id}; its handler did not run again.', $context),
+                    ProcessOutcome::AlreadyProcessed => $this->logger->info('The handler of {type} found the event {event_id} processed before; the inbox holds it again.', $context),
+                };
 
                 return;
-            } catch (Throwable $exception) {
-                $span->recordException($exception);
-                $unreachable = self::unreachable($exception);
-                if (!$unreachable) {
-                    $this->reconnected($context);
-                }
-                $transient = self::transient($exception);
-                if (!$transient && ++$failures >= $this->options->attempts) {
-                    $this->logger->error('The handler of {type} failed on {attempt} attempts of the event {event_id}.', [...$context, 'attempt' => $attempt, 'exception' => $exception]);
-                    $this->deadLetter($record, DeadLetterReason::RetriesExhausted, $exception::class, $exception->getMessage(), $attempt, $span);
-
-                    return;
-                }
-                if ($unreachable) {
-                    $this->lost($exception, $context);
-                } else {
-                    $this->logger->warning('The handler of {type} failed on attempt {attempt} of the event {event_id}; it runs again in {delay} ms.', [...$context, 'attempt' => $attempt, 'delay' => $delay, 'transient' => $transient, 'exception' => $exception]);
-                }
-                $this->metrics->retried($record);
-                if (!$this->hold($record, $delay)) {
-                    $this->outage->reset();
-                    $this->logger->info('The event consumer gave the event {event_id} up before it was processed; it is delivered again.', $context);
-                    $span->setStatus(StatusCode::STATUS_ERROR, 'given up');
-
-                    return;
-                }
-                $delay = min($delay * 2, $this->options->maxBackoff);
-
-                continue;
             }
-            $this->reconnected($context);
-            $this->commit($record);
-            $this->metrics->processed($record, ProcessOutcome::Handled === $outcome ? ConsumerMetrics::HANDLED : ConsumerMetrics::DUPLICATE);
-            match ($outcome) {
-                ProcessOutcome::Handled => $this->logger->debug('The event consumer processed the event {event_id}.', $context),
-                ProcessOutcome::HeldByInbox => $this->logger->info('The inbox already holds the event {event_id}; its handler did not run again.', $context),
-                ProcessOutcome::AlreadyProcessed => $this->logger->info('The handler of {type} found the event {event_id} processed before; the inbox holds it again.', $context),
-            };
-
-            return;
+        } finally {
+            if (null !== $unrecorded) {
+                $span->recordException($unrecorded['exception'], [self::ATTEMPT => $unrecorded['attempt']]);
+            }
+            if ($failed > 0) {
+                $span->setAttribute(self::FAILED_ATTEMPTS, $failed);
+            }
         }
+    }
+
+    /**
+     * Records the exception of a failed attempt on the span of its record; after the first attempts, returns it with
+     * its attempt instead, for the end of the span.
+     *
+     * @return array{exception: Throwable, attempt: int}|null
+     */
+    private static function failed(SpanInterface $span, Throwable $exception, int $attempt): ?array
+    {
+        if ($attempt <= self::RECORDED_FAILURES) {
+            $span->recordException($exception, [self::ATTEMPT => $attempt]);
+
+            return null;
+        }
+
+        return ['exception' => $exception, 'attempt' => $attempt];
     }
 
     /**
