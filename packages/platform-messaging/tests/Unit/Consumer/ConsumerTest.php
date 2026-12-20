@@ -278,6 +278,41 @@ final class ConsumerTest extends TestCase
         self::assertSame(0, $span->getTotalDroppedEvents());
     }
 
+    public function testTheSpanOfARecordDeadLetteredAfterMoreThanTenFailedAttemptsHoldsTheLast(): void
+    {
+        $this->source->add(Samples::record(0));
+        $this->processor->outcomes = [...array_fill(0, 10, self::outage(...)), ...array_fill(0, 5, self::failing(...))];
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        $letter = $this->deadLetters->sent[0]['letter'] ?? self::fail('No dead letter was sent.');
+        self::assertSame([DeadLetterReason::RetriesExhausted, 15], [$letter->reason, $letter->attempts]);
+        $span = $this->spans->spans()[0] ?? self::fail('No span was recorded.');
+        self::assertSame([...range(1, Consumer::RECORDED_FAILURES), 15], self::attempts($span));
+        $last = $span->getEvents()[Consumer::RECORDED_FAILURES] ?? self::fail('The span holds no event of the last attempt.');
+        self::assertSame('Attempt 15 of audit.sample.recorded.v1 fails.', $last->getAttributes()->get('exception.message'));
+        self::assertSame(15, $span->getAttributes()->get(Consumer::FAILED_ATTEMPTS));
+        self::assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
+    }
+
+    public function testTheSpanOfAnEventRefusedAfterMoreThanTenFailedAttemptsHoldsTheRefusal(): void
+    {
+        $this->source->add(Samples::record(0));
+        $this->processor->outcomes = [...array_fill(0, 12, self::outage(...)), static fn(): never => throw new UnprocessableEvent('Refused.')];
+        $this->stopWhenDrained();
+
+        $this->consumer->run();
+
+        $letter = $this->deadLetters->sent[0]['letter'] ?? self::fail('No dead letter was sent.');
+        self::assertSame([DeadLetterReason::Unprocessable, 13], [$letter->reason, $letter->attempts]);
+        $span = $this->spans->spans()[0] ?? self::fail('No span was recorded.');
+        self::assertSame([...range(1, Consumer::RECORDED_FAILURES), 13], self::attempts($span));
+        $last = $span->getEvents()[Consumer::RECORDED_FAILURES] ?? self::fail('The span holds no event of the last attempt.');
+        self::assertSame(UnprocessableEvent::class, $last->getAttributes()->get('exception.type'));
+        self::assertSame(13, $span->getAttributes()->get(Consumer::FAILED_ATTEMPTS));
+    }
+
     public function testTheSpanOfARecordGivenUpDuringItsRetriesHoldsItsLastFailedAttempt(): void
     {
         $this->source->add(Samples::record(0));
@@ -450,6 +485,9 @@ final class ConsumerTest extends TestCase
         self::assertSame(UnprocessableEvent::class, $letter->error);
         self::assertSame(1, $letter->attempts);
         self::assertSame(['audit.events.v1/0@0'], $this->source->commits);
+        $span = $this->spans->spans()[0] ?? self::fail('No span was recorded.');
+        self::assertSame([1], self::attempts($span));
+        self::assertSame(1, $span->getAttributes()->get(Consumer::FAILED_ATTEMPTS));
     }
 
     public function testTheProducerOfDeadLettersIsServedAtEveryPoll(): void
@@ -625,6 +663,11 @@ final class ConsumerTest extends TestCase
     private static function attempts(SpanDataInterface $span): array
     {
         return array_map(static fn(EventInterface $event): mixed => $event->getAttributes()->get(Consumer::ATTEMPT), $span->getEvents());
+    }
+
+    private static function outage(ConsumedEvent $event, int $attempt): never
+    {
+        throw new SampleOutage(sprintf('Attempt %d of %s meets an outage.', $attempt, $event->type));
     }
 
     private static function failing(ConsumedEvent $event, int $attempt): never
