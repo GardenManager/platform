@@ -338,6 +338,11 @@ test-rls: .env $(ROOT_CA) ## Migrate every database service or service=<name> on
 	@$(QA_RUN) tools/qa install $(addprefix apps/,$(service))
 	@sh tests/rls/check.sh "$(service)"
 
+.PHONY: bench-authz
+bench-authz: .env ## Measure Check and BatchCheck of platform-authz from a FrankenPHP worker, with and without connection reuse and the caches of OpenFGA, how long a check keeps its answer after a write and how soon it fails without OpenFGA, in a private stack; iterations=<n> per variant. Manual only
+	@$(QA_RUN) tools/qa install packages/platform-authz
+	@sh tests/authz-bench/bench.sh $(iterations)
+
 .PHONY: test-isolation
 test-isolation: .env $(ROOT_CA) ## Start identity, PgBouncer in transaction mode and two identity services of few workers, one connected directly and one through the pooler, then let k6 send the requests of two tenants to both at once and check that neither reads or writes the rows of the other, also when requests die mid-transaction, and that each mutant of the tenant reset, the setting and the entity manager fails the check
 	@$(QA_RUN) tools/qa install apps/identity

@@ -167,6 +167,10 @@ docker/openfga/mutants.jq' \
     expect 'the Kafka client probe stays manual' \
         'tests/kafka-client/produce.php' \
         '' 'cross-cutting test-isolation'
+    expect 'the OpenFGA benchmark stays manual' \
+        'tests/authz-bench/bench.sh
+tests/authz-bench/public/index.php' \
+        '' 'cross-cutting test-isolation'
     expect 'the Makefile runs everything' \
         'Makefile' \
         "$ALL_PROJECTS" "$CHECKS"

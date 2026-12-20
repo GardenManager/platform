@@ -1,0 +1,66 @@
+# OpenFGA with three cache settings, a FrankenPHP worker that calls it through platform-authz, and k6, started by
+# `make bench-authz` only, in a Compose project of its own. `openfga` of the root compose.yaml keeps its check cache
+# of 10 s with the cache controller of 1 s; the store and its tuples live in its PostgreSQL, which all three read.
+services:
+  # OpenFGA without its caches.
+  bench-openfga-uncached:
+    extends:
+      file: compose.yaml
+      service: openfga
+    environment:
+      OPENFGA_CHECK_QUERY_CACHE_ENABLED: "false"
+      OPENFGA_CHECK_ITERATOR_CACHE_ENABLED: "false"
+      OPENFGA_CACHE_CONTROLLER_ENABLED: "false"
+
+  # OpenFGA with its caches of 10 s and without the cache controller.
+  bench-openfga-cache-only:
+    extends:
+      file: compose.yaml
+      service: openfga
+    environment:
+      OPENFGA_CACHE_CONTROLLER_ENABLED: "false"
+
+  # The worker of the benchmark on the prod base image; also runs setup.php, staleness.php and report.php.
+  bench-worker:
+    build:
+      context: docker/frankenphp
+      target: prod
+    profiles: [authz]
+    depends_on:
+      openfga:
+        condition: service_healthy
+      bench-openfga-uncached:
+        condition: service_healthy
+      bench-openfga-cache-only:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    environment:
+      BENCH_DIR: /srv/gm/var/authz-bench
+      SERVER_ROOT: /srv/gm/tests/authz-bench/public
+      FRANKENPHP_CONFIG: |
+        worker {
+            file /srv/gm/tests/authz-bench/public/index.php
+            num 4
+        }
+    volumes:
+      - ./packages/platform-authz:/srv/gm/packages/platform-authz:ro
+      - ./tests/authz-bench:/srv/gm/tests/authz-bench:ro
+      - type: bind
+        source: ./var/authz-bench/${COMPOSE_PROJECT_NAME}
+        target: /srv/gm/var/authz-bench
+        bind:
+          create_host_path: false
+
+  # The load: one variant at a time, VARIANT and QUERY set by bench.sh.
+  bench-load:
+    image: grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
+    profiles: [authz]
+    command: [run, --quiet, /k6/bench.js]
+    volumes:
+      - ./tests/authz-bench/k6:/k6:ro
+      - type: bind
+        source: ./var/authz-bench/${COMPOSE_PROJECT_NAME}
+        target: /handover
+        bind:
+          create_host_path: false
