@@ -1444,7 +1444,7 @@ Decided by the owner on 2026-12-16 for the smoke test of the vertical slice (`GM
 
 ## Continuous integration
 
-Verified on 2026-12-10 by `GM-51` on GitHub-hosted runners, in the run of the pull request that added the workflow and in a rerun of it. [.github/workflows/ci.yaml](../.github/workflows/ci.yaml) is the workflow; [.github/actions/setup](../.github/actions/setup/action.yaml) prepares Docker in every job that needs it.
+Verified on 2026-12-10 by `GM-51` on GitHub-hosted runners, in the run of the pull request that added the workflow and in a rerun of it. [.github/workflows/ci.yaml](../.github/workflows/ci.yaml) is the workflow; [.github/actions/setup](../.github/actions/setup/action.yaml) prepares Docker in every job that needs it but `test-ci`.
 
 | Component | Version | Notes |
 |---|---|---|
@@ -1452,6 +1452,7 @@ Verified on 2026-12-10 by `GM-51` on GitHub-hosted runners, in the run of the pu
 | Docker Engine | 28.0.4 | Preinstalled on the runner, already with the containerd image store, so the setup step leaves the daemon alone. Older than the 29.10 the local stack is verified with; every check passes on it |
 | Docker Compose | 5.1.3 | Installed by `docker/setup-compose-action`, the version of the local stack |
 | Buildx | 0.33.0 | Installed by `docker/setup-buildx-action` with the `docker` driver |
+| Docker Compose and Buildx of `test-ci` | 2.38.2 and 0.39.1 | Preinstalled on the runner, unpinned: `test-ci` goes without the setup step, and its `tests/ci/check-build.sh` only prints bake definitions. Verified on 2026-12-20 by `GM-6` on runner image `ubuntu24/20261129.29` |
 | `actions/checkout` | 7.0.1 | Every action is pinned by commit SHA, the release in a comment |
 | `actions/cache` | 6.1.0 | Composer downloads in `var/qa/composer/cache`, one key per job |
 | `docker/setup-compose-action` | 2.4.0 | |
@@ -1491,6 +1492,7 @@ In the rerun every layer of the FrankenPHP base images came from the cache (`CAC
 - A matrix over an empty list fails the workflow; the per-project job is skipped when `plan` selects no project.
 - With `cancel-in-progress: false`, GitHub still cancels a queued run when a newer one joins the same concurrency group. Pushes to `main` therefore get a group per run.
 - `actions/cache` saves only under a key it did not restore exactly. With one key for every job, the first job to finish would fix the cache's content until a lockfile changes.
+- `docker buildx bake --print` gives the one output of a prod build without a registry as `{"type":"docker"}` with Compose 5.1.3 and Buildx 0.33.0, and as `{"load":"true","push":"false","type":"docker"}` with the runner's preinstalled Compose 2.38.2 and Buildx 0.39.1. `tests/ci/check-build.sh` therefore compares only the number and the types of the outputs. It reads the definition by the layout Buildx prints it in, the targets indented by four spaces and their keys by six; another layout fails every check of its outputs and tags, and never passes one.
 
 ## Deployment
 
@@ -1514,6 +1516,7 @@ Decisions of the owner:
 ### Surprises
 
 - `docker push` of an image of the containerd image store, whose index carries an attestation manifest, puts every manifest of it to the tag; ghcr.io refused one with 403 and kept only the attestation manifest under the tag. A push of BuildKit (`docker buildx bake --push`) sends the manifests by digest and tags only the index, so `tools/build` pushes the published images itself.
+- `docker buildx bake --push` on the definition of `docker compose build --print`, whose every target has the output `type=docker`, adds a second output `type=image,push=true` (`setPushOverride` of Buildx 0.33.0) instead of replacing it. BuildKit runs the exporters of a build at the same time, and each writes the name of the image into the containerd image store with an update and, when the name is missing, a create. BuildKit 0.20.2, which Docker Engine 28.0.4 of the runner embeds, fails the exporter whose create comes second with `image "<name>": already exists`; BuildKit 0.28.0 (Docker Engine 29.3.0) updates again then ([moby/buildkit#6477](https://github.com/moby/buildkit/pull/6477)). `publish-images` failed so on three of the seven pushes to `main` on 2026-12-20, and again when one of them was rerun, mostly when every step came from the cache. A one-step build with Buildx 0.33.0 on `docker:28.0.4-dind` exported twice with `--push` and failed 28 of 60 times; with the output replaced by `type=registry` it exported once and never failed in 60 runs. On `docker:29.10.1-dind` it exported twice with `--push` and never failed in 30 runs. `tools/build` replaces the output of a published image with `--set <service>.output=type=registry`, which `make test-ci` checks with `docker buildx bake --print`.
 - Helm 4 follows a symbolic link inside the chart that points elsewhere in the repository, with a warning, and so does Argo CD: `files/topics.csv` and `files/audit-alerts.yaml` link to the catalog and the rules of development.
 - A new cell has no `audit.partitions.ahead` until the first run of the hourly CronJob, so `AuditPartitionJobSilent` fired at once on the first sync. The chart runs the job as a hook of every sync before the alerts, and the rule is pending for 10 minutes: VictoriaMetrics shows a sample only 30 s after it arrives.
 - The Application of a cell has two sources, so `.status.sync.revision` is empty; `.status.sync.revisions[0]` is the commit of the chart.
