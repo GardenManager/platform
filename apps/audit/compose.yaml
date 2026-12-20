@@ -21,6 +21,10 @@ services:
         condition: service_healthy
       otel-collector:
         condition: service_started
+    # OPENFGA_API_URL, OPENFGA_STORE_ID and OPENFGA_MODEL_ID, which make fga-apply writes for this Compose project.
+    env_file:
+      - path: ../../var/openfga/${COMPOSE_PROJECT_NAME}.env
+        required: false
     environment:
       DATABASE_URL: postgresql://audit_app:${POSTGRES_PASSWORD}@postgres:5432/audit?serverVersion=19.0&charset=utf8
       OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL:?copy OIDC_DISCOVERY_URL from .env.dist to .env}
