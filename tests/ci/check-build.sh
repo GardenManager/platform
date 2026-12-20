@@ -55,6 +55,18 @@ expect_list() {
     fi
 }
 
+# expect_outputs <description> <target> <types>: one exporter per type, such as `registry`; the attributes of an
+# output differ between versions of Compose and Buildx.
+expect_outputs() {
+    actual=$(list "$2" output)
+    types=$(printf '%s\n' "$actual" | tr '{' '\n' | sed -n 's/.*"type":"\([a-z]*\)".*/\1/p' | paste -sd , -)
+    if [ "$types" = "$3" ]; then
+        ok "$1"
+    else
+        fail "$1 (output of $2 is '$actual', expected one output of each type of '$3')"
+    fi
+}
+
 # expect_run <description>: the command before it printed a definition
 expect_run() {
     if [ "$status" -eq 0 ] && [ -n "$output" ]; then
@@ -73,8 +85,7 @@ main() {
     run sh tools/publish-images --cache=gha registry.test/gm check
     if expect_run 'tools/publish-images hands BuildKit a definition'; then
         for app in web identity audit; do
-            expect_list "the published image of $app has one output, the push to the registry" \
-                "$app" output '{"type":"registry"}'
+            expect_outputs "the published image of $app has one output, the push to the registry" "$app" registry
             expect_list "the published image of $app is tagged <registry>/$app:<tag>" \
                 "$app" tags "\"registry.test/gm/$app:check\""
         done
@@ -83,8 +94,7 @@ main() {
     run sh tools/build --target=prod web identity audit
     if expect_run 'a prod build without a registry hands BuildKit a definition'; then
         for app in web identity audit; do
-            expect_list "the prod image of $app has one output, the local image store" \
-                "$app" output '{"type":"docker"}'
+            expect_outputs "the prod image of $app has one output, the local image store" "$app" docker
         done
     fi
 
