@@ -108,6 +108,17 @@ main() {
     printf '%s\n' '{"features": {"containerd-snapshotter": true}}' >"$work/daemon.json"
     project=$(docker compose config | sed -n '1s/^name: //p')
 
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        runner=$(docker version --format '{{.Server.Version}}')
+        version=${ENGINE#docker:}
+        version=${version%%-dind*}
+        if [ "$runner" != "$version" ]; then
+            fail "the runner's Docker Engine is $runner and the engine of the check $version: pin $runner in ENGINE and docs/versions.md"
+            exit 1
+        fi
+        ok "the engine of the check is the runner's, $runner"
+    fi
+
     echo '== Filling the cache from the builder of this machine'
     # shellcheck disable=SC2086
     if [ -n "$warm" ]; then

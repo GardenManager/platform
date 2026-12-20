@@ -1458,7 +1458,7 @@ Verified on 2026-12-10 by `GM-51` on GitHub-hosted runners, in the run of the pu
 | `docker/setup-compose-action` | 2.4.0 | |
 | `docker/setup-buildx-action` | 4.4.1 | |
 | `crazy-max/ghaction-github-runtime` | 4.1.0 | Exposes `ACTIONS_RUNTIME_TOKEN` and the cache URLs, which BuildKit's `type=gha` cache needs, to `run` steps |
-| Docker Engine of `test-build-cache` | 28.0.4 | `docker:28.0.4-dind@sha256:4de6a5668da5d138bf9c18b29d2702e43c8773daee085087ba4fac61a6d34b7f`, the runners' engine with BuildKit 0.20.2, started by `tests/build-cache/check.sh` with the containerd image store, on the runner and locally |
+| Docker Engine of `test-build-cache` | 28.0.4 | `docker:28.0.4-dind@sha256:4de6a5668da5d138bf9c18b29d2702e43c8773daee085087ba4fac61a6d34b7f`, the runners' engine with BuildKit 0.20.2, started by `tests/build-cache/check.sh` with the containerd image store, on the runner and locally; in CI the check fails when the runner's engine is of another version |
 | `actions/upload-artifact` | 7.0.2 | The artifacts of a failed run of `make test-e2e`, `var/e2e`, kept 14 days |
 
 ### The GitHub Actions cache
