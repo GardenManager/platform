@@ -210,9 +210,15 @@ check_checks() {
     expect 'Doctrine migration configuration runs the guard' \
         'apps/audit/config/packages/doctrine_migrations.yaml' \
         'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
-    expect 'the app Compose file runs the guard' \
+    expect 'the app Compose file runs the guard and the OpenFGA check, which reads the environment it gives' \
         'apps/audit/compose.yaml' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-authz'
+    expect 'the Compose file of identity runs the OpenFGA check, which reads the environment it gives' \
+        'apps/identity/compose.yaml' \
+        'apps/identity' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e test-identity-events test-authz'
+    expect 'the Compose file of web runs no OpenFGA check' \
+        'apps/web/compose.yaml' \
+        'apps/web' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e test-assets'
     expect 'the environment defaults run every project and check' \
         '.env.dist' \
         "$ALL_PROJECTS" "$CHECKS"

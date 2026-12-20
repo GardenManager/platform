@@ -119,6 +119,10 @@ classify() {
         apps/audit/* | tests/audit-partitions/* | docker/vmalert/* | docker/postgres/* | docker/frankenphp/* | \
         docker/otel-collector/*) turn_on test-audit-partitions ;;
     esac
+    # The OpenFGA check reads the environment that the Compose files of identity and audit give.
+    case $1 in
+        apps/identity/compose.yaml | apps/audit/compose.yaml) turn_on test-authz ;;
+    esac
     # The chart renders its topics from the Kafka catalog and its alerts from the rules of vmalert.
     case $1 in
         deploy/* | tests/chart/* | contracts/events/topics.csv | docker/vmalert/rules/*) turn_on test-chart ;;
@@ -147,7 +151,6 @@ classify() {
             turn_on test-new-service
             ;;
         contracts/events/topics.csv) select_every_app; turn_on test-kafka ;;
-        # No app reads the authorization model yet.
         contracts/authz/* | docker/openfga/*) turn_on fga-test test-authz ;;
         contracts/*) select_every_app ;;
         tests/kafka/* | docker/kafka/*) turn_on test-kafka ;;
