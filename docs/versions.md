@@ -1454,11 +1454,29 @@ Verified on 2026-12-10 by `GM-51` on GitHub-hosted runners, in the run of the pu
 | Buildx | 0.33.0 | Installed by `docker/setup-buildx-action` with the `docker` driver |
 | Docker Compose and Buildx of `test-ci` | 2.38.2 and 0.39.1 | Preinstalled on the runner, unpinned: `test-ci` goes without the setup step, and its `tests/ci/check-build.sh` only prints bake definitions. Verified on 2026-12-20 by `GM-6` on runner image `ubuntu24/20261129.29` |
 | `actions/checkout` | 7.0.1 | Every action is pinned by commit SHA, the release in a comment |
-| `actions/cache` | 6.1.0 | Composer downloads in `var/qa/composer/cache`, one key per job |
+| `actions/cache` | 6.1.0 | Composer downloads in `var/qa/composer/cache`, one key for the repository: `actions/cache/restore` in every job that runs Composer, `actions/cache` with `lookup-only` and its post step in the `cache` job, which alone saves it |
 | `docker/setup-compose-action` | 2.4.0 | |
 | `docker/setup-buildx-action` | 4.4.1 | |
 | `crazy-max/ghaction-github-runtime` | 4.1.0 | Exposes `ACTIONS_RUNTIME_TOKEN` and the cache URLs, which BuildKit's `type=gha` cache needs, to `run` steps |
 | `actions/upload-artifact` | 7.0.2 | The artifacts of a failed run of `make test-e2e`, `var/e2e`, kept 14 days |
+
+### The GitHub Actions cache
+
+Decided by the owner on 2026-12-20 for `GM-139`, after the cache of the repository held 10.74 GB, above its limit of 10 GB, mostly in entries that nothing read: only `main` writes the cache, each cache has one writer, and every other job, pull request and branch reads the caches of `main`. A new job, `cache`, writes the BuildKit scope of every image that another job builds with the cache, on every push to `main` and on a run by hand on `main`, whatever `plan` selects; `publish-images` writes the scopes of the three prod images it builds anyway, on `main` only. The Composer cache has one key for the repository; the `cache` job saves it on a push to `main` when the key is missing, from an empty cache, after installing every project that a job of CI installs, and a hit does nothing. The entries of the merged pull requests #78 and #79 and of the deleted branch of `GM-6`, 4.9 GB that no run could read any more, were deleted before the change; the per-job Composer entries of `main` are deleted after the merge, and its BuildKit entries are left to eviction. No run by hand: the push of the merge is a full run, as it changes `.github/`.
+
+The implementing session chose: `cache=gha` to read and `cache=gha-write` to read and write, in `tools/build`, `tools/publish-images` and the Makefile; the input `composer` of `.github/actions/setup` with `restore`, `save` and `none`, and no job key any more; `make composer-cache`, which installs the apps, the packages, the QA tools, `templates/service` and `tests/e2e`, since the fixtures of `tests/qa` lock no other package and `tests/kafka-client` runs by hand only; the Composer cache of the `cache` job only on a push, as the story asks, not on a run by hand; one `make build` of the eleven images with the Compose files of `tests/e2e` and `tests/events`; `ignore-error=true` kept on the writes; `make test-new-service` without `cache=gha`, whose only image with a scope, `probe-prod`, has no writer; the binary caches of `docker/setup-compose-action` and `docker/setup-buildx-action`, about 32 MB per ref, left as they are.
+
+On 2026-12-20, before the change:
+
+| | Entries | Size |
+|---|---|---|
+| Every entry | 1463 | 10.74 GB |
+| Composer, a key per job and lockfile state | 120 | 5.49 GB |
+| BuildKit blobs | 817 | 5.11 GB |
+| `main` | 592 | 5.86 GB |
+| Merged pull requests and a deleted branch | 871 | 4.88 GB |
+
+`make composer-cache` from an empty cache filled 67 MB in 42 s on this machine, about one per-job entry of before.
 
 ### Run time
 
@@ -1484,14 +1502,16 @@ In the rerun every layer of the FrankenPHP base images came from the cache (`CAC
 - On GitHub Free, a private repository has neither branch protection nor rulesets; the API answers 403. No check can be made required there.
 - `docker compose build --print` prints the bake definition Compose would build, with the project's tags and `service:` build contexts turned into `target:` contexts. `docker buildx bake --file -` reads it from standard input.
 - `docker buildx bake --set` fails for a target that is not in the definition. `--set '*.cache-from+=…'` appends to a list instead of replacing it.
-- A `type=gha` cache scope holds one index. Two targets that write the same scope overwrite each other's index, so `tools/build` gives every service its own scope and writes it with `mode=max`, which also keeps the base image layers.
+- A `type=gha` cache scope holds one index. Two targets that write the same scope overwrite each other's index, so `tools/build` gives every service its own scope and writes it with `mode=max`, which also keeps the base image layers. Two jobs that write the same scope overwrite each other's index as well, each with an export of its own; only the `cache` job and `publish-images` on `main` write.
 - BuildKit's `type=gha` cache needs `ACTIONS_RUNTIME_TOKEN` and the cache URL, which GitHub passes to actions but not to `run` steps.
 - The `docker` driver exports caches only with the containerd image store.
 - `docker/setup-docker-action` starts a second Docker daemon with its own socket. Traefik watches `/var/run/docker.sock`, the runner's preinstalled daemon, and would not see the containers of the other one, so CI keeps the preinstalled daemon.
 - A required check that is skipped counts as passed. The `ci` job therefore runs with `if: always()` and fails itself when a job it needs failed or was cancelled.
 - A matrix over an empty list fails the workflow; the per-project job is skipped when `plan` selects no project.
 - With `cancel-in-progress: false`, GitHub still cancels a queued run when a newer one joins the same concurrency group. Pushes to `main` therefore get a group per run.
-- `actions/cache` saves only under a key it did not restore exactly. With one key for every job, the first job to finish would fix the cache's content until a lockfile changes.
+- `actions/cache` saves only under a key it did not restore exactly. With one key for every job that saves, the first job to finish would fix the cache's content until a lockfile changes; so one job saves, after installing every project.
+- `actions/cache` with `lookup-only` sets `cache-hit` to `true` on an exact hit and leaves it empty on a miss, not `false`; on a miss its post step saves the path at the end of a job that passed, and on a hit it saves nothing. A composite action runs the post step of an action it uses.
+- `docker buildx bake --print` gives `cache-from` and `cache-to` as lists of objects, such as `{"mode":"max","scope":"qa","type":"gha"}`, with Buildx 0.33.0; `tests/ci/check-build.sh` compares only their `type`, `scope` and `mode`. `--set '*.cache-from+=…'` adds every scope to every target of the definition, the base images included.
 - `docker buildx bake --print` gives the one output of a prod build without a registry as `{"type":"docker"}` with Compose 5.1.3 and Buildx 0.33.0, and as `{"load":"true","push":"false","type":"docker"}` with the runner's preinstalled Compose 2.38.2 and Buildx 0.39.1. `tests/ci/check-build.sh` therefore compares only the number and the types of the outputs. It reads the definition by the layout Buildx prints it in, the targets indented by four spaces and their keys by six; another layout fails every check of its outputs and tags, and never passes one.
 
 ## Deployment

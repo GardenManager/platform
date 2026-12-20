@@ -77,8 +77,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: cross-cutting
       - run: make build service=qa cache=gha
       - run: make deptrac
       - if: ${{ !cancelled() }}
@@ -104,8 +102,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: qa-${{ matrix.project.kind }}-${{ matrix.project.name }}
       - run: make build service=qa cache=gha
       - run: make qa path="$PROJECT"
       - if: ${{ !cancelled() && matrix.project.kind == 'app' }}
@@ -123,7 +119,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          job: test-images
+          composer: none
       - run: make test-images cache=gha
 
   test-edge:
@@ -138,7 +134,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          job: test-edge
+          composer: none
       - run: make build service=frankenphp-dev cache=gha
       - run: make test-edge
 
@@ -153,10 +149,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: test-new-service
       - run: make build service="frankenphp-dev frankenphp-prod qa" cache=gha
-      - run: make test-new-service cache=gha
+      - run: make test-new-service
 
   test-qa:
     name: test-qa
@@ -169,8 +163,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: test-qa
       - run: make build service=qa cache=gha
       - run: make test-qa
 
@@ -186,7 +178,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          job: test-kafka
+          composer: none
       - run: make test-kafka
 
   test-relay:
@@ -200,8 +192,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: test-relay
       - run: make build service="frankenphp-dev qa" cache=gha
       - run: make test-relay
 
@@ -216,8 +206,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: test-consumer
       - run: make build service="frankenphp-dev qa" cache=gha
       - run: make test-consumer
 
@@ -232,8 +220,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: test-identity-events
       - run: make build service="frankenphp-dev qa identity" cache=gha
       - run: make test-identity-events
 
@@ -248,8 +234,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: test-audit-consumer
       - run: make build service="frankenphp-dev qa audit" cache=gha
       - run: make test-audit-consumer
 
@@ -264,8 +248,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: test-audit-partitions
       - run: make build service="frankenphp-dev qa audit" cache=gha
       - run: make test-audit-partitions
 
@@ -281,8 +263,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: test-events
       - run: make build service="qa event-contracts" cache=gha
         env:
           COMPOSE_FILE: compose.yaml:tests/events/compose.yaml
@@ -308,7 +288,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          job: test-infra
+          composer: none
       - run: make build service=frankenphp-dev cache=gha
       - run: make test-infra
 
@@ -323,8 +303,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: test-login
       - run: make build service="frankenphp-dev qa web web-assets identity" cache=gha
       - run: make test-login
 
@@ -339,8 +317,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: test-rls
       - run: make build service="frankenphp-dev frankenphp-prod qa" cache=gha
       - run: make test-rls
 
@@ -355,8 +331,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: test-isolation
       - run: make build service="frankenphp-dev qa identity" cache=gha
       - run: make test-isolation
 
@@ -371,8 +345,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: test-obs
       - run: make build service="frankenphp-dev qa web web-assets identity grafana" cache=gha
       - run: make test-obs
 
@@ -387,8 +359,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: test-conformance
       - run: make build service="frankenphp-dev qa web web-assets identity audit" cache=gha
       - run: make test-conformance
 
@@ -403,8 +373,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: test-assets
       - run: make build service="frankenphp-dev frankenphp-prod qa web web-assets" cache=gha
       - run: make test-assets cache=gha
 
@@ -419,8 +387,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          job: test-e2e
       # The runner of the suite is a service of tests/e2e/compose.yaml.
       - run: make build service="frankenphp-dev qa web web-assets identity audit grafana e2e" cache=gha
         env:
@@ -463,7 +429,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          job: fga-test
+          composer: none
       - run: make build service=fga cache=gha
       - run: make fga-test
 
@@ -479,12 +445,13 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          job: test-authz
+          composer: none
       - run: make build service=fga cache=gha
       - run: make test-authz
 
   # The images of the chart of deploy/charts for every commit of main, or of a branch run by hand, tagged with the
-  # commit that the values of a cell name. The only job that writes to the registry.
+  # commit that the values of a cell name. The only job that writes to the registry, and on main the writer of the
+  # cache scopes of the prod images.
   publish-images:
     name: publish-images
     needs: plan
@@ -500,12 +467,36 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          job: publish-images
+          composer: none
       - env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
         run: printf '%s\n' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
-      - run: make publish-images registry=ghcr.io/gardenmanager tag="$GITHUB_SHA" cache=gha
+      - env:
+          CACHE: ${{ github.ref == 'refs/heads/main' && 'gha-write' || 'gha' }}
+        run: make publish-images registry=ghcr.io/gardenmanager tag="$GITHUB_SHA" cache="$CACHE"
+
+  # On main, whatever plan selects: writes the BuildKit scope of every image another job builds with cache=gha, and on
+  # a push saves the Composer downloads of the lockfiles unless they are saved. publish-images writes the prod scopes.
+  cache:
+    name: cache
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: setup
+        uses: ./.github/actions/setup
+        with:
+          composer: ${{ github.event_name == 'push' && 'save' || 'none' }}
+      - run: make build service="$IMAGES" cache=gha-write
+        env:
+          COMPOSE_FILE: compose.yaml:tests/e2e/compose.yaml:tests/events/compose.yaml
+          IMAGES: frankenphp-dev frankenphp-prod qa web web-assets identity audit grafana fga e2e event-contracts
+      - if: github.event_name == 'push' && steps.setup.outputs.composer-cached != 'true'
+        run: make composer-cache
 
   # Runs on every change; plan runs the tools/affected of the change itself.
   test-ci:
@@ -535,7 +526,7 @@ jobs:
   # The required check. A skipped job counts as passed; a failed or cancelled one fails it.
   ci:
     name: ci
-    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, fga-test, test-authz, publish-images, test-ci, conventions]
+    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, fga-test, test-authz, publish-images, cache, test-ci, conventions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

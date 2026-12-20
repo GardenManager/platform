@@ -1,11 +1,11 @@
 #!/bin/sh
 # Builds images with bake from the definition `docker compose build --print` gives:
-# tools/build [--target=prod [--registry=<registry> --tag=<tag>]] [--cache=gha] [service ...]
+# tools/build [--target=prod [--registry=<registry> --tag=<tag>]] [--cache=gha|gha-write] [service ...]
 # Without services it builds every service. --target=prod builds the prod image of the services under apps/,
 # every one of them without services, as <project>-<name>-prod; with --registry and --tag, BuildKit pushes each as
 # <registry>/<name>:<tag> instead, from the one output of the image, the manifests of an image by digest and only its
-# index by the tag. --cache=gha reads and writes the GitHub Actions cache with one scope per service; it needs the
-# ACTIONS_* variables of a runner.
+# index by the tag. --cache=gha reads the GitHub Actions cache, one scope per service, and --cache=gha-write also writes
+# the scope of each service it builds; both need the ACTIONS_* variables of a runner.
 
 set -u
 
@@ -13,7 +13,7 @@ root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root" || exit 1
 
 usage() {
-    echo 'usage: tools/build [--target=prod [--registry=<registry> --tag=<tag>]] [--cache=gha] [service ...]' >&2
+    echo 'usage: tools/build [--target=prod [--registry=<registry> --tag=<tag>]] [--cache=gha|gha-write] [service ...]' >&2
     exit 2
 }
 
@@ -27,7 +27,7 @@ services=''
 for argument in "$@"; do
     case $argument in
         --target=prod) target=prod ;;
-        --cache=gha) cache=gha ;;
+        --cache=gha | --cache=gha-write) cache=${argument#--cache=} ;;
         --registry=?*) registry=${argument#--registry=} ;;
         --tag=?*) tag=${argument#--tag=} ;;
         -*) usage ;;
@@ -70,15 +70,17 @@ fi
 # shellcheck disable=SC2086
 definition=$(compose build --print $services) || exit 1
 
-if [ "$cache" = gha ]; then
+if [ -n "$cache" ]; then
     scopes=$services
     if [ -z "$scopes" ]; then
         scopes=$(printf '%s\n' "$definition" | sed -n '/"targets": \[/,/\]/s/^ *"\([a-z0-9_-]*\)",\{0,1\}$/\1/p')
     fi
     for service in $scopes; do
         scope=$service${target:+-$target}
-        set -- "$@" --set "*.cache-from+=type=gha,scope=$scope" \
-            --set "$service.cache-to=type=gha,mode=max,scope=$scope,ignore-error=true"
+        set -- "$@" --set "*.cache-from+=type=gha,scope=$scope"
+        if [ "$cache" = gha-write ]; then
+            set -- "$@" --set "$service.cache-to=type=gha,mode=max,scope=$scope,ignore-error=true"
+        fi
     done
 fi
 
