@@ -1,8 +1,9 @@
 #!/bin/sh
 # make test-obs: starts web and identity with the obs profile, recreating them, the Collector and Grafana, checks the
 # start log of the Collector, then runs tests/obs/check-obs.php against them: the traces and log lines of a login, the
-# standard output of both services, consecutive requests while web runs one worker thread, and the time of a request on
-# that thread with and without the SDK. Restores web as `make up` starts it. Run from the repository root.
+# standard output of both services, consecutive requests while web runs one worker thread, the time of a request on
+# that thread with and without the SDK, and thousands of requests on it while web exports to a Collector without the
+# backends of obs. Restores web as `make up` starts it. Run from the repository root.
 
 set -u
 
@@ -24,17 +25,22 @@ check() {
     compose --profile core --profile obs run --rm --no-deps -T obs-check php /tests/obs/check-obs.php "$@"
 }
 
-# Checks that the start log of the Collector of the stack names no deprecated component or setting.
-check_collector_start() {
-    container=$(compose --profile core ps --quiet otel-collector)
+# Prints the log of a Collector container once it is ready, or its last lines when it is not within 30 s.
+ready_log() {
     log=''
     for _ in $(seq 1 30); do
-        log=$(docker logs "$container" 2>&1)
-        case $log in *'Everything is ready'*) break ;; esac
+        log=$(docker logs "$1" 2>&1)
+        case $log in *'Everything is ready'*) printf '%s\n' "$log" && return 0 ;; esac
         sleep 1
     done
-    if ! printf '%s\n' "$log" | grep -q 'Everything is ready'; then
-        printf 'FAIL  collector start: the Collector did not start within 30 s:\n%s\n' "$(printf '%s\n' "$log" | tail -n 5)"
+    printf '%s\n' "$log" | tail -n 5
+    return 1
+}
+
+# Checks that the start log of the Collector of the stack names no deprecated component or setting.
+check_collector_start() {
+    if ! log=$(ready_log "$(compose --profile core ps --quiet otel-collector)"); then
+        printf 'FAIL  collector start: the Collector did not start within 30 s:\n%s\n' "$log"
         return 1
     fi
     deprecated=$(printf '%s\n' "$log" | grep -i 'deprecat')
@@ -76,11 +82,62 @@ if start_web compose.worker.yaml compose.untraced.yaml; then
 else
     status=1
 fi
-start_web || status=1
-
 median() {
     printf '%s\n' "$1" | sed -n 's/.*median \([0-9.]*\) ms.*/\1/p'
 }
+p95() {
+    printf '%s\n' "$1" | sed -n 's/.*p95 \([0-9.]*\) ms.*/\1/p'
+}
+
+# Thousands of requests to web on one worker thread while it exports to a Collector without the backends of obs: each
+# export answered, what the Collector cannot deliver dropped, and no request slower for it.
+check_without_obs() {
+    # shellcheck disable=SC2086
+    docker compose --progress quiet $without_obs --profile core up --detach --wait --no-deps --force-recreate \
+        otel-collector-without-obs web || return 1
+    # shellcheck disable=SC2086
+    collector=$(docker compose $without_obs --profile core ps --quiet otel-collector-without-obs)
+    if ! ready_log "$collector" >/dev/null; then
+        echo 'FAIL  collector without obs: the Collector did not start within 30 s'
+        return 1
+    fi
+    since=$(date +%s)
+    result=0
+    check without-obs "$(p95 "${untraced:-}")" || result=1
+
+    log=$(docker logs "$collector" 2>&1)
+    refused=$(printf '%s\n' "$log" | grep -E 'sending queue is full|Refusing data')
+    if [ -n "$refused" ]; then
+        printf 'FAIL  collector without obs: the Collector refused exports:\n%s\n' "$(printf '%s\n' "$refused" | head -n 3)"
+        result=1
+    elif ! printf '%s\n' "$log" | grep -q 'Dropping data'; then
+        echo 'FAIL  collector without obs: the Collector dropped no data, so it reached a backend'
+        result=1
+    else
+        echo 'ok    collector without obs: the Collector of docker/otel-collector/config.yaml without the backends of obs dropped what it could not deliver and refused no export'
+    fi
+    failed=$(docker logs --since "$since" "$(compose --profile core ps --quiet web)" 2>/dev/null | grep '"channel":"opentelemetry"')
+    if [ -n "$failed" ]; then
+        printf 'FAIL  web without obs: the SDK logged:\n%s\n' "$(printf '%s\n' "$failed" | head -n 3 | cut -c 1-400)"
+        result=1
+    else
+        echo 'ok    web without obs: the SDK of web logged no failed export'
+    fi
+    return $result
+}
+
+without_obs="--file compose.yaml --file tests/obs/compose.worker.yaml --file tests/obs/compose.without-obs.yaml"
+check_without_obs || status=1
+# shellcheck disable=SC2086
+collector=$(docker compose $without_obs --profile core ps --all --quiet otel-collector-without-obs)
+network=''
+if [ -n "$collector" ]; then
+    network=$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' "$collector")
+    docker rm --force "$collector" >/dev/null
+fi
+start_web || status=1
+[ -z "$network" ] || docker network rm "$network" >/dev/null || status=1
+
 if [ -n "$(median "${traced:-}")" ] && [ -n "$(median "${untraced:-}")" ]; then
     awk -v traced="$(median "$traced")" -v untraced="$(median "$untraced")" \
         'BEGIN { printf "the SDK, flush included, adds %.2f ms to the median request of one worker thread\n", traced - untraced }'

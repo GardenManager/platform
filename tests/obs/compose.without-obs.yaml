@@ -1,0 +1,15 @@
+# web exporting to a Collector of docker/otel-collector/config.yaml on a network without the backends of the obs
+# profile, as the Collector of the stack is while obs is not running.
+services:
+  otel-collector-without-obs:
+    extends:
+      file: compose.yaml
+      service: otel-collector
+    networks: [without-obs]
+  web:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector-without-obs:4318
+    networks: [default, without-obs]
+
+networks:
+  without-obs: {}

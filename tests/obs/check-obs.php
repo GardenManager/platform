@@ -12,6 +12,9 @@ declare(strict_types=1);
 //   php check-obs.php worker            consecutive requests to web while it runs one worker thread, of one user
 //                                       and then of another
 //   php check-obs.php measure <label>   the time a request to web takes on that thread
+//   php check-obs.php without-obs <p95> the time a request to web takes on that thread after thousands of requests,
+//                                       against the p95 without the SDK, while web exports to a Collector without the
+//                                       backends of obs
 // with APP_URL, WEB_URL, GRAFANA_URL, TRACES_URL, LOGS_URL, METRICS_URL, COLLECTOR_URL, AUTHENTIK_URL,
 // DEV_USER_PASSWORD, VALKEY_HOST and WEB_TOKEN_KEY set. tests/obs/check-obs.sh runs it for `make test-obs`.
 
@@ -29,6 +32,10 @@ const ARRIVAL = 15.0;
 /** Seconds a trace read by its id gains no span before it counts as whole. */
 const WHOLE_AFTER = 2.0;
 const MEASURED_REQUESTS = 200;
+/** Requests to web before the measurement without obs: three times the exports a sending queue of the Collector holds. */
+const WITHOUT_OBS_REQUESTS = 3000;
+/** Milliseconds the p95 of a request without obs may exceed the p95 without the SDK. */
+const WITHOUT_OBS_MARGIN = 25;
 
 /**
  * Requests with their own cookies and no redirects followed; every request names itself in its User-Agent, by
@@ -720,8 +727,33 @@ if ($mode === 'traces') {
     }
     printf("measure %s: median %.2f ms, p95 %.2f ms over %d sequential requests to /login/failed\n", $label, percentile($times, 0.5), percentile($times, 0.95), MEASURED_REQUESTS);
     $failures = 0;
+} elseif ($mode === 'without-obs') {
+    $untraced = $argv[2] ?? '';
+    $failures = run([
+        'request without obs' => static function () use ($run, $untraced): string {
+            $http = new Http();
+            $web = env('WEB_URL') . '/login/failed';
+            $start = hrtime(true);
+            foreach (range(1, WITHOUT_OBS_REQUESTS) as $number) {
+                $answer = $http->get($web, $run . '/load');
+                expect($answer['status'] === 200, sprintf('request %d answered %d', $number, $answer['status']));
+            }
+            $loaded = (hrtime(true) - $start) / 1e9;
+            $times = [];
+            foreach (range(1, MEASURED_REQUESTS) as $number) {
+                $answer = $http->get($web, $run . '/measure');
+                expect($answer['status'] === 200, sprintf('request %d answered %d', $number, $answer['status']));
+                $times[] = $answer['seconds'] * 1000;
+            }
+            $p95 = percentile($times, 0.95);
+            expect(is_numeric($untraced), sprintf('no p95 without the SDK to compare the %.2f ms after %d requests with', $p95, WITHOUT_OBS_REQUESTS));
+            expect($p95 <= (float) $untraced + WITHOUT_OBS_MARGIN, sprintf('after %d requests a request took %.2f ms at p95, more than %d ms above the %.2f ms without the SDK', WITHOUT_OBS_REQUESTS, $p95, WITHOUT_OBS_MARGIN, (float) $untraced));
+
+            return sprintf('after %d requests in %.1f s, %d sequential requests to /login/failed took %.2f ms at the median and %.2f ms at p95, against %.2f ms at p95 without the SDK', WITHOUT_OBS_REQUESTS, $loaded, MEASURED_REQUESTS, percentile($times, 0.5), $p95, (float) $untraced);
+        },
+    ]);
 } else {
-    fwrite(STDERR, "usage: php check-obs.php traces|stdout <service>|worker|measure <label>\n");
+    fwrite(STDERR, "usage: php check-obs.php traces|stdout <service>|worker|measure <label>|without-obs <p95 without the SDK>\n");
     exit(2);
 }
 
