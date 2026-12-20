@@ -303,7 +303,7 @@ test-e2e: .env $(ROOT_CA) ## Start web, identity and audit with the relay of ide
 	@$(if $(cell),E2E_CELL='$(cell)' )sh tests/e2e/check.sh $(if $(grep),'$(grep)')
 
 .PHONY: test-obs
-test-obs: .env $(ROOT_CA) ## Start web, identity and the obs profile, check that the start log of the Collector names no deprecation, then check the data sources of Grafana, one trace across web and identity for a login with its log lines and without a token in either, the link from a log line to its trace, the JSON lines on the standard output, the logs and metrics paths of the Collector, consecutive requests of two users on one worker thread of web, and the time tracing adds to a request
+test-obs: .env $(ROOT_CA) ## Start web, identity and the obs profile, check that the start log of the Collector names no deprecation, then check the data sources of Grafana, one trace across web and identity for a login with its log lines and without a token in either, the link from a log line to its trace, the JSON lines on the standard output, the logs and metrics paths of the Collector, consecutive requests of two users on one worker thread of web, the time tracing adds to a request, and thousands of requests on that thread while web exports to a Collector without the backends of obs: no refused export, no failed export of the SDK and no slower request
 	@$(QA_RUN) tools/qa install apps/web apps/identity
 	@sh tests/obs/check-obs.sh
 
