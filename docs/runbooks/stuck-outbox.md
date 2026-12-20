@@ -17,15 +17,32 @@ The relay exports its gauges every 5 seconds to VictoriaMetrics, in development 
 - `outbox.unpublished` is the number of unpublished events. It rises with every command that emits.
 - `outbox.leader` is 1 for the relay of a service that publishes and 0 for its followers.
 
-Thresholds:
+vmalert evaluates the rules of [docker/vmalert/rules/outbox.yaml](../../docker/vmalert/rules/outbox.yaml), for each
+service:
 
-| Query | Threshold | Means |
+| Alert | Fires when | Means |
 |---|---|---|
-| `max by (service.name) ({__name__="outbox.lag"})` | above 60 for 5 minutes | Stuck, or a broker or the database that is away |
-| `sum by (service.name) ({__name__="outbox.leader"})` | 0 for 1 minute | No relay publishes: none runs, or none reaches PostgreSQL |
+| `OutboxLagHigh` | the highest `outbox.lag` of the relays of the service stays above 60 for 5 minutes | Stuck, or a broker or the database that is away. The alert names the age of the oldest unpublished event |
+| `OutboxLeaderMissing` | for a minute no relay of the service reports `outbox.leader` 1, while its relays reported in the past day | No relay publishes: none runs, or none reaches PostgreSQL |
 
-VictoriaMetrics answers a query without the samples of the last 30 seconds, unless it passes `latency_offset=1ms`.
-The vmalert of the `obs` profile evaluates the alert rules of `docker/vmalert/rules`, which do not hold these yet.
+Each relay process is a series of its own, labelled with its host and process: a container that restarts keeps its
+series, a new container or pod starts another. VictoriaMetrics answers the last sample of a series for 5 minutes after
+its relay stopped, so a query without a window still shows a killed leader as 1 and the last lag of a relay that was
+replaced. The rules read the samples of the last 30 seconds only, and so do these queries:
+
+- `max by (service.name) (last_over_time({__name__="outbox.lag"}[30s]))`
+- `sum by (service.name) (last_over_time({__name__="outbox.leader"}[30s]))`
+
+While the database is away both alerts fire, since every relay reports 0 as leader and the rising lag of the backlog it
+read last. A relay that alone cannot reach PostgreSQL reports that lag too while another relay drains the outbox, and
+`OutboxLagHigh` fires for the service; its log names the loss. `OutboxLeaderMissing` knows a service from the relays
+that reported in the past day: it never fires for a service whose relays never ran, and it clears a day after the last
+relay of a service stopped.
+
+VictoriaMetrics answers a query without the samples of the last 30 seconds, unless it passes `latency_offset=1ms`, and
+vmalert reads 30 seconds back, so an alert follows the relays 30 to 45 seconds late. In development the alerts are in the
+vmalert API, `docker compose exec vmalert wget -qO- http://127.0.0.1:8880/api/v1/alerts`, and in the series `ALERTS` of
+VictoriaMetrics.
 
 The log of the leading relay tells the cases apart. In development: `make logs service=<name>-relay follow=0 tail=50`.
 The lines of librdkafka are in the channel `kafka`, with the `client` `relay` and their `facility` in the context, as
@@ -106,5 +123,6 @@ A relay retries the row on its own. Only a changed setting of the relay needs a 
 
 ## Afterwards
 
-`outbox.lag` falls to the age of the newest events and then below a few seconds, and `outbox.unpublished` drains. Tell
+`outbox.lag` falls to the age of the newest events and then below a few seconds, `outbox.unpublished` drains, and the
+alerts clear within a minute. Tell
 the owners of the consumers of the topic which event id, type and aggregate were affected, and what was done.

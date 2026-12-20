@@ -1,5 +1,5 @@
 # The consumers of make test-consumer: the fixture kernel of platform-messaging on platform_test, with the private
-# broker, Collector, VictoriaMetrics and VictoriaTraces of tests/consumer/check.sh. Paths are relative to the
+# broker, Collector, VictoriaMetrics, VictoriaTraces and vmalert of tests/consumer/check.sh. Paths are relative to the
 # repository root.
 services:
   # Private to the check, so it can run next to the development stack.
@@ -48,7 +48,7 @@ services:
       CONSUMER_MAX_POLL_INTERVAL: "7000"
       CONSUMER_SESSION_TIMEOUT: "6000"
 
-  # Produces records, reads the topics, the tables, VictoriaMetrics and VictoriaTraces for check.sh.
+  # Produces records, reads the topics, the tables, VictoriaMetrics, VictoriaTraces and vmalert for check.sh.
   consumer-check:
     build:
       context: docker/frankenphp
@@ -62,6 +62,7 @@ services:
       PLATFORM_TEST_OWNER_DATABASE_URL: postgresql://platform_owner:${POSTGRES_PASSWORD}@postgres:5432/platform_test?serverVersion=19.0&charset=utf8
       METRICS_URL: http://victoria-metrics:8428
       TRACES_URL: http://victoria-traces:10428
+      VMALERT_URL: http://vmalert:8880
       STATE_DIR: /state
     volumes:
       - ./packages:/srv/gm/packages:ro

@@ -83,15 +83,17 @@ classify() {
     case $1 in
         contracts/events/* | packages/platform-messaging/* | tests/events/*) turn_on test-events ;;
     esac
-    # The relay check runs the relay of platform-messaging with kafka-init, PostgreSQL and the Collector.
+    # The relay check runs the relay of platform-messaging with kafka-init, PostgreSQL, the Collector and vmalert, and
+    # the unit tests of the alerts of the outbox.
     case $1 in
         contracts/events/* | packages/platform-messaging/* | tests/relay/* | docker/kafka/* | docker/postgres/* | \
-        docker/frankenphp/* | docker/otel-collector/*) turn_on test-relay ;;
+        docker/frankenphp/* | docker/otel-collector/* | docker/vmalert/*) turn_on test-relay ;;
     esac
-    # The consumer check runs the consumer of platform-messaging with kafka-init, PostgreSQL and the Collector.
+    # The consumer check runs the consumer of platform-messaging with kafka-init, PostgreSQL, the Collector and vmalert,
+    # and the unit tests of the alerts of the consumers.
     case $1 in
         contracts/events/* | packages/platform-messaging/* | tests/consumer/* | docker/kafka/* | docker/postgres/* | \
-        docker/frankenphp/* | docker/otel-collector/*) turn_on test-consumer ;;
+        docker/frankenphp/* | docker/otel-collector/* | docker/vmalert/*) turn_on test-consumer ;;
     esac
     # The identity events check runs identity with authentik and Kafka, the relay and the consumer of
     # platform-messaging, the Collector, VictoriaTraces and the sign-in of the login check.

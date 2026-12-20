@@ -1,0 +1,48 @@
+# The alerts of the event consumers, in the rule format of Prometheus. docs/runbooks/event-consumer.md handles them.
+# Each consumer process reports to a series of its own, and VictoriaMetrics answers the last sample of a series for 5
+# minutes after it stopped, so the lag is read from the samples of the last 30 s only.
+groups:
+  - name: consumer
+    rules:
+      - alert: ConsumerStalled
+        # The members of a group with records behind that processed none in the last minute.
+        expr: >-
+          sum by (deployment.environment.name, service.namespace, service.name, messaging.consumer.group.name) (
+            sum without (messaging.destination.name, messaging.destination.partition.id) (
+              last_over_time({__name__="consumer.lag"}[30s])
+            ) > 0
+            unless
+            sum without (messaging.destination.name, outcome) (
+              increase_pure({__name__="consumer.processed"}[1m])
+            ) > 0
+          )
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            The consumer group {{ index $labels "messaging.consumer.group.name" }} of
+            {{ index $labels "service.name" }} has stopped processing.
+          description: >-
+            Members of the group are {{ $value }} records behind and processed none for 5 minutes. A handler that
+            retries a transient failure, such as a database that is away, holds every partition of its member.
+          runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/event-consumer.md
+      - alert: ConsumerDeadLettered
+        expr: >-
+          sum by (
+            deployment.environment.name, service.namespace, service.name, messaging.consumer.group.name,
+            messaging.destination.name, reason
+          ) (
+            increase_pure({__name__="consumer.dead_lettered"}[15m])
+          ) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            The consumer group {{ index $labels "messaging.consumer.group.name" }} dead-lettered records of
+            {{ index $labels "messaging.destination.name" }}.
+          description: >-
+            The group sent {{ $value }} records of {{ index $labels "messaging.destination.name" }} to
+            {{ index $labels "messaging.destination.name" }}.dlq in the last 15 minutes, for the reason
+            {{ $labels.reason }}. Their events are not handled until someone replays them.
+          runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/event-consumer.md

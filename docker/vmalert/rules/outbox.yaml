@@ -1,0 +1,41 @@
+# The alerts of the outbox relays, in the rule format of Prometheus. docs/runbooks/stuck-outbox.md handles them.
+# Each relay process reports to a series of its own, and VictoriaMetrics answers the last sample of a series for 5
+# minutes after it stopped, so the rules read the samples of the last 30 s only.
+groups:
+  - name: outbox
+    rules:
+      - alert: OutboxLagHigh
+        expr: >-
+          max by (deployment.environment.name, service.namespace, service.name) (
+            last_over_time({__name__="outbox.lag"}[30s])
+          ) > 60
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: The outbox of {{ index $labels "service.name" }} has not been published for more than a minute.
+          description: >-
+            The oldest unpublished event of {{ index $labels "service.name" }} is {{ $value | humanizeDuration }} old,
+            and no later event of the service is published. A row that the producer or the broker refuses, a broker
+            that is away and a database that is away all show so.
+          runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/stuck-outbox.md
+      - alert: OutboxLeaderMissing
+        # A service whose relays reported in the past day counts as 0 when none of them reported in the last 30 s.
+        expr: >-
+          (
+            sum by (deployment.environment.name, service.namespace, service.name) (
+              last_over_time({__name__="outbox.leader"}[30s])
+            )
+            or 0 * group by (deployment.environment.name, service.namespace, service.name) (
+              last_over_time({__name__="outbox.leader"}[1d])
+            )
+          ) < 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: No relay publishes the outbox of {{ index $labels "service.name" }}.
+          description: >-
+            No relay of {{ index $labels "service.name" }} has held the leader lock for a minute: none runs, or none
+            reaches PostgreSQL. The events of the service stay in its outbox meanwhile.
+          runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/stuck-outbox.md

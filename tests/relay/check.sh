@@ -1,11 +1,13 @@
 #!/bin/sh
-# Checks the outbox relay of platform-messaging in a private Compose project with PostgreSQL, Kafka, the Collector and
-# VictoriaMetrics: one leader of two relays and the takeover after a kill, the order of each aggregate on the topic, an
-# event that commits after a later one was published, an event as long as the emitter's limit, nothing marked while the
-# broker is stopped, the lag rising and the unreachable broker logged at error meanwhile, a re-publish after a kill
-# between produce and mark, SIGTERM with deliveries outstanding, PostgreSQL stopped for 30 s, which each relay logs once
-# when it loses the connection and once when it is back, and every line of the relays a JSON line, those of librdkafka
-# among them.
+# Checks the outbox relay of platform-messaging in a private Compose project with PostgreSQL, Kafka, the Collector,
+# VictoriaMetrics and vmalert, after the unit tests of the outbox alerts: one leader of two relays and the takeover
+# after a kill, the order of each aggregate on the topic, an event that commits after a later one was published, an
+# event as long as the emitter's limit, nothing marked while the broker is stopped, the lag rising, its alert pending
+# and the unreachable broker logged at error meanwhile, and the alert clearing once the outbox drained although the
+# relay was replaced, a re-publish after a kill between produce and mark, SIGTERM with deliveries outstanding, no alert
+# firing through it all, PostgreSQL stopped for 30 s, which each relay logs once when it loses the connection and once
+# when it is back, the leader alert pending with every relay killed and clearing once one leads again, and every line of
+# the relays a JSON line, those of librdkafka among them.
 set -eu
 
 COMPOSE_PROJECT_NAME="gm-relay-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
@@ -17,7 +19,7 @@ export COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES RELAY_STATE
 cleanup() {
     status=$?
     if [ "$status" -ne 0 ]; then
-        docker compose logs --no-color relay-a relay-b relay-faulty kafka-init >&2 || true
+        docker compose logs --no-color relay-a relay-b relay-faulty kafka-init vmalert >&2 || true
     fi
     docker compose down --volumes --remove-orphans --timeout 5
     rm -rf "$RELAY_STATE"
@@ -57,12 +59,16 @@ wait_for() {
     done
 }
 
+step 'The unit tests of the outbox alerts'
+docker compose run --rm --no-deps -T vmalert-tool unittest --files tests/outbox.yaml
+
 step 'Start'
 docker compose build --quiet relay-a relay-check
-if ! docker compose up --detach --wait --wait-timeout 300 postgres postgres-init kafka kafka-init otel-collector victoria-metrics; then
+if ! docker compose up --detach --wait --wait-timeout 300 postgres postgres-init kafka kafka-init otel-collector victoria-metrics vmalert; then
     sh docker/init-logs.sh postgres-init kafka-init
     fail 'the data services start'
 fi
+run_started=$(date +%s)
 check setup
 
 step 'One leader of two relays'
@@ -108,11 +114,20 @@ sleep 3
 check lag-rises
 [ "$(pending)" = '10 0' ] || fail "the relay marked events while the broker was stopped: $(pending)"
 ok 'no event was marked while the broker was stopped'
+check alert OutboxLagHigh pending 180
+ok 'the lag passed 60 s, and its alert is pending'
+docker compose stop relay-b
+docker compose logs --no-color --no-log-prefix --since "$broker_stopped" relay-b | check log-lines FAIL:error
+ok 'relay-b logged the broker it could not reach as JSON lines at error, with the facility of librdkafka'
+logs relay-b > "$RELAY_STATE/relay-b-replaced.log"
+# A new container is a series of its own; the last lag of the one it replaces stays in VictoriaMetrics for 5 minutes.
+docker compose up --detach --no-deps --force-recreate relay-b
+wait_for 60 'the new relay-b takes the leader lock' leads_at_least relay-b 1
 docker compose up --detach --wait --wait-timeout 120 --no-deps kafka
 check drained 120
 check topic outage at-least-once
-docker compose logs --no-color --no-log-prefix --since "$broker_stopped" relay-b | check log-lines FAIL:error
-ok 'relay-b logged the broker it could not reach as JSON lines at error, with the facility of librdkafka'
+check alert OutboxLagHigh inactive 90
+ok 'the lag alert cleared once the outbox drained, although the relay that reported the lag was replaced'
 
 step 'Kill between produce and mark'
 docker compose stop relay-b
@@ -166,6 +181,13 @@ docker compose up --detach --no-deps relay-a
 check drained 60
 check topic abandoned at-least-once
 
+step 'No alert fired'
+for alert in OutboxLagHigh OutboxLeaderMissing; do
+    fired=$(check fired "$alert" $(($(date +%s) - run_started + 60)) | tr -d '\r')
+    [ "$fired" = 0 ] || fail "$alert fired in $fired evaluations"
+done
+ok 'neither alert fired through the outage of the broker, the kills, the stops and the replaced relay'
+
 step 'PostgreSQL stopped for 30 s'
 docker compose up --detach --no-deps relay-b
 wait_for 30 'VictoriaMetrics shows two relays, one of them the leader' leaders_are '2 1'
@@ -199,8 +221,19 @@ for relay in relay-a relay-b; do
 done
 ok 'the relays published the outbox once PostgreSQL was back'
 
+step 'No relay running'
+docker compose kill relay-a relay-b
+check alert OutboxLeaderMissing pending 120
+[ "$(check latest outbox.leader | tr -d '\r')" = 1 ] || fail 'VictoriaMetrics no longer answers the leader flag of the killed leader'
+ok 'with every relay killed, the leader alert is pending, while VictoriaMetrics still answers the last leader flag of 1'
+docker compose up --detach --no-deps relay-a
+check alert OutboxLeaderMissing inactive 120
+ok 'the leader alert cleared once relay-a took the lock'
+
 step 'Every line of the relays a JSON line'
 for relay in relay-a relay-b relay-faulty; do
     lines=$(logs "$relay" | check log-lines CONFWARN:info)
     ok "$relay: $lines"
 done
+lines=$(check log-lines CONFWARN:info < "$RELAY_STATE/relay-b-replaced.log")
+ok "relay-b before it was replaced: $lines"

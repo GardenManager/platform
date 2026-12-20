@@ -1,5 +1,5 @@
 # The relays of make test-relay: the fixture kernel of platform-messaging on platform_test, with the private broker,
-# Collector and VictoriaMetrics of tests/relay/check.sh. Paths are relative to the repository root.
+# Collector, VictoriaMetrics and vmalert of tests/relay/check.sh. Paths are relative to the repository root.
 services:
   # Private to the check, so it can run next to the development stack.
   postgres:
@@ -46,7 +46,7 @@ services:
     environment:
       RELAY_FAULT: kill-before-mark
 
-  # Writes events, reads the topic, the outbox and VictoriaMetrics for check.sh.
+  # Writes events, reads the topic, the outbox, VictoriaMetrics and vmalert for check.sh.
   relay-check:
     build:
       context: docker/frankenphp
@@ -59,6 +59,7 @@ services:
       <<: *relay-environment
       PLATFORM_TEST_OWNER_DATABASE_URL: postgresql://platform_owner:${POSTGRES_PASSWORD}@postgres:5432/platform_test?serverVersion=19.0&charset=utf8
       METRICS_URL: http://victoria-metrics:8428
+      VMALERT_URL: http://vmalert:8880
       STATE_DIR: /state
     volumes:
       - ./packages:/srv/gm/packages:ro

@@ -5,7 +5,8 @@
 #             replays of their dead letters
 #   authz     OpenFGA
 #   temporal  Temporal, its UI and the workers
-#   obs       VictoriaMetrics, vmalert, VictoriaLogs, VictoriaTraces, Grafana
+#   obs       VictoriaMetrics, vmalert and vmalert-tool for the unit tests of its rules, VictoriaLogs, VictoriaTraces,
+#             Grafana
 
 include:
   - path: apps/web/compose.yaml
@@ -325,6 +326,15 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Runs the unit tests of docker/vmalert/tests for make test-relay and make test-consumer; never started by `make up`.
+  vmalert-tool:
+    image: victoriametrics/vmalert-tool:v1.158.0@sha256:5568d0149e16a788ae007045cec145011f4ddcc885c3021b6561c006dafc40dc
+    profiles: [obs]
+    scale: 0
+    working_dir: /etc/vmalert
+    volumes:
+      - ./docker/vmalert:/etc/vmalert:ro
 
   victoria-logs:
     image: victoriametrics/victoria-logs:v1.56.0@sha256:66f069eca6c23ac2480e4344df62e70875834d90659d54897ab8ab46380ab673

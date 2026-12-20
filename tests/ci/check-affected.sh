@@ -141,12 +141,12 @@ tests/audit-consumer/compose.yaml' \
 tests/audit-partitions/check.php
 tests/audit-partitions/compose.yaml' \
         '' 'cross-cutting test-isolation test-audit-partitions'
-    expect 'an alert rule runs the audit partitions check, which evaluates the rules, and the chart, which ships them' \
-        'docker/vmalert/rules/audit.yaml' \
-        '' 'cross-cutting test-isolation test-audit-partitions test-chart'
-    expect 'the configuration of vmalert runs the audit partitions check only' \
-        'docker/vmalert/compose.yaml' \
-        '' 'cross-cutting test-isolation test-audit-partitions'
+    expect 'an alert rule runs the checks that evaluate the rules and the chart, which ships them' \
+        'docker/vmalert/rules/outbox.yaml' \
+        '' 'cross-cutting test-isolation test-relay test-consumer test-audit-partitions test-chart'
+    expect 'a unit test of the alerts runs the checks that run the unit tests and evaluate the rules' \
+        'docker/vmalert/tests/consumer.yaml' \
+        '' 'cross-cutting test-isolation test-relay test-consumer test-audit-partitions'
     expect 'the Kafka check runs itself' \
         'tests/kafka/check.sh' \
         '' 'cross-cutting test-isolation test-kafka'
