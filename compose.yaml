@@ -518,8 +518,8 @@ services:
       <<: *openfga-environment
       OPENFGA_PLAYGROUND_ENABLED: "false"
       OPENFGA_LOG_FORMAT: json
-      # A Check of the default consistency may answer from these caches for up to their TTL after a write; the cache
-      # controller drops what a write changed once a Check of the store finds it, at most a second after the last look.
+      # A Check of the default consistency may answer from these caches for up to their TTL after a write. A Check of a
+      # store whose last look for writes is a second old starts another look, which drops what a write changed.
       OPENFGA_CHECK_QUERY_CACHE_ENABLED: "true"
       OPENFGA_CHECK_QUERY_CACHE_TTL: 10s
       OPENFGA_CHECK_ITERATOR_CACHE_ENABLED: "true"

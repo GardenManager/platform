@@ -30,8 +30,10 @@ QA_RUN = $(COMPOSE) --progress quiet $(ALL_PROFILES) run --rm --no-deps --build 
 	--user "$$(id -u):$$(id -g)" --volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
 	$(if $(suite),--env QA_SUITE=$(suite)) qa
 QA_PROJECTS = $(addprefix apps/,$(service)) $(addprefix packages/,$(package)) $(if $(path),"$(path)")
-# PostgreSQL, Valkey and OpenFGA for the integration tests, unless only the unit suite runs.
-QA_DATABASE = $(if $(filter unit,$(suite)),,$(COMPOSE) --progress quiet --profile core --profile authz up --detach --wait postgres postgres-init valkey openfga || { sh docker/init-logs.sh postgres-init; exit 1; })
+# PostgreSQL and Valkey for the integration tests, unless only the unit suite runs.
+QA_DATABASE = $(if $(filter unit,$(suite)),,$(COMPOSE) --progress quiet --profile core up --detach --wait postgres postgres-init valkey || { sh docker/init-logs.sh postgres-init; exit 1; })
+# The same with OpenFGA, for make test and make qa.
+QA_SERVICES = $(if $(filter unit,$(suite)),,$(COMPOSE) --progress quiet --profile core --profile authz up --detach --wait postgres postgres-init valkey openfga || { sh docker/init-logs.sh postgres-init; exit 1; })
 SERVICE_CHECK := tests/template/check-new-service.sh
 BUILD = sh tools/build $(if $(target),--target=$(target)) $(if $(cache),--cache=$(cache))
 # The fga CLI as the user of this machine, with OpenFGA unless --no-deps follows; model=<dir> replaces contracts/authz.
@@ -196,13 +198,13 @@ shellcheck: .env ## Check every shell script of the repository with ShellCheck
 	@$(QA_RUN) tools/qa shellcheck
 
 .PHONY: test
-test: .env ## Run PHPUnit, starting PostgreSQL first; suite=unit|integration picks one suite, service=, package= or path= one project
-	@$(QA_DATABASE)
+test: .env ## Run PHPUnit, starting PostgreSQL, Valkey and OpenFGA first; suite=unit|integration picks one suite, service=, package= or path= one project
+	@$(QA_SERVICES)
 	@$(QA_RUN) tools/qa test $(QA_PROJECTS)
 
 .PHONY: qa
-qa: .env ## Run lint, stan, deptrac, lint-translations and test; all of them run, and qa fails when one of them fails
-	@$(QA_DATABASE)
+qa: .env ## Run lint, stan, deptrac, lint-translations and test, PostgreSQL, Valkey and OpenFGA started first; all of them run, and qa fails when one of them fails
+	@$(QA_SERVICES)
 	@$(QA_RUN) tools/qa qa $(QA_PROJECTS)
 
 ##@ Tests

@@ -15,8 +15,8 @@ use PHPUnit\Framework\TestCase;
 /**
  * What a Check answers after a tuple was deleted or written, with OpenFGA as Compose runs it: a check cache of 10 s
  * and a cache controller of 1 s. A check of the default consistency keeps the earlier answer until a Check of the
- * store let the controller find the write, at least a second after its last look, and the controller dropped the
- * answer; one of higher consistency gives the new answer at once and replaces the cached one.
+ * store, once the last look for writes is a second old, started a look that found the write and dropped the answer;
+ * one of higher consistency gives the new answer at once and replaces the cached one.
  */
 #[CoversClass(OpenFgaClient::class)]
 final class RevokedTupleTest extends TestCase

@@ -45,7 +45,7 @@ $staleness = json_decode((string) @file_get_contents($dir . '/staleness.json'), 
 foreach (is_array($staleness) ? $staleness : [] as $result) {
     $case = $result['case'] ?? '';
     unset($result['case']);
-    if (isset($result['stale_s'])) {
+    if (array_key_exists('stale_s', $result)) {
         $result['stale_s'] = is_float($result['stale_s']) ? sprintf('%.2f s', $result['stale_s']) : 'over 30 s';
     }
     if (isset($result['seconds']) && is_float($result['seconds'])) {

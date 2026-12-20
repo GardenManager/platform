@@ -203,7 +203,7 @@ make fga-apply                         # creates the store garden-manager once a
 
 `make fga-apply` writes `OPENFGA_API_URL`, `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID` to `var/openfga/<project>.env`, which the services read; `make up` runs it before it starts them. An `.env` created before OpenFGA came still has `COMPOSE_PROFILES=core`: add `authz` to it. OpenFGA answers at `http://openfga:8080` inside the Docker network only. Run the CLI against it with `docker compose --profile authz run --rm fga fga store list`.
 
-PHP code calls OpenFGA through `packages/platform-authz`, a thin client of its HTTP API that names the model of `OPENFGA_MODEL_ID` on every call. OpenFGA keeps the answers of Check for 10 s and drops them about a second after a write while checks run, so a check right after a write may still give the earlier answer unless it asks for higher consistency. `make bench-authz` measures the client and the caches.
+PHP code calls OpenFGA through `packages/platform-authz`, a thin client of its HTTP API that names the model of `OPENFGA_MODEL_ID` in every Check, BatchCheck and Write. OpenFGA keeps the answers of Check for 10 s and drops them about a second after a write while checks run, so a check right after a write may still give the earlier answer unless it asks for higher consistency. `make bench-authz` measures the client and the caches.
 
 ### Services
 
