@@ -30,8 +30,6 @@ services:
       file: apps/identity/compose.yaml
       service: identity
     environment:
-      # Without the obs profile the Collector refuses spans once its queue is full, and every request waits for the retries.
-      OTEL_SDK_DISABLED: "true"
       FRANKENPHP_CONFIG: |
         worker {
             file ./public/index.php
@@ -44,6 +42,8 @@ services:
         condition: service_healthy
       authentik-init:
         condition: service_healthy
+      otel-collector:
+        condition: service_started
     # A kernel cache of its own, or the mutants and identity would rebuild each other's container in var/cache.
     tmpfs:
       - /srv/gm/apps/identity/var:uid=${HOST_UID},gid=${HOST_GID}
@@ -57,7 +57,6 @@ services:
       service: identity
     environment:
       DATABASE_URL: postgresql://identity_app:${POSTGRES_PASSWORD}@pgbouncer:6432/identity?serverVersion=19.0&charset=utf8
-      OTEL_SDK_DISABLED: "true"
       FRANKENPHP_CONFIG: |
         worker {
             file ./public/index.php
@@ -70,6 +69,8 @@ services:
         condition: service_healthy
       authentik-init:
         condition: service_healthy
+      otel-collector:
+        condition: service_started
     # A kernel cache of its own, or the mutants and identity would rebuild each other's container in var/cache.
     tmpfs:
       - /srv/gm/apps/identity/var:uid=${HOST_UID},gid=${HOST_GID}
