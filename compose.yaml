@@ -518,11 +518,14 @@ services:
       <<: *openfga-environment
       OPENFGA_PLAYGROUND_ENABLED: "false"
       OPENFGA_LOG_FORMAT: json
-      # A Check of the default consistency may answer from these caches for up to their TTL after a write.
+      # A Check of the default consistency may answer from these caches for up to their TTL after a write; the cache
+      # controller drops what a write changed once a Check of the store finds it, at most a second after the last look.
       OPENFGA_CHECK_QUERY_CACHE_ENABLED: "true"
       OPENFGA_CHECK_QUERY_CACHE_TTL: 10s
       OPENFGA_CHECK_ITERATOR_CACHE_ENABLED: "true"
       OPENFGA_CHECK_ITERATOR_CACHE_TTL: 10s
+      OPENFGA_CACHE_CONTROLLER_ENABLED: "true"
+      OPENFGA_CACHE_CONTROLLER_TTL: 1s
     healthcheck:
       test: ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=127.0.0.1:8081"]
       interval: 5s
