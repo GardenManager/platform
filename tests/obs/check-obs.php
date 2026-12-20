@@ -731,7 +731,6 @@ if ($mode === 'traces') {
     $untraced = $argv[2] ?? '';
     $failures = run([
         'request without obs' => static function () use ($run, $untraced): string {
-            expect(is_numeric($untraced), 'no p95 of a request without the SDK to compare with');
             $http = new Http();
             $web = env('WEB_URL') . '/login/failed';
             $start = hrtime(true);
@@ -747,6 +746,7 @@ if ($mode === 'traces') {
                 $times[] = $answer['seconds'] * 1000;
             }
             $p95 = percentile($times, 0.95);
+            expect(is_numeric($untraced), sprintf('no p95 without the SDK to compare the %.2f ms after %d requests with', $p95, WITHOUT_OBS_REQUESTS));
             expect($p95 <= (float) $untraced + WITHOUT_OBS_MARGIN, sprintf('after %d requests a request took %.2f ms at p95, more than %d ms above the %.2f ms without the SDK', WITHOUT_OBS_REQUESTS, $p95, WITHOUT_OBS_MARGIN, (float) $untraced));
 
             return sprintf('after %d requests in %.1f s, %d sequential requests to /login/failed took %.2f ms at the median and %.2f ms at p95, against %.2f ms at p95 without the SDK', WITHOUT_OBS_REQUESTS, $loaded, MEASURED_REQUESTS, percentile($times, 0.5), $p95, (float) $untraced);

@@ -93,8 +93,8 @@ p95() {
 # export answered, what the Collector cannot deliver dropped, and no request slower for it.
 check_without_obs() {
     # shellcheck disable=SC2086
-    docker compose --progress quiet $without_obs --profile core up --detach --wait --no-deps otel-collector-without-obs web \
-        || return 1
+    docker compose --progress quiet $without_obs --profile core up --detach --wait --no-deps --force-recreate \
+        otel-collector-without-obs web || return 1
     # shellcheck disable=SC2086
     collector=$(docker compose $without_obs --profile core ps --quiet otel-collector-without-obs)
     if ! ready_log "$collector" >/dev/null; then
