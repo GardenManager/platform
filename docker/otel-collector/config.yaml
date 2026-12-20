@@ -1,6 +1,6 @@
 # Receives OTLP over HTTP from the services and forwards each signal to its Victoria backend of the obs profile.
-# Each exporter batches in its sending queue; without the obs profile the exports fail, the data is dropped after the
-# retries, and an export that finds the queue full is answered with 503.
+# Each exporter batches in its sending queue and drops a batch it cannot deliver without retrying it, so without the
+# obs profile the queue holds no more than one flush; an export that finds the queue full is answered with 503.
 receivers:
   otlp:
     protocols:
@@ -16,7 +16,7 @@ exporters:
   otlp_http/victoriatraces:
     traces_endpoint: http://victoria-traces:10428/insert/opentelemetry/v1/traces
     retry_on_failure: &retry
-      max_elapsed_time: 30s
+      enabled: false
     # Counts the exports of the services, those waiting in a batch included.
     sending_queue: &queue
       queue_size: 1000
