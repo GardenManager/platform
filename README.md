@@ -41,12 +41,12 @@ git clone https://github.com/GardenManager/platform.git garden-manager
 cd garden-manager
 make certs   # creates the certificate of *.gm.localtest.me and says how to trust it
 make doctor  # checks Docker, name resolution, ports 80 and 443 and certificate trust
-make up      # starts the core profile and applies the migrations of its services
+make up      # starts the core and authz profiles and applies the migrations and the OpenFGA model
 make ps      # shows the running containers
 make down    # stops them again
 ```
 
-The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey, Mailpit, Authentik, the web application, `identity` and `audit`; https://app.gm.localtest.me/ sends you to Authentik to sign in, calls the login hook `POST /v1/me/session` of `identity` with your access token and then shows the name `identity` keeps for you, `https://api.gm.localtest.me/identity/v1/me` answers the user record of an access token, `https://api.gm.localtest.me/audit/health/ready` reports whether `audit`, which keeps the audit log of the tenants, reaches its database and Valkey, `https://api.gm.localtest.me/audit/v1/tenants/{tenantId}/audit-entries` lists the audit log of a tenant to an access token, `audit-partitions` keeps the monthly partitions of the audit log ahead, creates a month that went missing and drops those past the retention every hour, https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard, https://mail.gm.localtest.me/ the mail sent in development, and https://auth.gm.localtest.me/ is Authentik, the OpenID Connect provider of development. There the admin `akadmin` signs in with `AUTHENTIK_BOOTSTRAP_PASSWORD` and the test users `alice` and `bob` with `DEV_USER_PASSWORD` from `.env`. The first `make up` also builds the FrankenPHP base images and pulls the Authentik image, which takes a few minutes and needs network access; Authentik then needs about two more minutes to set up its database. The [events profile](#kafka) adds Kafka, the topic catalog that `kafka-init` applies, Kafbat UI, the outbox relays, `audit-consumer`, which records the audit events in the audit log of `audit`, and `audit-replay`, which sends back the audit events dead-lettered for a month without a partition once the month has one; the audit log of a tenant then shows its changes at `https://app.gm.localtest.me/t/{tenant}/audit-log`, each with a link to its trace in Grafana of the `obs` profile. A placeholder stands in for `authz` and `temporal`. The application services arrive with the epics that build them.
+The first target that runs creates `.env` from `.env.dist`. At this stage the `core` profile runs Traefik, PostgreSQL, Valkey, Mailpit, Authentik, the web application, `identity` and `audit`; https://app.gm.localtest.me/ sends you to Authentik to sign in, calls the login hook `POST /v1/me/session` of `identity` with your access token and then shows the name `identity` keeps for you, `https://api.gm.localtest.me/identity/v1/me` answers the user record of an access token, `https://api.gm.localtest.me/audit/health/ready` reports whether `audit`, which keeps the audit log of the tenants, reaches its database and Valkey, `https://api.gm.localtest.me/audit/v1/tenants/{tenantId}/audit-entries` lists the audit log of a tenant to an access token, `audit-partitions` keeps the monthly partitions of the audit log ahead, creates a month that went missing and drops those past the retention every hour, https://traefik.gm.localtest.me/dashboard/ shows Traefik's dashboard, https://mail.gm.localtest.me/ the mail sent in development, and https://auth.gm.localtest.me/ is Authentik, the OpenID Connect provider of development. There the admin `akadmin` signs in with `AUTHENTIK_BOOTSTRAP_PASSWORD` and the test users `alice` and `bob` with `DEV_USER_PASSWORD` from `.env`. The first `make up` also builds the FrankenPHP base images and pulls the Authentik image, which takes a few minutes and needs network access; Authentik then needs about two more minutes to set up its database. The [events profile](#kafka) adds Kafka, the topic catalog that `kafka-init` applies, Kafbat UI, the outbox relays, `audit-consumer`, which records the audit events in the audit log of `audit`, and `audit-replay`, which sends back the audit events dead-lettered for a month without a partition once the month has one; the audit log of a tenant then shows its changes at `https://app.gm.localtest.me/t/{tenant}/audit-log`, each with a link to its trace in Grafana of the `obs` profile. The `authz` profile runs [OpenFGA](#authorization), whose store and model `make up` applies first. A placeholder stands in for `temporal`. The application services arrive with the epics that build them.
 
 ### First cell operator
 
@@ -61,7 +61,7 @@ Follow [First cell operator](docs/runbooks/cell-bootstrap.md) for private issuan
 | `make help` | List the available targets |
 | `make certs` | Create the wildcard certificate of `*.gm.localtest.me` and restart the running containers; `mkcert=host` or `mkcert=container` picks the mkcert to run |
 | `make doctor` | Check Docker, name resolution, ports 80 and 443 and certificate trust on this machine |
-| `make up` | Install the dependencies of every app and package where needed, then start the stack in the background, wait until it runs and apply the migrations of its services; creates the certificate when it is missing |
+| `make up` | Install the dependencies of every app and package where needed, apply the OpenFGA store and model when `authz` is among the profiles, then start the stack in the background, wait until it runs and apply the migrations of its services; creates the certificate when it is missing |
 | `make down` | Stop and remove the containers of every profile; volumes are kept |
 | `make reset` | Remove the containers and volumes of every profile; all local data is lost |
 | `make ps` | Show the containers of the stack |
@@ -70,6 +70,8 @@ Follow [First cell operator](docs/runbooks/cell-bootstrap.md) for private issuan
 | `make psql` | Open psql as the superuser; `db=<database>` connects to a database as its `app` role, `role=owner` or `role=system` as another |
 | `make build` | Build the images of every service, or of one with `service=<name>`; this includes the FrankenPHP base images. `target=prod` builds the prod images of the apps instead |
 | `make new-service name=<name>` | Generate a service in `apps/<name>` from the template; see [Services](#services) |
+| `make fga-apply` | Create the OpenFGA store unless it exists, write the model of `contracts/authz` unless it is the latest, and write the ids for the services; see [Authorization](#authorization) |
+| `make fga-test` | Run the model tests of `contracts/authz` and require every relation to be pinned by them |
 | `make migrate service=<name>` | Apply the migrations of a service as its `owner` role |
 | `make migrate-diff service=<name>` | Generate a migration of a service from its Doctrine mapping, as SQL to rewrite with the schema API |
 | `make test-images` | Build the FrankenPHP base images and check them from the inside: required PHP extensions, the dev and prod setup, requests served in worker mode |
@@ -77,6 +79,7 @@ Follow [First cell operator](docs/runbooks/cell-bootstrap.md) for private issuan
 | `make test-rls` | Migrate all database services on fresh PostgreSQL and check tenant policies and keys, including partitions and those the partition job of `audit` creates. Use `service=identity` to check one service |
 | `make topics` | Apply [the topic catalog](contracts/events/topics.csv) to the running Kafka broker; `catalog=<path>` applies another catalog file. `kafka-init` applies the catalog at every start of `events` |
 | `make test-kafka` | Start the `events` profile in a private Compose project, check that `kafka-init` created the topics and restores a setting changed by hand, topic updates, refusal of partition changes, of a malformed catalog and of unknown topics, that the topics and a CLI message survive a restart, and the message in Kafbat UI. Remove the project and its volume on exit |
+| `make test-authz` | Start the `authz` profile alone in a private Compose project and check the health of OpenFGA, the store and model of `make fga-apply` in the environment of `identity` and `audit`, no second store or model on a second run, a changed model, a Check of the stored model, a restart, and `make fga-test` failing for a changed relation, a relation without assertions and a part of a relation no test needs. Remove the project, its volume and image on exit |
 | `make test-relay` | Run the unit tests of the outbox alerts, then two outbox relays against a private broker, PostgreSQL, VictoriaMetrics and vmalert: one leader and the takeover after a kill, the order of each aggregate, a late commit, an event as long as the emitter's limit, a stopped broker, the rising lag and its alert, which clears after the outbox drained although the relay was replaced, a kill between delivery and mark, SIGTERM with deliveries outstanding, PostgreSQL stopped, and the leader alert with every relay killed. Remove the project and its volumes on exit |
 | `make test-consumer` | Run the unit tests of the consumer alerts, then consumers against a private broker, PostgreSQL, VictoriaMetrics, VictoriaTraces and vmalert: each event once in its tenant and the trace of its producer, a duplicate, a retry that the later versions wait for, a write into another tenant refused, dead letters and their alert, a killed member, SIGTERM with a record in process, retries longer than `max.poll.interval.ms`, inbox pruning, the metrics, a record retried 150 times with its stall alert and its span, and the failed exports of a stopped Collector as JSON lines. Remove the project and its volumes on exit |
 | `make test-identity-events` | Create an organization and a tenant as `alice` through the API, kill the relay between delivery and mark, let `identity-relay` publish the three events again and check that a consumer handles each once, in its tenant or in none and in the trace of its request. Leaves `identity` and `identity-relay` running |
@@ -187,6 +190,18 @@ Run `make test-kafka-client` to reproduce the [client comparison](docs/versions.
 
 [The catalog](contracts/events/topics.csv) lists each topic and its partition count, retention in milliseconds and cleanup policy. `kafka-init` applies it whenever the `events` profile starts; run `make topics` after edits to a running stack, or `make topics catalog=<path>` for another catalog file. It creates missing topics, updates retention and cleanup policy and refuses partition count changes that could remap keys. Removing a line leaves the topic intact on the broker, but `make test-events` refuses to remove a topic that is on `main`; see [Event contracts](docs/conventions/events.md). The broker never creates a topic on first use. Data survives `make down` in the `kafka-data` volume.
 
+### Authorization
+
+OpenFGA decides every permission. Its model is [contracts/authz](contracts/authz): `fga.mod` lists one module per service, and each `*.fga.yaml` next to it holds the model tests.
+
+```bash
+make fga-test                          # runs the model tests, then fails unless every part of every relation is tested
+docker compose --profile authz up -d   # OpenFGA and its PostgreSQL alone
+make fga-apply                         # creates the store garden-manager once and writes the model when it changed
+```
+
+`make fga-apply` writes `OPENFGA_API_URL`, `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID` to `var/openfga/<project>.env`, which the services read; `make up` runs it before it starts them. OpenFGA answers at `http://openfga:8080` inside the Docker network only. Run the CLI against it with `docker compose --profile authz run --rm fga fga store list`.
+
 ### Services
 
 A service is generated from `templates/service`:
@@ -208,11 +223,11 @@ The generated service is a Symfony 8.2 and API Platform 5 application in Franken
 |---|---|
 | `core` | Traefik, the application services, PostgreSQL, Valkey, Authentik, Mailpit, the OpenTelemetry Collector |
 | `events` | Kafka, `kafka-init`, Kafbat UI, the outbox relays and the consumers |
-| `authz` | OpenFGA |
+| `authz` | OpenFGA with a PostgreSQL of its own, and the fga CLI for `make fga-apply` and `make fga-test` |
 | `temporal` | Temporal, its UI and the workers |
 | `obs` | VictoriaMetrics, vmalert and `vmalert-tool` for the unit tests of its rules, VictoriaLogs, VictoriaTraces, Grafana |
 
-`make up` starts the profiles listed in `COMPOSE_PROFILES` in `.env`, which is `core` by default. Pass a list to start a different set once:
+`make up` starts the profiles listed in `COMPOSE_PROFILES` in `.env`, which is `core,authz` by default. Pass a list to start a different set once:
 
 ```bash
 make up profiles="core events obs"
