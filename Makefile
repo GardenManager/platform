@@ -131,10 +131,14 @@ psql: .env ## Open psql as the superuser, or in db=<database> as role=app|owner|
 		--username=$(if $(db),$(patsubst %_test,%,$(db))_$(role),postgres) --dbname=$(or $(db),postgres)
 
 .PHONY: build
-build: .env ## Build the images of every service or of service=<name>; target=prod builds the prod images of the apps
+build: .env ## Build the images of every service or of service=<name>; target=prod builds the prod images of the apps; cache=gha reads the GitHub Actions cache, cache=gha-write also writes it
 	$(if $(filter-out prod,$(target)),$(error Unknown target "$(target)". Targets: prod))
-	$(if $(filter-out gha,$(cache)),$(error Unknown cache "$(cache)". Caches: gha))
+	$(if $(filter-out gha gha-write,$(cache)),$(error Unknown cache "$(cache)". Caches: gha gha-write))
 	@$(BUILD) $(service)
+
+.PHONY: composer-cache
+composer-cache: .env ## Install the Composer dependencies of the apps, the packages, the QA tools, templates/service and tests/e2e, which fills var/qa/composer/cache, the Composer cache that CI saves
+	@$(QA_RUN) tools/qa install $(patsubst %/,%,$(dir $(wildcard apps/*/composer.lock packages/*/composer.lock tools/*/composer.lock templates/service/composer.lock tests/e2e/composer.lock)))
 
 ##@ Services
 
@@ -364,7 +368,7 @@ test-chart: ## Lint the chart of deploy/charts with Helm of Argo CD's version an
 	@sh tests/chart/check.sh
 
 .PHONY: publish-images
-publish-images: .env ## Build the prod images of web, identity and audit and push them as <registry>/<name>:<tag>; registry= and tag= are required, the registry needs a docker login, and cache=gha works on a runner only
+publish-images: .env ## Build the prod images of web, identity and audit and push them as <registry>/<name>:<tag>; registry= and tag= are required, the registry needs a docker login, and cache=gha or cache=gha-write works on a runner only
 	$(if $(registry),,$(error registry= is required, such as ghcr.io/gardenmanager))
 	$(if $(tag),,$(error tag= is required, such as the commit of main))
 	@sh tools/publish-images $(if $(cache),--cache=$(cache)) '$(registry)' '$(tag)'

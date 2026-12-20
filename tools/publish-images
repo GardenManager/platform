@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the prod images of the apps of the chart of deploy/charts and pushes each as <registry>/<name>:<tag>:
-#   tools/publish-images [--cache=gha] <registry> <tag>
+#   tools/publish-images [--cache=gha|gha-write] <registry> <tag>
 # The registry needs a docker login first.
 
 set -eu
@@ -11,13 +11,13 @@ cd "$root"
 APPS='web identity audit'
 
 usage() {
-    echo 'usage: tools/publish-images [--cache=gha] <registry> <tag>' >&2
+    echo 'usage: tools/publish-images [--cache=gha|gha-write] <registry> <tag>' >&2
     exit 2
 }
 
 cache=''
 case ${1:-} in
-    --cache=gha) cache=$1; shift ;;
+    --cache=gha | --cache=gha-write) cache=$1; shift ;;
     -*) usage ;;
 esac
 [ "$#" -eq 2 ] || usage

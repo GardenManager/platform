@@ -4,13 +4,29 @@ description: >-
   the GitHub Actions cache for BuildKit, and the Composer cache of tools/qa.
 
 inputs:
-  job:
-    description: The job's part of the Composer cache key, so that every job keeps its own downloads
-    required: true
+  composer:
+    description: >-
+      What to do with the Composer cache: restore it, which is the default; save it at the end of a job that passed,
+      unless it exists, without restoring it; or none, for a job that runs no Composer
+    default: restore
+
+outputs:
+  composer-cached:
+    description: With composer save, whether the Composer cache of the current lockfiles exists already
+    value: ${{ steps.composer-save.outputs.cache-hit }}
 
 runs:
   using: composite
   steps:
+    - name: Check the inputs
+      if: ${{ !contains(fromJSON('["restore", "save", "none"]'), inputs.composer) }}
+      shell: bash
+      env:
+        COMPOSER_INPUT: ${{ inputs.composer }}
+      run: |
+        echo "Unknown composer input: $COMPOSER_INPUT. Values: restore save none" >&2
+        exit 1
+
     # The docker driver exports BuildKit caches only with the containerd image store.
     - name: Use the containerd image store
       shell: bash
@@ -39,11 +55,20 @@ runs:
     - name: Expose the GitHub Actions runtime
       uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
 
-    - name: Cache Composer downloads
+    - name: Restore the Composer downloads
+      if: inputs.composer == 'restore'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: var/qa/composer/cache
+        key: composer-${{ runner.os }}-${{ hashFiles('**/composer.lock') }}
+        restore-keys: composer-${{ runner.os }}-
+
+    # Restores nothing, so the job fills the cache from empty; the post step saves it unless the key exists.
+    - name: Save the Composer downloads at the end
+      id: composer-save
+      if: inputs.composer == 'save'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: var/qa/composer/cache
-        key: composer-${{ runner.os }}-${{ inputs.job }}-${{ hashFiles('**/composer.lock') }}
-        restore-keys: |
-          composer-${{ runner.os }}-${{ inputs.job }}-
-          composer-${{ runner.os }}-
+        key: composer-${{ runner.os }}-${{ hashFiles('**/composer.lock') }}
+        lookup-only: true
