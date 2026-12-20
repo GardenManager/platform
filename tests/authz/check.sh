@@ -4,7 +4,7 @@
 # ids reach identity and audit; a second run creates no second store or model; a changed model becomes a new model of
 # the same store, which answers a Check as the model tests expect; the store and its model outlive a restart. Then
 # make fga-test passes for contracts/authz and fails for a changed relation, a relation without assertions and a
-# relation with a part that no test needs.
+# relation with a part that no assertion needs, also when a tuple uses it.
 set -eu
 
 COMPOSE_PROJECT_NAME="gm-authz-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
@@ -37,17 +37,24 @@ models() { cli 'fga model list --store-id "$1" | jq -r ".authorization_models[].
 id() { sed -n "s/^$1=//p" "$ids"; }
 # The value of a variable in the environment Compose gives a service of core.
 environment() { docker compose --profile core config "$1" | sed -n "s/^ *$2: //p"; }
-# make fga-test for a copy of contracts/authz that a sed script changed must fail and print the text given.
+# make fga-test for a copy of contracts/authz that sed scripts changed must fail and print the text given:
+#   guard_fails <case> <text> <file> <sed script> [<file> <sed script>]...
 guard_fails() {
+    case=$1
+    text=$2
+    shift 2
     rm -rf "$work/model"
     cp -R contracts/authz "$work/model"
-    sed -i "$2" "$work/model/$1"
+    while [ $# -gt 1 ]; do
+        sed -i "$2" "$work/model/$1"
+        shift 2
+    done
     if output=$(make --no-print-directory fga-test model="$work/model" 2>&1); then
         printf '%s\n' "$output"
-        fail "make fga-test passes for: $3"
+        fail "make fga-test passes for $case"
     fi
-    printf '%s\n' "$output" | grep -qF -- "$4" || { printf '%s\n' "$output"; fail "make fga-test fails without \"$4\" for: $3"; }
-    ok "make fga-test fails for $3: $4"
+    printf '%s\n' "$output" | grep -qF -- "$text" || { printf '%s\n' "$output"; fail "make fga-test fails without \"$text\" for $case"; }
+    ok "make fga-test fails for $case: $text"
 }
 
 step 'docker compose --profile authz up -d'
@@ -123,9 +130,12 @@ ok 'the store and its model outlive a restart of OpenFGA and its PostgreSQL'
 step 'make fga-test'
 make --no-print-directory fga-test
 ok 'make fga-test passes for contracts/authz'
-guard_fails identity.fga 's/define admin: owner or admin from organization/define admin: owner/' \
-    'a changed relation' 'Check(user=user:carol,relation=admin,object=tenant:a1): expected=true, got=false'
-guard_fails identity.fga 's/^    define can_manage_tenant: admin$/&\n    define can_export: admin/' \
-    'a relation without assertions' 'tenant#can_export has no Check assertion that expects true or false'
-guard_fails identity.fga 's/^    define owner: \[user\]$/    define owner: [user, service]/' \
-    'a part of a relation that no test needs' 'tenant#owner without [service] of [user, service]'
+guard_fails 'a changed relation' 'Check(user=user:carol,relation=admin,object=tenant:a1): expected=true, got=false' \
+    identity.fga 's/define admin: owner or admin from organization/define admin: owner/'
+guard_fails 'a relation without assertions' 'tenant#can_export has no Check assertion that expects true or false' \
+    identity.fga 's/^    define can_manage_tenant: admin$/&\n    define can_export: admin/'
+guard_fails 'a part of a relation that no test needs' 'tenant#owner without [service] of [user, service]' \
+    identity.fga 's/^    define owner: \[user\]$/    define owner: [user, service]/'
+guard_fails 'a part of a relation that only a tuple uses' 'tenant#owner without [service] of [user, service]' \
+    identity.fga 's/^    define owner: \[user\]$/    define owner: [user, service]/' \
+    tuples.yaml 's/^- user: user:grace$/- user: service:audit\n  relation: owner\n  object: tenant:a2\n&/'

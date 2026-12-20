@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs the model tests (*.fga.yaml) of a model directory, by default /contracts/authz, then requires a true and a false
-# Check assertion of every relation and that every mutant of mutants.jq fails the tests: test.sh [<directory>]
+# Check assertion of every relation and that every mutant of mutants.jq fails the tests, run without the tuples the
+# mutant does not allow, so that only an assertion fails it: test.sh [<directory>]
 set -eu
 
 source=${1:-/contracts/authz}
@@ -9,11 +10,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 cp -R "$source/." "$work/model"
-cp -R "$source/." "$work/mutant"
+mkdir "$work/tests" "$work/mutant"
 cd "$work/model"
-for file in *.fga.yaml; do
-    sed 's|^model_file:.*|model_file: ./mutant.json|' "$file" > "$work/mutant/$file"
-done
 
 echo '== Model tests'
 fga model test --tests '*.fga.yaml'
@@ -40,6 +38,24 @@ fi
 echo 'Every relation has a true and a false Check assertion'
 
 echo '== Mutants'
+for file in *.fga.yaml; do
+    yq -o=json '.' "$file" > "$work/tests/$file"
+done
+printf '{}' > "$work/tuple-files.json"
+jq -r '[.tuple_file, (.tuple_files // [])[], ((.tests // [])[] | .tuple_file, (.tuple_files // [])[])] | .[] | strings' \
+    "$work"/tests/*.fga.yaml | sort -u | while IFS= read -r file; do
+    case $file in
+        *.yaml | *.yml | *.json) ;;
+        *)
+            echo "make fga-test reads tuple files in YAML or JSON only: $file" >&2
+            exit 1
+            ;;
+    esac
+    yq -o=json '.' "$file" > "$work/tuples.json"
+    jq --arg file "$file" --slurpfile tuples "$work/tuples.json" '.[$file] = $tuples[0]' "$work/tuple-files.json" \
+        > "$work/next.json"
+    mv "$work/next.json" "$work/tuple-files.json"
+done
 jq -c -f "$here/mutants.jq" "$work/model.json" > "$work/mutants.jsonl"
 tested="$work/tested-groups"
 : > "$tested"
@@ -67,6 +83,10 @@ while IFS= read -r mutant; do
             ;;
     esac
     printf '%s\n' "$group" >> "$tested"
+    for file in "$work"/tests/*.fga.yaml; do
+        jq --slurpfile model "$work/mutant/mutant.json" --slurpfile files "$work/tuple-files.json" \
+            -f "$here/mutant-tests.jq" "$file" > "$work/mutant/${file##*/}"
+    done
     if (cd "$work/mutant" && fga model test --tests '*.fga.yaml' > /dev/null 2>&1); then
         survived="$survived$name
 "

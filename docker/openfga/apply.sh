@@ -7,7 +7,13 @@ set -eu
 source=${1:-/contracts/authz}
 name=garden-manager
 
-stores=$(fga store list --name "$name")
+# The CLI retries an API it cannot reach without end.
+fga() { timeout 30 /usr/local/bin/fga "$@"; }
+
+stores=$(fga store list --name "$name") || {
+    echo "OpenFGA at $FGA_API_URL does not answer" >&2
+    exit 1
+}
 case $(printf '%s' "$stores" | jq '.stores | length') in
     0)
         store=$(fga store create --name "$name" | jq -er '.store.id')
@@ -24,11 +30,15 @@ case $(printf '%s' "$stores" | jq '.stores | length') in
         ;;
 esac
 
-# The stored JSON carries defaults that the transformed one leaves out; the DSL of both, with its module comments, does not.
+# Compared as DSL: the stored JSON carries defaults that the transformed JSON leaves out.
 wanted=$(fga model transform --file "$source/fga.mod" --output-format fga)
-latest=$(fga model get --store-id "$store" --field id --field model --format fga 2> /dev/null || true)
-latest_id=$(printf '%s\n' "$latest" | sed -n 's/^# Model ID: *//p')
-if [ -n "$latest_id" ] && [ "$(printf '%s\n' "$latest" | sed '/^# Model ID:/d')" = "$wanted" ]; then
+models=$(fga model list --store-id "$store" --max-pages 1)
+latest_id=$(printf '%s' "$models" | jq -r '.authorization_models[0].id // empty')
+latest=''
+if [ -n "$latest_id" ]; then
+    latest=$(fga model get --store-id "$store" --model-id "$latest_id" --format fga)
+fi
+if [ -n "$latest_id" ] && [ "$latest" = "$wanted" ]; then
     model=$latest_id
     echo "The latest model of the store is the model of $source: $model" >&2
 else
