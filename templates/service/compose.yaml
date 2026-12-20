@@ -19,6 +19,10 @@ services:
         condition: service_healthy
       otel-collector:
         condition: service_started
+    # OPENFGA_API_URL, OPENFGA_STORE_ID and OPENFGA_MODEL_ID, which make fga-apply writes for this Compose project.
+    env_file:
+      - path: ../../var/openfga/${COMPOSE_PROJECT_NAME}.env
+        required: false
     environment:
       DATABASE_URL: postgresql://skeleton_app:${POSTGRES_PASSWORD}@postgres:5432/skeleton?serverVersion=19.0&charset=utf8
       # Read when the autoloader loads platform-observability, before the Symfony .env.

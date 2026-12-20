@@ -1,0 +1,44 @@
+name: audit
+model_file: ./fga.mod
+tuple_file: ./tuples.yaml
+tests:
+  - name: the admins of a tenant view its audit log
+    check:
+      - user: user:anne
+        object: tenant:a1
+        assertions:
+          can_view_audit_log: true
+      - user: user:carol
+        object: tenant:a1
+        assertions:
+          can_view_audit_log: true
+
+  - name: an assignee of a role with the permission views the audit log, a member does not
+    check:
+      - user: user:erin
+        object: tenant:a1
+        assertions:
+          can_view_audit_log: true
+      - user: user:bob
+        object: tenant:a1
+        assertions:
+          can_view_audit_log: false
+      - user: user:frank
+        object: tenant:a1
+        assertions:
+          can_view_audit_log: false
+
+  - name: the audit log of another tenant stays closed
+    check:
+      - user: user:erin
+        object: tenant:b1
+        assertions:
+          can_view_audit_log: false
+      - user: user:carol
+        object: tenant:b1
+        assertions:
+          can_view_audit_log: false
+      - user: service:audit
+        object: tenant:a1
+        assertions:
+          can_view_audit_log: false

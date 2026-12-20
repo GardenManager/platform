@@ -6,7 +6,7 @@ set -u
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 fixtures="$root/tests/ci/fixtures"
 failures=0
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart'
+CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz'
 ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-audit packages/platform-cqrs packages/platform-messaging packages/platform-observability packages/platform-security packages/platform-unused tools'
 
 ok() { printf 'ok    %s\n' "$*"; }
@@ -150,6 +150,20 @@ tests/audit-partitions/compose.yaml' \
     expect 'the Kafka check runs itself' \
         'tests/kafka/check.sh' \
         '' 'cross-cutting test-isolation test-kafka'
+    expect 'the authorization model runs the model tests and the OpenFGA check, and no app' \
+        'contracts/authz/identity.fga
+contracts/authz/fga.mod' \
+        '' 'cross-cutting test-isolation fga-test test-authz'
+    expect 'a model test runs the model tests and the OpenFGA check' \
+        'contracts/authz/audit.fga.yaml' \
+        '' 'cross-cutting test-isolation fga-test test-authz'
+    expect 'the fga image and its scripts run the model tests and the OpenFGA check' \
+        'docker/openfga/Dockerfile
+docker/openfga/mutants.jq' \
+        '' 'cross-cutting test-isolation fga-test test-authz'
+    expect 'the OpenFGA check runs itself' \
+        'tests/authz/check.sh' \
+        '' 'cross-cutting test-isolation test-authz'
     expect 'the Kafka client probe stays manual' \
         'tests/kafka-client/produce.php' \
         '' 'cross-cutting test-isolation'
@@ -196,9 +210,15 @@ check_checks() {
     expect 'Doctrine migration configuration runs the guard' \
         'apps/audit/config/packages/doctrine_migrations.yaml' \
         'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
-    expect 'the app Compose file runs the guard' \
+    expect 'the app Compose file runs the guard and the OpenFGA check, which reads the environment it gives' \
         'apps/audit/compose.yaml' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-authz'
+    expect 'the Compose file of identity runs the OpenFGA check, which reads the environment it gives' \
+        'apps/identity/compose.yaml' \
+        'apps/identity' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e test-identity-events test-authz'
+    expect 'the Compose file of web runs no OpenFGA check' \
+        'apps/web/compose.yaml' \
+        'apps/web' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e test-assets'
     expect 'the environment defaults run every project and check' \
         '.env.dist' \
         "$ALL_PROJECTS" "$CHECKS"

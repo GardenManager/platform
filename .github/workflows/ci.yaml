@@ -46,6 +46,8 @@ jobs:
       test-rls: ${{ steps.affected.outputs.test-rls }}
       test-isolation: ${{ steps.affected.outputs.test-isolation }}
       test-chart: ${{ steps.affected.outputs.test-chart }}
+      fga-test: ${{ steps.affected.outputs.fga-test }}
+      test-authz: ${{ steps.affected.outputs.test-authz }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -449,6 +451,38 @@ jobs:
           persist-credentials: false
       - run: make test-chart
 
+  fga-test:
+    name: fga-test
+    needs: plan
+    if: needs.plan.outputs.fga-test == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          job: fga-test
+      - run: make build service=fga cache=gha
+      - run: make fga-test
+
+  test-authz:
+    name: test-authz
+    needs: plan
+    if: needs.plan.outputs.test-authz == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          job: test-authz
+      - run: make build service=fga cache=gha
+      - run: make test-authz
+
   # The images of the chart of deploy/charts for every commit of main, or of a branch run by hand, tagged with the
   # commit that the values of a cell name. The only job that writes to the registry.
   publish-images:
@@ -501,7 +535,7 @@ jobs:
   # The required check. A skipped job counts as passed; a failed or cancelled one fails it.
   ci:
     name: ci
-    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, publish-images, test-ci, conventions]
+    needs: [plan, cross-cutting, project, test-images, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, fga-test, test-authz, publish-images, test-ci, conventions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

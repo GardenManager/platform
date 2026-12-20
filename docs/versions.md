@@ -167,7 +167,8 @@ Lift the workaround or add the set when:
 | Kafbat UI | 1.5.1 | [Image](https://github.com/kafbat/kafka-ui/releases/tag/v1.5.1) `ghcr.io/kafbat/kafka-ui:v1.5.1`, pinned by digest. [Read-only mode](https://ui.docs.kafbat.io/configuration/misc-configuration-properties) in development |
 | Strimzi | 1.4.0 | The operator of the cluster, not of the chart: the homelab runs chart 1.4.0 in `messaging`, watching every namespace. Needs Kubernetes 1.32+; v1 CRDs only. Runs Kafka 4.3.0 to 4.4.0; 1.3.1 ran 4.2.0 to 4.3.2 |
 | Temporal server / Helm chart | 1.32 / 1.9 | PostgreSQL is sufficient for visibility. Schema setup uses Helm hooks |
-| OpenFGA | pin at implementation | No official PHP SDK |
+| OpenFGA | 1.23.1 | Image `openfga/openfga:v1.23.1`, pinned by digest, with a PostgreSQL 19.0 of its own. Modular models (schema 1.2) need no flag. No official PHP SDK. See [Authorization](#authorization) |
+| OpenFGA CLI | 0.9.0 | `fga` from the image `openfga/cli:v0.9.0`, pinned by digest, in [docker/openfga/Dockerfile](../docker/openfga/Dockerfile) on `alpine:3.25.1` (pinned by digest) with jq 1.8.2 and yq 4.54.1 (`yq-go`) from Alpine |
 | Authentik | 2026.11.0 | Image `ghcr.io/goauthentik/server:2026.11.0`, pinned by digest, with a PostgreSQL 18.7 of its own; see [Authentik](#authentik). No Redis since 2025.10. Issuer is per provider unless issuer mode is global |
 | Istio | 1.32 | Ambient mode is GA. See Confluence for the Cilium prerequisites |
 | VictoriaTraces | 0.13.0 | Not GA; storage format not frozen. See [Observability](#observability) |
@@ -179,6 +180,33 @@ Lift the workaround or add the set when:
 For GM-53 the owner chose a single combined broker and controller without a host port, and read-only Kafbat UI through Traefik. The two initial topics are `audit.events.v1` (7 days) and `audit.events.v1.dlq` (14 days), both with three partitions, one replica locally and the `delete` policy. A partition count change can move an aggregate to a different partition, so `make topics` stops before applying the catalog on a mismatch. The identity topics belong to GM-71. The email command topic and its dead letters must wait for access controls that restrict reads to `notification`.
 
 The CLI check uses `--sync` and a bounded `max.block.ms` to surface an unknown topic as a nonzero producer exit. Kafbat UI 1.5.1 answers the original messages endpoint with HTTP 400. Its [v2 endpoint](https://github.com/kafbat/kafka-ui/blob/v1.5.1/contract-typespec/api/messages.tsp) streams the record with `mode=EARLIEST`.
+
+## Authorization
+
+For GM-96 the owner chose OpenFGA with a PostgreSQL of its own in the `authz` profile, outside the role model of the services' PostgreSQL, so that `docker compose --profile authz up -d` starts it alone; the ids of the store and the model in a git-ignored file per Compose project, `var/openfga/<project>.env`, which `make fga-apply` writes and `identity`, `audit` and the template read with `env_file`; `authz` among the default profiles, and `make up` applying the store and the model before it starts the services; one module per service, `audit` extending `tenant` with `can_view_audit_log`; and a mutation check that fails `make fga-test` when a part of a relation can change without failing a test. He also had the model define the three permissions that `identity` declared before it existed: `can_create_tenant: admin` and `can_view_organization: member` on `organization`, `can_view_tenant: member or admin` on `tenant`. The chart gets OpenFGA in a later story. [contracts/authz](../contracts/authz) holds the model and its tests.
+
+- OpenFGA 1.23.1 migrates and runs on PostgreSQL 19.0; its six migrations of `postgres` apply cleanly.
+- OpenFGA generates the ids of a store and of a model, so they cannot be fixed. `make fga-apply` finds the store `garden-manager` by name (`fga store list --name`, since CLI 0.8.0) and writes the model only when the DSL of the latest model of the store differs from the DSL of `fga.mod`; `fga model write` stores an identical model as a new one.
+- The DSL that `fga model get --format fga` prints, with its comments of module and file, equals the one `fga model transform --output-format fga` gives for `fga.mod`. The JSON does not: the stored model carries defaults, such as empty `relations` and a `condition` of `""`, that the transformed one leaves out.
+- `fga model test` evaluates the model in an OpenFGA of its own process, so `make fga-test` needs no server. A tuple that the model does not allow ends the run with an error and exit code 1 instead of a failed check. `fga model validate` prints `{"is_valid":false,"error":…}` for an invalid model and an error line on the standard error.
+- The mutation check derives its mutants from the JSON of the model with jq: it drops each operand of a union or intersection, the subtracted part of an exclusion and each of several allowed types, and lets a relation that is only one allowed type allow another type instead, taking the first that makes a valid model. It runs each mutant on the test files converted to JSON by yq, with their tuple files inlined and without the tuples the mutant does not allow: otherwise a tuple of a dropped type ends the run with an error, and a tuple without an assertion would pin the type. Changing a computed relation into another one is left out, because aliases such as `can_manage_tenant: admin` make such mutants equivalent to the model; the negative assertions catch those changes. Of 28 mutants of the model, 4 are invalid.
+- Since CLI 0.8.0 a test file may refer only to files in its own directory unless `--allow-external-files` is given, so the tests and `tuples.yaml` stay next to `fga.mod`.
+
+### Measured
+
+| | Time |
+|---|---|
+| `docker compose --profile authz up -d --wait` on a fresh volume | 9 s |
+| `make fga-test`: 101 checks, the assertions and 28 mutants | 8.5 s |
+| `make test-authz` | 57 s |
+
+### Surprises
+
+- `docker compose --profile authz` replaces `COMPOSE_PROFILES` of `.env` instead of adding to it, and a service of `authz` that depends on one of `core` makes Compose refuse the project: `depends on undefined service`.
+- Compose 5.1.3 lets `up --wait` pass a one-off service that exited with 0 when another depends on it with `service_completed_successfully`, and starts it again at every `up`; `openfga-migrate` therefore runs the migrations before every start of `openfga`.
+- Neither the OpenFGA image nor the CLI image has a shell. The server image ships `/usr/local/bin/grpc_health_probe`, which the health check runs against the gRPC port.
+- The CLI retries a request to an API it cannot reach without end, a lookup that fails included; `apply.sh` gives each call 30 s.
+- Docker creates a missing bind mount source as root. `make fga-apply` therefore creates `var/openfga` itself, and the bind mount of `fga` refuses to create it.
 
 ## Event contracts
 

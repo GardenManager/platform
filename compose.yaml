@@ -3,7 +3,7 @@
 #   core      Traefik, the application services, PostgreSQL, Valkey, Authentik, Mailpit, the OpenTelemetry Collector
 #   events    Kafka, kafka-init, which applies the topic catalog, Kafbat UI, the outbox relays, the consumers and the
 #             replays of their dead letters
-#   authz     OpenFGA
+#   authz     OpenFGA with a PostgreSQL of its own, and the fga CLI for make fga-apply and make fga-test
 #   temporal  Temporal, its UI and the workers
 #   obs       VictoriaMetrics, vmalert and vmalert-tool for the unit tests of its rules, VictoriaLogs, VictoriaTraces,
 #             Grafana
@@ -474,10 +474,82 @@ services:
       traefik.http.routers.kafka-ui.rule: Host(`kafka.gm.localtest.me`)
       traefik.http.services.kafka-ui.loadbalancer.server.port: "8080"
 
+  # The datastore of OpenFGA, outside the role model of the services' PostgreSQL.
+  openfga-postgres:
+    image: postgres:19.0-trixie@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    profiles: [authz]
+    environment:
+      POSTGRES_DB: openfga
+      POSTGRES_USER: openfga
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - openfga-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=openfga", "--dbname=openfga"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  # Applies the migrations of OpenFGA and exits; every `up` runs it again before openfga.
+  openfga-migrate:
+    image: &openfga-image openfga/openfga:v1.23.1@sha256:f13741663ffebe9ad606fe9f6ed8b38120f55555cf91cdc6e7f322f642517f54
+    profiles: [authz]
+    depends_on:
+      openfga-postgres:
+        condition: service_healthy
+    command: ["migrate"]
+    environment: &openfga-environment
+      OPENFGA_DATASTORE_ENGINE: postgres
+      OPENFGA_DATASTORE_URI: postgres://openfga:${POSTGRES_PASSWORD}@openfga-postgres:5432/openfga?sslmode=disable
+
+  # HTTP API at http://openfga:8080 and gRPC at openfga:8081, inside the Docker network only; make fga-apply writes
+  # the store and the model.
+  openfga:
+    image: *openfga-image
+    profiles: [authz]
+    depends_on:
+      openfga-migrate:
+        condition: service_completed_successfully
+    command: ["run"]
+    environment:
+      <<: *openfga-environment
+      OPENFGA_PLAYGROUND_ENABLED: "false"
+      OPENFGA_LOG_FORMAT: json
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=127.0.0.1:8081"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+      start_interval: 1s
+
+  # The fga CLI with a shell and jq for make fga-apply and make fga-test; never started by `make up`.
+  fga:
+    build:
+      context: docker/openfga
+    profiles: [authz]
+    scale: 0
+    depends_on:
+      openfga:
+        condition: service_healthy
+    user: "${HOST_UID:?copy HOST_UID from .env.dist to .env}:${HOST_GID:?copy HOST_GID from .env.dist to .env}"
+    environment:
+      FGA_API_URL: http://openfga:8080
+      OPENFGA_IDS_FILE: /var/openfga/${COMPOSE_PROJECT_NAME}.env
+    volumes:
+      - ./docker/openfga:/docker/openfga:ro
+      - ./contracts/authz:/contracts/authz:ro
+      - type: bind
+        source: ./var/openfga
+        target: /var/openfga
+        bind:
+          create_host_path: false
+
   # Declares the profiles that have no service yet.
   placeholder:
     image: busybox:1.37
-    profiles: [authz, temporal]
+    profiles: [temporal]
     init: true
     command: ["tail", "-f", "/dev/null"]
     volumes:
@@ -491,4 +563,5 @@ volumes:
   victoria-logs-data:
   victoria-traces-data:
   kafka-data:
+  openfga-postgres-data:
   placeholder-data:

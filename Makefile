@@ -34,6 +34,9 @@ QA_PROJECTS = $(addprefix apps/,$(service)) $(addprefix packages/,$(package)) $(
 QA_DATABASE = $(if $(filter unit,$(suite)),,$(COMPOSE) --progress quiet --profile core up --detach --wait postgres postgres-init valkey || { sh docker/init-logs.sh postgres-init; exit 1; })
 SERVICE_CHECK := tests/template/check-new-service.sh
 BUILD = sh tools/build $(if $(target),--target=$(target)) $(if $(cache),--cache=$(cache))
+# The fga CLI as the user of this machine, with OpenFGA unless --no-deps follows; model=<dir> replaces contracts/authz.
+FGA_RUN = mkdir -p var/openfga && $(COMPOSE) --progress quiet --profile authz run --rm --build --quiet-build \
+	$(if $(model),--volume "$(abspath $(model)):/contracts/authz:ro")
 
 profiles ?=
 service ?=
@@ -55,6 +58,7 @@ tokens ?=
 provider ?=
 grep ?=
 catalog ?=
+model ?=
 
 ##@ Environment
 
@@ -76,9 +80,12 @@ doctor: .env ## Check Docker, name resolution, ports 80 and 443 and certificate 
 	@sh docker/doctor.sh $(DEV_DOMAIN) $(DEV_HOSTS)
 
 .PHONY: up
-up: .env $(ROOT_CA) ## Start the stack and apply the migrations of its services; profiles="core events" overrides COMPOSE_PROFILES from .env
+up: .env $(ROOT_CA) ## Start the stack, with authz the OpenFGA store and model first, and apply the migrations of its services; profiles="core events" overrides COMPOSE_PROFILES from .env
 	$(if $(filter-out $(KNOWN_PROFILES),$(profiles)),$(error Unknown profile "$(filter-out $(KNOWN_PROFILES),$(profiles))". Known profiles: $(KNOWN_PROFILES)))
 	@$(QA_RUN) tools/qa install
+	@if $(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | grep -qx openfga; then \
+		$(MAKE) fga-apply model= || exit 1; \
+	fi
 	$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --remove-orphans || { sh docker/init-logs.sh postgres-init authentik-init kafka-init; exit 1; }
 	@init=$$($(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | grep -xE 'postgres-init|authentik-init|kafka-init'); \
 	if [ -n "$$init" ]; then \
@@ -87,6 +94,7 @@ up: .env $(ROOT_CA) ## Start the stack and apply the migrations of its services;
 	fi
 	@services=$$($(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | sed -n 's/-migrate$$//p'); \
 	for service in $$services; do \
+		[ -f "apps/$$service/compose.yaml" ] || continue; \
 		echo "Migrating $$service"; \
 		$(COMPOSE) --progress quiet $(addprefix --profile ,$(profiles)) run --rm --no-deps $$service-migrate \
 			doctrine:migrations:migrate --no-interaction --allow-no-migration || exit 1; \
@@ -148,6 +156,14 @@ migrate-diff: .env ## Generate a migration of service=<name> from its mapping, a
 .PHONY: topics
 topics: .env ## Apply the topic catalog, or the one at catalog=<path>, to the running Kafka broker
 	@sh docker/kafka/topics.sh "$(or $(catalog),contracts/events/topics.csv)"
+
+.PHONY: fga-apply
+fga-apply: .env ## Start OpenFGA, create its store unless it exists and write the model of contracts/authz, or of model=<dir>, unless it is the latest; writes the ids for the services to var/openfga/<project>.env
+	@$(FGA_RUN) fga sh /docker/openfga/apply.sh
+
+.PHONY: fga-test
+fga-test: .env ## Run the model tests of contracts/authz, or of model=<dir>, then require a true and a false Check assertion of every relation and every mutant of the model to fail the tests
+	@$(FGA_RUN) --no-deps fga sh /docker/openfga/test.sh
 
 .PHONY: openapi
 openapi: .env ## Export the OpenAPI document of every app with API Platform, or of service=<name>, to contracts/openapi/<name>.json
@@ -215,6 +231,10 @@ test-edge: .env $(ROOT_CA) ## Check name resolution and certificate trust throug
 .PHONY: test-kafka
 test-kafka: .env ## Check the topics kafka-init creates and restores, topic updates, message delivery and Kafbat UI in a private events stack
 	@sh tests/kafka/check.sh
+
+.PHONY: test-authz
+test-authz: .env ## Check OpenFGA in a private stack: the authz profile alone and healthy, the store and model of make fga-apply in the environment of identity and audit, no second store or model when it runs again, a changed model, a Check of the stored model, a restart, and make fga-test failing for a changed relation, a relation without assertions and a part no test needs
+	@sh tests/authz/check.sh
 
 .PHONY: test-relay
 test-relay: .env ## Check the outbox relay in a private stack after the unit tests of its alerts: one leader of two and the takeover after a kill, the order of each aggregate, a late commit, an event as long as the emitter's limit, a stopped broker, the lag, its alert and the error line of librdkafka meanwhile, the alert clearing after a replaced relay, a kill between produce and mark, SIGTERM with deliveries outstanding, PostgreSQL stopped for 30 s, logged once at its loss and once at its return, the leader alert with every relay killed, and only JSON lines, those of librdkafka included

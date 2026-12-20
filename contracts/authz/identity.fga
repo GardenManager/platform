@@ -1,0 +1,35 @@
+module identity
+
+type user
+
+type service
+
+type organization
+  relations
+    define admin: [user]
+    define member: [user] or admin
+    define can_create_tenant: admin
+    define can_view_organization: member
+
+type group
+  relations
+    define tenant: [tenant]
+    define member: [user]
+
+# A role id is scoped by its tenant: role:<tenant id>/<role id>.
+type role
+  relations
+    define tenant: [tenant]
+    define assignee: [user, group#member]
+
+type tenant
+  relations
+    define organization: [organization]
+    define owner: [user]
+    define member: [user] or owner
+    define admin: owner or admin from organization
+    define can_view_tenant: member or admin
+    define can_manage_tenant: admin
+    define can_manage_members: [role#assignee] or admin
+    define can_manage_groups: [role#assignee] or admin
+    define can_manage_roles: [role#assignee] or admin
