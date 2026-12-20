@@ -195,12 +195,12 @@ Run `make test-kafka-client` to reproduce the [client comparison](docs/versions.
 OpenFGA decides every permission. Its model is [contracts/authz](contracts/authz): `fga.mod` lists one module per service, and each `*.fga.yaml` next to it holds the model tests.
 
 ```bash
-make fga-test                          # runs the model tests, then fails unless every part of every relation is tested
+make fga-test                          # runs the model tests, then fails unless an assertion needs every part of every relation
 docker compose --profile authz up -d   # OpenFGA and its PostgreSQL alone
 make fga-apply                         # creates the store garden-manager once and writes the model when it changed
 ```
 
-`make fga-apply` writes `OPENFGA_API_URL`, `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID` to `var/openfga/<project>.env`, which the services read; `make up` runs it before it starts them. OpenFGA answers at `http://openfga:8080` inside the Docker network only. Run the CLI against it with `docker compose --profile authz run --rm fga fga store list`.
+`make fga-apply` writes `OPENFGA_API_URL`, `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID` to `var/openfga/<project>.env`, which the services read; `make up` runs it before it starts them. An `.env` created before OpenFGA came still has `COMPOSE_PROFILES=core`: add `authz` to it. OpenFGA answers at `http://openfga:8080` inside the Docker network only. Run the CLI against it with `docker compose --profile authz run --rm fga fga store list`.
 
 ### Services
 
