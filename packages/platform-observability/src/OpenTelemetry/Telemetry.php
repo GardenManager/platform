@@ -9,6 +9,7 @@ use GardenManager\Platform\Observability\Log\SdkLog;
 use Http\Client\Curl\Client;
 use InvalidArgumentException;
 use Nyholm\Psr7\Factory\Psr17Factory;
+use OpenTelemetry\API\Behavior\Internal\Logging;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\LoggerHolder;
 use OpenTelemetry\Context\Context;
@@ -66,6 +67,8 @@ final class Telemetry
         }
         self::$registered = true;
         LoggerHolder::set(new SdkLog());
+        // The SDK's autoloader, which Composer loads first, may have created the log writer of the thread already.
+        Logging::reset();
         if (!Sdk::isDisabled()) {
             Sdk::builder()
                 ->setTracerProvider(self::tracerProvider(self::spanExporter()))

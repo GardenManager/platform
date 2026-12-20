@@ -19,7 +19,7 @@ final class SdkLogFallbackTest extends TestCase
 
     public function testTheSdkWritesAJsonLineOfItsOwnAtItsLevel(): void
     {
-        [$output, $errors] = self::dropSpanEvents(null);
+        [$output, $errors] = self::dropSpanEvents([]);
 
         self::assertSame('', $output);
         $lines = explode("\n", rtrim($errors, "\n"));
@@ -44,21 +44,34 @@ final class SdkLogFallbackTest extends TestCase
 
     public function testLogLevelOfTheEnvironmentSetsTheLowestLevelWritten(): void
     {
-        [$output, $errors] = self::dropSpanEvents('error');
+        [$output, $errors] = self::dropSpanEvents(['LOG_LEVEL' => 'error']);
 
         self::assertSame(['', ''], [$output, $errors]);
     }
 
+    public function testALineTheSdkWritesWhileComposerLoadsItStaysTextAndTheLaterLinesAreJsonLines(): void
+    {
+        [, $errors] = self::dropSpanEvents(['OTEL_PHP_AUTOLOAD_ENABLED' => 'yes']);
+
+        $lines = explode("\n", rtrim($errors, "\n"));
+        self::assertCount(2, $lines, $errors);
+        [$autoload, $dropped] = $lines;
+        self::assertStringStartsWith('OpenTelemetry: [warning] Invalid boolean value "yes" interpreted as "false" for OTEL_PHP_AUTOLOAD_ENABLED', $autoload);
+        $line = json_decode($dropped, true, flags: \JSON_THROW_ON_ERROR);
+        self::assertIsArray($line);
+        self::assertSame([SdkLog::CHANNEL, 'Dropped span attributes, links or events'], [$line['channel'] ?? null, $line['message'] ?? null]);
+    }
+
     /**
+     * @param array<string, string> $settings variables of the environment of the process
+     *
      * @return array{string, string} the standard output and the standard error of the process
      */
-    private static function dropSpanEvents(?string $logLevel): array
+    private static function dropSpanEvents(array $settings): array
     {
         $environment = getenv();
-        unset($environment['LOG_LEVEL'], $environment['OTEL_PHP_LOG_DESTINATION']);
-        if (null !== $logLevel) {
-            $environment['LOG_LEVEL'] = $logLevel;
-        }
+        unset($environment['LOG_LEVEL'], $environment['OTEL_PHP_LOG_DESTINATION'], $environment['OTEL_PHP_AUTOLOAD_ENABLED']);
+        $environment = $settings + $environment;
         $process = proc_open(
             ['php', dirname(__DIR__, 2) . '/Fixture/Log/drop-span-events.php'],
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],

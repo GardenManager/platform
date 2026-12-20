@@ -9,6 +9,7 @@ use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
 use Monolog\Handler\TestHandler;
 use Monolog\Level;
 use Monolog\Logger;
+use Monolog\LogRecord;
 use OpenTelemetry\SDK\Trace\Span;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -61,13 +62,31 @@ final class SdkLogTest extends TestCase
         self::assertTrue($this->handler->hasErrorThatContains('Export failure'));
     }
 
-    public function testTheLoggerAttachedLastTakesTheLines(): void
+    public function testTheLoggerAttachedLastTakesTheLinesUntilItIsDetached(): void
     {
         $later = new TestHandler();
         $logger = new Logger(SdkLog::CHANNEL, [$later]);
         SdkLog::attach($logger);
 
         try {
+            new SdkLog()->warning('Dropped log attributes');
+        } finally {
+            SdkLog::detach($logger);
+        }
+        new SdkLog()->warning('Dropped span attributes, links or events');
+
+        self::assertSame(['Dropped log attributes'], array_map(static fn(LogRecord $record): string => $record->message, $later->getRecords()));
+        self::assertSame(['Dropped span attributes, links or events'], array_map(static fn(LogRecord $record): string => $record->message, $this->handler->getRecords()));
+    }
+
+    public function testALoggerDetachedWhileALaterOneIsAttachedLeavesThatOneTheLines(): void
+    {
+        $later = new TestHandler();
+        $logger = new Logger(SdkLog::CHANNEL, [$later]);
+        SdkLog::attach($logger);
+
+        try {
+            SdkLog::detach($this->logger);
             new SdkLog()->warning('Dropped log attributes');
         } finally {
             SdkLog::detach($logger);
