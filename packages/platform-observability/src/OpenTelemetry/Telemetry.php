@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Observability\OpenTelemetry;
 
 use GardenManager\PHPStan\WorkerState;
+use GardenManager\Platform\Observability\Log\SdkLog;
 use Http\Client\Curl\Client;
 use InvalidArgumentException;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\LoggerHolder;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextStorageScopeInterface;
 use OpenTelemetry\Contrib\Otlp\LogsExporterFactory;
@@ -46,7 +48,8 @@ use function OpenTelemetry\Instrumentation\hook;
  * and the HTTP calls it makes, and the OtlpHandler of the logs emits through the logger provider. When the kernel has
  * terminated a request, which in FrankenPHP worker mode is after the response was sent, or when handling it threw, the
  * scopes the request left attached are detached and its spans and log records are exported over OTLP, so that nothing
- * reaches the next request of the worker. A long-running command exports with flush().
+ * reaches the next request of the worker. A long-running command exports with flush(). The SDK's own lines, such as
+ * a failed export, go to SdkLog.
  */
 #[WorkerState(reason: 'Kernel hooks track nesting and detach request scopes at termination or failure.')]
 final class Telemetry
@@ -62,6 +65,7 @@ final class Telemetry
             return;
         }
         self::$registered = true;
+        LoggerHolder::set(new SdkLog());
         if (!Sdk::isDisabled()) {
             Sdk::builder()
                 ->setTracerProvider(self::tracerProvider(self::spanExporter()))
