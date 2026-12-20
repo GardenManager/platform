@@ -1,8 +1,8 @@
 #!/bin/sh
-# make test-obs: starts web and identity with the obs profile, then runs tests/obs/check-obs.php against them: the
-# traces and log lines of a login, the standard output of both services, consecutive requests while web runs one
-# worker thread, and the time of a request on that thread with and without the SDK. Restores web as `make up` starts
-# it. Run from the repository root.
+# make test-obs: starts web and identity with the obs profile, checks the start log of the Collector, then runs
+# tests/obs/check-obs.php against them: the traces and log lines of a login, the standard output of both services,
+# consecutive requests while web runs one worker thread, and the time of a request on that thread with and without the
+# SDK. Restores web as `make up` starts it. Run from the repository root.
 
 set -u
 
@@ -24,6 +24,29 @@ check() {
     compose --profile core --profile obs run --rm --no-deps -T obs-check php /tests/obs/check-obs.php "$@"
 }
 
+# Starts the Collector of the stack in a container of its own, from the configuration of the repository whatever the
+# running one started from, and checks that its start log names no deprecated component or setting.
+check_collector_start() {
+    container=$(compose --profile core run --detach --rm --no-deps otel-collector) || return 1
+    log=''
+    for _ in $(seq 1 30); do
+        log=$(docker logs "$container" 2>&1)
+        case $log in *'Everything is ready'*) break ;; esac
+        sleep 1
+    done
+    docker rm --force "$container" > /dev/null
+    if ! printf '%s\n' "$log" | grep -q 'Everything is ready'; then
+        printf 'FAIL  collector start: the Collector did not start within 30 s:\n%s\n' "$(printf '%s\n' "$log" | tail -n 5)"
+        return 1
+    fi
+    deprecated=$(printf '%s\n' "$log" | grep -i 'deprecat')
+    if [ -n "$deprecated" ]; then
+        printf 'FAIL  collector start: the Collector logs a deprecation at start:\n%s\n' "$deprecated"
+        return 1
+    fi
+    echo 'ok    collector start: the Collector starts from docker/otel-collector/config.yaml without a deprecated component or setting'
+}
+
 status=0
 if ! compose --profile core --profile obs up --detach --wait web identity grafana \
     || ! compose --profile core run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then
@@ -32,6 +55,7 @@ if ! compose --profile core --profile obs up --detach --wait web identity grafan
 fi
 compose --profile core build --quiet obs-check || exit 1
 
+check_collector_start || status=1
 since=$(date +%s)
 check traces || status=1
 # The standard output only: FrankenPHP and Caddy write their own lines to the standard error.

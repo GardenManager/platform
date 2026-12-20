@@ -303,7 +303,7 @@ test-e2e: .env $(ROOT_CA) ## Start web, identity and audit with the relay of ide
 	@$(if $(cell),E2E_CELL='$(cell)' )sh tests/e2e/check.sh $(if $(grep),'$(grep)')
 
 .PHONY: test-obs
-test-obs: .env $(ROOT_CA) ## Start web, identity and the obs profile, then check the data sources of Grafana, one trace across web and identity for a login with its log lines and without a token in either, the link from a log line to its trace, the JSON lines on the standard output, the logs and metrics paths of the Collector, consecutive requests of two users on one worker thread of web, and the time tracing adds to a request
+test-obs: .env $(ROOT_CA) ## Start web, identity and the obs profile, check that the start log of the Collector names no deprecation, then check the data sources of Grafana, one trace across web and identity for a login with its log lines and without a token in either, the link from a log line to its trace, the JSON lines on the standard output, the logs and metrics paths of the Collector, consecutive requests of two users on one worker thread of web, and the time tracing adds to a request
 	@$(QA_RUN) tools/qa install apps/web apps/identity
 	@sh tests/obs/check-obs.sh
 
@@ -333,7 +333,7 @@ test-qa: .env ## Check the QA toolchain against the passing and failing fixtures
 	@$(QA_RUN) sh tests/qa/check-qa.sh
 
 .PHONY: test-chart
-test-chart: ## Lint the chart of deploy/charts with Helm of Argo CD's version and the values of the cell of tests/chart, validate its manifests against their schemas, and check its topics, alerts, database roles, sync order, certificate, container security and required settings
+test-chart: ## Lint the chart of deploy/charts with Helm of Argo CD's version and the values of the cell of tests/chart, validate its manifests against their schemas, and check its topics, alerts, database roles, sync order, certificate, container security, the start of its Collector without a deprecation and required settings
 	@sh tests/chart/check.sh
 
 .PHONY: publish-images
