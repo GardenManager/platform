@@ -3,8 +3,9 @@
 # validates what it renders against the schemas of their kinds, and checks the contract of the chart: the topics of
 # contracts/events/topics.csv, the alerts of docker/vmalert/rules, the roles of the databases and of the replay of the
 # audit dead letters, the order of migrations, partition job, workloads and alerts, the certificate of the routes, the
-# containers' security and the settings it refuses to render without.
-# Helm, at the version Argo CD renders with, kubeconform and yq run in containers. Run from the repository root.
+# containers' security, the start of the Collector without a deprecation and the settings it refuses to render without.
+# Helm, at the version Argo CD renders with, kubeconform, yq and the Collector run in containers. Run from the
+# repository root.
 set -u
 
 HELM=alpine/helm:4.3.2@sha256:a3b9d617c0c30a6c488cebb429c4ba83995a26dc2184599af5fd408a361b2e67
@@ -176,6 +177,37 @@ expect 'every container and every pod of an operator asks for memory and has a m
 expect 'every container of the apps runs the image of the tag of the cell' \
     "$(printf 'ghcr.io/gardenmanager/audit:%s\nghcr.io/gardenmanager/identity:%s\nghcr.io/gardenmanager/web:%s' "$TAG" "$TAG" "$TAG")" \
     "$(printf '%s\n' "$manifests" | yq -N '.. | select(has("containers")) | .containers[].image | select(test("gardenmanager"))' | sort -u)"
+
+printf '\n== Collector\n'
+# The Collector of the cell, started with the image, arguments and configuration that the chart renders for it.
+collector_config=$(mktemp)
+chmod 644 "$collector_config"
+printf '%s\n' "$manifests" | yq -N 'select(.kind == "ConfigMap" and .metadata.name == "otel-collector") | .data["config.yaml"]' > "$collector_config"
+collector_pod=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .metadata.name == "otel-collector") | .spec.template.spec.containers[0] | .image + " " + .volumeMounts[0].mountPath + " " + (.args | join(" "))')
+collector_image=${collector_pod%% *}
+collector_args=${collector_pod#* }
+collector_mount=${collector_args%% *}
+collector_args=${collector_args#* }
+collector=gm-chart-collector-$$
+trap 'docker rm --force "$collector" > /dev/null 2>&1; rm -f "$collector_config"' EXIT
+collector_log=''
+# shellcheck disable=SC2086
+if docker run --detach --name "$collector" --volume "$collector_config:$collector_mount/config.yaml:ro" "$collector_image" $collector_args > /dev/null; then
+    for _ in $(seq 1 30); do
+        collector_log=$(docker logs "$collector" 2>&1)
+        case $collector_log in *'Everything is ready'*) break ;; esac
+        sleep 1
+    done
+fi
+docker rm --force "$collector" > /dev/null 2>&1
+if printf '%s\n' "$collector_log" | grep -q 'Everything is ready'; then
+    ok 'the Collector starts from its rendered configuration'
+else
+    fail 'the Collector starts from its rendered configuration'
+    printf '%s\n' "$collector_log" | tail -n 5 | sed 's/^/      /'
+fi
+expect 'the Collector logs no deprecated component or setting at start' \
+    '' "$(printf '%s\n' "$collector_log" | grep -i 'deprecat')"
 
 printf '\n== Settings\n'
 defaults=$(render --set interim.allowAllPermissions=false --set interim.allTenantsActive=false)

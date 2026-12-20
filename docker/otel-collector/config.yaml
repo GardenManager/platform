@@ -1,5 +1,6 @@
 # Receives OTLP over HTTP from the services and forwards each signal to its Victoria backend of the obs profile.
-# Without the obs profile the exports fail and the data is dropped after the retries.
+# Each exporter batches in its sending queue; without the obs profile the exports fail, the data is dropped after the
+# retries, and an export that finds the queue full is answered with 503.
 receivers:
   otlp:
     protocols:
@@ -10,24 +11,25 @@ processors:
   memory_limiter:
     check_interval: 1s
     limit_mib: 200
-  batch:
-    timeout: 200ms
 
 exporters:
-  otlphttp/victoriatraces:
+  otlp_http/victoriatraces:
     traces_endpoint: http://victoria-traces:10428/insert/opentelemetry/v1/traces
     retry_on_failure: &retry
       max_elapsed_time: 30s
+    # Counts the exports of the services, those waiting in a batch included.
     sending_queue: &queue
-      queue_size: 100
-  otlphttp/victorialogs:
+      queue_size: 1000
+      batch:
+        flush_timeout: 200ms
+  otlp_http/victorialogs:
     logs_endpoint: http://victoria-logs:9428/insert/opentelemetry/v1/logs
     # The log streams of VictoriaLogs; every other resource attribute is a field of each line.
     headers:
       VL-Stream-Fields: service.namespace,service.name,deployment.environment.name
     retry_on_failure: *retry
     sending_queue: *queue
-  otlphttp/victoriametrics:
+  otlp_http/victoriametrics:
     metrics_endpoint: http://victoria-metrics:8428/opentelemetry/v1/metrics
     retry_on_failure: *retry
     sending_queue: *queue
@@ -36,13 +38,13 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
-      exporters: [otlphttp/victoriatraces]
+      processors: [memory_limiter]
+      exporters: [otlp_http/victoriatraces]
     logs:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
-      exporters: [otlphttp/victorialogs]
+      processors: [memory_limiter]
+      exporters: [otlp_http/victorialogs]
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
-      exporters: [otlphttp/victoriametrics]
+      processors: [memory_limiter]
+      exporters: [otlp_http/victoriametrics]

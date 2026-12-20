@@ -591,7 +591,7 @@ Verified on 2026-12-11 by `GM-74` on linux/amd64 with Docker Engine 29.10.1, on 
 | open-telemetry/opentelemetry-auto-symfony | 1.7.2 | HttpKernel, HttpClient and Messenger. 1.7.2 fixes GHSA-rpgv-956x-cv52: up to 1.7.0 its hook disabled `framework.trusted_hosts` |
 | open-telemetry/opentelemetry-auto-doctrine | 0.5.1 | In `identity` and the template. `opentelemetry-auto-pdo` 0.6.0 also installs on PHP 8.6; only one of the two is used, or every query is two spans |
 | ext-opentelemetry | 1.5.0 | Hooks work in FrankenPHP worker threads (ZTS) and in the CLI |
-| OpenTelemetry Collector contrib | 0.167.0 | Image `otel/opentelemetry-collector-contrib:0.167.0`, pinned by digest. `otlphttp` exporters only |
+| OpenTelemetry Collector contrib | 0.167.0 | Image `otel/opentelemetry-collector-contrib:0.167.0`, pinned by digest. `otlp_http` exporters only, batching in their sending queue; see *Collector batching* |
 | VictoriaTraces | 0.13.0 | Image pinned by digest. Jaeger API at `/select/jaeger`, Tempo API at `/select/tempo` |
 | VictoriaLogs | 1.56.0 | Image pinned by digest |
 | VictoriaMetrics | 1.158.0 | Image pinned by digest |
@@ -625,6 +625,36 @@ Decided by the owner on 2026-12-11: VictoriaTraces stays (ADR-009), read in Graf
 - Grafana's Jaeger data source needs `queryType: ""` to read a trace by its id through `/api/ds/query`.
 - Grafana 13.2 builds a LogsQL query (`trace_id:="…"`) for "Logs for this trace" from both the Jaeger and the Tempo data source into the VictoriaLogs plugin. `GM-74` found that a provisioned derived field opened an empty trace query and read it as the plugin missing the `trace_id` of an OTLP log record; `GM-77` found the actual cause, provisioning's replacement of `${…}` (see *Logs*).
 - The images of VictoriaMetrics, VictoriaLogs and VictoriaTraces have no shell; their `-healthcheck` flag serves the Docker health check. The Collector image has none either and runs without a health check; the services depend on it being started.
+
+## Collector batching
+
+Verified on 2026-12-20 for `GM-132` with the Collector contrib 0.167.0, in the configuration of development and in the one the chart renders for a cell. `make test-obs` and `make test-chart` start each and require a start log without a deprecated component or setting.
+
+| Component | Version | Notes |
+|---|---|---|
+| OpenTelemetry Collector contrib | 0.167.0 | 0.144.0 renamed the exporter `otlphttp` to `otlp_http` and keeps `otlphttp` as a deprecated alias, with a warning at start; upstream names no release that removes it. 0.167.0 deprecated the `batch` processor, as of 2026-11-24, for the batching in the sending queue of an exporter (`sending_queue.batch`) or the `queue_batch` processor. Upstream plans to batch in the exporters by default from 0.171.0 (February 2027) and to remove the processor from the core repository and the distributions in 0.177.0 (May 2027) |
+
+Decided by the owner on 2026-12-20 for `GM-132`: both configurations batch in the sending queue of each exporter instead of the `batch` processor. The queue holds 1000 exports, counted in requests, the upstream default, because it now holds the exports of the services before they are batched. The batch names only `flush_timeout: 200ms`, as the processor named only its timeout, and keeps the defaults that match the processor's: at least 8192 items and no maximum. The cell is checked after the merge, which Argo CD rolls out from `main`, by reading the start log of its Collector, a recent sample in the VictoriaMetrics of the cluster and a recent trace in its `VTSingle`, without changing anything in the cluster. The implementing session chose: the retries of 30 s unchanged; YAML anchors that share the queue and the retries among the exporters; in `make test-obs` the Collector of the stack, which the check recreates together with `web`, `identity` and Grafana, because a running Collector keeps the configuration it started with, so that the traces, logs and metrics of the check also pass the new configuration (after review round 1); in `make test-chart` a container of the image with the arguments and the configuration the chart renders; both wait for `Everything is ready` and fail on any line that contains `deprecat`, because `otelcol validate` reports neither deprecation.
+
+### Measured
+
+A Collector 0.167.0 on a network of its own, sent one-span trace exports over OTLP/HTTP by one client, each as soon as the one before was answered, on a connection of its own unless the row says otherwise. "Without backend" is an endpoint that does not resolve, as without `obs`; "with backend" one that answers every export with 200.
+
+| Configuration | Without backend | With backend |
+|---|---|---|
+| `batch` processor, queue of 100 (before) | 300 exports in 0.2 s, and 450 over 45 s, all answered 200; the processor logs `Sender failed` and drops a batch that finds the queue full | 300 exports in 0.2 s all 200, in 2 exports to the backend; 300 over 3.7 s in 20 |
+| Exporter batching, queue of 100 requests | 100 exports answered 200, every later one 503 `sending queue is full`, whether 300 came in 0.2 s or over 15 s | Of 300 exports in 0.2 s, 100 answered 200 and 200 answered 503; 300 over 3.8 s all 200, in 19 exports to the backend |
+| Exporter batching, queue of 1000 requests (chosen) | Of 1500 exports in 0.8 s, 1000 answered 200 and the rest 503 | 1500 exports in 0.8 s all 200; of 1500 exports in 0.2 s over one connection, 1000 answered 200 and 500 answered 503, in 1 export to the backend (after review round 1); 300 over 3.3 s in 16 exports to the backend |
+| Exporter batching, queue of 100 000 items | 1500 exports in 0.8 s all 200 | 1500 exports in 0.8 s all 200 |
+| `queue_batch` processor with its defaults, exporter queue of 100 | 300 exports all 200, in 5.9 s instead of 0.2 s | 300 exports all 200 in 5.9 s, in 30 exports to the backend; 300 sent 10 ms apart also took 5.9 s |
+
+### Surprises
+
+- The sending queue counts an export until the batch it went into is sent or given up, so the exports waiting for the flush of a batch take room in it: the exports beyond the size of the queue within one flush of 200 ms are answered 503 whatever the backend answers, beyond 100 with the queue of before and beyond 1000 with the queue chosen.
+- The `batch` processor answered every export with success and dropped what it could not queue. The sending queue answers an export that finds it full with 503, so without `obs` the services see 503 once 1000 exports wait out their retries of 30 s. GM-23 saw 503 with the processor under the load of the isolation suite; at the rates above it answered none.
+- `otelcol validate` passes a configuration with either deprecation without a word. Only the start logs them: the alias at `warn`, the processor at `info` (`Deprecated component`) and at `warn`.
+- With its defaults the `queue_batch` processor took about 50 exports a second: its queue of 10 requests blocks the receiver while its single consumer waits for the flush of a batch.
+- The `queue_batch` processor is in the contrib image of 0.167.0, although its README lists it in no distribution.
 
 ## Logs
 

@@ -9,16 +9,17 @@ processors:
   memory_limiter:
     check_interval: 1s
     limit_mib: 200
-  batch:
-    timeout: 200ms
 exporters:
-  otlphttp/victoriatraces:
+  otlp_http/victoriatraces:
     traces_endpoint: http://vtsingle-traces:10428/insert/opentelemetry/v1/traces
     retry_on_failure: &retry
       max_elapsed_time: 30s
+    # Counts the exports of the services, those waiting in a batch included.
     sending_queue: &queue
-      queue_size: 100
-  otlphttp/victoriametrics:
+      queue_size: 1000
+      batch:
+        flush_timeout: 200ms
+  otlp_http/victoriametrics:
     metrics_endpoint: {{ required "telemetry.collector.metricsEndpoint is required" .Values.telemetry.collector.metricsEndpoint }}
     retry_on_failure: *retry
     sending_queue: *queue
@@ -26,12 +27,12 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
-      exporters: [otlphttp/victoriatraces]
+      processors: [memory_limiter]
+      exporters: [otlp_http/victoriatraces]
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
-      exporters: [otlphttp/victoriametrics]
+      processors: [memory_limiter]
+      exporters: [otlp_http/victoriametrics]
 {{- end }}
 {{- $root := . -}}
 {{- $telemetry := .Values.telemetry -}}
