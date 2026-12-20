@@ -6,7 +6,7 @@ set -u
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 fixtures="$root/tests/ci/fixtures"
 failures=0
-CHECKS='cross-cutting test-images test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz'
+CHECKS='cross-cutting test-images test-build-cache test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz'
 ALL_PROJECTS='apps/audit apps/identity apps/web packages/platform-api packages/platform-audit packages/platform-cqrs packages/platform-messaging packages/platform-observability packages/platform-security packages/platform-unused tools'
 
 ok() { printf 'ok    %s\n' "$*"; }
@@ -107,7 +107,7 @@ check_shared() {
     echo '== Shared paths'
     expect 'the FrankenPHP base images run every project and the image checks' \
         'docker/frankenphp/Dockerfile' \
-        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets test-rls test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets test-rls test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-build-cache'
     expect 'compose.yaml runs every project and the image checks' \
         'compose.yaml' \
         "$ALL_PROJECTS" "$CHECKS"
@@ -188,10 +188,10 @@ tests/authz-bench/public/index.php' \
         "$ALL_PROJECTS" 'cross-cutting test-isolation test-qa test-e2e'
     expect 'the qa image runs every project, the QA toolchain check and the end-to-end suite' \
         'docker/qa/Dockerfile' \
-        "$ALL_PROJECTS" 'cross-cutting test-isolation test-qa test-e2e test-rls'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-qa test-e2e test-rls test-build-cache'
     expect 'tools/build runs the tools, every app and the image checks' \
         'tools/build' \
-        'apps/audit apps/identity apps/web tools' 'cross-cutting test-isolation test-images test-new-service test-login test-obs test-conformance test-e2e test-assets test-rls'
+        'apps/audit apps/identity apps/web tools' 'cross-cutting test-isolation test-images test-new-service test-login test-obs test-conformance test-e2e test-assets test-rls test-build-cache'
     expect 'the workflow runs everything' \
         '.github/workflows/ci.yaml' \
         "$ALL_PROJECTS" "$CHECKS"
@@ -216,13 +216,13 @@ check_checks() {
         'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
     expect 'the app Compose file runs the guard and the OpenFGA check, which reads the environment it gives' \
         'apps/audit/compose.yaml' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-authz'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-authz test-build-cache'
     expect 'the Compose file of identity runs the OpenFGA check, which reads the environment it gives' \
         'apps/identity/compose.yaml' \
-        'apps/identity' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e test-identity-events test-authz'
+        'apps/identity' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e test-identity-events test-authz test-build-cache'
     expect 'the Compose file of web runs no OpenFGA check' \
         'apps/web/compose.yaml' \
-        'apps/web' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e test-assets'
+        'apps/web' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e test-assets test-build-cache'
     expect 'the environment defaults run every project and check' \
         '.env.dist' \
         "$ALL_PROJECTS" "$CHECKS"
@@ -318,6 +318,12 @@ tests/conformance/profiles/hydra.env' \
     expect 'the assets check runs itself' \
         'tests/assets/check-assets.sh' \
         '' 'cross-cutting test-isolation test-assets'
+    expect 'the build cache check runs itself' \
+        'tests/build-cache/check.sh' \
+        '' 'cross-cutting test-isolation test-build-cache'
+    expect 'the Dockerfile of a published image runs its app and the build cache check' \
+        'apps/identity/Dockerfile' \
+        'apps/identity' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-identity-events test-build-cache'
     expect 'the end-to-end suite runs itself' \
         'tests/e2e/tests/Shell/SmokeTest.php
 tests/e2e/docker/Dockerfile' \

@@ -221,6 +221,11 @@ test-images: .env ## Build the FrankenPHP base images and check their extensions
 		$(COMPOSE) $(ALL_PROFILES) run --rm --no-deps -T --entrypoint sh frankenphp-$$target -s $$target < $(FRANKENPHP_CHECK) || status=1; \
 	done; exit $$status
 
+.PHONY: test-build-cache
+test-build-cache: .env ## Fill a cache from this machine's builder and again on a fresh Docker Engine of the runners' version, then build the qa image and the published images from it twice, each time on another fresh engine, and fail when a step after a base image runs again; cache=gha fills the builder from the GitHub Actions cache first
+	$(if $(filter-out gha,$(cache)),$(error Unknown cache "$(cache)". Caches: gha))
+	@sh tests/build-cache/check.sh $(if $(cache),--cache=$(cache))
+
 .PHONY: test-edge
 test-edge: .env $(ROOT_CA) ## Check name resolution and certificate trust through Traefik, from a container and from the host
 	@status=0; \

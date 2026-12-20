@@ -1458,6 +1458,7 @@ Verified on 2026-12-10 by `GM-51` on GitHub-hosted runners, in the run of the pu
 | `docker/setup-compose-action` | 2.4.0 | |
 | `docker/setup-buildx-action` | 4.4.1 | |
 | `crazy-max/ghaction-github-runtime` | 4.1.0 | Exposes `ACTIONS_RUNTIME_TOKEN` and the cache URLs, which BuildKit's `type=gha` cache needs, to `run` steps |
+| Docker Engine of `test-build-cache` | 28.0.4 | `docker:28.0.4-dind@sha256:4de6a5668da5d138bf9c18b29d2702e43c8773daee085087ba4fac61a6d34b7f`, the runners' engine with BuildKit 0.20.2, started by `tests/build-cache/check.sh` with the containerd image store, on the runner and locally; in CI the check fails when the runner's engine is of another version |
 | `actions/upload-artifact` | 7.0.2 | The artifacts of a failed run of `make test-e2e`, `var/e2e`, kept 14 days |
 
 ### The GitHub Actions cache
@@ -1479,6 +1480,39 @@ On 2026-12-20, before the change:
 `make composer-cache` from an empty cache filled 67 MB in 42 s on this machine, about one per-job entry of before.
 
 The first run of pull request #80, [run 50664814292](https://github.com/GardenManager/platform/actions/runs/50664814292), read the caches of `main` and exported none. Its ref held only the two binary caches afterwards. 29 of its 30 Composer restores took the newest per-job entry of `main` through the prefix, and one was refused with 429. The cache service answered 429 three times in the whole run; in run 50645557131 it had refused 20 of 37 Composer restores alone.
+
+### The layer cache of bake
+
+Decided by the owner on 2026-12-20 for `GM-140`:
+- `tools/build` builds in two bake calls: first the base images that the services name as `target:` contexts, into the local image store; then the services, each base as the `docker-image://` context of its tag.
+- The Compose files keep their `service:` contexts.
+- `make test-build-cache` checks the cache in a CI job of its own.
+- CI shows the hits on `main` after the merge, through three reruns of `publish-images` and a full run. A pull request reads only the caches of `main`, whose keys the change replaces.
+
+The cause is docker/buildx#3878, open since 2026-06 and reproduced upstream with BuildKit 0.33.1. A stage built on a `target:` context misses the imported cache from its first step at random, though every record and blob of it is in the cache.
+
+Measured on 2026-12-20 on this machine, each read on a fresh `docker:28.0.4-dind` engine (BuildKit 0.20.2, the runners' engine), with Buildx 0.33.0 and Compose 5.1.3. Each variant filled a `type=local` cache once and read it four times; the fill took the base layers from the local builder, as a cold build of the base fails (see below).
+
+| Variant | `vendor` stages from the cache (`web`, `identity`, `audit`) | `qa 1/4` from the cache | Read of the prod images | Read of `qa` |
+|---|---|---|---|---|
+| One bake call, `target:` contexts (before) | 4 of 12 | 0 of 4 | 36 to 50 s | 20 to 24 s |
+| One bake call, a symlink as the context path of each target | 4 of 12 | 0 of 4 | 38 to 43 s | 18 s |
+| A bake call per target after the base images, `docker-image://` contexts | 12 of 12 | 4 of 4 | 24 to 41 s | 16 to 17 s |
+| Two bake calls, `docker-image://` contexts (chosen) | 12 of 12 | 4 of 4 | 20 to 29 s | 15 to 16 s |
+
+- **The `target:` context alone causes the misses.** `qa`, whose context no other target shares, missed in every read. A separate context path per target changed nothing, and the shared repository root of the services in the second call causes no miss.
+- **The cache key of `FROM` a local image stays stable while the base image comes from the cache.** The image id of the loaded base differed in every read, since its config holds the time of the build, yet every step after it came from the cache. BuildKit keys an image by the chain of its layers.
+- **A Compose build after `tools/build` runs the first steps after a base image again.** With its `target:` contexts it ran `qa 1/4` to `qa 3/4` again (7.3 s); with `docker-image://` contexts it came wholly from the cache (3.4 s). The owner kept the Compose files.
+- **The misses in CI before the change:**
+  - `qa 1/4` ran again in the `cache` job and in every `qa` build of pull request #81, about 5 s each;
+  - in `publish-images` of the merge of `GM-139`, the `vendor` stage of `identity` and `web` ran again, about 10 s each;
+  - in `test-e2e` the Chromium install after the base image ran again, 23 s.
+
+  After GM-139 a `type=gha` import took 0.4 to 1.1 s.
+- **A warm `make build` takes longer:** 4.1 to 4.4 s before and 6.4 s after on this machine.
+- **The cache key of a local image differs between versions of BuildKit.** A cache that Docker Engine 29.10.1 (BuildKit 0.35.1) wrote gave a fresh 28.0.4 engine its base images, but none of the steps after them. `make test-build-cache` therefore writes its cache again on an engine of the runners' version. In CI the writer and every reader run on the same engine.
+- **A local cache export of several targets reports harmless errors.** `--cache=local-write:<dir>` of several targets in one bake call on Docker Engine 29.10.1 prints lines such as `ERROR: (*service).Write failed: … ref layer-sha256:… locked for 7.4ms`, and succeeds: BuildKit retries the blob that another export writes at the same time.
+- **The base images cannot be built without a layer cache today.** install-php-extensions 2.13.4 installs no PEAR (`pear: not found`, then `pecl: not found`) on a fresh engine. `GM-141` fixes it.
 
 ### Run time
 
@@ -1504,7 +1538,7 @@ In the rerun every layer of the FrankenPHP base images came from the cache (`CAC
 - On GitHub Free, a private repository has neither branch protection nor rulesets; the API answers 403. No check can be made required there.
 - `docker compose build --print` prints the bake definition Compose would build, with the project's tags and `service:` build contexts turned into `target:` contexts. `docker buildx bake --file -` reads it from standard input.
 - `docker buildx bake --set` fails for a target that is not in the definition. `--set '*.cache-from+=…'` appends to a list instead of replacing it.
-- A `type=gha` cache scope holds one index. Two targets that write the same scope overwrite each other's index, so `tools/build` gives every service its own scope and writes it with `mode=max`, which also keeps the base image layers. Two jobs that write the same scope overwrite each other's index as well, each with an export of its own; only the `cache` job and `publish-images` on `main` write.
+- A `type=gha` cache scope holds one index. Two targets that write the same scope overwrite each other's index, so `tools/build` gives every service and every base image its own scope and writes it with `mode=max`. Two jobs that write the same scope overwrite each other's index as well, each with an export of its own; only the `cache` job and `publish-images` on `main` write.
 - BuildKit's `type=gha` cache needs `ACTIONS_RUNTIME_TOKEN` and the cache URL, which GitHub passes to actions but not to `run` steps.
 - The `docker` driver exports caches only with the containerd image store.
 - `docker/setup-docker-action` starts a second Docker daemon with its own socket. Traefik watches `/var/run/docker.sock`, the runner's preinstalled daemon, and would not see the containers of the other one, so CI keeps the preinstalled daemon.
