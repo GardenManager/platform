@@ -1,0 +1,95 @@
+#!/bin/sh
+# Checks the bake definition tools/build hands to BuildKit, without building: a docker in var/test-ci prints what
+# `docker buildx bake` would build. `make test-ci` runs it on the host, with the root .env.
+
+set -u
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
+work="$root/var/test-ci/build"
+failures=0
+
+ok() { printf 'ok    %s\n' "$*"; }
+fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
+indent() { sed 's/^/      /'; }
+
+# The docker of the host, but `buildx bake` prints its definition instead of building.
+printing_docker() {
+    docker=$(command -v docker) || { echo 'docker is not on the PATH' >&2; exit 1; }
+    rm -rf "$work"
+    mkdir -p "$work/bin"
+    cat >"$work/bin/docker" <<EOF
+#!/bin/sh
+if [ "\${1:-}" = buildx ] && [ "\${2:-}" = bake ]; then
+    shift 2
+    exec '$docker' buildx bake --print "\$@"
+fi
+exec '$docker' "\$@"
+EOF
+    chmod +x "$work/bin/docker"
+}
+
+# run <command> [argument ...]: the printed definition in $output, the exit status in $status
+run() {
+    output=$(cd "$root" && PATH="$work/bin:$PATH" "$@" 2>"$work/stderr")
+    status=$?
+}
+
+# The list <key> of the target <target> of $output, without white space, such as {"type":"registry"}.
+list() {
+    printf '%s\n' "$output" | awk -v target="$1" -v key="$2" '
+        $0 == "    \"" target "\": {" { in_target = 1; next }
+        in_target && /^    }/ { exit }
+        in_target && $0 == "      \"" key "\": [" { in_list = 1; next }
+        in_list && /^      \]/ { print value; exit }
+        in_list { gsub(/[ \t]/, ""); value = value $0 }
+    '
+}
+
+# expect_list <description> <target> <key> <expected>
+expect_list() {
+    actual=$(list "$2" "$3")
+    if [ "$actual" = "$4" ]; then
+        ok "$1"
+    else
+        fail "$1 ($3 of $2 is '$actual', expected '$4')"
+    fi
+}
+
+# expect_run <description>: the command before it printed a definition
+expect_run() {
+    if [ "$status" -eq 0 ] && [ -n "$output" ]; then
+        ok "$1"
+    else
+        fail "$1 (exit $status)"
+        indent <"$work/stderr"
+        return 1
+    fi
+}
+
+main() {
+    printing_docker
+    echo '== tools/build'
+
+    run sh tools/publish-images --cache=gha registry.test/gm check
+    if expect_run 'tools/publish-images hands BuildKit a definition'; then
+        for app in web identity audit; do
+            expect_list "the published image of $app has one output, the push to the registry" \
+                "$app" output '{"type":"registry"}'
+            expect_list "the published image of $app is tagged <registry>/$app:<tag>" \
+                "$app" tags "\"registry.test/gm/$app:check\""
+        done
+    fi
+
+    run sh tools/build --target=prod web identity audit
+    if expect_run 'a prod build without a registry hands BuildKit a definition'; then
+        for app in web identity audit; do
+            expect_list "the prod image of $app has one output, the local image store" \
+                "$app" output '{"type":"docker"}'
+        done
+    fi
+
+    rm -rf "$work"
+    [ "$failures" -eq 0 ] || { echo "$failures check(s) of tools/build failed" >&2; exit 1; }
+}
+
+main "$@"

@@ -370,11 +370,12 @@ publish-images: .env ## Build the prod images of web, identity and audit and pus
 	@sh tools/publish-images $(if $(cache),--cache=$(cache)) '$(registry)' '$(tag)'
 
 .PHONY: test-ci
-test-ci: ## Check tools/affected, tools/check-conventions and tools/check-neutrality, which CI runs, against the cases in tests/ci
+test-ci: .env ## Check tools/affected, tools/check-conventions and tools/check-neutrality, which CI runs, against the cases in tests/ci, and the bake definition of tools/build without building
 	@status=0; \
 	sh tests/ci/check-affected.sh || status=1; \
 	sh tests/ci/check-conventions.sh || status=1; \
 	sh tests/ci/check-neutrality.sh || status=1; \
+	sh tests/ci/check-build.sh || status=1; \
 	exit $$status
 
 .PHONY: conventions
