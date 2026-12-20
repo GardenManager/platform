@@ -8,8 +8,19 @@ use GardenManager\Platform\Observability\Log\CorrelationProcessor;
 use GardenManager\Platform\Observability\Log\JsonLinesHandler;
 use GardenManager\Platform\Observability\Log\OtlpHandler;
 use GardenManager\Platform\Observability\Log\RedactingProcessor;
+use GardenManager\Platform\Observability\Log\SdkLog;
+use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
 use GardenManager\Platform\Observability\PlatformObservabilityBundle;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
+use GardenManager\Platform\Observability\Testing\RecordedLogs;
+use Http\Client\Curl\Client;
+use Nyholm\Psr7\Factory\Psr17Factory;
+use OpenTelemetry\API\Instrumentation\Configurator;
+use OpenTelemetry\Contrib\Otlp\ContentTypes;
+use OpenTelemetry\Contrib\Otlp\LogsExporter;
+use OpenTelemetry\SDK\Common\Export\Http\PsrTransportFactory;
+use OpenTelemetry\SDK\Logs\ReadableLogRecord;
+use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -28,6 +39,7 @@ use Symfony\Component\Security\Core\User\InMemoryUser;
 #[CoversClass(CorrelationProcessor::class)]
 #[CoversClass(RedactingProcessor::class)]
 #[CoversClass(CapturedLog::class)]
+#[CoversClass(SdkLog::class)]
 final class MonologWiringTest extends TestCase
 {
     private const string JWT = 'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSJ9.c2lnbmF0dXJlLW9mLXRoZS10b2tlbg';
@@ -97,10 +109,92 @@ final class MonologWiringTest extends TestCase
         self::assertSame(['Written.'], array_column(CapturedLog::records(), 'message'));
     }
 
+    public function testTheBootedKernelWritesTheSdkLinesAsJsonLinesOfTheirChannelButNotOverOtlp(): void
+    {
+        $logs = RecordedLogs::start();
+        $container = $this->container();
+        $bundle = self::boot($container);
+        try {
+            $logger = $container->get('test.logger');
+            self::assertInstanceOf(LoggerInterface::class, $logger);
+            self::dropSpanEvents();
+            $logger->info('Logged by the application.');
+            Telemetry::flush();
+        } finally {
+            $bundle->shutdown();
+            $logs->stop();
+        }
+
+        $records = CapturedLog::records();
+        self::assertSame([
+            [SdkLog::CHANNEL, 'warning', 'Dropped span attributes, links or events'],
+            ['app', 'info', 'Logged by the application.'],
+        ], array_map(static fn(array $record): array => self::fields($record, 'channel', 'level', 'message'), $records));
+        self::assertSame(['events' => 1], array_intersect_key((array) ($records[0]['context'] ?? []), ['events' => true]));
+        self::assertSame(['Logged by the application.'], array_map(static fn(ReadableLogRecord $record): mixed => $record->getBody(), $logs->records()));
+    }
+
+    public function testAFailedExportOfTheLogsIsOneJsonLineThatIsNotExportedAgain(): void
+    {
+        $scope = Configurator::create()->withLoggerProvider(Telemetry::loggerProvider(self::unreachableExporter()))->activate();
+        $container = $this->container();
+        $bundle = self::boot($container);
+        try {
+            $logger = $container->get('test.logger');
+            self::assertInstanceOf(LoggerInterface::class, $logger);
+            $logger->info('Logged by the application.');
+            Telemetry::flush();
+            Telemetry::flush();
+        } finally {
+            $bundle->shutdown();
+            $scope->detach();
+        }
+
+        self::assertSame([
+            ['app', 'info', 'Logged by the application.'],
+            [SdkLog::CHANNEL, 'error', 'Export failure'],
+        ], array_map(static fn(array $record): array => self::fields($record, 'channel', 'level', 'message'), CapturedLog::records()));
+    }
+
+    private static function boot(ContainerBuilder $container): PlatformObservabilityBundle
+    {
+        $bundle = new PlatformObservabilityBundle();
+        $bundle->setContainer($container);
+        $bundle->boot();
+
+        return $bundle;
+    }
+
+    /**
+     * Ends a span with one event more than the SDK keeps.
+     */
+    private static function dropSpanEvents(): void
+    {
+        $span = Telemetry::tracerProvider(new InMemoryExporter())->getTracer('monolog-wiring')->spanBuilder('dropping')->startSpan();
+        for ($event = 0; $event <= 128; ++$event) {
+            $span->addEvent('event ' . $event);
+        }
+        $span->end();
+    }
+
+    /**
+     * An OTLP exporter of log records to a port where nothing listens, which it does not try again.
+     */
+    private static function unreachableExporter(): LogsExporter
+    {
+        $factory = new Psr17Factory();
+        $client = new Client($factory, $factory, [\CURLOPT_CONNECTTIMEOUT_MS => 500, \CURLOPT_TIMEOUT_MS => 500]);
+        $transport = new PsrTransportFactory($client, $factory, $factory)
+            ->create('http://127.0.0.1:9/v1/logs', ContentTypes::JSON, timeout: 0.5, retryDelay: 0, maxRetries: 0);
+
+        return new LogsExporter($transport);
+    }
+
     private function container(): ContainerBuilder
     {
         $container = new ContainerBuilder();
         $container->setParameter('kernel.environment', 'test');
+        $container->setParameter('kernel.bundles', ['MonologBundle' => MonologBundle::class, 'PlatformObservabilityBundle' => PlatformObservabilityBundle::class]);
         $container->setParameter('kernel.debug', false);
         $container->setParameter('kernel.build_dir', sys_get_temp_dir());
         /** @var list<\Symfony\Component\DependencyInjection\Kernel\BundleInterface> $bundles */

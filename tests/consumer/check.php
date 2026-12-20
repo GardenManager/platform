@@ -19,16 +19,20 @@ declare(strict_types=1);
 //   dead-letters <batch>           the dead-letter topic holds each refused record once, unchanged, with its headers
 //   trace <batch>                  the sample rows carry the trace id of the batch, and VictoriaTraces consumer spans
 //                                  whose parent is the span of the traceparent of the batch
+//   attempts <batch> <failures>    VictoriaTraces holds the consumer span of the one record of the batch, with the
+//                                  number of its failed attempts and the exceptions of the first ones and the last
 //   committed <batch> <seconds>    waits until the group committed the offset after each record of the batch
 //   pruned <seconds>               waits until the inbox row older than the retention is gone
 //   metrics                        VictoriaMetrics holds the counters and the lag of the consumer
 //   alert <name> pending|firing|inactive <seconds> [<label>=<value> ...]
 //                                  waits until vmalert reports an alert of the consumers with those labels in that state
 //   fired <name> <seconds>         prints how many evaluations of the last seconds found the alert firing
-//   log-lines [<facility>:<level> ...]
+//   log-lines [<source>:<level> ...]
 //                                  checks the log of a consumer on the standard input: JSON lines of the service, those
-//                                  of librdkafka with their facility, and one of librdkafka for each pair
+//                                  of librdkafka with their facility and those of the OpenTelemetry SDK with their source,
+//                                  and one for each pair of a facility of librdkafka or opentelemetry and a level
 
+use GardenManager\Platform\Messaging\Consumer\Consumer;
 use GardenManager\Platform\Messaging\Contract\EventSchema;
 use GardenManager\Platform\Messaging\Tests\Fixture\Consumer\Samples;
 use GardenManager\Platform\Messaging\Tests\Fixture\InboxTables;
@@ -227,6 +231,20 @@ function sample(Ulid $tenant, Ulid $aggregate, int $version, string $traceparent
     }
 
     return Samples::event($aggregate, $version, ['tenant' => $tenant->toBase32(), 'traceparent' => $traceparent, 'data' => $data]);
+}
+
+/**
+ * The consumer spans of a trace in VictoriaTraces, as its Jaeger API answers them.
+ *
+ * @return list<array<string, mixed>>
+ */
+function consumer_spans(string $traceId): array
+{
+    $answer = @file_get_contents(getenv('TRACES_URL') . '/select/jaeger/api/traces/' . $traceId);
+    $body = false === $answer ? null : json_decode($answer, true);
+    $trace = is_array($body) ? $body['data'][0] ?? null : null;
+
+    return array_values(array_filter(is_array($trace) ? $trace['spans'] ?? [] : [], static fn(array $span): bool => 'process ' . OutboxTable::TOPIC === $span['operationName']));
 }
 
 /**
@@ -445,10 +463,7 @@ switch ($action) {
         $records = count($batch['records']);
         $spans = [];
         wait_until(30, static function () use ($traceId, $records, &$spans): bool {
-            $answer = @file_get_contents(getenv('TRACES_URL') . '/select/jaeger/api/traces/' . $traceId);
-            $body = false === $answer ? null : json_decode($answer, true);
-            $trace = is_array($body) ? $body['data'][0] ?? null : null;
-            $spans = array_values(array_filter(is_array($trace) ? $trace['spans'] ?? [] : [], static fn(array $span): bool => 'process ' . OutboxTable::TOPIC === $span['operationName']));
+            $spans = consumer_spans($traceId);
 
             return count($spans) >= $records;
         }, "VictoriaTraces does not hold a consumer span of each record of the trace $traceId.");
@@ -459,6 +474,43 @@ switch ($action) {
             }
         }
         printf("The %d events of %s were handled in their trace, in %d consumer spans whose parent is the producing span.\n", count($ids), $name, count($spans));
+        break;
+
+    case 'attempts':
+        [, , $name, $failures] = $argv + [3 => '', 4 => '0'];
+        $failures = (int) $failures;
+        [, $traceId] = explode('-', batch($name)['traceparent']);
+        $spans = [];
+        wait_until(30, static function () use ($traceId, &$spans): bool {
+            $spans = consumer_spans($traceId);
+
+            return [] !== $spans;
+        }, "VictoriaTraces does not hold the consumer span of the trace $traceId.");
+        if (1 !== count($spans)) {
+            fail(sprintf('The trace %s holds %d consumer spans, not one.', $traceId, count($spans)));
+        }
+        $span = $spans[0];
+        $tags = array_column($span['tags'] ?? [], 'value', 'key');
+        if ($failures !== (int) ($tags[Consumer::FAILED_ATTEMPTS] ?? -1)) {
+            fail(sprintf('The consumer span of %s counts %s failed attempts, not %d.', $name, json_encode($tags[Consumer::FAILED_ATTEMPTS] ?? null), $failures));
+        }
+        $logs = $span['logs'] ?? [];
+        usort($logs, static fn(array $a, array $b): int => $a['timestamp'] <=> $b['timestamp']);
+        $attempts = [];
+        foreach ($logs as $log) {
+            $fields = array_column($log['fields'] ?? [], 'value', 'key');
+            if (isset($fields['exception.type'])) {
+                $attempts[] = (int) ($fields[Consumer::ATTEMPT] ?? 0);
+            }
+        }
+        $expected = range(1, min($failures, Consumer::RECORDED_FAILURES));
+        if ($failures > Consumer::RECORDED_FAILURES) {
+            $expected[] = $failures;
+        }
+        if ($expected !== $attempts) {
+            fail(sprintf('The consumer span of %s holds the exceptions of the attempts %s, not %s.', $name, json_encode($attempts), json_encode($expected)));
+        }
+        printf("The consumer span of %s counts %d failed attempts and holds the exceptions of the attempts %s.\n", $name, $failures, implode(', ', $attempts));
         break;
 
     case 'committed':

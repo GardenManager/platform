@@ -222,7 +222,7 @@ test-relay: .env ## Check the outbox relay in a private stack after the unit tes
 	@sh tests/relay/check.sh
 
 .PHONY: test-consumer
-test-consumer: .env ## Check the event consumer in a private stack after the unit tests of its alerts: once per event in its tenant and trace, a duplicate, a retry the later records wait for, another tenant refused, dead letters and their alert, a killed member, SIGTERM with a record in process, max.poll.interval.ms, inbox pruning, metrics, a record retried for a minute and a half and the stall alert, a stopped broker logged at error, and only JSON lines, those of librdkafka included
+test-consumer: .env ## Check the event consumer in a private stack after the unit tests of its alerts: once per event in its tenant and trace, a duplicate, a retry the later records wait for, another tenant refused, dead letters and their alert, a killed member, SIGTERM with a record in process, max.poll.interval.ms, inbox pruning, metrics, a record retried 150 times with its stall alert and its span, a stopped broker logged at error, a stopped Collector logged at error by the OpenTelemetry SDK, and only JSON lines, those of librdkafka and of the OpenTelemetry SDK included
 	@$(QA_RUN) tools/qa install packages/platform-messaging
 	@sh tests/consumer/check.sh
 

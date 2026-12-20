@@ -4,9 +4,11 @@
 # its tenant and its trace, a duplicate absorbed by the inbox, a retry in place that later records of the key wait for,
 # a handler kept out of another tenant, dead letters of refused records and their alert for each reason, two members of
 # a group and a killed one, SIGTERM with a record in process, a retry longer than max.poll.interval.ms, a handler that
-# blocks past it, the pruning of the inbox, the metrics, a record retried for a minute and a half, whose stall alert is
-# pending until it is handled, no stall alert firing through it all, the broker stopped, which a consumer logs at error,
-# and every line of the consumers a JSON line, those of librdkafka among them.
+# blocks past it, the pruning of the inbox, the metrics, a record retried 150 times, more than the events a span keeps,
+# whose stall alert is pending until it is handled and whose span holds the exceptions of the first attempts and the
+# last, no stall alert firing through it all, the broker stopped, which a consumer logs at error, the Collector stopped,
+# whose failed exports a consumer logs as lines of the OpenTelemetry SDK at error, and every line of the consumers a
+# JSON line, those of librdkafka and of the OpenTelemetry SDK among them.
 set -eu
 
 COMPOSE_PROJECT_NAME="gm-consumer-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
@@ -46,6 +48,11 @@ logged() { logs "$1" | grep -qF "$2"; }
 broker_failed() {
     docker compose logs --no-color --no-log-prefix --since "$broker_stopped" "$1" \
         | grep -F '"level":"error","channel":"kafka"' | grep -qF '"facility":"FAIL"'
+}
+# A failed export, which the OpenTelemetry SDK logs at error, since the Collector stopped.
+export_failed() {
+    docker compose logs --no-color --no-log-prefix --since "$collector_stopped" "$1" \
+        | grep -qF '"level":"error","channel":"opentelemetry","message":"Export failure"'
 }
 
 wait_for() {
@@ -174,17 +181,17 @@ ok 'the offset commit after the blocked handler failed, and the inbox absorbed t
 step 'Metrics'
 check metrics
 
-step 'A record retried for a minute and a half'
-# The rule looks a minute back for a processed record; the span of a record holds one event per failed attempt, at most
-# 128.
+step 'A record retried 150 times'
+# The rule looks a minute back for a processed record.
 sleep 60
-check produce stalled outage 100
+check produce stalled outage 150
 check alert ConsumerStalled pending 90 messaging.consumer.group.name=consumer-check
-check handled stalled 120
+check handled stalled 180
+check attempts stalled 150
 check alert ConsumerStalled inactive 120 messaging.consumer.group.name=consumer-check
 fired=$(check fired ConsumerStalled $(($(date +%s) - run_started + 60)) | tr -d '\r')
 [ "$fired" = 0 ] || fail "ConsumerStalled fired in $fired evaluations"
-ok 'the stall alert was pending while the record was retried, cleared once it was handled, and never fired'
+ok 'the stall alert was pending while the record was retried 150 times, cleared once it was handled, and never fired'
 
 step 'Broker stopped'
 broker_stopped=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -196,6 +203,14 @@ check handled back 120
 check once back
 docker compose logs --no-color --no-log-prefix --since "$broker_stopped" consumer-impatient | check log-lines FAIL:error
 ok 'consumer-impatient logged the broker it could not reach as JSON lines at error, with the facility of librdkafka, and went on once it was back'
+
+step 'Collector stopped'
+collector_stopped=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+docker compose stop otel-collector
+wait_for 30 'consumer-impatient logs the export it cannot make' export_failed consumer-impatient
+docker compose up --detach --wait --wait-timeout 60 --no-deps otel-collector
+docker compose logs --no-color --no-log-prefix --since "$collector_stopped" consumer-impatient | check log-lines opentelemetry:error
+ok 'consumer-impatient logged the exports it could not make as JSON lines of the OpenTelemetry SDK at error'
 
 step 'Every line of the consumers a JSON line'
 for consumer in consumer-a consumer-b consumer-impatient; do
