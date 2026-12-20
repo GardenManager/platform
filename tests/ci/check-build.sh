@@ -12,18 +12,20 @@ ok() { printf 'ok    %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
 indent() { sed 's/^/      /'; }
 
-# The docker of the host, but `buildx bake` prints its definition instead of building.
+# The docker of the host for `compose`; `buildx bake` prints its definition instead of building, and any other call
+# fails.
 printing_docker() {
     docker=$(command -v docker) || { echo 'docker is not on the PATH' >&2; exit 1; }
     rm -rf "$work"
     mkdir -p "$work/bin"
     cat >"$work/bin/docker" <<EOF
 #!/bin/sh
-if [ "\${1:-}" = buildx ] && [ "\${2:-}" = bake ]; then
-    shift 2
-    exec '$docker' buildx bake --print "\$@"
-fi
-exec '$docker' "\$@"
+case "\${1:-} \${2:-}" in
+    'buildx bake') shift 2; exec '$docker' buildx bake --print "\$@" ;;
+    'compose '*) exec '$docker' "\$@" ;;
+esac
+echo "tests/ci/check-build.sh prints only docker buildx bake, not: docker \$*" >&2
+exit 1
 EOF
     chmod +x "$work/bin/docker"
 }
