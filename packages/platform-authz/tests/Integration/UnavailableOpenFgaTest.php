@@ -42,7 +42,8 @@ final class UnavailableOpenFgaTest extends TestCase
         $failure = $this->failure(new OpenFgaSettings('http://' . $this->address($socket), self::STORE, self::MODEL, 0.3), $elapsed);
 
         self::assertTrue($failure->timedOut);
-        self::assertGreaterThanOrEqual(0.3, $elapsed);
+        // cURL counts an interval that crosses a whole second up to 1 ms too long, so it may end the timeout that early.
+        self::assertGreaterThanOrEqual(0.295, $elapsed);
         self::assertLessThan(0.8, $elapsed);
         fclose($socket);
     }
