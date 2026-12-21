@@ -15,8 +15,7 @@ use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use Psr\Clock\ClockInterface;
 
 /**
- * POST /v1/organizations: creates an organization without a tenant and answers with the values it was created with,
- * since nothing grants the principal a permission on it before the request commits.
+ * POST /v1/organizations: creates an organization without a tenant and answers with the values it was created with.
  *
  * @implements ProcessorInterface<CreateOrganizationInput, OrganizationResource>
  */

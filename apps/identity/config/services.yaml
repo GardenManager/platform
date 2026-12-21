@@ -79,8 +79,8 @@ when@test:
             tags:
                 - { name: doctrine.orm.entity_listener, event: postPersist, entity: GardenManager\Identity\Tenancy\Domain\Entity\Tenant }
 
-# OpenFGA answers the permission checks of prod and test. Nothing writes the tuples of the development stack yet, so dev
-# keeps the stub checker of platform-cqrs, which allows every permission.
+# OpenFGA answers the permission checks of prod and test; dev keeps the stub checker of platform-cqrs, which allows
+# every permission.
 when@prod:
     services:
         GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Authz\Checker\OpenFgaPermissionChecker'

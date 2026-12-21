@@ -57,7 +57,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
    PROVIDER_API_TOKEN="$(wl-paste --no-newline)" make test-e2e cell=<file>
    ```
 
-   It starts nothing locally and runs only `VerticalSliceTest`. The other tests use the development pages of `web` and the test users of the blueprints.
+   It starts nothing locally and runs only `VerticalSliceTest`. The other tests use the development pages of `web` and the test users of the blueprints. The test creates a tenant, which needs a permission: until the chart runs OpenFGA, that request answers 503 and the test fails there.
 
 ## Roll out a version
 

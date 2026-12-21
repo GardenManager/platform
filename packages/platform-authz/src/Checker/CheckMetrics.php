@@ -23,7 +23,7 @@ final readonly class CheckMetrics
     public const string UNAVAILABLE = 'unavailable';
     public const string REFUSED = 'refused';
 
-    /** Seconds; a cached check takes about a millisecond, the timeout of a call one second. */
+    /** Seconds, from a cached check to the timeout of a call. */
     private const array BOUNDARIES = [0.0005, 0.001, 0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0];
 
     private CounterInterface $checks;

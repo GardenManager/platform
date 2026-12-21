@@ -30,9 +30,9 @@ services:
     # The user that the access token of the request authenticates, in every environment.
     GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal: '@GardenManager\Platform\Cqrs\Authorization\AuthenticatedPrincipal'
 
-# OpenFGA answers the permission checks of prod and test. Nothing writes the tuples of the development stack yet, so dev
-# keeps the stub checker of platform-cqrs, which allows every permission. Until a source of the tenant statuses exists,
-# prod knows no tenant, unless INTERIM_ALL_TENANTS_ACTIVE takes every tenant for active.
+# OpenFGA answers the permission checks of prod and test; dev keeps the stub checker of platform-cqrs, which allows
+# every permission. Until a source of the tenant statuses exists, prod knows no tenant, unless
+# INTERIM_ALL_TENANTS_ACTIVE takes every tenant for active.
 when@prod:
     services:
         GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Authz\Checker\OpenFgaPermissionChecker'

@@ -79,7 +79,8 @@ trait ApiRequests
     }
 
     /**
-     * The checks that the checker sent to OpenFGA in the last request, each with its consistency.
+     * The checks that the checker of the current container sent to OpenFGA, each with its consistency: those of the last
+     * request, or of every request of a kernel browser that does not reboot.
      *
      * @return list<array{check: string, consistency: mixed}> such as `tenant:<id>#can_view_tenant@user:<id>`
      */
