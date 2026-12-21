@@ -39,7 +39,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service_c
  * tuples of its types in step with its data. A check or a write that OpenFGA cannot answer is a 503 problem.
  *
  * TenantMembership of platform-tenancy is CheckedTenantMembership: the membership gate asks the PermissionChecker for
- * the relation member of the tenant.
+ * the relation can_view_tenant of the tenant.
  */
 final class PlatformAuthzBundle extends AbstractBundle
 {

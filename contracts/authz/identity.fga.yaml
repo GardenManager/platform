@@ -70,8 +70,42 @@ tests:
       - user: user:carol
         object: tenant:a2
         assertions:
+          owner: false
+          member: false
           admin: true
+          can_view_tenant: true
           can_manage_tenant: true
+          can_manage_members: true
+          can_manage_groups: true
+          can_manage_roles: true
+
+  - name: the membership gate admits who may view the tenant, an organization admin without a membership included
+    check:
+      - user: user:anne
+        object: tenant:a1
+        assertions:
+          can_view_tenant: true
+      - user: user:bob
+        object: tenant:a1
+        assertions:
+          can_view_tenant: true
+      - user: user:carol
+        object: tenant:a1
+        assertions:
+          member: false
+          can_view_tenant: true
+      - user: user:carol
+        object: tenant:b1
+        assertions:
+          can_view_tenant: false
+      - user: user:dave
+        object: tenant:a1
+        assertions:
+          can_view_tenant: false
+      - user: user:erin
+        object: tenant:a1
+        assertions:
+          can_view_tenant: false
 
   - name: an organization admin holds nothing on the tenants of another organization
     check:

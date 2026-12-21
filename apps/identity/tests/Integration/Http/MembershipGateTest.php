@@ -69,7 +69,7 @@ final class MembershipGateTest extends WebTestCase
         self::assertResponseStatusCodeSame(403);
         self::assertResponseHeaderSame('Content-Type', 'application/problem+json');
         self::assertSame(['type' => 'tenant-access-revoked', 'title' => 'Tenant access revoked', 'status' => 403, 'detail' => 'You are no member of this tenant.'], $problem);
-        self::assertSame([sprintf('tenant:%s#member@user:%s', $tenant, AuthorizationTuples::principalOf($stranger)->toRfc4122())], array_column(self::openFgaChecks(), 'check'));
+        self::assertSame([sprintf('tenant:%s#can_view_tenant@user:%s', $tenant, AuthorizationTuples::principalOf($stranger)->toRfc4122())], array_column(self::openFgaChecks(), 'check'));
     }
 
     public function testAnUnknownTenantAnswersAsATenantOfOthers(): void
@@ -134,7 +134,7 @@ final class MembershipGateTest extends WebTestCase
         self::assertResponseStatusCodeSame(403);
         self::assertSame('tenant-access-revoked', $problem['type'] ?? null);
         self::assertSame(
-            [['check' => sprintf('tenant:%s#member@user:%s', $tenant, $this->principal->toRfc4122()), 'consistency' => 'HIGHER_CONSISTENCY']],
+            [['check' => sprintf('tenant:%s#can_view_tenant@user:%s', $tenant, $this->principal->toRfc4122()), 'consistency' => 'HIGHER_CONSISTENCY']],
             self::openFgaChecks(),
             'The revocation names the removed user, whose checks read the datastore for a while.',
         );
@@ -185,17 +185,15 @@ final class MembershipGateTest extends WebTestCase
         self::assertSame(['HIGHER_CONSISTENCY'], array_column(self::openFgaChecks(), 'consistency'));
     }
 
-    public function testAnAdminOfTheOrganizationWithoutAMembershipIsRefused(): void
+    public function testAnAdminOfTheOrganizationWithoutAMembershipEntersTheTenant(): void
     {
         $tenant = StoredTenants::create(self::getContainer(), owner: Uuid::v4());
         $organization = new Ulid();
         AuthorizationTuples::tenantOf(self::getContainer(), $tenant, $organization);
         AuthorizationTuples::organizationAdmin(self::getContainer(), $organization, $this->principal);
 
-        $problem = self::call($this->client, 'GET', self::probe($tenant), $this->token);
-
-        self::assertResponseStatusCodeSame(403);
-        self::assertSame('tenant-access-revoked', $problem['type'] ?? null);
+        self::assertSame(['tenantId' => (string) $tenant], self::call($this->client, 'GET', self::probe($tenant), $this->token));
+        self::assertSame([sprintf('tenant:%s#can_view_tenant@user:%s', $tenant, $this->principal->toRfc4122())], array_column(self::openFgaChecks(), 'check'));
     }
 
     public function testATenantLessRouteAsksNoMembership(): void

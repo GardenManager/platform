@@ -95,9 +95,8 @@ final class AccessProjectionTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(200);
         self::assertSame([
-            ['check' => sprintf('%s#member@%s', $tenantObject, $user), 'consistency' => 'HIGHER_CONSISTENCY'],
-            ['check' => sprintf('%s#can_manage_tenant@%s', $tenantObject, $user), 'consistency' => 'HIGHER_CONSISTENCY'],
             ['check' => sprintf('%s#can_view_tenant@%s', $tenantObject, $user), 'consistency' => 'HIGHER_CONSISTENCY'],
+            ['check' => sprintf('%s#can_manage_tenant@%s', $tenantObject, $user), 'consistency' => 'HIGHER_CONSISTENCY'],
         ], self::openFgaChecks(), 'The next checks of the creator read the datastore, which its own write changed.');
         self::assertSame([], CapturedLog::messages('warning'));
     }

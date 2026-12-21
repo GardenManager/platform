@@ -61,20 +61,19 @@ final class PermissionCheckTest extends WebTestCase
         $organization = new Ulid();
         AuthorizationTuples::tenantOf(self::getContainer(), $tenant, $organization);
         AuthorizationTuples::organizationAdmin(self::getContainer(), $organization, AuthorizationTuples::principalOf($organizationAdmin));
-        AuthorizationTuples::member(self::getContainer(), $tenant, AuthorizationTuples::principalOf($organizationAdmin));
         AuthorizationTuples::member(self::getContainer(), $tenant, AuthorizationTuples::principalOf($member));
 
         foreach (['the owner' => $owner, 'an admin of its organization' => $organizationAdmin] as $who => $token) {
             $client->request('POST', self::members($tenant), server: ['HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => 'Bearer ' . $token]);
 
             self::assertSame(204, $client->getResponse()->getStatusCode(), $who);
-            self::assertSame([self::membership($tenant, $token), self::manageMembers($tenant, $token)], self::openFgaChecks(), $who);
+            self::assertSame([self::gate($tenant, $token), self::manageMembers($tenant, $token)], self::openFgaChecks(), $who);
         }
         $problem = self::call($client, 'POST', self::members($tenant), $member);
 
         self::assertResponseStatusCodeSame(403);
         self::assertSame('permission-denied', $problem['type'] ?? null);
-        self::assertSame([self::membership($tenant, $member), self::manageMembers($tenant, $member)], self::openFgaChecks());
+        self::assertSame([self::gate($tenant, $member), self::manageMembers($tenant, $member)], self::openFgaChecks());
     }
 
     public function testTheSameCheckTwiceInARequestAsksOpenFgaOnceAndTheNextRequestOfTheWorkerAsksAgain(): void
@@ -83,20 +82,18 @@ final class PermissionCheckTest extends WebTestCase
         $client->disableReboot();
         $token = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122());
         $tenant = StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($token));
-        $member = sprintf('tenant:%s#member@user:%s', $tenant, AuthorizationTuples::principalOf($token)->toRfc4122());
         $check = sprintf('tenant:%s#can_view_tenant@user:%s', $tenant, AuthorizationTuples::principalOf($token)->toRfc4122());
 
         self::assertSame(['name' => 'North plots'], self::call($client, 'GET', sprintf('/v1/tenants/%s/authorization-probe/tenant', $tenant), $token));
-        self::assertSame([
-            ['check' => $member, 'consistency' => 'HIGHER_CONSISTENCY'],
-            ['check' => $check, 'consistency' => 'MINIMIZE_LATENCY'],
-        ], self::openFgaChecks(), 'The membership gate asked first, in a tenant the principal had not checked in before.');
+        self::assertSame(
+            [['check' => $check, 'consistency' => 'HIGHER_CONSISTENCY']],
+            self::openFgaChecks(),
+            'The membership gate asked, in a tenant the principal had not checked in before, and both queries took its answer.',
+        );
 
         self::assertSame(['name' => 'North plots'], self::call($client, 'GET', sprintf('/v1/tenants/%s/authorization-probe/tenant', $tenant), $token));
         self::assertSame([
-            ['check' => $member, 'consistency' => 'HIGHER_CONSISTENCY'],
-            ['check' => $check, 'consistency' => 'MINIMIZE_LATENCY'],
-            ['check' => $member, 'consistency' => 'MINIMIZE_LATENCY'],
+            ['check' => $check, 'consistency' => 'HIGHER_CONSISTENCY'],
             ['check' => $check, 'consistency' => 'MINIMIZE_LATENCY'],
         ], self::openFgaChecks(), 'The worker asks again in its next request, in the tenant of its last check.');
     }
@@ -154,10 +151,10 @@ final class PermissionCheckTest extends WebTestCase
     /**
      * @return array{check: string, consistency: string}
      */
-    private static function membership(Ulid $tenant, string $token): array
+    private static function gate(Ulid $tenant, string $token): array
     {
         return [
-            'check' => sprintf('tenant:%s#member@user:%s', $tenant, AuthorizationTuples::principalOf($token)->toRfc4122()),
+            'check' => sprintf('tenant:%s#can_view_tenant@user:%s', $tenant, AuthorizationTuples::principalOf($token)->toRfc4122()),
             'consistency' => 'HIGHER_CONSISTENCY',
         ];
     }

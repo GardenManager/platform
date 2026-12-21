@@ -12,6 +12,10 @@ tests:
         object: tenant:a1
         assertions:
           can_view_audit_log: true
+      - user: user:carol
+        object: tenant:a2
+        assertions:
+          can_view_audit_log: true
 
   - name: an assignee of a role with the permission views the audit log, a member does not
     check:
