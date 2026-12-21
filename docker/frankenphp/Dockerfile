@@ -3,10 +3,23 @@
 # Pins and patches are explained in docs/versions.md.
 ARG FRANKENPHP_IMAGE=dunglas/frankenphp:1.14.1-php8.6.0-trixie@sha256:73beb7cdadacdd8bfd1872de5c73ae8c7511a75fd07d98127ec1ac1a4560e9fe
 
+# The commit is release 1.10.26 of pear/pearweb_phars, whose installer installs PEAR 1.10.18.
+FROM scratch AS pear
+ADD --checksum=sha256:a71349da29f1a6e3f0792695b167e582375a93c70c0e9d35e7c4675697c5f039 \
+    https://raw.githubusercontent.com/pear/pearweb_phars/72aa5f771f56aaf826641b21159453f993e44450/install-pear-nozlib.phar /
+
+
 FROM ${FRANKENPHP_IMAGE} AS base
 
 ENV SERVER_NAME=:8080
 EXPOSE 8080
+
+# install-php-extensions downloads PEAR itself only when pecl is missing.
+RUN --mount=type=bind,from=pear,source=/install-pear-nozlib.phar,target=/usr/local/src/gm/install-pear-nozlib.phar \
+    set -eux; \
+    php -n -dshort_open_tag=0 -dopen_basedir= -derror_reporting=1803 -dmemory_limit=-1 \
+        /usr/local/src/gm/install-pear-nozlib.phar -d /usr/local/lib/php -b /usr/local/bin; \
+    pecl version
 
 RUN set -eux; \
     install-php-extensions \

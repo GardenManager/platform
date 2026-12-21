@@ -35,7 +35,8 @@ Verified on 2026-12-09 by `GM-16` on linux/amd64 (8 cores, 30 GB RAM, Docker Eng
 | PHP | 8.6.0 ZTS | Extension API `20261112` |
 | Caddy | 2.11.9 | Embedded in FrankenPHP |
 | Debian | 13 "trixie" | The bookworm and Alpine variants were not tried |
-| install-php-extensions | 2.13.4 | Ships in the image |
+| install-php-extensions | 2.13.4 | Ships in the image. It would download PEAR from pear.php.net, which serves it empty; see [PEAR](#pear) |
+| PEAR | 1.10.18 | Installed by `install-pear-nozlib.phar` of release 1.10.26 of pear/pearweb_phars, commit `72aa5f771f56aaf826641b21159453f993e44450`, from `raw.githubusercontent.com` with the SHA-256 `a71349da29f1a6e3f0792695b167e582375a93c70c0e9d35e7c4675697c5f039`; with Archive_Tar 1.6.0, Console_Getopt 1.4.3, Structures_Graph 1.2.0 and XML_Util 1.4.5 from inside the phar |
 | Composer (dev) | 2.11.4 | Security release of 2026-12-09. Downloaded from getcomposer.org with a SHA-256 check, because no `composer/composer:2.11.4` image existed yet |
 
 ### Extensions and decisions
@@ -57,6 +58,34 @@ The patch is [docker/frankenphp/php86-compat.h](../docker/frankenphp/php86-compa
 protobuf 5.38.0RC1, the first release with the upstream fix, reached PECL late on 2026-12-09. The fallback order below prefers such a pre-release to a patch, but for the rest of that night `pecl install protobuf-5.38.0RC1` failed at random, because the PECL channel still answered that 5.37.0 was the latest release; one of three cold builds failed that way. Installing from the release archive does not help: given the archive's URL, install-php-extensions 2.13.4 failed on both the protobuf and the opentelemetry archive, because pecl then looks for the files next to `package.xml`. So the image patches 5.37.0, the latest stable release, until 5.38.0 is out.
 
 ICU, libpq and librdkafka come from the Debian 13 mirror at build time, not from the pinned image, so a rebuild can bring newer patch releases. `make test-images` prints the versions it finds.
+
+### PEAR
+
+Verified on 2026-12-21 by `GM-141`. The PHP 8.6 images ship no PEAR, since docker-library/php#1654 dropped `--with-pear` for PHP 8.6, and install-php-extensions installs it before its first PECL build: it downloads `https://pear.php.net/install-pear-nozlib.phar` with `curl -sSLf` and runs it with `php`. Since 2026-12-16, by the cache times of its CDN, pear.php.net answers that URL and `go-pear.phar` with `200`, `Content-Length: 0`; its home page says "PEAR is discontinued" and calls the site a static archive. install-php-extensions 2.13.4 runs the empty file, which exits with 0, prints `pear: not found` and `pecl: not found`, builds the bundled extensions and fails at `pecl install` of opentelemetry with exit code 127. Only a build without a layer cache ran the step; the caches of CI and of the local builders held its layer from before. No release of install-php-extensions after 2.13.4 and no issue upstream dealt with it on 2026-12-20.
+
+The `pear` stage of the Dockerfile downloads the same installer with `ADD --checksum` from release 1.10.26 of pear/pearweb_phars, a repository archived on 2026-02-01, so read-only, and the first step of `base` runs it with the options of install-php-extensions. install-php-extensions then finds `pecl` and downloads no installer; `pecl version` fails the step when no PEAR was installed. The installer installs its packages from inside the phar, without the network, and warns that Archive_Tar 1.6.0 and Structures_Graph 1.2.0 are newer than PEAR 1.10.18 recommends. PECL itself, its REST API, `channel.xml` and the archives of `pecl.php.net`, still answers, and install-php-extensions downloads the extensions from it as before.
+
+Decided by the owner on 2026-12-21: the installer pinned from GitHub, not a copy in the repository, a patch of install-php-extensions or PIE in place of PECL; the extension versions stay, as no condition of the table above is met; a weekly build without a layer cache in CI, also for a pull request that changes the base images; no report upstream.
+
+Lift when install-php-extensions installs PEAR from a source that works and fails on an empty download, or when the base images no longer need PECL.
+
+### Downloads
+
+What a build of both targets without a layer cache downloads, as seen on 2026-12-21:
+
+| Download | Version | From | Pinned by |
+|---|---|---|---|
+| FrankenPHP image | 1.14.1 with PHP 8.6.0 on Debian 13 | Docker Hub | Digest |
+| PEAR installer | Release 1.10.26 of pear/pearweb_phars, PEAR 1.10.18 | `raw.githubusercontent.com` | Commit and SHA-256 |
+| Debian package lists | trixie, trixie-updates and trixie-security | `deb.debian.org` | Nothing: the mirror of the day |
+| Libraries the extensions build against | ICU 76.1-4, libpq 17.12-0+deb13u1, librdkafka 2.8.0-1, Oniguruma 6.9.9-1+b1, libcurl 8.14.1-2+deb13u7, OpenSSL 3.5.10-1~deb13u1 and zstd 1.5.7+dfsg-1+deb13u1, with the `-dev` packages that install-php-extensions removes afterwards | `deb.debian.org` | Nothing |
+| PECL channel | `channel.xml` and the REST API | `pecl.php.net` | Nothing |
+| opentelemetry, redis, rdkafka, protobuf | 1.5.0, 6.4.0RC3, 6.0.5, 5.37.0 | `pecl.php.net` | Version |
+| Git and unzip (dev only) | 1:2.47.3-0+deb13u1 and 6.0-29+deb13u1 | `deb.debian.org` | Nothing |
+| Xdebug (dev only) | 3.6.0alpha1 | `codeload.github.com` | Commit `653e044` |
+| Composer (dev only) | 2.11.4 | `getcomposer.org` | SHA-256 |
+
+Measured on 2026-12-21 on the machine above, each time on a fresh `docker:28.0.4-dind` engine, the runners' engine, with the containerd image store: `tools/build frankenphp-dev frankenphp-prod` took 190 s, and `make test-images` 152 s with its checks, which all passed. In each, pulling the upstream image took 7 s, installing PEAR 1 s, the bundled extensions with opentelemetry and redis 82 to 103 s, rdkafka and protobuf 33 to 39 s, and the dev layer 20 to 21 s. The base layers of `frankenphp-prod` show as `CACHED` there: BuildKit builds the shared `base` stage once for both targets.
 
 ### Fallback for an extension that is not ready
 
@@ -106,7 +135,9 @@ Measured on 2026-12-10 on the machine above with the final Dockerfile. Two earli
 
 ### Surprises
 
-- The PHP 8.6 images ship neither `mbstring` nor PECL. install-php-extensions installs PEAR on its first PECL build, and `mbstring` has to be installed explicitly.
+- The PHP 8.6 images ship neither `mbstring` nor PEAR, and so no `pecl`. `mbstring` has to be installed explicitly, and PEAR before install-php-extensions (see [PEAR](#pear)).
+- pear.php.net answers its PEAR installers with `200` and an empty body, which `curl -f` takes for a success, and `php` runs an empty file with exit code 0. install-php-extensions 2.13.4 then goes on without PEAR and fails at its first `pecl`.
+- A layer cache hides a download that broke: the base images failed to build only without a cache, for days, while CI and every local builder still held the base layers.
 - PHP 8.6 removed long-deprecated C API aliases, which breaks every PECL extension that still uses them, including the latest stable releases of rdkafka, redis and protobuf.
 - Xdebug's PECL package caps the PHP version in its metadata, so `pecl install xdebug` fails on a new PHP minor before compiling anything.
 - PECL lags: a release can be listed by the REST API and still be refused by `pecl install` for hours.
@@ -1491,7 +1522,7 @@ Decided by the owner on 2026-12-20 for `GM-140`:
 
 The cause is docker/buildx#3878, open since 2026-06 and reproduced upstream with BuildKit 0.33.1. A stage built on a `target:` context misses the imported cache from its first step at random, though every record and blob of it is in the cache.
 
-Measured on 2026-12-20 on this machine, each read on a fresh `docker:28.0.4-dind` engine (BuildKit 0.20.2, the runners' engine), with Buildx 0.33.0 and Compose 5.1.3. Each variant filled a `type=local` cache once and read it four times; the fill took the base layers from the local builder, as a cold build of the base fails (see below).
+Measured on 2026-12-20 on this machine, each read on a fresh `docker:28.0.4-dind` engine (BuildKit 0.20.2, the runners' engine), with Buildx 0.33.0 and Compose 5.1.3. Each variant filled a `type=local` cache once and read it four times; the fill took the base layers from the local builder, as a cold build of the base failed then (see below).
 
 | Variant | `vendor` stages from the cache (`web`, `identity`, `audit`) | `qa 1/4` from the cache | Read of the prod images | Read of `qa` |
 |---|---|---|---|---|
@@ -1512,7 +1543,7 @@ Measured on 2026-12-20 on this machine, each read on a fresh `docker:28.0.4-dind
 - **A warm `make build` takes longer:** 4.1 to 4.4 s before and 6.4 s after on this machine.
 - **The cache key of a local image differs between versions of BuildKit.** A cache that Docker Engine 29.10.1 (BuildKit 0.35.1) wrote gave a fresh 28.0.4 engine its base images, but none of the steps after them. `make test-build-cache` therefore writes its cache again on an engine of the runners' version. In CI the writer and every reader run on the same engine.
 - **A local cache export of several targets reports harmless errors.** `--cache=local-write:<dir>` of several targets in one bake call on Docker Engine 29.10.1 prints lines such as `ERROR: (*service).Write failed: … ref layer-sha256:… locked for 7.4ms`, and succeeds: BuildKit retries the blob that another export writes at the same time.
-- **The base images cannot be built without a layer cache today.** install-php-extensions 2.13.4 installs no PEAR (`pear: not found`, then `pecl: not found`) on a fresh engine. `GM-141` fixes it.
+- **The base images could not be built without a layer cache then.** install-php-extensions 2.13.4 installed no PEAR (`pear: not found`, then `pecl: not found`) on a fresh engine, because pear.php.net serves its installer empty. `GM-141` fixed it; see [PEAR](#pear).
 
 ### Run time
 
