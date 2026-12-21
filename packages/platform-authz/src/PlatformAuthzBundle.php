@@ -1,0 +1,77 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Platform\Authz;
+
+use GardenManager\Platform\Authz\Checker\CheckMemo;
+use GardenManager\Platform\Authz\Checker\CheckMetrics;
+use GardenManager\Platform\Authz\Checker\ConsistencyPolicy;
+use GardenManager\Platform\Authz\Checker\OpenFgaPermissionChecker;
+use GardenManager\Platform\Authz\Checker\PrincipalActivity;
+use GardenManager\Platform\Authz\Checker\RecentAuthorizationWrites;
+use GardenManager\Platform\Authz\Checker\ValkeyPrincipalActivity;
+use GardenManager\Platform\Authz\Exception\PermissionCheckFailed;
+use GardenManager\Platform\Authz\Exception\PermissionCheckUnavailable;
+use GardenManager\Platform\Tenancy\TenantContext;
+use OpenTelemetry\API\Globals;
+use Psr\Log\LogLevel;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Kernel\AbstractBundle;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\HttpClient\HttpClient;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
+
+use function Symfony\Component\DependencyInjection\Loader\Configurator\inline_service;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service_closure;
+
+/**
+ * Wires one OpenFgaClient per worker, which keeps its connections, with the settings of OPENFGA_API_URL,
+ * OPENFGA_STORE_ID and OPENFGA_MODEL_ID read at its first call, and OpenFgaPermissionChecker, which an application
+ * aliases PermissionChecker to. The checker remembers its answers until kernel.reset and keeps the activity of each
+ * principal in Valkey through the application's Redis service. A check that OpenFGA cannot answer is a 503 problem.
+ */
+final class PlatformAuthzBundle extends AbstractBundle
+{
+    public const string HTTP_CLIENT = 'platform_authz.http_client';
+
+    public function prependExtension(ContainerConfigurator $container, ContainerBuilder $builder): void
+    {
+        if ($builder->hasExtension('platform_api')) {
+            $builder->prependExtensionConfig('platform_api', ['exception_status' => [PermissionCheckUnavailable::class => 503]]);
+        }
+        // The checker logged the failure with its check.
+        $builder->prependExtensionConfig('framework', ['exceptions' => [
+            PermissionCheckUnavailable::class => ['log_level' => LogLevel::DEBUG],
+            PermissionCheckFailed::class => ['log_level' => LogLevel::DEBUG],
+        ]]);
+    }
+
+    /**
+     * @param array<array-key, mixed> $config
+     */
+    public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
+    {
+        $services = $container->services();
+        $services->set(self::HTTP_CLIENT, HttpClientInterface::class)->factory(HttpClient::create(...));
+        $services->set(OpenFgaSettings::class)
+            ->args(['%env(OPENFGA_API_URL)%', '%env(OPENFGA_STORE_ID)%', '%env(OPENFGA_MODEL_ID)%']);
+        $services->set(OpenFgaClient::class)->args([service(self::HTTP_CLIENT), service(OpenFgaSettings::class)]);
+        $services->set(CheckMemo::class)->tag('kernel.reset', ['method' => 'reset']);
+        $services->set(ValkeyPrincipalActivity::class)->args([service('Redis')]);
+        $services->alias(PrincipalActivity::class, ValkeyPrincipalActivity::class);
+        $services->set(ConsistencyPolicy::class)
+            ->args([service(PrincipalActivity::class), service(TenantContext::class), service('clock'), service('logger')])
+            ->tag('kernel.reset', ['method' => 'reset']);
+        $services->set(CheckMetrics::class)->args([inline_service()->factory([Globals::class, 'meterProvider'])]);
+        $services->set(OpenFgaPermissionChecker::class)->args([
+            service_closure(OpenFgaClient::class),
+            service(CheckMemo::class),
+            service(ConsistencyPolicy::class),
+            service(CheckMetrics::class),
+            service('logger'),
+        ]);
+        $services->set(RecentAuthorizationWrites::class)->args([service(ConsistencyPolicy::class), service(CheckMemo::class)]);
+    }
+}

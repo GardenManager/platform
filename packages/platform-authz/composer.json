@@ -1,15 +1,47 @@
 {
     "name": "garden-manager/platform-authz",
-    "description": "The thin client of the OpenFGA HTTP API: Check, BatchCheck, Write and Read with a pinned authorization model",
+    "description": "The thin client of the OpenFGA HTTP API and the permission checker of the command and query buses that asks it",
     "license": "AGPL-3.0-only",
-    "type": "library",
+    "type": "symfony-bundle",
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../platform-*",
+            "options": {
+                "reference": "none",
+                "versions": {
+                    "garden-manager/platform-api": "dev-main",
+                    "garden-manager/platform-cqrs": "dev-main",
+                    "garden-manager/platform-observability": "dev-main",
+                    "garden-manager/platform-tenancy": "dev-main"
+                }
+            }
+        }
+    ],
     "require": {
         "php": ">=8.6",
-        "symfony/http-client-contracts": "^3.8.1"
+        "ext-redis": "*",
+        "garden-manager/platform-api": "dev-main",
+        "garden-manager/platform-cqrs": "dev-main",
+        "garden-manager/platform-observability": "dev-main",
+        "garden-manager/platform-tenancy": "dev-main",
+        "open-telemetry/api": "^1.13",
+        "psr/clock": "^1.0",
+        "psr/log": "^3.0.2",
+        "symfony/config": "^8.2.1",
+        "symfony/dependency-injection": "^8.2.1",
+        "symfony/http-client": "^8.2.1",
+        "symfony/http-client-contracts": "^3.8.1",
+        "symfony/http-kernel": "^8.2.1",
+        "symfony/messenger": "^8.2.1",
+        "symfony/service-contracts": "^3.8.1",
+        "symfony/uid": "^8.2.1"
     },
     "require-dev": {
         "phpunit/phpunit": "^13.5",
-        "symfony/http-client": "^8.2.1"
+        "symfony/clock": "^8.2",
+        "symfony/framework-bundle": "^8.2.1",
+        "symfony/security-bundle": "^8.2.1"
     },
     "autoload": {
         "psr-4": {
