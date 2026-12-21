@@ -1,0 +1,340 @@
+{
+  "schema_version": "1.2",
+  "type_definitions": [
+    {
+      "metadata": {
+        "module": "identity",
+        "source_info": {
+          "file": "identity.fga"
+        }
+      },
+      "type": "user"
+    },
+    {
+      "metadata": {
+        "module": "identity",
+        "source_info": {
+          "file": "identity.fga"
+        }
+      },
+      "type": "service"
+    },
+    {
+      "metadata": {
+        "module": "identity",
+        "relations": {
+          "admin": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          },
+          "can_create_tenant": {},
+          "can_view_organization": {},
+          "member": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          }
+        },
+        "source_info": {
+          "file": "identity.fga"
+        }
+      },
+      "relations": {
+        "admin": {
+          "this": {}
+        },
+        "can_create_tenant": {
+          "computedUserset": {
+            "relation": "admin"
+          }
+        },
+        "can_view_organization": {
+          "computedUserset": {
+            "relation": "member"
+          }
+        },
+        "member": {
+          "union": {
+            "child": [
+              {
+                "this": {}
+              },
+              {
+                "computedUserset": {
+                  "relation": "admin"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "type": "organization"
+    },
+    {
+      "metadata": {
+        "module": "identity",
+        "relations": {
+          "member": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          },
+          "tenant": {
+            "directly_related_user_types": [
+              {
+                "type": "tenant"
+              }
+            ]
+          }
+        },
+        "source_info": {
+          "file": "identity.fga"
+        }
+      },
+      "relations": {
+        "member": {
+          "this": {}
+        },
+        "tenant": {
+          "this": {}
+        }
+      },
+      "type": "group"
+    },
+    {
+      "metadata": {
+        "module": "identity",
+        "relations": {
+          "assignee": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              },
+              {
+                "relation": "member",
+                "type": "group"
+              }
+            ]
+          },
+          "tenant": {
+            "directly_related_user_types": [
+              {
+                "type": "tenant"
+              }
+            ]
+          }
+        },
+        "source_info": {
+          "file": "identity.fga"
+        }
+      },
+      "relations": {
+        "assignee": {
+          "this": {}
+        },
+        "tenant": {
+          "this": {}
+        }
+      },
+      "type": "role"
+    },
+    {
+      "metadata": {
+        "module": "identity",
+        "relations": {
+          "admin": {},
+          "can_manage_groups": {
+            "directly_related_user_types": [
+              {
+                "relation": "assignee",
+                "type": "role"
+              }
+            ]
+          },
+          "can_manage_members": {
+            "directly_related_user_types": [
+              {
+                "relation": "assignee",
+                "type": "role"
+              }
+            ]
+          },
+          "can_manage_roles": {
+            "directly_related_user_types": [
+              {
+                "relation": "assignee",
+                "type": "role"
+              }
+            ]
+          },
+          "can_manage_tenant": {},
+          "can_view_audit_log": {
+            "directly_related_user_types": [
+              {
+                "relation": "assignee",
+                "type": "role"
+              }
+            ],
+            "module": "audit",
+            "source_info": {
+              "file": "audit.fga"
+            }
+          },
+          "can_view_tenant": {},
+          "member": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          },
+          "organization": {
+            "directly_related_user_types": [
+              {
+                "type": "organization"
+              }
+            ]
+          },
+          "owner": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          }
+        },
+        "source_info": {
+          "file": "identity.fga"
+        }
+      },
+      "relations": {
+        "admin": {
+          "union": {
+            "child": [
+              {
+                "computedUserset": {
+                  "relation": "owner"
+                }
+              },
+              {
+                "tupleToUserset": {
+                  "computedUserset": {
+                    "relation": "admin"
+                  },
+                  "tupleset": {
+                    "relation": "organization"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "can_manage_groups": {
+          "union": {
+            "child": [
+              {
+                "this": {}
+              },
+              {
+                "computedUserset": {
+                  "relation": "admin"
+                }
+              }
+            ]
+          }
+        },
+        "can_manage_members": {
+          "union": {
+            "child": [
+              {
+                "this": {}
+              },
+              {
+                "computedUserset": {
+                  "relation": "admin"
+                }
+              }
+            ]
+          }
+        },
+        "can_manage_roles": {
+          "union": {
+            "child": [
+              {
+                "this": {}
+              },
+              {
+                "computedUserset": {
+                  "relation": "admin"
+                }
+              }
+            ]
+          }
+        },
+        "can_manage_tenant": {
+          "computedUserset": {
+            "relation": "admin"
+          }
+        },
+        "can_view_audit_log": {
+          "union": {
+            "child": [
+              {
+                "this": {}
+              },
+              {
+                "computedUserset": {
+                  "relation": "admin"
+                }
+              }
+            ]
+          }
+        },
+        "can_view_tenant": {
+          "union": {
+            "child": [
+              {
+                "computedUserset": {
+                  "relation": "member"
+                }
+              },
+              {
+                "computedUserset": {
+                  "relation": "admin"
+                }
+              }
+            ]
+          }
+        },
+        "member": {
+          "union": {
+            "child": [
+              {
+                "this": {}
+              },
+              {
+                "computedUserset": {
+                  "relation": "owner"
+                }
+              }
+            ]
+          }
+        },
+        "organization": {
+          "this": {}
+        },
+        "owner": {
+          "this": {}
+        }
+      },
+      "type": "tenant"
+    }
+  ]
+}

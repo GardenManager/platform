@@ -168,8 +168,12 @@ fga-apply: .env ## Start OpenFGA, create its store unless it exists and write th
 	@$(FGA_RUN) fga sh /docker/openfga/apply.sh
 
 .PHONY: fga-test
-fga-test: .env ## Run the model tests of contracts/authz, or of model=<dir>, then require a true and a false Check assertion of every relation and every mutant of the model to fail the tests
+fga-test: .env ## Run the model tests of contracts/authz, or of model=<dir>, then require a true and a false Check assertion of every relation, every mutant of the model to fail the tests and model.json to be the JSON of the model
 	@$(FGA_RUN) --no-deps fga sh /docker/openfga/test.sh
+
+.PHONY: fga-model
+fga-model: .env ## Write contracts/authz/model.json, or the model.json of model=<dir>, the JSON of the model that the PHP tests read, from fga.mod
+	@$(FGA_RUN) --no-deps --volume "$(abspath $(or $(model),contracts/authz)):/model" fga sh /docker/openfga/model.sh /model
 
 .PHONY: openapi
 openapi: .env ## Export the OpenAPI document of every app with API Platform, or of service=<name>, to contracts/openapi/<name>.json
@@ -244,7 +248,7 @@ test-kafka: .env ## Check the topics kafka-init creates and restores, topic upda
 	@sh tests/kafka/check.sh
 
 .PHONY: test-authz
-test-authz: .env ## Check OpenFGA in a private stack: the authz profile alone and healthy, the store and model of make fga-apply in the environment of identity and audit, no second store or model when it runs again, a changed model, a Check of the stored model, a restart, and make fga-test failing for a changed relation, a relation without assertions and a part no test needs
+test-authz: .env ## Check OpenFGA in a private stack: the authz profile alone and healthy, the store and model of make fga-apply in the environment of identity and audit, no second store or model when it runs again, a changed model, a Check of the stored model, a restart, and make fga-test failing for a changed relation, a relation without assertions, a part no test needs and a stale model.json
 	@sh tests/authz/check.sh
 
 .PHONY: test-relay

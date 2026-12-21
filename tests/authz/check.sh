@@ -3,8 +3,9 @@
 # PostgreSQL alone, healthy by the gRPC health check; make fga-apply creates the store and writes the model, and their
 # ids reach identity and audit; a second run creates no second store or model; a changed model becomes a new model of
 # the same store, which answers a Check as the model tests expect; the store and its model outlive a restart. Then
-# make fga-test passes for contracts/authz and fails for a changed relation, a relation without assertions and a
-# relation with a part that no assertion needs, also when a tuple uses it.
+# make fga-test passes for contracts/authz and fails for a changed relation, a relation without assertions, a
+# relation with a part that no assertion needs, also when a tuple uses it, and a model.json that is not the JSON of the
+# model.
 set -eu
 
 COMPOSE_PROJECT_NAME="gm-authz-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
@@ -139,3 +140,5 @@ guard_fails 'a part of a relation that no test needs' 'tenant#owner without [ser
 guard_fails 'a part of a relation that only a tuple uses' 'tenant#owner without [service] of [user, service]' \
     identity.fga 's/^    define owner: \[user\]$/    define owner: [user, service]/' \
     tuples.yaml 's/^- user: user:grace$/- user: service:audit\n  relation: owner\n  object: tenant:a2\n&/'
+guard_fails 'a model.json that is not the JSON of the model' 'model.json is not the JSON of the model; make fga-model writes it' \
+    model.json 's/"can_manage_tenant"/"can_manage_tenants"/'

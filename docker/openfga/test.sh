@@ -1,7 +1,8 @@
 #!/bin/sh
 # Runs the model tests (*.fga.yaml) of a model directory, by default /contracts/authz, then requires a true and a false
-# Check assertion of every relation and that every mutant of mutants.jq fails the tests, run without the tuples the
-# mutant does not allow, so that only an assertion fails it: test.sh [<directory>]
+# Check assertion of every relation, that every mutant of mutants.jq fails the tests, run without the tuples the
+# mutant does not allow, so that only an assertion fails it, and that model.json is the JSON of the model, as model.sh
+# writes it: test.sh [<directory>]
 set -eu
 
 source=${1:-/contracts/authz}
@@ -100,3 +101,10 @@ if [ -n "$survived" ]; then
     printf 'The tests pass for these changes of the model:\n%s' "$survived"
     exit 1
 fi
+
+echo '== model.json'
+if ! jq . "$work/model.json" | cmp -s - model.json; then
+    echo 'model.json is not the JSON of the model; make fga-model writes it' >&2
+    exit 1
+fi
+echo 'model.json is the JSON of the model'
