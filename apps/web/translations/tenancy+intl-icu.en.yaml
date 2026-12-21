@@ -39,6 +39,7 @@ tenant:
 settings:
     title: Settings
     intro: 'The settings of {name}.'
+    not_permitted: 'You may not change the settings of this tenant.'
 problem:
     email_not_verified: 'Your email address is not verified. Verify it with your sign-in provider, then try again.'
     self_signup_disabled: 'This installation is open by invitation only.'
