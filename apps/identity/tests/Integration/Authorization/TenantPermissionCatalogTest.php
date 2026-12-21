@@ -23,7 +23,7 @@ final class TenantPermissionCatalogTest extends TestCase
         $model = AuthorizationModel::fromFile(dirname(__DIR__, 5) . '/contracts/authz/model.json');
 
         self::assertSame([], self::uncatalogued($model), 'Every can_* relation of tenant is in TenantPermissionCatalog::PERMISSIONS.');
-        self::assertSame([], array_values(array_diff(TenantPermissionCatalog::PERMISSIONS, $model->relations('tenant'))), 'Every permission of the catalog is a relation of tenant.');
+        self::assertEqualsCanonicalizing(self::permissionsOf($model), TenantPermissionCatalog::PERMISSIONS, 'The catalog holds the can_* relations of tenant and nothing else.');
         self::assertSame(TenantPermissionCatalog::PERMISSIONS, array_values(array_unique(TenantPermissionCatalog::PERMISSIONS)));
     }
 
@@ -50,8 +50,16 @@ final class TenantPermissionCatalogTest extends TestCase
      */
     private static function uncatalogued(AuthorizationModel $model): array
     {
-        $permissions = array_filter($model->relations('tenant'), static fn(string $relation): bool => str_starts_with($relation, self::PERMISSION_PREFIX));
+        return array_values(array_diff(self::permissionsOf($model), TenantPermissionCatalog::PERMISSIONS));
+    }
 
-        return array_values(array_diff($permissions, TenantPermissionCatalog::PERMISSIONS));
+    /**
+     * The `can_*` relations of `tenant` in the model.
+     *
+     * @return list<string>
+     */
+    private static function permissionsOf(AuthorizationModel $model): array
+    {
+        return array_values(array_filter($model->relations('tenant'), static fn(string $relation): bool => str_starts_with($relation, self::PERMISSION_PREFIX)));
     }
 }

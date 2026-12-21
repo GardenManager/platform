@@ -901,6 +901,9 @@
             "MyPermissions": {
                 "type": "object",
                 "description": "The permissions of the tenant that the principal holds, in the order of the catalog.",
+                "required": [
+                    "permissions"
+                ],
                 "properties": {
                     "permissions": {
                         "type": "array",

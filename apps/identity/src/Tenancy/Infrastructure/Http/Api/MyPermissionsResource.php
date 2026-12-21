@@ -34,7 +34,7 @@ final readonly class MyPermissionsResource
      * @param list<non-empty-string> $permissions
      */
     public function __construct(
-        #[ApiProperty(schema: [
+        #[ApiProperty(required: true, schema: [
             'type' => 'array',
             'items' => ['type' => 'string', 'enum' => TenantPermissionCatalog::PERMISSIONS],
             'uniqueItems' => true,
