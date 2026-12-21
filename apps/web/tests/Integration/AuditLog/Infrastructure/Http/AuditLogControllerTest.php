@@ -171,6 +171,49 @@ final class AuditLogControllerTest extends WebTestCase
         );
     }
 
+    public function testADeniedRequestAGrantAndARevocationShowWithTheirActionsAndDetailsAndTheFilterTakesTheirActions(): void
+    {
+        StubAuditApi::add(self::TENANT, [
+            'occurredAt' => '2026-12-16T11:00:00Z',
+            'actor' => self::BOB,
+            'action' => 'access-denied',
+            'after' => ['deniedBy' => 'permission', 'permission' => 'can_manage_tenant', 'route' => 'rename_tenant'],
+        ]);
+        StubAuditApi::add(self::TENANT, ['occurredAt' => '2026-12-16T10:00:00Z', 'action' => 'grant', 'after' => ['relation' => 'owner', 'subject' => self::BOB]]);
+        StubAuditApi::add(self::TENANT, ['occurredAt' => '2026-12-16T09:00:00Z', 'action' => 'revoke', 'before' => ['relation' => 'owner', 'subject' => self::BOB], 'after' => null]);
+
+        $page = $this->browser->request('GET', self::PAGE);
+
+        self::assertResponseIsSuccessful();
+        $rows = $page->filter('[data-test="audit-log-entries"] tbody tr[data-slot="table-row"]');
+        self::assertSame(
+            [
+                ['2026-12-16 11:00:00', self::BOB, 'Access denied', 'Tenant ' . self::TENANT],
+                ['2026-12-16 10:00:00', 'You', 'Granted', 'Tenant ' . self::TENANT],
+                ['2026-12-16 09:00:00', 'You', 'Revoked', 'Tenant ' . self::TENANT],
+            ],
+            $rows->each(static fn(Crawler $row): array => array_slice($row->children('td')->each(static fn(Crawler $cell): string => $cell->text()), 0, 4)),
+        );
+        self::assertSame(['access-denied', 'grant', 'revoke'], $rows->filter('[data-test="entry-action"]')->each(static fn(Crawler $action): ?string => $action->attr('data-action')));
+        $changes = static fn(int $row): array => $rows->eq($row)->filter('[data-test="entry-changes-table"] tbody tr')->each(static fn(Crawler $field): array => $field->filter('th, td')->each(static fn(Crawler $cell): string => $cell->text()));
+        self::assertSame([['deniedBy', 'Not set', 'permission'], ['permission', 'Not set', 'can_manage_tenant'], ['route', 'Not set', 'rename_tenant']], $changes(0));
+        self::assertSame([['relation', 'Not set', 'owner'], ['subject', 'Not set', self::BOB]], $changes(1));
+        self::assertSame([['relation', 'owner', 'Not set'], ['subject', self::BOB, 'Not set']], $changes(2));
+        self::assertSame(
+            [['', 'Any action'], ['create', 'Created'], ['update', 'Changed'], ['delete', 'Deleted'], ['access-denied', 'Access denied'], ['grant', 'Granted'], ['revoke', 'Revoked']],
+            $page->filter('select#action option')->each(static fn(Crawler $option): array => [(string) $option->attr('value'), $option->text()]),
+        );
+
+        foreach (['access-denied', 'grant', 'revoke'] as $action) {
+            StubAuditApi::start();
+            $filtered = $this->browser->request('GET', self::PAGE . '?action=' . $action);
+
+            self::assertResponseIsSuccessful();
+            self::assertSame([['action' => $action, 'limit' => '20']], array_column(StubAuditApi::requests(), 'query'), $action);
+            self::assertSame($action, $filtered->filter('select#action option[selected]')->attr('value'), $action);
+        }
+    }
+
     public function testSubmittingTheFormChangesTheUrlAndTheRowsAndAReloadOfThatUrlShowsTheSameView(): void
     {
         StubAuditApi::add(self::TENANT, ['occurredAt' => '2026-12-16T09:00:00Z']);
