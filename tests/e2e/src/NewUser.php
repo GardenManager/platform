@@ -14,6 +14,7 @@ final readonly class NewUser implements User
         private string $username,
         private string $displayName,
         private string $password,
+        public string $email,
     ) {}
 
     public function username(): string

@@ -16,7 +16,7 @@ final class StoredMemberships
     public static function member(string $tenantId, NewUser $user): void
     {
         $database = new \PDO(Environment::get('IDENTITY_DATABASE_URL'), options: [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
-        $principalId = self::run($database, 'SELECT principal_id FROM app_user WHERE email = ?', [$user->username() . '@example.com'])->fetchColumn();
+        $principalId = self::run($database, 'SELECT principal_id FROM app_user WHERE email = ?', [$user->email])->fetchColumn();
         if (!is_string($principalId)) {
             throw new \RuntimeException(sprintf('identity has no user record of %s: sign the user in first.', $user->username()));
         }

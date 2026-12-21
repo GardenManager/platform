@@ -17,10 +17,11 @@ final class ProviderUsers
     {
         $username = 'e2e-' . bin2hex(random_bytes(6));
         $password = 'E2e-' . bin2hex(random_bytes(12));
+        $email = $username . '@example.com';
         $user = self::call('POST', '/api/v3/core/users/', [
             'username' => $username,
             'name' => $displayName,
-            'email' => $username . '@example.com',
+            'email' => $email,
             'type' => 'internal',
             'is_active' => true,
             'path' => 'users/e2e',
@@ -32,7 +33,7 @@ final class ProviderUsers
         }
         self::call('POST', sprintf('/api/v3/core/users/%s/set_password/', $id), ['password' => $password]);
 
-        return new NewUser((string) $id, $username, $displayName, $password);
+        return new NewUser((string) $id, $username, $displayName, $password, $email);
     }
 
     public static function delete(NewUser $user): void
