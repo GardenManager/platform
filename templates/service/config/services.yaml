@@ -21,16 +21,21 @@ services:
     GardenManager\Platform\Api\Health\Check\DatabaseCheck: ~
     GardenManager\Platform\Api\Health\Check\RedisCheck: ~
 
-# OpenFGA answers the permission checks of prod. Until the API authenticator and a source of the tenant statuses exist,
-# prod authenticates no request and knows no tenant.
+    # OpenFGA answers the permission checks of dev and prod.
+    GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Authz\Checker\OpenFgaPermissionChecker'
+
+# Until the API authenticator and a source of the tenant statuses exist, prod authenticates no request and knows no
+# tenant.
 when@prod:
     services:
-        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Authz\Checker\OpenFgaPermissionChecker'
         GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal: '@GardenManager\Platform\Cqrs\Authorization\NoAuthentication'
         GardenManager\Platform\Tenancy\Status\TenantStatuses: '@GardenManager\Platform\Tenancy\Status\UnknownTenantStatuses'
 
+# The tests keep the stub checker of platform-cqrs, which allows every permission: the model defines none of the
+# permissions of the Example module.
 when@test:
     services:
+        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\StubPermissionChecker'
         GardenManager\Platform\Messaging\Outbox\RepresentedUser:
             class: GardenManager\Skeleton\Tests\Fixture\Outbox\SampleRepresentation
         GardenManager\Skeleton\Tests\Fixture\Outbox\WriteSampleCommandHandler:
