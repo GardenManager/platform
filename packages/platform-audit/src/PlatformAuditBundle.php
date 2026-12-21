@@ -34,8 +34,8 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
  *
  * The audit of access: AccessAuditEmitter records the grants and revocations of permissions that a command makes, and
  * DeniedAccessRecorder every request of a tenant that the membership gate, a declared permission or a voter denied, in
- * a transaction of its own, up to DenialLimit::LIMIT a minute for a principal in a tenant, counted in Valkey through
- * the application's Redis service.
+ * a transaction of its own, up to the limits of DenialLimit a minute for a principal in a tenant and in every tenant,
+ * counted in Valkey through the application's Redis service.
  */
 final class PlatformAuditBundle extends AbstractBundle
 {
@@ -66,6 +66,7 @@ final class PlatformAuditBundle extends AbstractBundle
                 service(CommandBus::class),
                 service(DenialLimit::class),
                 service(DenialMetrics::class),
+                service('doctrine'),
                 service('logger'),
             ])
             ->tag('kernel.event_listener', ['event' => KernelEvents::EXCEPTION, 'priority' => DeniedAccessRecorder::PRIORITY]);

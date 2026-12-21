@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Audit\Tests\Fixture;
 
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
 use GardenManager\Platform\Audit\Access\DenialLimit;
 use GardenManager\Platform\Audit\Access\DenialMetrics;
 use GardenManager\Platform\Audit\Access\DeniedAccessRecorder;
@@ -49,6 +51,8 @@ final class AuditKernel extends Kernel implements CompilerPassInterface
         DenialLimit::class,
         DenialMetrics::class,
         LoggerInterface::class,
+        EntityManagerInterface::class,
+        ManagerRegistry::class,
     ];
 
     public function __construct()

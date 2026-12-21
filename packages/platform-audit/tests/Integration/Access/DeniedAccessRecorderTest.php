@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Audit\Tests\Integration\Access;
 
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
+use GardenManager\Platform\Audit\Access\DenialCount;
 use GardenManager\Platform\Audit\Access\DenialLimit;
 use GardenManager\Platform\Audit\Access\DenialMetrics;
 use GardenManager\Platform\Audit\Access\DeniedAccessRecorder;
@@ -11,6 +14,7 @@ use GardenManager\Platform\Audit\Access\RecordDeniedAccessCommand;
 use GardenManager\Platform\Audit\Access\RecordDeniedAccessCommandHandler;
 use GardenManager\Platform\Audit\AccessAuditEmitter;
 use GardenManager\Platform\Audit\Tests\Fixture\AuditKernel;
+use GardenManager\Platform\Audit\Tests\Fixture\Entity\Garden;
 use GardenManager\Platform\Audit\Tests\Fixture\Tables;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
@@ -49,6 +53,7 @@ use Throwable;
  */
 #[CoversClass(DeniedAccessRecorder::class)]
 #[CoversClass(DenialLimit::class)]
+#[CoversClass(DenialCount::class)]
 #[CoversClass(DenialMetrics::class)]
 #[CoversClass(RecordDeniedAccessCommand::class)]
 #[CoversClass(RecordDeniedAccessCommandHandler::class)]
@@ -161,20 +166,53 @@ final class DeniedAccessRecorderTest extends KernelTestCase
         $denied = new PermissionDenied($this->principal(), 'can_manage_tenant', $this->tenant(), 'App\Tenancy\RenameTenantCommand');
         $otherTenant = new Ulid();
 
-        for ($request = 0; $request < DenialLimit::LIMIT + 3; ++$request) {
+        for ($request = 0; $request < DenialLimit::TENANT_LIMIT + 3; ++$request) {
             $this->deny($denied);
         }
         $this->deny(new PermissionDenied($this->principal(), 'can_manage_tenant', new ObjectReference('tenant', $otherTenant), 'App\Tenancy\RenameTenantCommand'), tenant: $otherTenant);
 
-        self::assertCount(DenialLimit::LIMIT + 1, Tables::outboxEvents(AccessAuditEmitter::ACCESS_DENIED), 'The limit holds for each tenant of its own.');
+        self::assertCount(DenialLimit::TENANT_LIMIT + 1, Tables::outboxEvents(AccessAuditEmitter::ACCESS_DENIED), 'The limit holds for each tenant of its own.');
         self::assertSame(
-            [sprintf('%s was denied more than %d requests of the tenant in a minute; the audit log records no more of them in this minute.', $this->principal(), DenialLimit::LIMIT)],
+            [sprintf('%s was denied more than %d requests of the tenant in a minute; the audit log records no more of them in this minute.', $this->principal(), DenialLimit::TENANT_LIMIT)],
             CapturedLog::messages('warning'),
         );
 
         self::mockTime('2026-12-21 12:01:00');
         $this->deny($denied);
-        self::assertCount(DenialLimit::LIMIT + 2, Tables::outboxEvents(AccessAuditEmitter::ACCESS_DENIED), 'The next minute records again.');
+        self::assertCount(DenialLimit::TENANT_LIMIT + 2, Tables::outboxEvents(AccessAuditEmitter::ACCESS_DENIED), 'The next minute records again.');
+    }
+
+    public function testTheAuditLogRecordsNoMoreDenialsOfAPrincipalInAMinuteThanItsLimitAcrossTenants(): void
+    {
+        self::mockTime('2026-12-21 12:00:05');
+        $principal = Principal::user(Uuid::v5(Uuid::fromString(Uuid::NAMESPACE_URL), (string) new Ulid()));
+
+        for ($request = 0; $request < DenialLimit::PRINCIPAL_LIMIT + 5; ++$request) {
+            $tenant = new Ulid();
+            $this->deny(new PermissionDenied($principal, 'can_manage_tenant', new ObjectReference('tenant', $tenant), 'App\Tenancy\RenameTenantCommand'), tenant: $tenant);
+        }
+
+        self::assertCount(DenialLimit::PRINCIPAL_LIMIT, Tables::outboxEvents(AccessAuditEmitter::ACCESS_DENIED), 'A tenant of its own for each denial raises no limit of the principal.');
+        self::assertSame(
+            [sprintf('%s was denied more than %d requests in a minute; the audit log records no more of them in this minute.', $principal, DenialLimit::PRINCIPAL_LIMIT)],
+            CapturedLog::messages('warning'),
+        );
+    }
+
+    public function testTheChangesTheDeniedRequestLeftInTheEntityManagerDoNotCommitWithTheRecord(): void
+    {
+        $garden = new Garden(new Ulid(), 'Left by the denied request');
+        $this->service(EntityManagerInterface::class)->persist($garden);
+
+        $this->deny(new PermissionDenied($this->principal(), 'can_manage_tenant', $this->tenant(), 'App\Tenancy\RenameTenantCommand'));
+
+        self::assertCount(1, Tables::outboxEvents(AccessAuditEmitter::ACCESS_DENIED));
+        $system = Tables::system();
+        try {
+            self::assertFalse($system->fetchOne('SELECT id FROM audit_garden WHERE id = ?', [$garden->id->toRfc4122()]));
+        } finally {
+            $system->close();
+        }
     }
 
     public function testWithValkeyUnreachableADenialIsRecordedWithAWarning(): void
@@ -188,6 +226,7 @@ final class DeniedAccessRecorderTest extends KernelTestCase
             $this->service(CommandBus::class),
             new DenialLimit($unreachable, self::mockTime()),
             $this->service(DenialMetrics::class),
+            $this->service(ManagerRegistry::class),
             $this->service(LoggerInterface::class),
         );
 

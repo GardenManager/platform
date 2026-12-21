@@ -11,12 +11,21 @@ use RuntimeException;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Counts the denials of a principal in a tenant per minute in Valkey, under `audit:denials:<principal>:<tenant>:<minute>`,
- * a key that expires a minute after its own.
+ * Counts the denials of a principal per minute in Valkey, in a tenant under `audit:denials:<principal>:<tenant>:<minute>`
+ * and in every tenant under `audit:denials:<principal>:<minute>`, keys that expire a minute after their own.
  */
 final readonly class DenialLimit
 {
-    public const int LIMIT = 10;
+    /**
+     * The denials of a principal in a tenant that the audit log records in a minute.
+     */
+    public const int TENANT_LIMIT = 10;
+
+    /**
+     * The denials of a principal in every tenant that the audit log records in a minute.
+     */
+    public const int PRINCIPAL_LIMIT = 30;
+
     public const int WINDOW = 60;
     public const string KEY_PREFIX = 'audit:denials:';
 
@@ -26,13 +35,22 @@ final readonly class DenialLimit
     ) {}
 
     /**
-     * Counts one more denial and answers how many the principal had in the tenant in this minute, this one included.
+     * Counts one more denial of the principal in the tenant and answers its denials in this minute, this one included.
      *
      * @throws RuntimeException when Valkey cannot count, as a lazy connection of Symfony Cache reports a connection it cannot open
      */
-    public function count(Principal $principal, Ulid $tenantId): int
+    public function count(Principal $principal, Ulid $tenantId): DenialCount
     {
-        $key = sprintf('%s%s:%s:%d', self::KEY_PREFIX, $principal, $tenantId->toBase32(), intdiv($this->clock->now()->getTimestamp(), self::WINDOW));
+        $minute = intdiv($this->clock->now()->getTimestamp(), self::WINDOW);
+
+        return new DenialCount(
+            $this->increment(sprintf('%s%s:%s:%d', self::KEY_PREFIX, $principal, $tenantId->toBase32(), $minute)),
+            $this->increment(sprintf('%s%s:%d', self::KEY_PREFIX, $principal, $minute)),
+        );
+    }
+
+    private function increment(string $key): int
+    {
         $count = $this->redis->incr($key);
         if (!is_int($count)) {
             throw new RuntimeException('Valkey did not count the denial.');

@@ -119,13 +119,13 @@ final class DeniedAccessAuditTest extends WebTestCase
         self::mockTime();
         $stranger = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122());
 
-        for ($request = 0; $request < DenialLimit::LIMIT + 2; ++$request) {
+        for ($request = 0; $request < DenialLimit::TENANT_LIMIT + 2; ++$request) {
             $this->denied('GET', sprintf('/v1/tenants/%s/tenancy-probe', $this->tenant), $stranger, 'tenant-access-revoked');
         }
 
-        self::assertCount(DenialLimit::LIMIT, $this->deniedOf($stranger));
+        self::assertCount(DenialLimit::TENANT_LIMIT, $this->deniedOf($stranger));
         self::assertContains(
-            sprintf('user:%s was denied more than %d requests of the tenant in a minute; the audit log records no more of them in this minute.', AuthorizationTuples::principalOf($stranger)->toRfc4122(), DenialLimit::LIMIT),
+            sprintf('user:%s was denied more than %d requests of the tenant in a minute; the audit log records no more of them in this minute.', AuthorizationTuples::principalOf($stranger)->toRfc4122(), DenialLimit::TENANT_LIMIT),
             CapturedLog::messages('warning'),
         );
         self::assertSame([], CapturedLog::messages('error'));
