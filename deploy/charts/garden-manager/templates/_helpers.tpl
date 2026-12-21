@@ -101,8 +101,6 @@ securityContext:
   value: {{ $v.oidc.accessTokenHandler | quote }}
 - name: CELL_NAMESPACE
   value: {{ required "cell.namespace is required" $v.cell.namespace | quote }}
-- name: INTERIM_ALLOW_ALL_PERMISSIONS
-  value: {{ $v.interim.allowAllPermissions | quote }}
 {{ include "gm.databaseEnv" (dict "service" .service "role" (.role | default "app") "env" "DATABASE_URL") }}
 {{ include "gm.otelEnv" . }}
 {{- end }}
