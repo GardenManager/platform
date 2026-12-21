@@ -21,11 +21,11 @@ services:
     GardenManager\Platform\Api\Health\Check\DatabaseCheck: ~
     GardenManager\Platform\Api\Health\Check\RedisCheck: ~
 
-# Until the OpenFGA checker, the API authenticator and a source of the tenant statuses exist, prod denies every
-# permission, authenticates no request and knows no tenant.
+# OpenFGA answers the permission checks of prod. Until the API authenticator and a source of the tenant statuses exist,
+# prod authenticates no request and knows no tenant.
 when@prod:
     services:
-        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\DenyingPermissionChecker'
+        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Authz\Checker\OpenFgaPermissionChecker'
         GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal: '@GardenManager\Platform\Cqrs\Authorization\NoAuthentication'
         GardenManager\Platform\Tenancy\Status\TenantStatuses: '@GardenManager\Platform\Tenancy\Status\UnknownTenantStatuses'
 
