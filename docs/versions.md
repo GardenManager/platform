@@ -65,7 +65,7 @@ Verified on 2026-12-21 by `GM-141`. The PHP 8.6 images ship no PEAR, since docke
 
 The `pear` stage of the Dockerfile downloads the same installer with `ADD --checksum` from release 1.10.26 of pear/pearweb_phars, a repository archived on 2026-02-01, so read-only, and the first step of `base` runs it with the options of install-php-extensions. install-php-extensions then finds `pecl` and downloads no installer; `pecl version` fails the step when no PEAR was installed. The installer installs its packages from inside the phar, without the network, and warns that Archive_Tar 1.6.0 and Structures_Graph 1.2.0 are newer than PEAR 1.10.18 recommends. PECL itself, its REST API, `channel.xml` and the archives of `pecl.php.net`, still answers, and install-php-extensions downloads the extensions from it as before.
 
-Decided by the owner on 2026-12-21: the installer pinned from GitHub, not a copy in the repository, a patch of install-php-extensions or PIE in place of PECL; the extension versions stay, as no condition of the table above is met; a weekly build without a layer cache in CI, also for a pull request that changes the base images; no report upstream.
+Decided by the owner on 2026-12-21: the installer pinned from GitHub, not a copy in the repository, a patch of install-php-extensions or PIE in place of PECL; the extension versions stay, as no condition of the table above is met; a weekly build without a layer cache in CI, also for a pull request that changes the base images (see [The cold build](#the-cold-build)); no report upstream.
 
 Lift when install-php-extensions installs PEAR from a source that works and fails on an empty download, or when the base images no longer need PECL.
 
@@ -1544,6 +1544,10 @@ Measured on 2026-12-20 on this machine, each read on a fresh `docker:28.0.4-dind
 - **The cache key of a local image differs between versions of BuildKit.** A cache that Docker Engine 29.10.1 (BuildKit 0.35.1) wrote gave a fresh 28.0.4 engine its base images, but none of the steps after them. `make test-build-cache` therefore writes its cache again on an engine of the runners' version. In CI the writer and every reader run on the same engine.
 - **A local cache export of several targets reports harmless errors.** `--cache=local-write:<dir>` of several targets in one bake call on Docker Engine 29.10.1 prints lines such as `ERROR: (*service).Write failed: … ref layer-sha256:… locked for 7.4ms`, and succeeds: BuildKit retries the blob that another export writes at the same time.
 - **The base images could not be built without a layer cache then.** install-php-extensions 2.13.4 installed no PEAR (`pear: not found`, then `pecl: not found`) on a fresh engine, because pear.php.net serves its installer empty. `GM-141` fixed it; see [PEAR](#pear).
+
+### The cold build
+
+Decided by the owner on 2026-12-21 for `GM-141`, after the layer caches had hidden for days that the base images no longer built (see [PEAR](#pear)): [.github/workflows/cold-build.yaml](../.github/workflows/cold-build.yaml) builds the FrankenPHP base images without a layer cache every Monday at 04:17 UTC, by hand, and for a pull request that changes `docker/frankenphp/` or the workflow. Its job `cold-build` runs `make test-images` without `cache=` on a fresh runner, whose builder holds no cache, as `docker buildx du` shows before the build. It sets up Docker with `.github/actions/setup` without Composer, reads and writes no cache, and stays out of `ci`, so it never blocks a merge. Only a build without a cache sees a download that broke, such as the PEAR installer or a package of PECL or Debian; the schedule finds one within a week.
 
 ### Run time
 
