@@ -11,7 +11,8 @@ use Symfony\Component\Uid\Uuid;
 
 /**
  * The organizations, tenants, memberships and outbox events of identity_test as its system role reads them, past
- * row-level security, for the tests that count what a request created.
+ * row-level security, for the tests that count what a request created, and the removals that the tests of the
+ * authorization tuples make.
  */
 final class TenancyRows
 {
@@ -73,6 +74,24 @@ final class TenancyRows
             "SELECT tenant_id, aggregatetype, aggregateid, aggregate_version, type, topic, traceparent, payload FROM outbox WHERE payload->>'actor' = ? AND topic = coalesce(?, topic) ORDER BY position",
             ['user:' . $principalId->toRfc4122(), $topic],
         );
+    }
+
+    /**
+     * Deletes the inbox rows of the events, as when the retention of the inbox passed them.
+     */
+    public static function forgetInbox(string ...$eventIds): void
+    {
+        foreach ($eventIds as $eventId) {
+            self::read('DELETE FROM inbox WHERE id = ? RETURNING id', [$eventId]);
+        }
+    }
+
+    /**
+     * Deletes the membership of the user in the tenant, as a removal that a later story adds would.
+     */
+    public static function removeMembership(string $tenantId, string $userId): void
+    {
+        self::read('DELETE FROM membership WHERE tenant_id = ? AND user_id = ? RETURNING id', [$tenantId, $userId]);
     }
 
     public static function tenants(): int

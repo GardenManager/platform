@@ -16,5 +16,11 @@
         "table": "outbox",
         "rule": "nullable-tenant",
         "reason": "The creation of an organization is a fact of the cell, which belongs to no tenant. Its event waits in the outbox without one, which only a transaction outside every tenant sees."
+    },
+    {
+        "schema": "public",
+        "table": "inbox",
+        "rule": "nullable-tenant",
+        "reason": "The projector records a fact of the cell, the creation of an organization, without a tenant; only a transaction outside every tenant sees the row."
     }
 ]
