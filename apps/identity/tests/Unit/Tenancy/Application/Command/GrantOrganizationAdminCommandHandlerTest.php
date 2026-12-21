@@ -68,14 +68,15 @@ final class GrantOrganizationAdminCommandHandlerTest extends TestCase
         self::assertSame([sprintf('organization:%s#admin@user:%s', $this->organization->id(), $this->userId->toRfc4122())], $this->access->granted());
     }
 
-    public function testAUserWhoIsAnAdminAlreadyChangesNothing(): void
+    public function testAUserWhoIsAnAdminAlreadyChangesNoRowAndReportsNothingButHasTheAccessWrittenAgain(): void
     {
         $this->handler()(new GrantOrganizationAdminCommand($this->admin, $this->organization->id(), $this->userId));
         $this->handler()(new GrantOrganizationAdminCommand($this->admin, $this->organization->id(), $this->userId));
 
         self::assertCount(2, $this->admins->all());
         self::assertCount(1, $this->events->recorded());
-        self::assertCount(1, $this->access->granted());
+        $tuple = sprintf('organization:%s#admin@user:%s', $this->organization->id(), $this->userId->toRfc4122());
+        self::assertSame([$tuple, $tuple], $this->access->granted());
     }
 
     public function testAnUnknownOrganizationOrAUserWithoutARecordGetsNoAdmin(): void

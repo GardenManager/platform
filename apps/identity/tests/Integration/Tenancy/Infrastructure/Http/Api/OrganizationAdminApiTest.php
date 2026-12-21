@@ -15,6 +15,8 @@ use GardenManager\Identity\Tests\Fixture\Authorization\TupleReads;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
+use GardenManager\Platform\Authz\OpenFgaClient;
+use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -87,15 +89,18 @@ final class OrganizationAdminApiTest extends WebTestCase
     {
         $bob = 'user:' . self::principalOf($this->bob);
         $organization = 'organization:' . $this->organizationId;
+        $openFga = self::getContainer()->get(OpenFgaClient::class);
+        self::assertInstanceOf(OpenFgaClient::class, $openFga);
 
         $this->grant($this->bob, by: $this->alice);
         self::assertResponseStatusCodeSame(204);
         self::assertSame('', $this->client->getResponse()->getContent());
+        $openFga->write(deletes: [new TupleKey($bob, 'admin', $organization)]);
         $this->grant($this->bob, by: $this->alice);
         self::assertResponseStatusCodeSame(204);
 
         self::assertSame([self::principalOf($this->alice), self::principalOf($this->bob)], TenancyRows::adminsOf($this->organizationRow()));
-        self::assertTrue(TupleReads::holds(self::getContainer(), $bob, 'admin', $organization));
+        self::assertTrue(TupleReads::holds(self::getContainer(), $bob, 'admin', $organization), 'The repeated grant wrote the access that was missing.');
         self::assertSame([OutboxTenancyEvents::ORGANIZATION_CREATED, OutboxTenancyEvents::ORGANIZATION_ADMIN_GRANTED], array_column(TenancyRows::eventsOf(AuthorizationTuples::principalOf($this->alice), 'identity.events.v1'), 'type'));
         self::assertContains(['check' => self::check($this->organizationId, 'can_manage_admins', $this->alice, 'organization'), 'consistency' => 'HIGHER_CONSISTENCY'], self::openFgaChecks());
 
