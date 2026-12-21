@@ -1,0 +1,43 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tenancy\Application;
+
+use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
+use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
+use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use Symfony\Component\Uid\Ulid;
+
+/**
+ * The access that the rows of the Tenancy module grant, as authorization tuples, a projection of those rows. A grant
+ * is written after the commit, a revocation is deleted before it, so that a failure never leaves access that the rows
+ * do not grant; the projector of the outbox and the reconcile write what a failure left missing.
+ */
+interface TenancyAccess
+{
+    /**
+     * Writes the access of new rows once the transaction of the command commits. A write that fails is logged; the
+     * projector writes it from the event of the command.
+     */
+    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin ...$rows): void;
+
+    /**
+     * Deletes the access of rows at once. A command calls it after it removed or changed the rows, whose locks its
+     * transaction holds until the commit; if the commit fails, the access stays removed until the reconcile writes it
+     * again.
+     */
+    public function revokeNow(Membership|OrganizationAdmin ...$rows): void;
+
+    /**
+     * Makes the tuples of the tenant what its row and its memberships grant, those rows locked for share until the
+     * transaction ends. It runs inside the tenant.
+     */
+    public function syncTenant(Ulid $tenantId): AccessRepair;
+
+    /**
+     * Makes the tuples of the organization what its admins grant, those rows locked for share until the transaction
+     * ends. It runs outside every tenant.
+     */
+    public function syncOrganization(Ulid $organizationId): AccessRepair;
+}

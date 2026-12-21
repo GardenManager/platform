@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Fixture\Http;
 
-use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Platform\Authz\Testing\RecordingHttpClient;
 use PHPUnit\Framework\Assert;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
-use Symfony\Component\Uid\Ulid;
 
 /**
  * Requests to the API of a kernel browser, with a bearer access token when one is given, a JSON body and headers, and
@@ -40,8 +38,7 @@ trait ApiRequests
     }
 
     /**
-     * POST /v1/organizations, and the tuple of OpenFGA that makes the principal of the token an admin of the new
-     * organization, as the projection of the facts of identity will.
+     * POST /v1/organizations, which makes the principal of the token the admin of the new organization.
      *
      * @param array<string, mixed>  $json
      * @param array<string, string> $headers
@@ -50,17 +47,12 @@ trait ApiRequests
      */
     private static function createOrganization(KernelBrowser $client, string $accessToken, array $json = ['name' => 'Riverside Allotments'], array $headers = []): array
     {
-        $organization = self::call($client, 'POST', '/v1/organizations', $accessToken, $json, $headers);
-        if (is_string($organization['id'] ?? null)) {
-            AuthorizationTuples::organizationAdmin(static::getContainer(), Ulid::fromString($organization['id']), AuthorizationTuples::principalOf($accessToken));
-        }
-
-        return $organization;
+        return self::call($client, 'POST', '/v1/organizations', $accessToken, $json, $headers);
     }
 
     /**
-     * POST /v1/organizations/{organizationId}/tenants, and the tuples of OpenFGA of the new tenant: its organization and
-     * the principal of the token as its owner, as the projection of the facts of identity will.
+     * POST /v1/organizations/{organizationId}/tenants, which makes the principal of the token the owner of the new
+     * tenant.
      *
      * @param array<string, mixed>  $json
      * @param array<string, string> $headers
@@ -69,13 +61,7 @@ trait ApiRequests
      */
     private static function createTenant(KernelBrowser $client, string $accessToken, string $organizationId, array $json = ['name' => 'North plots'], array $headers = []): array
     {
-        $tenant = self::call($client, 'POST', sprintf('/v1/organizations/%s/tenants', $organizationId), $accessToken, $json, $headers);
-        if (is_string($tenant['id'] ?? null)) {
-            AuthorizationTuples::tenantOf(static::getContainer(), Ulid::fromString($tenant['id']), Ulid::fromString($organizationId));
-            AuthorizationTuples::owner(static::getContainer(), Ulid::fromString($tenant['id']), AuthorizationTuples::principalOf($accessToken));
-        }
-
-        return $tenant;
+        return self::call($client, 'POST', sprintf('/v1/organizations/%s/tenants', $organizationId), $accessToken, $json, $headers);
     }
 
     /**

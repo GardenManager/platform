@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Application\Command;
 
 use GardenManager\Identity\Tenancy\Application\PersonalPrincipal;
+use GardenManager\Identity\Tenancy\Application\TenancyAccess;
 use GardenManager\Identity\Tenancy\Application\TenancyEvents;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
@@ -27,10 +28,12 @@ final readonly class CreateTenantCommandHandler
         private QueryBus $queries,
         private ClockInterface $clock,
         private TenancyEvents $events,
+        private TenancyAccess $access,
     ) {}
 
     /**
-     * Creates the tenant with the owner membership of the principal, whose user record has to exist.
+     * Creates the tenant with the owner membership of the principal, whose user record has to exist, and grants the
+     * owner the tenant once the transaction commits.
      */
     public function __invoke(CreateTenantCommand $command): void
     {
@@ -44,5 +47,6 @@ final readonly class CreateTenantCommandHandler
         $this->memberships->add($owner);
         $this->events->tenantCreated($tenant);
         $this->events->membershipCreated($owner);
+        $this->access->grantAfterCommit($tenant, $owner);
     }
 }

@@ -20,6 +20,11 @@ interface TenantRepository
     public function find(Ulid $tenantId): ?Tenant;
 
     /**
+     * The tenant, its row locked for share until the transaction ends.
+     */
+    public function findForShare(Ulid $tenantId): ?Tenant;
+
+    /**
      * The first $limit tenants in which the user has a membership, in ascending order of their ids after $after, or
      * from the first.
      *

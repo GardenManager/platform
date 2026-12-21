@@ -1,0 +1,65 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tests\Fixture\Tenancy;
+
+use GardenManager\Identity\Tenancy\Application\AccessRepair;
+use GardenManager\Identity\Tenancy\Application\TenancyAccess;
+use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
+use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
+use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
+use LogicException;
+use Symfony\Component\Uid\Ulid;
+
+/**
+ * The access a handler granted after the commit or revoked, each as the tuple it stands for; a sync is refused.
+ */
+final class RecordedTenancyAccess implements TenancyAccess
+{
+    /** @var list<string> */
+    private array $granted = [];
+    /** @var list<string> */
+    private array $revoked = [];
+
+    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin ...$rows): void
+    {
+        foreach ($rows as $row) {
+            $this->granted[] = TenancyTuples::of($row)->toString();
+        }
+    }
+
+    public function revokeNow(Membership|OrganizationAdmin ...$rows): void
+    {
+        foreach ($rows as $row) {
+            $this->revoked[] = TenancyTuples::of($row)->toString();
+        }
+    }
+
+    public function syncTenant(Ulid $tenantId): AccessRepair
+    {
+        throw new LogicException('A handler of the unit tests syncs no tenant.');
+    }
+
+    public function syncOrganization(Ulid $organizationId): AccessRepair
+    {
+        throw new LogicException('A handler of the unit tests syncs no organization.');
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function granted(): array
+    {
+        return $this->granted;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function revoked(): array
+    {
+        return $this->revoked;
+    }
+}

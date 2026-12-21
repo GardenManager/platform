@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Infrastructure\Persistence;
 
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Query;
 use Doctrine\ORM\QueryBuilder;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
@@ -29,6 +31,21 @@ final readonly class DoctrineTenantRepository implements TenantRepository
     public function find(Ulid $tenantId): ?Tenant
     {
         return $this->entityManager->find(Tenant::class, $tenantId);
+    }
+
+    public function findForShare(Ulid $tenantId): ?Tenant
+    {
+        $tenant = $this->entityManager->createQueryBuilder()
+            ->select('t')
+            ->from(Tenant::class, 't')
+            ->where('t.tenantId = :tenantId')
+            ->setParameter('tenantId', $tenantId, UlidType::NAME)
+            ->getQuery()
+            ->setLockMode(LockMode::PESSIMISTIC_READ)
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getOneOrNullResult();
+
+        return $tenant instanceof Tenant ? $tenant : null;
     }
 
     public function ofMemberAfter(Uuid $userId, ?Ulid $after, int $limit): array

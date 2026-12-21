@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Http\A
 use Doctrine\DBAL\Connection;
 use GardenManager\Identity\Tests\Fixture\Http\ConcurrentCallers;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
+use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Api\Idempotency\IdempotencyStore;
 use GardenManager\Platform\Persistence\TenantTransaction;
@@ -34,6 +35,7 @@ final class ConcurrentIdempotencyKeyTest extends KernelTestCase
         $transaction = self::getContainer()->get(TenantTransaction::class);
         self::assertInstanceOf(Connection::class, $connection);
         self::assertInstanceOf(TenantTransaction::class, $transaction);
+        StoredTenants::storeUser(self::getContainer(), self::principalIdOf($subject));
 
         $answers = self::race($connection, $transaction, static fn(Connection $connection): int|string => $connection->insert(IdempotencyStore::TABLE, [
             'id' => new Ulid()->toRfc4122(),

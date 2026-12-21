@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Persistence\MembershipRepository;
 use GardenManager\Platform\Tenancy\Attribute\CrossTenant;
+use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 final class InMemoryMembershipRepository implements MembershipRepository
@@ -19,6 +20,11 @@ final class InMemoryMembershipRepository implements MembershipRepository
     public function add(Membership $membership): void
     {
         $this->memberships[] = $membership;
+    }
+
+    public function ofTenantForShare(Ulid $tenantId): array
+    {
+        return array_values(array_filter($this->memberships, static fn(Membership $membership): bool => $membership->tenantId()->equals($tenantId)));
     }
 
     /**
