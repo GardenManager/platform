@@ -12,7 +12,7 @@ use stdClass;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Audit events of data changes, as the relay publishes them on the audit topic.
+ * Audit events, of data changes unless a type is named, as the relay publishes them on the audit topic.
  */
 final class AuditEvents
 {
@@ -67,22 +67,24 @@ final class AuditEvents
      *
      * @return array<string, mixed>
      */
-    public static function example(): array
+    public static function example(string $type = DataChangedHandler::TYPE): array
     {
-        $example = json_decode(json_encode(self::contract()->example(), JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+        $example = json_decode(json_encode(self::contract($type)->example(), JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
 
         return is_array($example) ? self::keyed($example) : throw new RuntimeException('Expected the example as an object.');
     }
 
     /**
-     * Fails unless the schema of the type accepts the event.
+     * Fails unless the schema of the type of the event accepts it.
      *
      * @param array<string, mixed> $event
      */
     public static function assertValid(array $event): void
     {
+        $type = $event['type'] ?? null;
         $object = json_decode(json_encode($event, JSON_THROW_ON_ERROR), flags: JSON_THROW_ON_ERROR);
-        self::contract()->assertProduced($object instanceof stdClass ? $object : throw new RuntimeException('Expected the event as an object.'));
+        self::contract(is_string($type) ? $type : throw new RuntimeException('The event has no type.'))
+            ->assertProduced($object instanceof stdClass ? $object : throw new RuntimeException('Expected the event as an object.'));
     }
 
     /**
@@ -119,9 +121,9 @@ final class AuditEvents
         return dirname(__DIR__, 5) . '/contracts/events';
     }
 
-    private static function contract(): EventContract
+    private static function contract(string $type): EventContract
     {
-        return new EventContract(self::contracts(), DataChangedHandler::TYPE);
+        return new EventContract(self::contracts(), $type);
     }
 
     /**

@@ -11,7 +11,10 @@ use Doctrine\DBAL\Exception\DriverException;
 use GardenManager\Audit\AuditLog\Application\Command\RecordAuditEntryCommandHandler;
 use GardenManager\Audit\AuditLog\Domain\Entity\AuditEntry;
 use GardenManager\Audit\AuditLog\Domain\Exception\AuditEntryAlreadyRecorded;
+use GardenManager\Audit\AuditLog\Infrastructure\Messaging\AccessDeniedHandler;
+use GardenManager\Audit\AuditLog\Infrastructure\Messaging\AuditEventEntries;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\DataChangedHandler;
+use GardenManager\Audit\AuditLog\Infrastructure\Messaging\PermissionChangedHandler;
 use GardenManager\Audit\AuditLog\Infrastructure\Persistence\DoctrineAuditEntryRepository;
 use GardenManager\Audit\Tests\Fixture\AuditLog\AuditEvents;
 use GardenManager\Audit\Tests\Fixture\AuditLog\AuditLogTables;
@@ -38,6 +41,7 @@ use Symfony\Component\Uid\Ulid;
  * the test database.
  */
 #[CoversClass(DataChangedHandler::class)]
+#[CoversClass(AuditEventEntries::class)]
 #[CoversClass(RecordAuditEntryCommandHandler::class)]
 #[CoversClass(AuditEntry::class)]
 #[CoversClass(DoctrineAuditEntryRepository::class)]
@@ -173,13 +177,15 @@ final class DataChangedHandlerTest extends KernelTestCase
         }
     }
 
-    public function testTheConsumerReadsTheAuditTopicAndHandsItsDataChangesToTheHandler(): void
+    public function testTheConsumerReadsTheAuditTopicAndHandsEachTypeToItsHandler(): void
     {
         $kernel = self::bootKernel();
         $handlers = $this->service(EventHandlers::class);
 
         self::assertInstanceOf(DataChangedHandler::class, $handlers->for(DataChangedHandler::TYPE));
-        self::assertSame([DataChangedHandler::TYPE], $handlers->types());
+        self::assertInstanceOf(AccessDeniedHandler::class, $handlers->for(AccessDeniedHandler::TYPE));
+        self::assertInstanceOf(PermissionChangedHandler::class, $handlers->for(PermissionChangedHandler::TYPE));
+        self::assertSame([AccessDeniedHandler::TYPE, DataChangedHandler::TYPE, PermissionChangedHandler::TYPE], $handlers->types());
         self::assertInstanceOf(LazyCommand::class, new Application($kernel)->find(ConsumeCommand::NAME));
     }
 
