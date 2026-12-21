@@ -311,6 +311,8 @@ The implementing session chose: a grant written after the commit through `Tenant
 
 - PostgreSQL applies the `USING` of the update policies to `SELECT … FOR SHARE` too, so a locking read needs the `UPDATE` privilege and an update policy that shows the row; `tenant_isolation`, `FOR ALL`, does inside the tenant.
 - A sync that cannot lock a row that does not exist leaves one race open: a membership removed and added again while the projector reads the old event can lose its tuple until its own event or the next reconcile. It never leaves access the rows do not grant.
+- The grant after the commit holds no lock: a revocation that commits between the commit of a grant and its write, at most the 1 s of the client later, has its tuple written back, which the next reconcile deletes. A command that revokes should therefore also emit a fact that the projector syncs, so the projector deletes such a tuple within the lag of its consumer.
+- No data migration gives the organizations created before GM-105 an admin, by the standing rule of the owner: on a stack with such data their creators hold no `can_create_tenant` until an admin is granted.
 - DBAL generates the names of the implicit index and foreign key of a join column from the CRC32 of the table and the column: `organization_admin` gets `IDX_689EBB132C8A3DE` and `FK_689EBB132C8A3DE`, which the migration names explicitly so that `make migrate-diff` finds nothing to change.
 
 ## Event contracts
