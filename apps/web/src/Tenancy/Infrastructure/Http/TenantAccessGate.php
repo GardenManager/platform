@@ -28,7 +28,8 @@ use Symfony\Component\Translation\TranslatableMessage;
  * same tenant, which the user has open: Turbo shows a prefetched page on a click without another request. The links
  * that enter another tenant are not prefetched, so that opening one is a request of its own.
  *
- * The APIs check the membership themselves once their membership gate exists; this check is what web shows.
+ * The membership gate of each API refuses a principal that is no member of the tenant, which LeaveRevokedTenant turns
+ * into the same redirect; this check is what web shows.
  */
 #[AsEventListener(priority: self::PRIORITY)]
 final readonly class TenantAccessGate
