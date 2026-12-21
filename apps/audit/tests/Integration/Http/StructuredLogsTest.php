@@ -48,7 +48,6 @@ final class StructuredLogsTest extends WebTestCase
     {
         $tenant = (string) new Ulid();
         $user = TestUser::create();
-        TestUser::allow(self::getContainer(), $user->principal, 'can_write_samples', Ulid::fromString($tenant));
         $this->client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe', server: [
             'HTTP_AUTHORIZATION' => 'Bearer ' . $user->accessToken,
             'HTTP_TRACEPARENT' => '00-' . self::TRACE_ID . '-00f067aa0ba902b7-01',

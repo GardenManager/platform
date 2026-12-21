@@ -48,7 +48,6 @@ final class OutboxEmitterTest extends WebTestCase
         $client = self::createClient();
         $tenant = new Ulid();
         $user = TestUser::create();
-        TestUser::allow(self::getContainer(), $user->principal, 'can_write_samples', $tenant);
         $spans = RecordedSpans::start();
         try {
             $client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe', server: [
@@ -174,7 +173,6 @@ final class OutboxEmitterTest extends WebTestCase
         $client = self::createClient();
         $tenant = new Ulid();
         $user = TestUser::create();
-        TestUser::allow(self::getContainer(), $user->principal, 'can_write_samples', $tenant);
         $spans = RecordedSpans::start();
         try {
             $client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe?reason=' . OutboxEmitter::DEFAULT_MAX_EVENT_BYTES, server: [
@@ -259,7 +257,6 @@ final class OutboxEmitterTest extends WebTestCase
     public function testMissingSpanAbortsTheCommand(): void
     {
         $tenant = $this->enterTenant();
-        TestUser::allow(self::getContainer(), Principal::service('probe'), 'can_write_samples', $tenant);
         $this->expectExceptionMessageIsOrContains('valid trace context');
         $this->service(CommandBus::class)->dispatch(new WriteSampleCommand(Principal::service('probe'), $tenant, new Ulid()));
     }
@@ -425,9 +422,6 @@ final class OutboxEmitterTest extends WebTestCase
 
     private function dispatch(Command $command): void
     {
-        if ($command instanceof WriteSampleCommand) {
-            TestUser::allow(self::getContainer(), $command->principal, 'can_write_samples', $command->tenantId);
-        }
         $scope = Span::wrap(SpanContext::create(self::TRACE, self::PARENT))->activate();
         try {
             $this->service(CommandBus::class)->dispatch($command);
