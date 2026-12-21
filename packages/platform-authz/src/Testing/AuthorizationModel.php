@@ -49,6 +49,16 @@ final readonly class AuthorizationModel
     }
 
     /**
+     * The relations of the type, in the order of the model, or none for a type the model does not define.
+     *
+     * @return list<string>
+     */
+    public function relations(string $type): array
+    {
+        return $this->relations[$type] ?? [];
+    }
+
+    /**
      * The permissions that the RequiresPermission of $messages declare and the model does not define.
      *
      * @param iterable<class-string> $messages

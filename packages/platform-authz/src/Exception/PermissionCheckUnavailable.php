@@ -8,12 +8,21 @@ use GardenManager\Platform\Authz\TupleKey;
 use RuntimeException;
 
 /**
- * A permission check that OpenFGA could not answer, which denies: a request answers 503.
+ * A permission check, or a batch of checks of one principal on one object, that OpenFGA could not answer, which
+ * denies: a request answers 503.
  */
 final class PermissionCheckUnavailable extends RuntimeException
 {
-    public function __construct(TupleKey $check, OpenFgaUnavailable $previous)
+    /**
+     * @param non-empty-list<TupleKey> $checks of one user on one object
+     */
+    public function __construct(array $checks, OpenFgaUnavailable $previous)
     {
-        parent::__construct(sprintf('Whether %s holds %s on %s is unknown: %s', $check->user, $check->relation, $check->object, $previous->getMessage()), 0, $previous);
+        $check = $checks[0];
+        $question = 1 === count($checks)
+            ? sprintf('Whether %s holds %s on %s', $check->user, $check->relation, $check->object)
+            : sprintf('Which of %s %s holds on %s', implode(', ', array_map(static fn(TupleKey $check): string => $check->relation, $checks)), $check->user, $check->object);
+
+        parent::__construct(sprintf('%s is unknown: %s', $question, $previous->getMessage()), 0, $previous);
     }
 }

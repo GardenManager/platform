@@ -24,6 +24,15 @@ final class AuthorizationModelTest extends TestCase
         self::assertFalse($model->defines('garden', 'can_view_tenant'));
     }
 
+    public function testListsTheRelationsOfAType(): void
+    {
+        $model = AuthorizationModel::fromFile(dirname(__DIR__, 2) . '/Fixture/model.json');
+
+        self::assertSame(['admin', 'can_view_tenant', 'member', 'organization'], $model->relations('tenant'));
+        self::assertSame([], $model->relations('user'));
+        self::assertSame([], $model->relations('garden'));
+    }
+
     public function testNamesTheDeclaredPermissionsThatTheModelDoesNotDefine(): void
     {
         $model = AuthorizationModel::fromFile(dirname(__DIR__, 2) . '/Fixture/model.json');
