@@ -413,6 +413,7 @@ Decided by the owner on 2026-12-18 for `GM-134`: a relay logs the loss of its da
 - After `docker compose unpause` the broker stays unhealthy until its next health check, and `docker compose start` of a service that depends on it waits for it; the check starts the relays with `up --no-deps`.
 - One stop of PostgreSQL shows three causes: `docker compose stop` ends the sessions with `terminating connection due to administrator command` (DBAL `ConnectionLost`), a stopped container's name no longer resolves (`could not translate host name "postgres"`), and right after the start the connection is refused, all `ConnectionException` with SQLSTATE 08006 (GM-134).
 - VictoriaMetrics answers an instant query with the last sample of a series for 5 minutes after it was written, so a relay that exports nothing still shows its last `outbox.leader`; `leaders` of the check reads `last_over_time(…[5s])`. A relay of a new container is a series of its own (GM-134); one that restarts in its container keeps its series (GM-130).
+- The sample that an instant query of VictoriaMetrics answers lags behind the export of the relay by a few seconds, and by more for one read than for another: the export every second, the batch of the Collector and the ingestion of VictoriaMetrics add up. Two reads 5 s apart, the first as soon as a lag showed, saw `outbox.lag` rise by only 2 s, three times in CI; `lag-rises` of the check waits up to 15 s for a rise of 3 s instead (GM-5).
 
 ## Consumer runtime
 

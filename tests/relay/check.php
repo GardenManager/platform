@@ -314,10 +314,14 @@ switch ($action) {
 
             return $first > 0;
         }, 'VictoriaMetrics shows no outbox lag.');
-        sleep(5);
-        $second = max([0.0, ...metric($query)]);
+        // VictoriaMetrics shows a sample some seconds after the relay exported it, later for some than for others.
+        $deadline = microtime(true) + 15;
+        do {
+            usleep(500_000);
+            $second = max([0.0, ...metric($query)]);
+        } while ($second < $first + 3 && microtime(true) < $deadline);
         if ($second < $first + 3) {
-            fail(sprintf('The outbox lag went from %.1f s to %.1f s in 5 s.', $first, $second));
+            fail(sprintf('The outbox lag went from %.1f s only to %.1f s in 15 s.', $first, $second));
         }
         printf("The outbox lag rose from %.1f s to %.1f s.\n", $first, $second);
         break;
