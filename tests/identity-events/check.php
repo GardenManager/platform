@@ -16,7 +16,7 @@ declare(strict_types=1);
 //   events                 prints the ids of the events of the run, one per line
 //   trace                  checks each consumer span of each event of the run in VictoriaTraces: a child of the
 //                          server span of identity that wrote the event
-//   remove                 deletes the membership, the tenant and the organization of the run from identity
+//   remove                 deletes the membership, the tenant, the organization and its admin of the run from identity
 // with the variables of tests/identity-events/compose.yaml set. tests/identity-events/check.sh runs it.
 
 use Doctrine\DBAL\Connection;
@@ -454,10 +454,12 @@ switch ($action) {
         $run = run();
         $identity = connect('IDENTITY_SYSTEM_DATABASE_URL');
         $tenant = Ulid::fromString($run['tenant'])->toRfc4122();
-        $identity->transactional(static function (Connection $identity) use ($run, $tenant): void {
+        $organization = Ulid::fromString($run['organization'])->toRfc4122();
+        $identity->transactional(static function (Connection $identity) use ($organization, $tenant): void {
             $identity->createQueryBuilder()->delete('membership')->where('tenant_id = :tenant')->setParameter('tenant', $tenant)->executeStatement();
             $identity->createQueryBuilder()->delete('tenant')->where('tenant_id = :tenant')->setParameter('tenant', $tenant)->executeStatement();
-            $identity->createQueryBuilder()->delete('organization')->where('id = :organization')->setParameter('organization', Ulid::fromString($run['organization'])->toRfc4122())->executeStatement();
+            $identity->createQueryBuilder()->delete('organization_admin')->where('organization_id = :organization')->setParameter('organization', $organization)->executeStatement();
+            $identity->createQueryBuilder()->delete('organization')->where('id = :organization')->setParameter('organization', $organization)->executeStatement();
         });
         unlink($file);
         printf("Removed the tenant %s and the organization %s of the run.\n", $run['tenant'], $run['organization']);
