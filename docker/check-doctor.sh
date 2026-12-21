@@ -79,7 +79,7 @@ for name in "$@"; do
     expect_line "      127.0.0.1 $name.$DOMAIN"
 done
 expect_line "FAIL  missing: docker/certs/$DOMAIN.pem docker/certs/$DOMAIN-key.pem; run 'make certs'"
-expect_match '^FAIL  COMPOSE_PROFILES does not start authz, so every permission check of (.* )?identity( .*)? would answer 503: add authz to COMPOSE_PROFILES in .env$'
+expect_match '^FAIL  COMPOSE_PROFILES starts (.* )?identity( .*)?, which read the settings of make fga-apply, but not authz, so every permission check of the stack would answer 503: add authz to COMPOSE_PROFILES in .env$'
 show_output_on_failure
 
 if ! command -v openssl >/dev/null 2>&1; then
@@ -95,7 +95,9 @@ else
     new_fixture "$tmp/wrong-root" "$tmp/issuer" "$tmp/other" "DNS:$DOMAIN,DNS:*.$DOMAIN"
     new_fixture "$tmp/no-wildcard" "$tmp/issuer" "$tmp/issuer" "DNS:$DOMAIN"
 
+    profiles=core,authz
     run_doctor 'a certificate of a root CA the system does not trust' "$tmp/untrusted" app
+    profiles=''
     expect_line "ok    the certificate is valid and issued by $tmp/untrusted/rootCA.pem"
     expect_line "ok    the certificate covers *.$DOMAIN"
     expect_line 'FAIL  the system trust store does not trust the root CA'

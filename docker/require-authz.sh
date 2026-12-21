@@ -30,8 +30,8 @@ if printf '%s\n' "$config" | grep -qx '  openfga:'; then
     exit 0
 fi
 if [ -n "$profiles" ]; then
-    echo "profiles=\"$profiles\" does not start authz, so every permission check of $readers would answer 503: add authz to profiles=" >&2
+    echo "profiles=\"$profiles\" start $readers, which read the settings of make fga-apply, but not authz, so every permission check of the stack would answer 503: add authz to profiles=" >&2
 else
-    echo "COMPOSE_PROFILES does not start authz, so every permission check of $readers would answer 503: add authz to COMPOSE_PROFILES in .env" >&2
+    echo "COMPOSE_PROFILES starts $readers, which read the settings of make fga-apply, but not authz, so every permission check of the stack would answer 503: add authz to COMPOSE_PROFILES in .env" >&2
 fi
 exit 1

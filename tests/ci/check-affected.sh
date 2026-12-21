@@ -164,9 +164,9 @@ contracts/authz/fga.mod' \
         'docker/openfga/Dockerfile
 docker/openfga/mutants.jq' \
         '' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-conformance test-e2e'
-    expect 'the guard of the authz profile runs the OpenFGA checks and the checks of make doctor and make up' \
-        'docker/openfga/require-authz.sh' \
-        '' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-conformance test-e2e test-edge test-new-service'
+    expect 'the guard of the authz profile runs the checks of make doctor and make up' \
+        'docker/require-authz.sh' \
+        '' 'cross-cutting test-isolation test-edge test-new-service'
     expect 'the OpenFGA check runs itself' \
         'tests/authz/check.sh' \
         '' 'cross-cutting test-isolation test-authz'

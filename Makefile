@@ -86,7 +86,7 @@ doctor: .env ## Check Docker, name resolution, ports 80 and 443, certificate tru
 .PHONY: up
 up: .env $(ROOT_CA) ## Start the stack, with authz the OpenFGA store and model first, and apply the migrations of its services; refuses profiles that start identity or audit without authz; profiles="core events authz" overrides COMPOSE_PROFILES from .env
 	$(if $(filter-out $(KNOWN_PROFILES),$(profiles)),$(error Unknown profile "$(filter-out $(KNOWN_PROFILES),$(profiles))". Known profiles: $(KNOWN_PROFILES)))
-	@sh docker/openfga/require-authz.sh $(profiles) >/dev/null
+	@sh docker/require-authz.sh $(profiles) >/dev/null
 	@$(QA_RUN) tools/qa install
 	@if $(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | grep -qx openfga; then \
 		$(FGA_APPLY) || exit 1; \
@@ -350,7 +350,7 @@ test-obs: .env $(ROOT_CA) ## Start web and identity with OpenFGA and the obs pro
 	@sh tests/obs/check-obs.sh
 
 .PHONY: test-conformance
-test-conformance: .env $(ROOT_CA) ## Start web, identity and audit with OpenFGA and the mock OIDC provider, then for each provider profile switch the three by their environment and check the login of alice through web, GET /v1/me of identity and the audit log of her tenant at audit with her access token, and their refusal of it once expired, of another issuer or client and of another provider; provider=<name> checks one profile
+test-conformance: .env $(ROOT_CA) ## Start web, identity and audit with OpenFGA and the mock OIDC provider, then for each provider profile switch the three by their environment and check the login of alice through web, GET /v1/me of identity and the audit log of her tenant at audit with her access token, the 403 of audit for a tenant that is not hers, and their refusal of it once expired, of another issuer or client and of another provider; provider=<name> checks one profile
 	$(if $(filter-out $(CONFORMANCE_PROFILES),$(provider)),$(error Unknown provider "$(provider)". Profiles: $(CONFORMANCE_PROFILES)))
 	@$(QA_RUN) tools/qa install apps/web apps/identity apps/audit
 	@$(FGA_APPLY)

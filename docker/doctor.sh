@@ -229,7 +229,7 @@ check_profiles() {
         skip 'the profiles of COMPOSE_PROFILES are not checked without Docker'
         return
     fi
-    output=$(sh docker/openfga/require-authz.sh 2>&1)
+    output=$(sh docker/require-authz.sh 2>&1)
     case $? in
         0) ok "COMPOSE_PROFILES: $output" ;;
         1) fail "$output" ;;
