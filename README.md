@@ -40,7 +40,7 @@ Everything runs in Docker, driven by the Makefile at the repository root. Nothin
 git clone https://github.com/GardenManager/platform.git garden-manager
 cd garden-manager
 make certs   # creates the certificate of *.gm.localtest.me and says how to trust it
-make doctor  # checks Docker, name resolution, ports 80 and 443 and certificate trust
+make doctor  # checks Docker, name resolution, ports 80 and 443, certificate trust and the profiles of .env
 make up      # starts the core and authz profiles and applies the migrations and the OpenFGA model
 make ps      # shows the running containers
 make down    # stops them again
@@ -60,8 +60,8 @@ Follow [First cell operator](docs/runbooks/cell-bootstrap.md) for private issuan
 |---|---|
 | `make help` | List the available targets |
 | `make certs` | Create the wildcard certificate of `*.gm.localtest.me` and restart the running containers; `mkcert=host` or `mkcert=container` picks the mkcert to run |
-| `make doctor` | Check Docker, name resolution, ports 80 and 443 and certificate trust on this machine |
-| `make up` | Install the dependencies of every app and package where needed, apply the OpenFGA store and model when `authz` is among the profiles, then start the stack in the background, wait until it runs and apply the migrations of its services; creates the certificate when it is missing |
+| `make doctor` | Check Docker, name resolution, ports 80 and 443 and certificate trust on this machine, and that `COMPOSE_PROFILES` starts `authz` with `identity` and `audit` |
+| `make up` | Refuse profiles that start `identity` or `audit` without `authz`. Install the dependencies of every app and package where needed, apply the OpenFGA store and model when `authz` is among the profiles, then start the stack in the background, wait until it runs and apply the migrations of its services; creates the certificate when it is missing |
 | `make down` | Stop and remove the containers of every profile; volumes are kept |
 | `make reset` | Remove the containers and volumes of every profile; all local data is lost |
 | `make ps` | Show the containers of the stack |
@@ -75,7 +75,7 @@ Follow [First cell operator](docs/runbooks/cell-bootstrap.md) for private issuan
 | `make migrate service=<name>` | Apply the migrations of a service as its `owner` role |
 | `make migrate-diff service=<name>` | Generate a migration of a service from its Doctrine mapping, as SQL to rewrite with the schema API |
 | `make test-images` | Build the FrankenPHP base images and check them from the inside: required PHP extensions, the dev and prod setup, requests served in worker mode |
-| `make test-edge` | Check name resolution and certificate trust through Traefik, from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve and for broken certificates. Needs `curl` and `openssl` on the host |
+| `make test-edge` | Check name resolution and certificate trust through Traefik, from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve, for broken certificates and for `COMPOSE_PROFILES` without `authz`. Needs `curl` and `openssl` on the host |
 | `make test-rls` | Migrate all database services on fresh PostgreSQL and check tenant policies and keys, including partitions and those the partition job of `audit` creates. Use `service=identity` to check one service |
 | `make topics` | Apply [the topic catalog](contracts/events/topics.csv) to the running Kafka broker; `catalog=<path>` applies another catalog file. `kafka-init` applies the catalog at every start of `events` |
 | `make test-kafka` | Start the `events` profile in a private Compose project, check that `kafka-init` created the topics and restores a setting changed by hand, topic updates, refusal of partition changes, of a malformed catalog and of unknown topics, that the topics and a CLI message survive a restart, and the message in Kafbat UI. Remove the project and its volume on exit |
@@ -181,7 +181,7 @@ The services are `identity`, `audit` and `notification`. Each database has a tes
 Start the local broker and the read-only UI with Traefik; `kafka-init` creates the topics of the catalog before `make up` returns. Inspect them:
 
 ```bash
-make up profiles="core events"
+make up profiles="core authz events"
 docker compose --profile core --profile events exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe
 ```
 
@@ -201,7 +201,9 @@ docker compose --profile authz up -d   # OpenFGA and its PostgreSQL alone
 make fga-apply                         # creates the store garden-manager once and writes the model when it changed
 ```
 
-`make fga-apply` writes `OPENFGA_API_URL`, `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID` to `var/openfga/<project>.env`, which the services read; `make up` runs it before it starts them. An `.env` created before OpenFGA came still has `COMPOSE_PROFILES=core`: add `authz` to it. OpenFGA answers at `http://openfga:8080` inside the Docker network only. Run the CLI against it with `docker compose --profile authz run --rm fga fga store list`.
+`make fga-apply` writes `OPENFGA_API_URL`, `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID` to `var/openfga/<project>.env`, which the services read; `make up` runs it before it starts them. `identity` and `audit` ask OpenFGA for every permission in development too, so `make up` refuses a set of profiles that starts them without `authz`, and `make doctor` reports an `.env` whose `COMPOSE_PROFILES` lacks it: an `.env` created before OpenFGA came still has `COMPOSE_PROFILES=core`, so add `authz` to it.
+
+In development `identity` writes the tuples as a cell does: the request that creates an organization or a tenant writes them once it commits, and `identity-reconcile` writes those of every row at its start and then every day; with `events`, the projector `identity-consumer` writes them too. On a stack with data from before these tuples, `make up` therefore restores the tuples of every tenant and owner. Organizations created before their creators became their admins have no admin, and no tenant can be created in them: run `make reset`, or create a new organization. OpenFGA answers at `http://openfga:8080` inside the Docker network only. Run the CLI against it with `docker compose --profile authz run --rm fga fga store list`.
 
 PHP code calls OpenFGA through `packages/platform-authz`, a thin client of its HTTP API that names the model of `OPENFGA_MODEL_ID` in every Check, BatchCheck and Write. OpenFGA keeps the answers of Check for 10 s and drops them about a second after a write while checks run, so a check right after a write may still give the earlier answer unless it asks for higher consistency. `make bench-authz` measures the client and the caches.
 
@@ -230,10 +232,10 @@ The generated service is a Symfony 8.2 and API Platform 5 application in Franken
 | `temporal` | Temporal, its UI and the workers |
 | `obs` | VictoriaMetrics, vmalert and `vmalert-tool` for the unit tests of its rules, VictoriaLogs, VictoriaTraces, Grafana |
 
-`make up` starts the profiles listed in `COMPOSE_PROFILES` in `.env`, which is `core,authz` by default. Pass a list to start a different set once:
+`make up` starts the profiles listed in `COMPOSE_PROFILES` in `.env`, which is `core,authz` by default. Pass a list to start a different set once; a set with `core` or `events` needs `authz` too, since `identity` and `audit` ask OpenFGA for every permission:
 
 ```bash
-make up profiles="core events obs"
+make up profiles="core authz events obs"
 ```
 
 `make down`, `make reset`, `make ps`, `make logs`, `make sh` and `make build` always act on every profile.
