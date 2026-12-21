@@ -22,7 +22,8 @@ use Symfony\Component\Uid\AbstractUid;
 
 /**
  * Every command and query carries exactly one permission declaration, and only they carry one:
- * #[NoPermissionRequired] with a constant reason, or #[RequiresPermission] on an object whose id is a public uid property.
+ * #[NoPermissionRequired] with a constant reason, or #[RequiresPermission] on an object whose id is a public uid property,
+ * whose accessChange, a constant bool, only a command sets.
  *
  * @implements Rule<InClassNode>
  */
@@ -104,6 +105,22 @@ final readonly class PermissionDeclarationRule implements Rule
                 sprintf('#[RequiresPermission] on %s needs a constant object type such as tenant.', $class->getName()),
                 'object',
             )];
+        }
+        $accessChange = $this->argument($attribute, 'accessChange', 2);
+        if (null !== $accessChange) {
+            $type = $scope->getType($accessChange->value);
+            if (!$type->isTrue()->yes() && !$type->isFalse()->yes()) {
+                return [$this->error(
+                    sprintf('#[RequiresPermission] on %s needs a constant accessChange, true or false.', $class->getName()),
+                    'accessChange',
+                )];
+            }
+            if ($type->isTrue()->yes() && !$class->implementsInterface(Command::class)) {
+                return [$this->error(
+                    sprintf('%s is no Command, so it changes no access; only a command sets accessChange.', $class->getName()),
+                    'accessChangeQuery',
+                )];
+            }
         }
         $property = $object . 'Id';
         $uid = new ObjectType(AbstractUid::class);

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Cqrs\Tests\Unit\DependencyInjection;
 
 use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
-use GardenManager\Platform\Cqrs\Authorization\InMemoryPermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\StubPermissionChecker;
 use GardenManager\Platform\Cqrs\DependencyInjection\ReleaseGuardPass;
@@ -25,7 +24,6 @@ final class ReleaseGuardPassTest extends TestCase
     public static function refusedServices(): iterable
     {
         yield 'stub in prod' => ['prod', StubPermissionChecker::class];
-        yield 'in memory in prod' => ['prod', InMemoryPermissionChecker::class];
         yield 'stub in staging' => ['staging', StubPermissionChecker::class];
         yield 'stub spelled in other letter case' => ['prod', strtoupper(StubPermissionChecker::class)];
         yield 'development principal in prod' => ['prod', DevelopmentPrincipal::class];

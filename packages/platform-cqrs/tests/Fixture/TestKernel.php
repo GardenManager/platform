@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Cqrs\Tests\Fixture;
 
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
-use GardenManager\Platform\Cqrs\Authorization\InMemoryPermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Cqrs\Messenger\QueryBus;
@@ -28,7 +27,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
     use MicroKernelTrait;
 
     private const array PUBLIC = [
-        CommandBus::class, QueryBus::class, InMemoryPermissionChecker::class, CurrentPrincipal::class,
+        CommandBus::class, QueryBus::class, GrantingChecker::class, CurrentPrincipal::class,
         RecordingLogger::class, TransactionCounter::class,
     ];
 
@@ -100,10 +99,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
             $services->set($handler);
         }
         if (null !== $this->checker) {
-            // The checkers of the bundle keep its definitions.
-            if (!str_starts_with($this->checker, 'GardenManager\\Platform\\Cqrs\\Authorization\\')) {
-                $services->set($this->checker);
-            }
+            $services->set($this->checker);
             $services->alias(PermissionChecker::class, $this->checker);
         }
     }

@@ -6,12 +6,10 @@ namespace GardenManager\Platform\Cqrs;
 
 use GardenManager\Platform\Cqrs\Authorization\AuthenticatedPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
-use GardenManager\Platform\Cqrs\Authorization\DenyingPermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
-use GardenManager\Platform\Cqrs\Authorization\InMemoryPermissionChecker;
-use GardenManager\Platform\Cqrs\Authorization\InterimPermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\NoAuthentication;
 use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
+use GardenManager\Platform\Cqrs\Authorization\PermissionVoter;
 use GardenManager\Platform\Cqrs\Authorization\StubPermissionChecker;
 use GardenManager\Platform\Cqrs\DependencyInjection\BusMiddlewarePass;
 use GardenManager\Platform\Cqrs\DependencyInjection\HandlerBusPass;
@@ -34,11 +32,10 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 /**
  * Configures command.bus (kind, permission, validation, transaction) and query.bus (kind, permission).
  * An application answers permission checks by aliasing PermissionChecker to its own checker; only the
- * development environments get the stub as a default, and only test gets InMemoryPermissionChecker.
- * Likewise CurrentPrincipal defaults to DevelopmentPrincipal in the development environments only.
- * DenyingPermissionChecker and NoAuthentication are there to be aliased by an application that has
- * no real checker or authenticator yet; with SecurityBundle, AuthenticatedPrincipal by one that authenticates.
- * InterimPermissionChecker denies like DenyingPermissionChecker unless INTERIM_ALLOW_ALL_PERMISSIONS is true.
+ * development environments get the stub as a default. Likewise CurrentPrincipal defaults to DevelopmentPrincipal
+ * in the development environments only. NoAuthentication is there to be aliased by an application that does not
+ * authenticate yet; with SecurityBundle, AuthenticatedPrincipal by one that authenticates, and PermissionVoter answers
+ * is_granted() of a permission on an ObjectReference through the same checker.
  */
 final class PlatformCqrsBundle extends AbstractBundle
 {
@@ -82,14 +79,11 @@ final class PlatformCqrsBundle extends AbstractBundle
         $services->set(PermissionDeclarations::class);
         $services->set(PermissionMiddleware::class)
             ->args([service(PermissionChecker::class), service(PermissionDeclarations::class)]);
-        $services->set(DenyingPermissionChecker::class);
-        $container->parameters()->set('env(' . InterimPermissionChecker::SETTING . ')', 'false');
-        $services->set(InterimPermissionChecker::class)
-            ->args(['%env(bool:' . InterimPermissionChecker::SETTING . ')%', service('logger')]);
         $services->set(NoAuthentication::class);
         $bundles = $builder->getParameter('kernel.bundles');
         if (is_array($bundles) && in_array(SecurityBundle::class, $bundles, true)) {
             $services->set(AuthenticatedPrincipal::class)->args([service('security.token_storage')]);
+            $services->set(PermissionVoter::class)->args([service(PermissionChecker::class)])->tag('security.voter');
         }
         $environment = $builder->getParameter('kernel.environment');
         if (in_array($environment, self::DEVELOPMENT_ENVIRONMENTS, true)) {
@@ -97,9 +91,6 @@ final class PlatformCqrsBundle extends AbstractBundle
             $services->alias(PermissionChecker::class, StubPermissionChecker::class);
             $services->set(DevelopmentPrincipal::class);
             $services->alias(CurrentPrincipal::class, DevelopmentPrincipal::class);
-        }
-        if ('test' === $environment) {
-            $services->set(InMemoryPermissionChecker::class);
         }
         $services->set(CommandBus::class)->args([service('command.bus')]);
         $services->set(QueryBus::class)->args([service('query.bus')]);
