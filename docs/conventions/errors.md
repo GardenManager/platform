@@ -35,8 +35,8 @@ prefetch forgets nothing and adds no warning, unless it comes from a page of the
 click. A Turbo Frame would get the landing page, which lacks the frame: no page
 of `web` loads a frame that calls an API yet.
 
-The permissions of the user in the tenant of a page, which only decide what the page shows, are the one call whose
-failure presents no error: `RequestTenantPermissions` of the `Tenancy` module takes a 5xx, an error without a problem
+The permissions of the user in the tenant of a page, which only decide what the page shows, are the one call of a
+page whose failure presents no error, as the calls of `EnterTenantOnLogin` are for a login: `RequestTenantPermissions` of the `Tenancy` module takes a 5xx, an error without a problem
 document, a success that is not a list of permissions, no answer in time and an API that was not reached for no
 permission, logs a warning and lets the page render without the entries and actions that need one. Any other refusal
 of that call goes through the table above.
