@@ -335,7 +335,7 @@ The implementing session chose: the problem 403 with the detail `You are no memb
 
 - A removed member is refused at once when the membership is revoked through `TupleStore`: its write names the removed user, whose checks then read the datastore for 10 s. A tuple deleted otherwise, such as by hand, may be answered from the cache of OpenFGA for up to 10 s, about a second while the store gets checks; `MembershipGateTest` of `identity` shows both and the refusal at once after a switch of tenant.
 - An admin of the organization of a tenant without a membership of it is refused until GM-109 decides how an admin passes the gate.
-- The template's prod image answers a tenant-scoped request with the 401 `unauthenticated` of the gate, which asks for the principal before the status gate answered its `tenant-not-found`.
+- The template's prod image answers a tenant-scoped request with the 401 `unauthenticated` of the gate, which asks for the principal before the status gate answered its `tenant-not-found`. In `dev` the `Example` endpoints of a generated service answer the 403 `tenant-access-revoked` of the gate, since its `DevelopmentPrincipal` is a member of no tenant, where they answered the 500 of the refused checks of their permissions before.
 
 ## Event contracts
 

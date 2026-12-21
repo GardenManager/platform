@@ -31,7 +31,8 @@ from a Turbo Frame or a Live Component, as [Turbo](turbo.md#an-expired-session) 
 next: it forgets the tenant of the call, else that of the page, as the last-used tenant, adds the warning
 `tenant.unavailable` of `tenancy` and redirects to the landing page with a 303, as `TenantAccessGate` does for a
 tenant that is not one of the user's. A Live Component follows the redirect with a visit of the landing page; a
-prefetch forgets nothing and adds no warning. A Turbo Frame would get the landing page, which lacks the frame: no page
+prefetch forgets nothing and adds no warning, unless it comes from a page of the same tenant, which Turbo shows on the
+click. A Turbo Frame would get the landing page, which lacks the frame: no page
 of `web` loads a frame that calls an API yet.
 
 The text is the one the module registered for the problem type; an unknown type has the generic text of its
