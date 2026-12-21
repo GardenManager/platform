@@ -65,6 +65,7 @@ final class AuditKernel extends Kernel implements CompilerPassInterface
     private function configureContainer(ContainerConfigurator $container): void
     {
         $container->extension('framework', ['secret' => 'platform-audit', 'test' => true]);
+        $container->extension('platform_tenancy', ['membership_gate' => ['enabled' => false, 'reason' => 'The kernel serves no request.']]);
         $container->extension('doctrine', [
             'dbal' => ['url' => '%env(PLATFORM_TEST_DATABASE_URL)%'],
             'orm' => [

@@ -10,6 +10,7 @@ use GardenManager\Web\Home\Infrastructure\Navigation\HomeNavigation;
 use GardenManager\Web\Shell\Application\Query\TurboRequest;
 use GardenManager\Web\Tenancy\Infrastructure\Http\CheckedTenant;
 use GardenManager\Web\Tenancy\Infrastructure\Http\MemberTenants;
+use GardenManager\Web\Tenancy\Infrastructure\Http\OpenedPages;
 use GardenManager\Web\Tenancy\Infrastructure\Http\TenantAccessGate;
 use GardenManager\Web\Tenancy\Infrastructure\Navigation\TenancyNavigation;
 use GardenManager\Web\Tenancy\Infrastructure\Session\LastUsedTenant;
@@ -35,6 +36,7 @@ use Symfony\Component\HttpFoundation\Response;
 #[CoversClass(TenantAccessGate::class)]
 #[CoversClass(CheckedTenant::class)]
 #[CoversClass(MemberTenants::class)]
+#[CoversClass(OpenedPages::class)]
 #[CoversClass(LastUsedTenant::class)]
 #[CoversClass(TenantHomeController::class)]
 #[CoversClass(HomeNavigation::class)]

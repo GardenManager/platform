@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Tenancy\Tests\Unit\Http;
 
+use GardenManager\Platform\Tenancy\Exception\TenantAccessRevoked;
 use GardenManager\Platform\Tenancy\Exception\TenantNotAvailable;
 use GardenManager\Platform\Tenancy\Http\TenantResolver;
 use GardenManager\Platform\Tenancy\Routing\RouteClassifier;
 use GardenManager\Platform\Tenancy\Routing\RouteTenancyTable;
 use GardenManager\Platform\Tenancy\Routing\TenantRoutePrefix;
 use GardenManager\Platform\Tenancy\TenantContext;
+use GardenManager\Platform\Tenancy\Tests\Fixture\FixedTenantMembership;
 use GardenManager\Platform\Tenancy\Tests\Fixture\ProbeController;
 use GardenManager\Platform\Tenancy\Tests\Fixture\StaticRouter;
 use GardenManager\Platform\Tenancy\Tests\Fixture\TenantLessController;
@@ -30,7 +32,10 @@ use Symfony\Component\Uid\Ulid;
 final class TenantResolverTest extends TestCase
 {
     private TenantContext $context;
+    private FixedTenantMembership $membership;
     private TenantResolver $resolver;
+    private RouteTenancyTable $table;
+    private TenantRoutePrefix $prefix;
 
     private string $cacheDir;
 
@@ -41,10 +46,11 @@ final class TenantResolverTest extends TestCase
         $routes->add('garden', new Route('/t/{tenant}/garden', ['_controller' => ProbeController::class . '::tenant']));
         $routes->add('home_landing', new Route('/', ['_controller' => TenantLessController::class]));
         $routes->add('gardens', new Route('/gardens', ['_controller' => ProbeController::class . '::tenant']));
-        $prefix = new TenantRoutePrefix('/t/{tenant}');
-        $table = new RouteTenancyTable(new StaticRouter($routes), new RouteClassifier($prefix), new ConfigCacheFactory(false), $this->cacheDir);
+        $this->prefix = new TenantRoutePrefix('/t/{tenant}');
+        $this->table = new RouteTenancyTable(new StaticRouter($routes), new RouteClassifier($this->prefix), new ConfigCacheFactory(false), $this->cacheDir);
         $this->context = new TenantContext();
-        $this->resolver = new TenantResolver($this->context, $table, $prefix);
+        $this->membership = new FixedTenantMembership();
+        $this->resolver = new TenantResolver($this->context, $this->table, $this->prefix, $this->membership);
     }
 
     protected function tearDown(): void
@@ -69,6 +75,55 @@ final class TenantResolverTest extends TestCase
         ($this->resolver)($this->event('garden', ['tenant' => (string) $tenant], ProbeController::class . '::tenant'));
 
         self::assertEquals($tenant, $this->context->tenantId());
+    }
+
+    public function testAsksTheMembershipOfTheTenantItEntered(): void
+    {
+        $tenant = new Ulid();
+
+        ($this->resolver)($this->event('garden', ['tenant' => (string) $tenant], ProbeController::class . '::tenant'));
+
+        self::assertSame([$tenant->toString()], $this->membership->asked);
+    }
+
+    public function testRefusesATenantThatDoesNotAdmitThePrincipal(): void
+    {
+        $tenant = new Ulid();
+        $this->membership->refuse($tenant);
+
+        try {
+            ($this->resolver)($this->event('garden', ['tenant' => (string) $tenant], ProbeController::class . '::tenant'));
+            self::fail('A tenant that does not admit the principal was entered.');
+        } catch (TenantAccessRevoked $exception) {
+            self::assertEquals($tenant, $exception->tenantId);
+        }
+
+        self::assertEquals($tenant, $this->context->current(), 'The refused request names its tenant in its log lines.');
+    }
+
+    public function testAsksNoMembershipOnATenantLessRouteOrForAMalformedTenant(): void
+    {
+        ($this->resolver)($this->event('home_landing', [], TenantLessController::class));
+        try {
+            ($this->resolver)($this->event('garden', ['tenant' => 'garden'], ProbeController::class . '::tenant'));
+        } catch (NotFoundHttpException $exception) {
+            self::assertSame('The tenant in the URL is no ULID.', $exception->getMessage());
+        }
+        ($this->resolver)($this->event('garden', ['tenant' => (string) new Ulid()], ProbeController::class . '::tenant', HttpKernelInterface::SUB_REQUEST));
+
+        self::assertSame([], $this->membership->asked);
+    }
+
+    public function testWithoutTheGateEntersEveryTenant(): void
+    {
+        $tenant = new Ulid();
+        $this->membership->refuse($tenant);
+        $resolver = new TenantResolver($this->context, $this->table, $this->prefix);
+
+        $resolver($this->event('garden', ['tenant' => (string) $tenant], ProbeController::class . '::tenant'));
+
+        self::assertEquals($tenant, $this->context->tenantId());
+        self::assertSame([], $this->membership->asked);
     }
 
     public function testMarksATenantLessRouteAfterForgettingTheTenantOfTheRequestBefore(): void

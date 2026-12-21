@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Tenancy\Http;
 
+use GardenManager\Platform\Tenancy\Exception\TenantAccessRevoked;
+use GardenManager\Platform\Tenancy\Membership\TenantMembership;
 use GardenManager\Platform\Tenancy\Routing\RouteKind;
 use GardenManager\Platform\Tenancy\Routing\RouteTenancyTable;
 use GardenManager\Platform\Tenancy\Routing\TenantRoutePrefix;
@@ -18,6 +20,10 @@ use Symfony\Component\Uid\Ulid;
  * the tenant in the URL of a tenant-scoped route, none on a tenant-less one. It resets the context first, so no
  * tenant of an earlier request of the worker survives.
  *
+ * The membership gate then lets a tenant-scoped request in only for a member of its tenant, before the request
+ * transaction begins, and refuses any other with TenantAccessRevoked. An application without the gate passes no
+ * membership.
+ *
  * A tenant that is no ULID in its canonical form is a 404. An unclassified route fails.
  */
 final readonly class TenantResolver
@@ -31,6 +37,7 @@ final readonly class TenantResolver
         private TenantContext $context,
         private RouteTenancyTable $routes,
         private TenantRoutePrefix $prefix,
+        private ?TenantMembership $membership = null,
     ) {}
 
     public function __invoke(RequestEvent $event): void
@@ -55,7 +62,11 @@ final readonly class TenantResolver
             return;
         }
         $parameters = $attributes->get('_route_params');
-        $this->context->enter(self::tenantId(is_array($parameters) ? $parameters[$this->prefix->variable] ?? null : null));
+        $tenantId = self::tenantId(is_array($parameters) ? $parameters[$this->prefix->variable] ?? null : null);
+        $this->context->enter($tenantId);
+        if (null !== $this->membership && !$this->membership->admits($tenantId)) {
+            throw TenantAccessRevoked::tenant($tenantId);
+        }
     }
 
     private static function tenantId(mixed $value): Ulid

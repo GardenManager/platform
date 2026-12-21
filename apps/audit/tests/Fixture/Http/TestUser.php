@@ -17,7 +17,7 @@ use Symfony\Component\Uid\Uuid;
 
 /**
  * A user of the stub provider with an access token, as the principal that the token authenticates, and the
- * permissions the test grants it on a tenant in the OpenFGA store of the test run.
+ * memberships and permissions the test grants it on a tenant in the OpenFGA store of the test run.
  */
 final readonly class TestUser
 {
@@ -33,6 +33,16 @@ final readonly class TestUser
         Assert::assertIsString($cellNamespace, 'CELL_NAMESPACE is set in .env.test.');
 
         return new self(StubOidcProvider::accessToken($subject), Principal::user(new PrincipalIdFactory($cellNamespace)->fromSubject($subject)));
+    }
+
+    /**
+     * Makes the principal a member of the tenant, which the membership gate requires of every request in it.
+     */
+    public static function member(ContainerInterface $container, Principal $principal, Ulid $tenantId): void
+    {
+        $client = $container->get(OpenFgaClient::class);
+        Assert::assertInstanceOf(OpenFgaClient::class, $client);
+        $client->write([new TupleKey((string) $principal, 'member', (string) new ObjectReference('tenant', $tenantId))]);
     }
 
     /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Tenancy\Tests\Fixture;
 
+use GardenManager\Platform\Tenancy\Membership\TenantMembership;
 use GardenManager\Platform\Tenancy\Status\TenantStatus;
 use GardenManager\Platform\Tenancy\Status\TenantStatuses;
 use GardenManager\Platform\Tenancy\TenantContext;
@@ -16,7 +17,8 @@ use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 
 /**
  * A kernel with the probe routes: one tenant-scoped, three tenant-less and one unclassified. Every tenant is active
- * but those a test sets in FixedTenantStatuses, unless another source of the statuses is given.
+ * but those a test sets in FixedTenantStatuses, unless another source of the statuses is given, and admits its
+ * principal but those a test refuses in FixedTenantMembership.
  */
 final class TestKernel extends Kernel implements CompilerPassInterface
 {
@@ -51,6 +53,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
     {
         $container->getDefinition(TenantContext::class)->setPublic(true);
         $container->getDefinition(FixedTenantStatuses::class)->setPublic(true);
+        $container->getDefinition(FixedTenantMembership::class)->setPublic(true);
         $container->getDefinition('logger')->setPublic(true);
     }
 
@@ -67,6 +70,8 @@ final class TestKernel extends Kernel implements CompilerPassInterface
         $container->services()->set('logger', RecordingLogger::class);
         $container->services()->set(FixedTenantStatuses::class)->args([TenantStatus::Active]);
         $container->services()->alias(TenantStatuses::class, $this->statuses);
+        $container->services()->set(FixedTenantMembership::class);
+        $container->services()->alias(TenantMembership::class, FixedTenantMembership::class);
         $services = $container->services()->defaults()->autowire()->public()->tag('controller.service_arguments');
         $services->set(ProbeController::class);
         $services->set(TenantLessController::class);

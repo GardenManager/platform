@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Tenancy;
 
 use GardenManager\Platform\Tenancy\DependencyInjection\LogTenantPass;
+use GardenManager\Platform\Tenancy\DependencyInjection\TenantMembershipPass;
 use GardenManager\Platform\Tenancy\DependencyInjection\TenantStatusesPass;
 use GardenManager\Platform\Tenancy\Http\TenantResolver;
 use GardenManager\Platform\Tenancy\Http\TenantStatusGate;
 use GardenManager\Platform\Tenancy\Log\ContextTenantId;
+use GardenManager\Platform\Tenancy\Membership\TenantMembership;
 use GardenManager\Platform\Tenancy\Routing\RouteClassifier;
 use GardenManager\Platform\Tenancy\Routing\RouteTenancyTable;
 use GardenManager\Platform\Tenancy\Routing\TenantRoutePrefix;
@@ -16,6 +18,7 @@ use GardenManager\Platform\Tenancy\Status\InterimTenantStatuses;
 use GardenManager\Platform\Tenancy\Status\StubTenantStatuses;
 use GardenManager\Platform\Tenancy\Status\TenantStatuses;
 use GardenManager\Platform\Tenancy\Status\UnknownTenantStatuses;
+use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -29,6 +32,9 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
  * the log lines name. route_prefix is the path of the tenant-scoped routes, /v1/tenants/{tenantId} by default as in
  * the service APIs; tenant_less_routes and tenant_less_resources give the reasons of the tenant-less routes and API
  * Platform resource classes that no #[TenantLess] marks.
+ *
+ * The membership gate of TenantResolver lets a request into its tenant only when TenantMembership admits its principal,
+ * which another bundle provides, such as PlatformAuthzBundle; membership_gate.enabled: false, with a reason, drops it.
  *
  * TenantStatusGate lets a request into its tenant only while TenantStatuses says the tenant is active. An application
  * aliases TenantStatuses to its source; only the dev and test environments default to StubTenantStatuses, and
@@ -68,18 +74,26 @@ final class PlatformTenancyBundle extends AbstractBundle
                         ->validate()->ifTrue(self::isBlank(...))->thenInvalid('A tenant-less resource needs a reason, not %s.')->end()
                     ->end()
                 ->end()
-                ->arrayNode('status_gate')
-                    ->info('The gate that lets a request into its tenant only while the tenant is active')
-                    ->canBeDisabled()
-                    ->children()
-                        ->scalarNode('reason')->info('Why the application has no gate; required when it is disabled')->defaultNull()->end()
-                    ->end()
-                    ->validate()
-                        ->ifTrue(static fn(array $gate): bool => false === ($gate['enabled'] ?? true) && self::isBlank($gate['reason'] ?? null))
-                        ->thenInvalid('A disabled status gate needs a reason.')
-                    ->end()
-                ->end()
+                ->append(self::gate('membership_gate', 'The gate that lets a request into its tenant only for a member of the tenant', 'A disabled membership gate needs a reason.'))
+                ->append(self::gate('status_gate', 'The gate that lets a request into its tenant only while the tenant is active', 'A disabled status gate needs a reason.'))
             ->end();
+    }
+
+    private static function gate(string $name, string $info, string $withoutReason): ArrayNodeDefinition
+    {
+        $gate = new ArrayNodeDefinition($name);
+        $gate
+            ->info($info)
+            ->canBeDisabled()
+            ->children()
+                ->scalarNode('reason')->info('Why the application has no gate; required when it is disabled')->defaultNull()->end()
+            ->end()
+            ->validate()
+                ->ifTrue(static fn(array $gate): bool => false === ($gate['enabled'] ?? true) && self::isBlank($gate['reason'] ?? null))
+                ->thenInvalid($withoutReason)
+            ->end();
+
+        return $gate;
     }
 
     private static function isBlank(mixed $reason): bool
@@ -91,6 +105,7 @@ final class PlatformTenancyBundle extends AbstractBundle
     {
         $container->addCompilerPass(new LogTenantPass());
         $container->addCompilerPass(new TenantStatusesPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
+        $container->addCompilerPass(new TenantMembershipPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION);
     }
 
     /**
@@ -110,7 +125,12 @@ final class PlatformTenancyBundle extends AbstractBundle
             ->args([service('router'), service(RouteClassifier::class), service('config_cache_factory'), '%kernel.cache_dir%'])
             ->tag('kernel.cache_warmer');
         $services->set(TenantResolver::class)
-            ->args([service(TenantContext::class), service(RouteTenancyTable::class), service(TenantRoutePrefix::class)])
+            ->args([
+                service(TenantContext::class),
+                service(RouteTenancyTable::class),
+                service(TenantRoutePrefix::class),
+                self::enabled($config['membership_gate'] ?? []) ? service(TenantMembership::class) : null,
+            ])
             ->tag('kernel.event_listener', ['event' => 'kernel.request', 'priority' => TenantResolver::PRIORITY]);
         $services->set(ContextTenantId::class)->args([service(TenantContext::class)]);
 
@@ -122,11 +142,15 @@ final class PlatformTenancyBundle extends AbstractBundle
             $services->set(StubTenantStatuses::class)->args([service('logger')]);
             $services->alias(TenantStatuses::class, StubTenantStatuses::class);
         }
-        $gate = $config['status_gate'] ?? [];
-        if (!is_array($gate) || false !== ($gate['enabled'] ?? true)) {
+        if (self::enabled($config['status_gate'] ?? [])) {
             $services->set(TenantStatusGate::class)
                 ->args([service(TenantContext::class), service(TenantStatuses::class)])
                 ->tag('kernel.event_listener', ['event' => 'kernel.request', 'priority' => TenantStatusGate::PRIORITY]);
         }
+    }
+
+    private static function enabled(mixed $gate): bool
+    {
+        return !is_array($gate) || false !== ($gate['enabled'] ?? true);
     }
 }

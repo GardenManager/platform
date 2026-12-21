@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Tenancy\Tests\Integration;
 
+use GardenManager\Platform\Tenancy\Exception\TenantAccessRevoked;
 use GardenManager\Platform\Tenancy\Exception\TenantNotAvailable;
 use GardenManager\Platform\Tenancy\Exception\TenantSuspended;
 use GardenManager\Platform\Tenancy\Http\TenantResolver;
@@ -11,6 +12,7 @@ use GardenManager\Platform\Tenancy\Http\TenantStatusGate;
 use GardenManager\Platform\Tenancy\PlatformTenancyBundle;
 use GardenManager\Platform\Tenancy\Status\TenantStatus;
 use GardenManager\Platform\Tenancy\TenantContext;
+use GardenManager\Platform\Tenancy\Tests\Fixture\FixedTenantMembership;
 use GardenManager\Platform\Tenancy\Tests\Fixture\FixedTenantStatuses;
 use GardenManager\Platform\Tenancy\Tests\Fixture\TestKernel;
 use LogicException;
@@ -141,6 +143,23 @@ final class TenantResolutionTest extends TestCase
         self::assertInstanceOf(TenantSuspended::class, $failure);
         self::assertEquals($suspended, $this->context()->current());
         self::assertSame('tenant-less', $this->content('/v1/tenant-less'));
+    }
+
+    public function testTheMembershipGateRefusesATenantBeforeTheStatusGateAsksForIt(): void
+    {
+        $tenant = new Ulid();
+        $membership = $this->kernel->getContainer()->get(FixedTenantMembership::class);
+        $statuses = $this->kernel->getContainer()->get(FixedTenantStatuses::class);
+        self::assertInstanceOf(FixedTenantMembership::class, $membership);
+        self::assertInstanceOf(FixedTenantStatuses::class, $statuses);
+        $membership->refuse($tenant);
+        $statuses->set($tenant, TenantStatus::Suspended);
+
+        $failure = $this->failure('/v1/tenants/' . $tenant . '/probe');
+
+        self::assertInstanceOf(TenantAccessRevoked::class, $failure);
+        self::assertSame('tenant-less', $this->content('/v1/tenant-less'));
+        self::assertSame([$tenant->toString()], $membership->asked);
     }
 
     public function testTheServicesResetterEmptiesTheContextAfterARequest(): void

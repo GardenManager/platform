@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Integration\Http;
 
 use Doctrine\DBAL\Connection;
+use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Platform\Persistence\Http\RequestTransaction;
@@ -41,7 +42,7 @@ final class TenantTransactionTest extends WebTestCase
 
     public function testTheSettingIsTheTenantOfTheUrlInsideTheTransactionAndEmptyAfterItsCommit(): void
     {
-        $tenant = StoredTenants::create(self::getContainer());
+        $tenant = StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($this->token));
 
         $probe = self::call($this->client, 'GET', '/v1/tenants/' . $tenant . '/transaction-probe', $this->token);
 
@@ -53,12 +54,12 @@ final class TenantTransactionTest extends WebTestCase
 
     public function testAPostRequestIsReadWrite(): void
     {
-        self::assertSame('off', self::call($this->client, 'POST', '/v1/tenants/' . StoredTenants::create(self::getContainer()) . '/transaction-probe', $this->token)['read_only'] ?? null);
+        self::assertSame('off', self::call($this->client, 'POST', '/v1/tenants/' . StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($this->token)) . '/transaction-probe', $this->token)['read_only'] ?? null);
     }
 
     public function testATenantLessRouteRunsInATransactionWithoutTheTenantOfTheRequestBefore(): void
     {
-        self::call($this->client, 'GET', '/v1/tenants/' . StoredTenants::create(self::getContainer()) . '/transaction-probe', $this->token);
+        self::call($this->client, 'GET', '/v1/tenants/' . StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($this->token)) . '/transaction-probe', $this->token);
 
         $probe = self::call($this->client, 'POST', '/v1/transaction-probe', $this->token);
 
@@ -70,7 +71,7 @@ final class TenantTransactionTest extends WebTestCase
     {
         $principal = Uuid::v4()->toRfc4122();
 
-        $problem = self::call($this->client, 'GET', '/v1/tenants/' . StoredTenants::create(self::getContainer()) . '/transaction-probe/write?principal=' . $principal, $this->token);
+        $problem = self::call($this->client, 'GET', '/v1/tenants/' . StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($this->token)) . '/transaction-probe/write?principal=' . $principal, $this->token);
 
         self::assertResponseStatusCodeSame(500);
         self::assertIsString($problem['detail'] ?? null);
@@ -82,13 +83,13 @@ final class TenantTransactionTest extends WebTestCase
     {
         $principal = Uuid::v4()->toRfc4122();
 
-        self::call($this->client, 'POST', '/v1/tenants/' . StoredTenants::create(self::getContainer()) . '/transaction-probe/failure?principal=' . $principal, $this->token);
+        self::call($this->client, 'POST', '/v1/tenants/' . StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($this->token)) . '/transaction-probe/failure?principal=' . $principal, $this->token);
 
         self::assertResponseStatusCodeSame(500);
         self::assertFalse($this->connection()->isTransactionActive());
         self::assertFalse($this->nativeConnection()->inTransaction());
         self::assertSame(0, $this->records($principal));
-        $tenant = StoredTenants::create(self::getContainer());
+        $tenant = StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($this->token));
         self::assertSame($tenant->toRfc4122(), self::call($this->client, 'POST', '/v1/tenants/' . $tenant . '/transaction-probe', $this->token)['tenant'] ?? null);
     }
 
@@ -96,7 +97,7 @@ final class TenantTransactionTest extends WebTestCase
     {
         $principal = Uuid::v4()->toRfc4122();
 
-        self::call($this->client, 'POST', '/v1/tenants/' . StoredTenants::create(self::getContainer()) . '/transaction-probe/write?principal=' . $principal, $this->token);
+        self::call($this->client, 'POST', '/v1/tenants/' . StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($this->token)) . '/transaction-probe/write?principal=' . $principal, $this->token);
 
         self::assertResponseStatusCodeSame(200);
         self::assertSame(1, $this->records($principal));

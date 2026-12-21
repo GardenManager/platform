@@ -48,6 +48,7 @@ final class OutboxEmitterTest extends WebTestCase
         $client = self::createClient();
         $tenant = new Ulid();
         $user = TestUser::create();
+        TestUser::member(self::getContainer(), $user->principal, $tenant);
         $spans = RecordedSpans::start();
         try {
             $client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe', server: [
@@ -173,6 +174,7 @@ final class OutboxEmitterTest extends WebTestCase
         $client = self::createClient();
         $tenant = new Ulid();
         $user = TestUser::create();
+        TestUser::member(self::getContainer(), $user->principal, $tenant);
         $spans = RecordedSpans::start();
         try {
             $client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe?reason=' . OutboxEmitter::DEFAULT_MAX_EVENT_BYTES, server: [

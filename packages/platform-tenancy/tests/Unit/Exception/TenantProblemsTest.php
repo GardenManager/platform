@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Tenancy\Tests\Unit\Exception;
 
+use GardenManager\Platform\Tenancy\Exception\TenantAccessRevoked;
 use GardenManager\Platform\Tenancy\Exception\TenantDeleting;
 use GardenManager\Platform\Tenancy\Exception\TenantNotFound;
 use GardenManager\Platform\Tenancy\Exception\TenantProvisioning;
@@ -16,6 +17,7 @@ use Symfony\Component\Uid\Ulid;
 #[CoversClass(TenantProvisioning::class)]
 #[CoversClass(TenantSuspended::class)]
 #[CoversClass(TenantDeleting::class)]
+#[CoversClass(TenantAccessRevoked::class)]
 final class TenantProblemsTest extends TestCase
 {
     private const string TENANT = '01JF8ZQ7W5W9W1G3Q9V6Y2T3K4';
@@ -34,5 +36,17 @@ final class TenantProblemsTest extends TestCase
         foreach ($problems as $problem) {
             self::assertSame(['tenant_id' => self::TENANT], $problem->context());
         }
+    }
+
+    public function testARefusedMembershipNamesNeitherTheTenantNorWhyToTheClient(): void
+    {
+        $problem = TenantAccessRevoked::tenant(Ulid::fromString(self::TENANT));
+
+        self::assertSame(
+            ['tenant-access-revoked', 'Tenant access revoked', 403, 'You are no member of this tenant.'],
+            [$problem->type(), $problem->title(), $problem->status(), $problem->getMessage()],
+        );
+        self::assertSame(['tenant_id' => self::TENANT], $problem->context());
+        self::assertSame(self::TENANT, $problem->tenantId->toString());
     }
 }

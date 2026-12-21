@@ -321,10 +321,24 @@ final class AuditEntriesApiTest extends WebTestCase
         self::assertNull(self::cursor($second, 'next'));
     }
 
-    public function testACallerWithoutThePermissionOnTheTenantIsAPermissionDeniedProblem(): void
+    public function testACallerWhoIsNoMemberOfTheTenantIsRefusedByTheMembershipGate(): void
     {
         $other = new Ulid();
         StoredAuditEntries::add($other, self::at(1));
+
+        $problem = $this->list([], $other);
+
+        self::assertResponseStatusCodeSame(403);
+        self::assertResponseHeaderSame('Content-Type', 'application/problem+json');
+        self::assertSame(['tenant-access-revoked', 'Tenant access revoked', 403], [$problem['type'] ?? null, $problem['title'] ?? null, $problem['status'] ?? null]);
+        self::assertArrayNotHasKey('items', $problem);
+    }
+
+    public function testAMemberWithoutThePermissionIsAPermissionDeniedProblem(): void
+    {
+        $other = new Ulid();
+        StoredAuditEntries::add($other, self::at(1));
+        TestUser::member(self::getContainer(), $this->principal, $other);
 
         $problem = $this->list([], $other);
 
@@ -376,6 +390,7 @@ final class AuditEntriesApiTest extends WebTestCase
 
     private function grant(Ulid $tenant): void
     {
+        TestUser::member(self::getContainer(), $this->principal, $tenant);
         TestUser::allow(self::getContainer(), $this->principal, 'can_view_audit_log', $tenant);
     }
 
