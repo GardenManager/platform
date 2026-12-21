@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Persistence\Tests\Integration;
 
+use ArrayObject;
 use Doctrine\DBAL\Cache\QueryCacheProfile;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
@@ -12,6 +13,7 @@ use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Tools\DsnParser;
 use Doctrine\ORM\EntityManagerInterface;
+use GardenManager\Platform\Persistence\Dbal\TenantConnection;
 use GardenManager\Platform\Persistence\Dbal\TenantTransactionConnection;
 use GardenManager\Platform\Persistence\Dbal\TenantTransactionStatement;
 use GardenManager\Platform\Persistence\Exception\AbortedTransaction;
@@ -39,6 +41,7 @@ use Throwable;
  * The tenant connection outside a request: the guard, and run() as a consumer of messages, a command or a test uses it.
  */
 #[CoversClass(TenantTransaction::class)]
+#[CoversClass(TenantConnection::class)]
 #[CoversClass(TenantTransactionConnection::class)]
 #[CoversClass(TenantTransactionStatement::class)]
 final class TenantTransactionTest extends TestCase
@@ -166,7 +169,8 @@ final class TenantTransactionTest extends TestCase
         self::assertIsString($url);
         $configuration = new Configuration();
         $configuration->setMiddlewares([new FailingRollBackMiddleware()]);
-        $connection = DriverManager::getConnection(new DsnParser(['postgresql' => 'pdo_pgsql'])->parse($url), $configuration);
+        $connection = DriverManager::getConnection(['wrapperClass' => TenantConnection::class] + new DsnParser(['postgresql' => 'pdo_pgsql'])->parse($url), $configuration);
+        self::assertInstanceOf(TenantConnection::class, $connection);
         $logger = new RecordingLogger();
         $transaction = new TenantTransaction($connection, $logger);
         $transaction->begin();
@@ -221,6 +225,109 @@ final class TenantTransactionTest extends TestCase
         });
 
         self::assertSame(['kept'], $this->owner->fetchFirstColumn('SELECT note FROM ' . Probe::TABLE));
+    }
+
+    public function testACallbackRunsOnceTheTransactionCommittedAndOnlyOnce(): void
+    {
+        $seen = new ArrayObject();
+        $this->transaction()->run(function () use ($seen): void {
+            $this->connection()->insert(Probe::TABLE, ['id' => 'after', 'note' => 'committed']);
+            $this->transaction()->afterCommit(function () use ($seen): void {
+                $seen[] = [$this->transaction()->isOpen(), $this->owner->fetchFirstColumn('SELECT note FROM ' . Probe::TABLE)];
+            });
+            self::assertCount(0, $seen);
+        });
+
+        self::assertSame([[false, ['committed']]], $seen->getArrayCopy());
+        $this->transaction()->run(static fn(): null => null);
+        self::assertCount(1, $seen);
+    }
+
+    public function testARollbackDiscardsTheCallbacksOfItsTransaction(): void
+    {
+        $ran = new ArrayObject();
+        self::failureOf(function () use ($ran): void {
+            $this->transaction()->run(function () use ($ran): void {
+                $this->transaction()->afterCommit(static function () use ($ran): void {
+                    $ran[] = 'rolled back';
+                });
+
+                throw new RuntimeException('The work failed.');
+            });
+        });
+        $this->transaction()->run(static fn(): null => null);
+
+        self::assertCount(0, $ran);
+    }
+
+    public function testASavepointRolledBackDiscardsItsCallbacksAndAReleasedOneHandsThemOn(): void
+    {
+        $ran = new ArrayObject();
+        $this->transaction()->run(function () use ($ran): void {
+            $this->connection()->transactional(function () use ($ran): void {
+                $this->transaction()->afterCommit(static function () use ($ran): void {
+                    $ran[] = 'released';
+                });
+            });
+            self::failureOf(fn(): mixed => $this->connection()->transactional(function () use ($ran): never {
+                $this->transaction()->afterCommit(static function () use ($ran): void {
+                    $ran[] = 'rolled back';
+                });
+
+                throw new RuntimeException('The savepoint failed.');
+            }));
+            self::assertCount(0, $ran);
+        });
+
+        self::assertSame(['released'], $ran->getArrayCopy());
+    }
+
+    public function testACommitThatFailsRunsNoCallback(): void
+    {
+        $ran = new ArrayObject();
+        $failure = self::failureOf(function () use ($ran): void {
+            $this->transaction()->run(function () use ($ran): void {
+                $this->transaction()->afterCommit(static function () use ($ran): void {
+                    $ran[] = 'aborted';
+                });
+                self::failureOf(fn(): mixed => $this->connection()->executeStatement('SELECT 1 / 0'));
+            });
+        });
+
+        self::assertInstanceOf(AbortedTransaction::class, $failure);
+        self::assertCount(0, $ran);
+    }
+
+    public function testACallbackThatThrowsIsLoggedAsAnErrorAndTheNextOnesStillRun(): void
+    {
+        $url = getenv('PLATFORM_TEST_DATABASE_URL');
+        self::assertIsString($url);
+        $connection = DriverManager::getConnection(['wrapperClass' => TenantConnection::class] + new DsnParser(['postgresql' => 'pdo_pgsql'])->parse($url));
+        self::assertInstanceOf(TenantConnection::class, $connection);
+        $logger = new RecordingLogger();
+        $transaction = new TenantTransaction($connection, $logger);
+        $ran = new ArrayObject();
+
+        $transaction->run(static function () use ($transaction, $ran): void {
+            $transaction->afterCommit(static function (): never {
+                throw new RuntimeException('The other store is down.');
+            });
+            $transaction->afterCommit(static function () use ($ran): void {
+                $ran[] = 'after the failure';
+            });
+        });
+        $connection->close();
+
+        self::assertSame(['after the failure'], $ran->getArrayCopy());
+        self::assertSame(['A callback after the commit of the tenant transaction failed.'], $logger->messages('error'));
+    }
+
+    public function testACallbackNeedsAnOpenTransaction(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageIsOrContains('A callback after the commit needs an open transaction on the tenant connection.');
+
+        $this->transaction()->afterCommit(static function (): void {});
     }
 
     public function testCommittingWithoutATenantTransactionFails(): void

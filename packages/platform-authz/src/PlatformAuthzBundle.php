@@ -11,6 +11,7 @@ use GardenManager\Platform\Authz\Checker\OpenFgaPermissionChecker;
 use GardenManager\Platform\Authz\Checker\PrincipalActivity;
 use GardenManager\Platform\Authz\Checker\RecentAuthorizationWrites;
 use GardenManager\Platform\Authz\Checker\ValkeyPrincipalActivity;
+use GardenManager\Platform\Authz\Exception\OpenFgaUnavailable;
 use GardenManager\Platform\Authz\Exception\PermissionCheckFailed;
 use GardenManager\Platform\Authz\Exception\PermissionCheckUnavailable;
 use GardenManager\Platform\Tenancy\TenantContext;
@@ -30,7 +31,8 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service_c
  * Wires one OpenFgaClient per worker, which keeps its connections, with the settings of OPENFGA_API_URL,
  * OPENFGA_STORE_ID and OPENFGA_MODEL_ID read at its first call, and OpenFgaPermissionChecker, which an application
  * aliases PermissionChecker to. The checker remembers its answers until kernel.reset and keeps the activity of each
- * principal in Valkey through the application's Redis service. A check that OpenFGA cannot answer is a 503 problem.
+ * principal in Valkey through the application's Redis service, and TupleStore, through which an application keeps the
+ * tuples of its types in step with its data. A check or a write that OpenFGA cannot answer is a 503 problem.
  */
 final class PlatformAuthzBundle extends AbstractBundle
 {
@@ -39,7 +41,10 @@ final class PlatformAuthzBundle extends AbstractBundle
     public function prependExtension(ContainerConfigurator $container, ContainerBuilder $builder): void
     {
         if ($builder->hasExtension('platform_api')) {
-            $builder->prependExtensionConfig('platform_api', ['exception_status' => [PermissionCheckUnavailable::class => 503]]);
+            $builder->prependExtensionConfig('platform_api', ['exception_status' => [
+                PermissionCheckUnavailable::class => 503,
+                OpenFgaUnavailable::class => 503,
+            ]]);
         }
         // The checker logged the failure with its check.
         $builder->prependExtensionConfig('framework', ['exceptions' => [
@@ -73,5 +78,6 @@ final class PlatformAuthzBundle extends AbstractBundle
             service('logger'),
         ]);
         $services->set(RecentAuthorizationWrites::class)->args([service(ConsistencyPolicy::class), service(CheckMemo::class)]);
+        $services->set(TupleStore::class)->args([service_closure(OpenFgaClient::class), service(RecentAuthorizationWrites::class)]);
     }
 }

@@ -1,0 +1,129 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tenancy\Infrastructure\Authorization;
+
+use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
+use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
+use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tenancy\Domain\Enum\MembershipRole;
+use GardenManager\Identity\Tenancy\Domain\Exception\RoleOfAnotherTenant;
+use GardenManager\Platform\Authz\TupleKey;
+use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
+use GardenManager\Platform\Cqrs\Authorization\Principal;
+use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
+
+/**
+ * The authorization tuples that the rows of the Tenancy module grant, in the model of contracts/authz. identity owns
+ * the relations of OWNED: no other code writes them, and a sync or the reconcile deletes one that no row grants.
+ */
+final class TenancyTuples
+{
+    /**
+     * The relations of each type whose tuples identity owns.
+     */
+    public const array OWNED = [
+        'organization' => ['admin', 'member'],
+        'tenant' => ['organization', 'owner', 'member'],
+    ];
+
+    /**
+     * Types whose ids their tenant scopes: `<type>:<tenant id>/<id>`.
+     */
+    private const array TENANT_SCOPED = ['role', 'group'];
+
+    public static function of(Tenant|Membership|OrganizationAdmin $row): TupleKey
+    {
+        return match (true) {
+            $row instanceof Tenant => self::ofTenant($row->tenantId(), $row->organizationId()),
+            $row instanceof Membership => self::ofMembership($row->tenantId(), $row->userId(), $row->role()),
+            default => self::ofOrganizationAdmin($row->organizationId(), $row->userId()),
+        };
+    }
+
+    /**
+     * The organization of the tenant, whose admins administer the tenant.
+     */
+    public static function ofTenant(Ulid $tenantId, Ulid $organizationId): TupleKey
+    {
+        return new TupleKey(self::organization($organizationId), 'organization', self::tenant($tenantId));
+    }
+
+    public static function ofMembership(Ulid $tenantId, Uuid $userId, MembershipRole $role): TupleKey
+    {
+        $relation = match ($role) {
+            MembershipRole::Owner => 'owner',
+        };
+
+        return new TupleKey((string) Principal::user($userId), $relation, self::tenant($tenantId));
+    }
+
+    public static function ofOrganizationAdmin(Ulid $organizationId, Uuid $userId): TupleKey
+    {
+        return new TupleKey((string) Principal::user($userId), 'admin', self::organization($organizationId));
+    }
+
+    /**
+     * A permission of the tenant that the assignees of a role hold.
+     *
+     * @throws RoleOfAnotherTenant when the role belongs to another tenant
+     */
+    public static function rolePermission(Ulid $tenantId, string $permission, Ulid $roleTenantId, Ulid $roleId): TupleKey
+    {
+        $tuple = new TupleKey(sprintf('role:%s/%s#assignee', $roleTenantId, $roleId), $permission, self::tenant($tenantId));
+        self::assertOneTenant($tuple);
+
+        return $tuple;
+    }
+
+    public static function tenant(Ulid $tenantId): string
+    {
+        return (string) new ObjectReference('tenant', $tenantId);
+    }
+
+    public static function organization(Ulid $organizationId): string
+    {
+        return (string) new ObjectReference('organization', $organizationId);
+    }
+
+    public static function isOwned(TupleKey $tuple): bool
+    {
+        $type = strstr($tuple->object, ':', true);
+
+        return false !== $type && in_array($tuple->relation, self::OWNED[$type] ?? [], true);
+    }
+
+    /**
+     * Refuses a tuple that names more than one tenant, such as a permission of one tenant for a role of another, or a
+     * role or group whose id names no tenant.
+     *
+     * @throws RoleOfAnotherTenant
+     */
+    public static function assertOneTenant(TupleKey $tuple): void
+    {
+        $tenants = [];
+        foreach ([$tuple->user, $tuple->object] as $side) {
+            $reference = strstr($side, '#', true);
+            [$type, $id] = explode(':', false === $reference ? $side : $reference, 2) + ['', ''];
+            if ('tenant' === $type) {
+                $tenants[] = self::canonical($id);
+            } elseif (in_array($type, self::TENANT_SCOPED, true)) {
+                $scope = explode('/', $id, 2);
+                if (2 !== count($scope) || !Ulid::isValid($scope[0], \Symfony\Component\Uid\Ulid::FORMAT_BASE_32) || '' === $scope[1]) {
+                    throw RoleOfAnotherTenant::granting($tuple->toString());
+                }
+                $tenants[] = self::canonical($scope[0]);
+            }
+        }
+        if (count(array_unique($tenants)) > 1) {
+            throw RoleOfAnotherTenant::granting($tuple->toString());
+        }
+    }
+
+    private static function canonical(string $tenantId): string
+    {
+        return Ulid::isValid($tenantId, \Symfony\Component\Uid\Ulid::FORMAT_BASE_32) ? Ulid::fromString($tenantId)->toBase32() : $tenantId;
+    }
+}

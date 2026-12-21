@@ -119,3 +119,76 @@ services:
       traefik.enable: "false"
     healthcheck:
       disable: true
+
+  # Writes the authorization tuples of the facts of identity.events.v1 that a command did not write, as the group
+  # identity.authz, once the migrations are applied.
+  identity-consumer:
+    extends: identity
+    profiles: !override [events]
+    init: true
+    stop_grace_period: 30s
+    depends_on: !override
+      postgres-init:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      kafka-init:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    entrypoint:
+      - dev-entrypoint
+      - sh
+      - -ec
+      - |
+        migrated() { OTEL_SDK_DISABLED=true php bin/console doctrine:migrations:up-to-date > /tmp/up-to-date.log 2>&1; }
+        if ! migrated; then
+            echo 'The consumer of identity waits until the migrations of identity are applied:' >&2
+            cat /tmp/up-to-date.log >&2
+            until migrated; do sleep 2; done
+        fi
+        exec php bin/console events:consume
+    environment:
+      DATABASE_SYSTEM_URL: postgresql://identity_system:${POSTGRES_PASSWORD}@postgres:5432/identity?serverVersion=19.0&charset=utf8
+      KAFKA_BROKERS: kafka:9092
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      disable: true
+
+  # Repairs the authorization tuples of identity in OpenFGA from its rows once the migrations are applied, and then
+  # every day.
+  identity-reconcile:
+    extends: identity
+    init: true
+    stop_grace_period: 30s
+    depends_on: !override
+      postgres-init:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    entrypoint:
+      - dev-entrypoint
+      - sh
+      - -ec
+      - |
+        migrated() { OTEL_SDK_DISABLED=true php bin/console doctrine:migrations:up-to-date > /tmp/up-to-date.log 2>&1; }
+        if ! migrated; then
+            echo 'The reconcile waits until the migrations of identity are applied:' >&2
+            cat /tmp/up-to-date.log >&2
+            until migrated; do sleep 2; done
+        fi
+        while :; do
+            php bin/console identity:authz:reconcile || echo 'The reconcile failed; it runs again in a day.' >&2
+            sleep 86400 & wait $$!
+        done
+    environment:
+      DATABASE_SYSTEM_URL: postgresql://identity_system:${POSTGRES_PASSWORD}@postgres:5432/identity?serverVersion=19.0&charset=utf8
+      # Without the host and process attributes every run reports to the same series of its metrics.
+      OTEL_PHP_DETECTORS: none
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      disable: true

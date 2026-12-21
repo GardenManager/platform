@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Application\Command;
 
 use GardenManager\Identity\Tenancy\Application\PersonalPrincipal;
+use GardenManager\Identity\Tenancy\Application\TenancyAccess;
 use GardenManager\Identity\Tenancy\Application\TenancyEvents;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
+use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Persistence\MembershipRepository;
+use GardenManager\Identity\Tenancy\Domain\Persistence\OrganizationAdminRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\OrganizationRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\TenantRepository;
 use GardenManager\Identity\Tenancy\Domain\Policy\SignUpPolicy;
@@ -24,17 +27,20 @@ final readonly class SignUpCommandHandler
 {
     public function __construct(
         private OrganizationRepository $organizations,
+        private OrganizationAdminRepository $organizationAdmins,
         private TenantRepository $tenants,
         private MembershipRepository $memberships,
         private QueryBus $queries,
         private SignUpPolicy $policy,
         private ClockInterface $clock,
         private TenancyEvents $events,
+        private TenancyAccess $access,
     ) {}
 
     /**
-     * Creates the personal organization, its tenant and the owner membership of the principal, whose user record has
-     * to exist, unless the principal has a personal organization.
+     * Creates the personal organization with the principal as its admin, its tenant and the owner membership of the
+     * principal, whose user record has to exist, unless the principal has a personal organization; grants that access
+     * once the transaction commits.
      */
     public function __invoke(SignUpCommand $command): void
     {
@@ -51,12 +57,15 @@ final readonly class SignUpCommandHandler
             return;
         }
         $organization = $this->organizations->find($command->organizationId) ?? throw new LogicException(sprintf('Organization %s vanished after it was stored.', $command->organizationId));
+        $admin = OrganizationAdmin::first($organization, OrganizationAdmin::newId(), $principalId, $now);
         $tenant = Tenant::provisionActive($command->tenantId, $organization, $name, $now);
         $owner = Membership::owner($tenant, Membership::newId(), $principalId, $now);
+        $this->organizationAdmins->add($admin);
         $this->tenants->add($tenant);
         $this->memberships->add($owner);
         $this->events->organizationCreated($organization);
         $this->events->tenantCreated($tenant);
         $this->events->membershipCreated($owner);
+        $this->access->grantAfterCommit($admin, $tenant, $owner);
     }
 }

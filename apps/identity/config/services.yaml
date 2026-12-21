@@ -34,6 +34,12 @@ services:
         arguments:
             $bootstrapLimiter: '@identity.bootstrap_limiter'
 
+    GardenManager\Identity\Tenancy\Infrastructure\Observability\AccessDriftMetrics:
+        arguments:
+            $meters: !service
+                class: OpenTelemetry\API\Metrics\MeterProviderInterface
+                factory: ['OpenTelemetry\API\Globals', 'meterProvider']
+
     GardenManager\Platform\Api\Health\Check\DatabaseCheck: ~
     GardenManager\Platform\Api\Health\Check\RedisCheck: ~
 
@@ -74,6 +80,9 @@ when@test:
             autowire: true
             tags: [controller.service_arguments]
         GardenManager\Identity\Tests\Fixture\Authorization\ManageMembersProbeCommandHandler:
+            autoconfigure: true
+        GardenManager\Identity\Tests\Fixture\Tenancy\RemoveMembershipProbeCommandHandler:
+            autowire: true
             autoconfigure: true
         GardenManager\Identity\Tests\Fixture\Tenancy\FailAfterTenantInsert:
             tags:

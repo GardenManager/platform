@@ -1,3 +1,8 @@
 platform_messaging:
     relay:
         brokers: '%env(KAFKA_BROKERS)%'
+    # The projector of the authorization tuples.
+    consumer:
+        brokers: '%env(KAFKA_BROKERS)%'
+        group: identity.authz
+        topics: [identity.events.v1]

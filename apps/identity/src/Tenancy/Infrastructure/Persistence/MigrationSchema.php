@@ -31,7 +31,8 @@ final readonly class MigrationSchema implements SchemaProvider
     }
 
     /**
-     * The schema with the foreign keys between modules added: memberships and the operator reference the User module.
+     * The schema with the foreign keys between modules added: memberships, organization admins and the operator
+     * reference the User module.
      */
     public static function withForeignKeysBetweenModules(Schema $schema): Schema
     {
@@ -50,6 +51,16 @@ final readonly class MigrationSchema implements SchemaProvider
                 $membership->addForeignKeyConstraint(
                     ForeignKeyConstraint::editor()
                         ->setUnquotedName('membership_user_id')
+                        ->setUnquotedReferencingColumnNames('user_id')
+                        ->setUnquotedReferencedTableName('app_user')
+                        ->setUnquotedReferencedColumnNames('principal_id')
+                        ->create(),
+                );
+            })
+            ->modifyTableByUnquotedName('organization_admin', static function (TableEditor $admin): void {
+                $admin->addForeignKeyConstraint(
+                    ForeignKeyConstraint::editor()
+                        ->setUnquotedName('organization_admin_user_id')
                         ->setUnquotedReferencingColumnNames('user_id')
                         ->setUnquotedReferencedTableName('app_user')
                         ->setUnquotedReferencedColumnNames('principal_id')

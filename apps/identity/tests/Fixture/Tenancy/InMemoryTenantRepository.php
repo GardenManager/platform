@@ -34,6 +34,11 @@ final class InMemoryTenantRepository implements TenantRepository
         return $this->tenants[$tenantId->toString()] ?? null;
     }
 
+    public function findForShare(Ulid $tenantId): ?Tenant
+    {
+        return $this->find($tenantId);
+    }
+
     public function ofMemberAfter(Uuid $userId, ?Ulid $after, int $limit): array
     {
         $tenants = array_filter($this->ofMember($userId), static fn(Tenant $tenant): bool => null === $after || $tenant->tenantId()->toString() > $after->toString());
