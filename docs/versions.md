@@ -75,7 +75,7 @@ What a build of both targets without a layer cache downloads, as seen on 2026-12
 
 | Download | Version | From | Pinned by |
 |---|---|---|---|
-| Dockerfile frontend | `docker/dockerfile:1`, `sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183` on 2026-12-21 | Docker Hub | Nothing: the tag `1` of the `# syntax` line moves with each release |
+| Dockerfile frontend | 1.29.0: `docker/dockerfile:1` was `sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183` on 2026-12-21 | Docker Hub | Nothing: the tag `1` of the `# syntax` line moves with each release |
 | FrankenPHP image | 1.14.1 with PHP 8.6.0 on Debian 13 | Docker Hub | Digest |
 | PEAR installer | Release 1.10.26 of pear/pearweb_phars, PEAR 1.10.18 | `raw.githubusercontent.com` | Commit and SHA-256 |
 | Debian package lists | trixie, trixie-updates and trixie-security | `deb.debian.org` | Nothing: the mirror of the day |
