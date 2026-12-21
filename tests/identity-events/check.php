@@ -6,8 +6,8 @@ declare(strict_types=1);
 //   setup                  creates the inbox and consumer_sample of the fixture consumer in platform_test, empty
 //   drained <seconds>      waits until the outbox of identity is empty
 //   create                 signs alice in at authentik and creates an organization and a tenant of it through the API,
-//                          each request in a trace of its own, remembering each id once it has it, and remembers the
-//                          run and its three events
+//                          each request in a trace of its own, remembering the name of the organization before its
+//                          POST and each id once it has it, and remembers the run and its three events
 //   pending                prints the number of unpublished and of marked outbox rows of the run
 //   topic <copies>         checks the records of the run on identity.events.v1: once or twice each, valid, keyed by
 //                          their aggregate, with tenant, actor, version and the traceparent of their request, and
@@ -18,8 +18,9 @@ declare(strict_types=1);
 //   trace                  checks each consumer span of each event of the run in VictoriaTraces: a child of the
 //                          server span of identity that wrote the event
 //   remove [openfga]       deletes the organization of the run from identity with its admins, its tenants and their
-//                          memberships, also when create stopped after the organization; with openfga also the tuples
-//                          they grant, from the store of the OPENFGA_* settings, before the deletion commits
+//                          memberships, also when create stopped after the organization or got no answer to its POST;
+//                          with openfga also the tuples they grant, from the store of the OPENFGA_* settings, before the
+//                          deletion commits
 // with the variables of tests/identity-events/compose.yaml set. tests/identity-events/check.sh runs it.
 
 use Doctrine\DBAL\Connection;
@@ -152,6 +153,17 @@ function run(): array
     $run = is_file($file) ? json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR) : null;
 
     return is_array($run) && isset($run['events']) ? $run : fail('No run was created.');
+}
+
+/**
+ * The organization of a name, or null when no organization has it.
+ */
+function organizationNamed(Connection $identity, string $name): ?Ulid
+{
+    $ids = $identity->createQueryBuilder()->select('id')->from('organization')->where('name = :name')->setParameter('name', $name)->executeQuery()->fetchFirstColumn();
+    expect(count($ids) <= 1, sprintf('%d organizations are named %s.', count($ids), $name));
+
+    return [] === $ids ? null : Ulid::fromString((string) $ids[0]);
 }
 
 /**
@@ -338,7 +350,9 @@ switch ($action) {
         post('/v1/me/session', $token, traceparent());
         $traces = ['organization' => traceparent(), 'tenant' => traceparent()];
         $suffix = bin2hex(random_bytes(4));
-        $organization = text(post('/v1/organizations', $token, $traces['organization'], ['name' => 'Identity events check ' . $suffix]), 'id');
+        $name = 'Identity events check ' . $suffix;
+        remember(['name' => $name]);
+        $organization = text(post('/v1/organizations', $token, $traces['organization'], ['name' => $name]), 'id');
         remember(['organization' => $organization]);
         $tenant = text(post(sprintf('/v1/organizations/%s/tenants', $organization), $token, $traces['tenant'], ['name' => 'Kill test ' . $suffix]), 'id');
         remember(['organization' => $organization, 'tenant' => $tenant]);
@@ -523,13 +537,19 @@ switch ($action) {
     case 'remove':
         $file = env('STATE_DIR') . '/run.json';
         $run = is_file($file) ? json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR) : null;
-        if (!is_array($run) || !is_string($run['organization'] ?? null)) {
+        $identity = connect('IDENTITY_SYSTEM_DATABASE_URL');
+        $organization = match (true) {
+            !is_array($run) => null,
+            is_string($run['organization'] ?? null) => Ulid::fromString($run['organization']),
+            is_string($run['name'] ?? null) => organizationNamed($identity, $run['name']),
+            default => null,
+        };
+        if (null === $organization) {
             echo "No run to remove.\n";
             break;
         }
         $openFga = 'openfga' === ($argv[2] ?? null) ? openFgaSettings() : null;
-        $organization = Ulid::fromString($run['organization']);
-        $removed = connect('IDENTITY_SYSTEM_DATABASE_URL')->transactional(static function (Connection $identity) use ($organization, $openFga): array {
+        $removed = $identity->transactional(static function (Connection $identity) use ($organization, $openFga): array {
             $id = $organization->toRfc4122();
             $tenants = array_map(strval(...), $identity->createQueryBuilder()->select('tenant_id')->from('tenant')->where('organization_id = :organization')->setParameter('organization', $id)->executeQuery()->fetchFirstColumn());
             $tuples = granted($identity, $organization, $tenants);
@@ -548,7 +568,7 @@ switch ($action) {
         unlink($file);
         printf(
             "Removed the organization %s of the run with its admins and %s with their memberships, %s.\n",
-            $run['organization'],
+            $organization,
             1 === $removed['tenants'] ? 'its tenant' : sprintf('its %d tenants', $removed['tenants']),
             null === $removed['tuples'] ? 'without tuples, as identity reached no OpenFGA' : sprintf('and their %d tuples of OpenFGA', $removed['tuples']),
         );

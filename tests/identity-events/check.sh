@@ -24,7 +24,7 @@ cleanup() {
         compose logs --no-color identity-relay identity-relay-faulty identity-events-consumer >&2 || true
     fi
     if [ -f "$IDENTITY_EVENTS_STATE/run.json" ] && ! remove; then
-        printf 'FAIL  %s\n' 'the organization of the run and what it holds could not be removed' >&2
+        printf 'FAIL  the organization of the run and what it holds could not be removed: %s\n' "$(cat "$IDENTITY_EVENTS_STATE/run.json")" >&2
         [ "$status" -ne 0 ] || status=1
     fi
     compose rm --stop --force identity-relay-faulty identity-events-consumer >/dev/null 2>&1 || true
@@ -38,7 +38,7 @@ step() { printf '\n== %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
 ok() { printf 'ok    %s\n' "$*"; }
 check() { compose run --rm --no-deps -T identity-events-check php /srv/gm/tests/identity-events/check.php "$@"; }
-# identity writes the tuples of the run only to OpenFGA of the authz profile.
+# Removes the run, and its tuples while openfga of the authz profile runs.
 remove() {
     if compose --profile authz ps --status running --services | grep -qx openfga; then
         check remove openfga
