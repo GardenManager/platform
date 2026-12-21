@@ -321,7 +321,7 @@ switch ($action) {
             $second = max([0.0, ...metric($query)]);
         } while ($second < $first + 3 && microtime(true) < $deadline);
         if ($second < $first + 3) {
-            fail(sprintf('The outbox lag went from %.1f s only to %.1f s in 15 s.', $first, $second));
+            fail(sprintf('The outbox lag rose only from %.1f s to %.1f s in 15 s.', $first, $second));
         }
         printf("The outbox lag rose from %.1f s to %.1f s.\n", $first, $second);
         break;
