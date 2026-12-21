@@ -76,6 +76,10 @@ services:
     profiles: [events]
     user: "${HOST_UID}:${HOST_GID}"
     working_dir: /srv/gm/packages/platform-messaging
+    # The OpenFGA settings that identity reads, for the tuples of the run.
+    env_file:
+      - path: var/openfga/${COMPOSE_PROJECT_NAME}.env
+        required: false
     environment:
       <<: *consumer-environment
       PLATFORM_TEST_OWNER_DATABASE_URL: postgresql://platform_owner:${POSTGRES_PASSWORD}@postgres:5432/platform_test?serverVersion=19.0&charset=utf8
