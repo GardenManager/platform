@@ -32,4 +32,9 @@ final readonly class CheckedTenantMembership implements TenantMembership
         return PrincipalType::User === $principal->type
             && $this->checker->isGranted($principal, self::RELATION, new ObjectReference(self::OBJECT_TYPE, $tenantId), false);
     }
+
+    public function permission(): string
+    {
+        return self::RELATION;
+    }
 }

@@ -40,13 +40,14 @@ final class TenantProblemsTest extends TestCase
 
     public function testARefusedMembershipNamesNeitherTheTenantNorWhyToTheClient(): void
     {
-        $problem = TenantAccessRevoked::tenant(Ulid::fromString(self::TENANT));
+        $problem = TenantAccessRevoked::tenant(Ulid::fromString(self::TENANT), 'can_view_tenant');
 
         self::assertSame(
             ['tenant-access-revoked', 'Tenant access revoked', 403, 'You are no member of this tenant.'],
             [$problem->type(), $problem->title(), $problem->status(), $problem->getMessage()],
         );
-        self::assertSame(['tenant_id' => self::TENANT], $problem->context());
+        self::assertSame(['tenant_id' => self::TENANT, 'permission' => 'can_view_tenant'], $problem->context());
         self::assertSame(self::TENANT, $problem->tenantId->toString());
+        self::assertSame('can_view_tenant', $problem->permission);
     }
 }

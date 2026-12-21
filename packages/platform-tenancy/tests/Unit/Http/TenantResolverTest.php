@@ -96,6 +96,7 @@ final class TenantResolverTest extends TestCase
             self::fail('A tenant that does not admit the principal was entered.');
         } catch (TenantAccessRevoked $exception) {
             self::assertEquals($tenant, $exception->tenantId);
+            self::assertSame('can_view_tenant', $exception->permission, 'The refusal names the permission the gate checked.');
         }
 
         self::assertEquals($tenant, $this->context->current(), 'The refused request names its tenant in its log lines.');

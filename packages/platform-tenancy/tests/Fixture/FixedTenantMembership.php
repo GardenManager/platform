@@ -34,4 +34,9 @@ final class FixedTenantMembership implements TenantMembership
 
         return !isset($this->refused[$tenantId->toString()]);
     }
+
+    public function permission(): string
+    {
+        return 'can_view_tenant';
+    }
 }
