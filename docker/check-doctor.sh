@@ -1,11 +1,14 @@
 #!/bin/sh
-# Checks what doctor.sh reports for names that do not resolve and for broken certificates:
+# Checks what doctor.sh reports for names that do not resolve, for broken certificates and for COMPOSE_PROFILES with
+# and without authz:
 #   check-doctor.sh <host>...
 set -u
 
 DOMAIN=gm.invalid
 failures=0
 tmp=''
+# COMPOSE_PROFILES of the next run of doctor.sh; empty leaves that of .env.
+profiles=''
 
 ok() { printf 'ok    %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
@@ -16,13 +19,21 @@ run_doctor() {
     before=$failures
     cert_dir=$2
     shift 2
-    output=$(CERT_DIR=$cert_dir sh docker/doctor.sh "$DOMAIN" "$@" 2>&1)
+    if [ -n "$profiles" ]; then
+        output=$(CERT_DIR=$cert_dir COMPOSE_PROFILES=$profiles sh docker/doctor.sh "$DOMAIN" "$@" 2>&1)
+    else
+        output=$(CERT_DIR=$cert_dir sh docker/doctor.sh "$DOMAIN" "$@" 2>&1)
+    fi
     status=$?
     if [ "$status" -eq 1 ]; then ok 'exits with 1'; else fail "exits with $status, expected 1"; fi
 }
 
 expect_line() {
     if printf '%s\n' "$output" | grep -qxF -- "$1"; then ok "prints '$1'"; else fail "does not print '$1'"; fi
+}
+
+expect_match() {
+    if printf '%s\n' "$output" | grep -qE -- "$1"; then ok "prints a line matching '$1'"; else fail "prints no line matching '$1'"; fi
 }
 
 show_output_on_failure() {
@@ -60,12 +71,15 @@ new_fixture() {
     cp "$3/rootCA.pem" "$1/rootCA.pem"
 }
 
-run_doctor "$DOMAIN does not resolve and has no certificate" docker/certs "$@"
+profiles=core
+run_doctor "$DOMAIN does not resolve, has no certificate and COMPOSE_PROFILES lacks authz" docker/certs "$@"
+profiles=''
 for name in "$@"; do
     expect_line "FAIL  $name.$DOMAIN does not resolve"
     expect_line "      127.0.0.1 $name.$DOMAIN"
 done
 expect_line "FAIL  missing: docker/certs/$DOMAIN.pem docker/certs/$DOMAIN-key.pem; run 'make certs'"
+expect_match '^FAIL  COMPOSE_PROFILES does not start authz, so every permission check of (.* )?identity( .*)? would answer 503: add authz to COMPOSE_PROFILES in .env$'
 show_output_on_failure
 
 if ! command -v openssl >/dev/null 2>&1; then
@@ -85,6 +99,7 @@ else
     expect_line "ok    the certificate is valid and issued by $tmp/untrusted/rootCA.pem"
     expect_line "ok    the certificate covers *.$DOMAIN"
     expect_line 'FAIL  the system trust store does not trust the root CA'
+    expect_match '^ok    COMPOSE_PROFILES: authz starts OpenFGA for (.* )?identity( |$)'
     show_output_on_failure
 
     run_doctor 'a root CA that did not issue the certificate' "$tmp/wrong-root" app

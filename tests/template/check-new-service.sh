@@ -147,6 +147,15 @@ else
     printf '%s\n' "$relay" | tail -n 30 | indent
 fi
 
+if output=$(make up profiles=core 2>&1); then
+    fail 'make up profiles=core starts the stack without OpenFGA'
+elif printf '%s\n' "$output" | grep -qE "does not start authz, so every permission check of (.* )?$name( .*)? would answer 503"; then
+    ok "make up profiles=core refuses to start $name without OpenFGA"
+else
+    fail "make up profiles=core fails without naming $name and the missing authz"
+    printf '%s\n' "$output" | tail -n 10 | indent
+fi
+
 if output=$(make up 2>&1); then
     ok 'make up starts it'
 else
@@ -154,17 +163,13 @@ else
     printf '%s\n' "$output" | tail -n 30 | indent
     exit 1
 fi
-if printf '%s\n' "$config" | grep -qx '  openfga:'; then
-    expected=$(grep '^OPENFGA_' "var/openfga/$project.env" 2>/dev/null | sort)
-    actual=$(compose exec -T "$name" env | grep '^OPENFGA_' | sort)
-    if [ -n "$expected" ] && [ "$actual" = "$expected" ]; then
-        ok "$name gets the OpenFGA API URL and the ids that make fga-apply wrote"
-    else
-        fail "$name gets other OpenFGA settings than var/openfga/$project.env holds"
-        printf 'expected:\n%s\ngot:\n%s\n' "$expected" "$actual" | indent
-    fi
+expected=$(grep '^OPENFGA_' "var/openfga/$project.env" 2>/dev/null | sort)
+actual=$(compose exec -T "$name" env | grep '^OPENFGA_' | sort)
+if [ -n "$expected" ] && [ "$actual" = "$expected" ]; then
+    ok "$name gets the OpenFGA API URL and the ids that make fga-apply wrote"
 else
-    ok "the OpenFGA settings of $name are not checked: authz is not among the profiles"
+    fail "$name gets other OpenFGA settings than var/openfga/$project.env holds"
+    printf 'expected:\n%s\ngot:\n%s\n' "$expected" "$actual" | indent
 fi
 for path in health/live health/ready; do
     if body=$(curl -fsS --cacert "$ca" "$api/$path") && printf '%s' "$body" | grep -q '"status":"pass"'; then

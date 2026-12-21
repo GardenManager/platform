@@ -165,7 +165,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: make build service="frankenphp-dev frankenphp-prod qa" cache=gha
+      - run: make build service="frankenphp-dev frankenphp-prod qa fga" cache=gha
       - run: make test-new-service
 
   test-qa:
@@ -236,7 +236,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: make build service="frankenphp-dev qa identity" cache=gha
+      - run: make build service="frankenphp-dev qa identity fga" cache=gha
       - run: make test-identity-events
 
   test-audit-consumer:
@@ -319,7 +319,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: make build service="frankenphp-dev qa web web-assets identity" cache=gha
+      - run: make build service="frankenphp-dev qa web web-assets identity fga" cache=gha
       - run: make test-login
 
   test-rls:
@@ -347,7 +347,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: make build service="frankenphp-dev qa identity" cache=gha
+      - run: make build service="frankenphp-dev qa identity fga" cache=gha
       - run: make test-isolation
 
   test-obs:
@@ -361,7 +361,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: make build service="frankenphp-dev qa web web-assets identity grafana" cache=gha
+      - run: make build service="frankenphp-dev qa web web-assets identity grafana fga" cache=gha
       - run: make test-obs
 
   test-conformance:
@@ -375,7 +375,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: make build service="frankenphp-dev qa web web-assets identity audit" cache=gha
+      - run: make build service="frankenphp-dev qa web web-assets identity audit fga" cache=gha
       - run: make test-conformance
 
   test-assets:
@@ -404,7 +404,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       # The runner of the suite is a service of tests/e2e/compose.yaml.
-      - run: make build service="frankenphp-dev qa web web-assets identity audit grafana e2e" cache=gha
+      - run: make build service="frankenphp-dev qa web web-assets identity audit grafana e2e fga" cache=gha
         env:
           COMPOSE_FILE: compose.yaml:tests/e2e/compose.yaml
       - run: make lint path=tests/e2e

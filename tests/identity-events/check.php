@@ -17,10 +17,10 @@ declare(strict_types=1);
 //   events                 prints the ids of the events of the run, one per line
 //   trace                  checks each consumer span of each event of the run in VictoriaTraces: a child of the
 //                          server span of identity that wrote the event
-//   remove [openfga]       deletes the organization of the run from identity with its admins, its tenants and their
-//                          memberships, also when create stopped after the organization or got no answer to its POST;
-//                          with openfga also the tuples they grant, from the store of the OPENFGA_* settings, before the
-//                          deletion commits
+//   remove                 deletes the organization of the run from identity with its admins, its tenants and their
+//                          memberships, also when create stopped after the organization or got no answer to its POST,
+//                          and the tuples they grant, from the store of the OPENFGA_* settings, before the deletion
+//                          commits
 // with the variables of tests/identity-events/compose.yaml set. tests/identity-events/check.sh runs it.
 
 use Doctrine\DBAL\Connection;
@@ -198,15 +198,13 @@ function granted(Connection $identity, Ulid $organization, array $tenants): arra
 }
 
 /**
- * The settings of make fga-apply that identity reads, or null without them.
+ * The settings of make fga-apply that identity reads.
  *
- * @return array{url: string, store: string, model: string}|null
+ * @return array{url: string, store: string, model: string}
  */
-function openFgaSettings(): ?array
+function openFgaSettings(): array
 {
-    $settings = ['url' => getenv('OPENFGA_API_URL'), 'store' => getenv('OPENFGA_STORE_ID'), 'model' => getenv('OPENFGA_MODEL_ID')];
-
-    return in_array(false, $settings, true) || in_array('', $settings, true) ? null : $settings;
+    return ['url' => env('OPENFGA_API_URL'), 'store' => env('OPENFGA_STORE_ID'), 'model' => env('OPENFGA_MODEL_ID')];
 }
 
 /**
@@ -548,7 +546,7 @@ switch ($action) {
             echo "No run to remove.\n";
             break;
         }
-        $openFga = 'openfga' === ($argv[2] ?? null) ? openFgaSettings() : null;
+        $openFga = openFgaSettings();
         $removed = $identity->transactional(static function (Connection $identity) use ($organization, $openFga): array {
             $id = $organization->toRfc4122();
             $tenants = array_map(strval(...), $identity->createQueryBuilder()->select('tenant_id')->from('tenant')->where('organization_id = :organization')->setParameter('organization', $id)->executeQuery()->fetchFirstColumn());
@@ -559,18 +557,16 @@ switch ($action) {
             $identity->createQueryBuilder()->delete('tenant')->where('organization_id = :organization')->setParameter('organization', $id)->executeStatement();
             $identity->createQueryBuilder()->delete('organization_admin')->where('organization_id = :organization')->setParameter('organization', $id)->executeStatement();
             $identity->createQueryBuilder()->delete('organization')->where('id = :organization')->setParameter('organization', $id)->executeStatement();
-            if (null !== $openFga) {
-                deleteTuples($openFga, $tuples);
-            }
+            deleteTuples($openFga, $tuples);
 
-            return ['tenants' => count($tenants), 'tuples' => null === $openFga ? null : count($tuples)];
+            return ['tenants' => count($tenants), 'tuples' => count($tuples)];
         });
         unlink($file);
         printf(
             "Removed the organization %s of the run with its admins and %s with their memberships, %s.\n",
             $organization,
             1 === $removed['tenants'] ? 'its tenant' : sprintf('its %d tenants', $removed['tenants']),
-            null === $removed['tuples'] ? 'without tuples, as identity reached no OpenFGA' : sprintf('and their %d tuples of OpenFGA', $removed['tuples']),
+            sprintf('and their %d tuples of OpenFGA', $removed['tuples']),
         );
         break;
 

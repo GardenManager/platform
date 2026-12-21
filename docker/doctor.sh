@@ -1,5 +1,6 @@
 #!/bin/sh
-# Checks that this machine can run the local stack. Run from the repository root:
+# Checks that this machine can run the local stack and that COMPOSE_PROFILES starts OpenFGA with the services that
+# check permissions. Run from the repository root:
 #   doctor.sh <domain> <host>...
 # CERT_DIR overrides the directory of the certificate.
 set -u
@@ -222,11 +223,26 @@ check_https() {
     fi
 }
 
+check_profiles() {
+    echo '== Profiles'
+    if [ "$docker_ok" -eq 0 ]; then
+        skip 'the profiles of COMPOSE_PROFILES are not checked without Docker'
+        return
+    fi
+    output=$(sh docker/openfga/require-authz.sh 2>&1)
+    case $? in
+        0) ok "COMPOSE_PROFILES: $output" ;;
+        1) fail "$output" ;;
+        *) fail "docker compose cannot read the project: $(printf '%s\n' "$output" | tail -n 1)" ;;
+    esac
+}
+
 check_docker
 check_dns
 check_ports
 check_certificates
 check_https
+check_profiles
 
 if [ "$failures" -gt 0 ]; then
     echo "== $failures check(s) failed"

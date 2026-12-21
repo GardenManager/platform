@@ -150,20 +150,23 @@ tests/audit-partitions/compose.yaml' \
     expect 'the Kafka check runs itself' \
         'tests/kafka/check.sh' \
         '' 'cross-cutting test-isolation test-kafka'
-    expect 'the authorization model runs the model tests, the OpenFGA check and identity and audit, whose tests read its JSON' \
+    expect 'the authorization model runs the model tests, the OpenFGA check, identity and audit, whose tests read its JSON, and the checks whose flows ask it' \
         'contracts/authz/identity.fga
 contracts/authz/fga.mod' \
-        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz'
-    expect 'the JSON of the model runs the model tests, which hold it against the DSL, and identity and audit' \
+        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-conformance test-e2e'
+    expect 'the JSON of the model runs the model tests, which hold it against the DSL, identity and audit and the checks whose flows ask the model' \
         'contracts/authz/model.json' \
-        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz'
-    expect 'a model test runs the model tests, the OpenFGA check and identity and audit' \
+        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-conformance test-e2e'
+    expect 'a model test runs the model tests, the OpenFGA check, identity and audit and the checks whose flows ask the model' \
         'contracts/authz/audit.fga.yaml' \
-        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz'
-    expect 'the fga image and its scripts run the model tests and the OpenFGA check' \
+        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-conformance test-e2e'
+    expect 'the fga image and its scripts run the model tests, the OpenFGA check and the checks whose flows ask the model they apply' \
         'docker/openfga/Dockerfile
 docker/openfga/mutants.jq' \
-        '' 'cross-cutting test-isolation fga-test test-authz'
+        '' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-conformance test-e2e'
+    expect 'the guard of the authz profile runs the OpenFGA checks and the checks of make doctor and make up' \
+        'docker/openfga/require-authz.sh' \
+        '' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-conformance test-e2e test-edge test-new-service'
     expect 'the OpenFGA check runs itself' \
         'tests/authz/check.sh' \
         '' 'cross-cutting test-isolation test-authz'

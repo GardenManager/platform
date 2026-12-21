@@ -1,12 +1,12 @@
 #!/bin/sh
-# make test-e2e: starts web, identity and audit with identity-relay, Kafka and audit-consumer of events and Grafana
-# with VictoriaTraces of obs, applies the migrations of identity and audit and runs the browser suite of tests/e2e in
-# its container, or only the tests whose name matches the given filter. After the whole suite passed, it stops
-# audit-consumer and requires the vertical slice test to fail naming the missing audit entry, starts the consumer again
-# and runs the slice test once more on the same stack. When a step fails, the logs of every container of the run since
-# its start go to var/e2e/logs. With E2E_CELL, the file of the runner settings of a deployed cell, it starts nothing and
-# runs only the vertical slice test against that cell, with PROVIDER_API_TOKEN from the environment. Run from the
-# repository root:
+# make test-e2e: starts web, identity and audit with the OpenFGA of make fga-apply, identity-relay, Kafka and
+# audit-consumer of events and Grafana with VictoriaTraces of obs, applies the migrations of identity and audit and
+# runs the browser suite of tests/e2e in its container, or only the tests whose name matches the given filter. After
+# the whole suite passed, it stops audit-consumer and requires the vertical slice test to fail naming the missing audit
+# entry, starts the consumer again and runs the slice test once more on the same stack. When a step fails, the logs of
+# every container of the run since its start go to var/e2e/logs. With E2E_CELL, the file of the runner settings of a
+# deployed cell, it starts nothing and runs only the vertical slice test against that cell, with PROVIDER_API_TOKEN
+# from the environment. Run from the repository root:
 #   check.sh [<filter>]
 #   E2E_CELL=<file of NAME=value lines> PROVIDER_API_TOKEN=... check.sh
 set -eu
@@ -18,7 +18,7 @@ missing='No audit entry of the creation of tenant'
 consumer_stopped=0
 
 compose() {
-    docker compose --progress quiet --profile core --profile events --profile obs "$@"
+    docker compose --progress quiet --profile core --profile authz --profile events --profile obs "$@"
 }
 
 suite() {

@@ -39,6 +39,8 @@ BUILD = sh tools/build $(if $(target),--target=$(target)) $(if $(cache),--cache=
 # The fga CLI as the user of this machine, with OpenFGA unless --no-deps follows; model=<dir> replaces contracts/authz.
 FGA_RUN = mkdir -p var/openfga && $(COMPOSE) --progress quiet --profile authz run --rm --build --quiet-build \
 	$(if $(model),--volume "$(abspath $(model)):/contracts/authz:ro")
+# The store and the model of contracts/authz in the OpenFGA of the Compose project, as make fga-apply writes them.
+FGA_APPLY = $(MAKE) fga-apply model=
 
 profiles ?=
 service ?=
@@ -78,15 +80,16 @@ certs: .env ## Create the certificate of *.gm.localtest.me and restart the runni
 	if [ -n "$$running" ]; then $(COMPOSE) $(ALL_PROFILES) restart $$running; fi
 
 .PHONY: doctor
-doctor: .env ## Check Docker, name resolution, ports 80 and 443 and certificate trust on this machine
+doctor: .env ## Check Docker, name resolution, ports 80 and 443, certificate trust and that COMPOSE_PROFILES starts authz with identity and audit
 	@sh docker/doctor.sh $(DEV_DOMAIN) $(DEV_HOSTS)
 
 .PHONY: up
-up: .env $(ROOT_CA) ## Start the stack, with authz the OpenFGA store and model first, and apply the migrations of its services; profiles="core events" overrides COMPOSE_PROFILES from .env
+up: .env $(ROOT_CA) ## Start the stack, with authz the OpenFGA store and model first, and apply the migrations of its services; refuses profiles that start identity or audit without authz; profiles="core events authz" overrides COMPOSE_PROFILES from .env
 	$(if $(filter-out $(KNOWN_PROFILES),$(profiles)),$(error Unknown profile "$(filter-out $(KNOWN_PROFILES),$(profiles))". Known profiles: $(KNOWN_PROFILES)))
+	@sh docker/openfga/require-authz.sh $(profiles) >/dev/null
 	@$(QA_RUN) tools/qa install
 	@if $(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | grep -qx openfga; then \
-		$(MAKE) fga-apply model= || exit 1; \
+		$(FGA_APPLY) || exit 1; \
 	fi
 	$(COMPOSE) $(addprefix --profile ,$(profiles)) up --detach --wait --remove-orphans || { sh docker/init-logs.sh postgres-init authentik-init kafka-init; exit 1; }
 	@init=$$($(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | grep -xE 'postgres-init|authentik-init|kafka-init'); \
@@ -262,8 +265,9 @@ test-consumer: .env ## Check the event consumer in a private stack after the uni
 	@sh tests/consumer/check.sh
 
 .PHONY: test-identity-events
-test-identity-events: .env $(ROOT_CA) ## Check the events of identity from the API to a consumer: an organization and a tenant created as alice, their events published by a relay killed before it marks them and again by identity-relay, each handled once by a consumer in the trace of its request
+test-identity-events: .env $(ROOT_CA) ## Check the events of identity from the API to a consumer, with OpenFGA: an organization and a tenant created as alice, their events published by a relay killed before it marks them and again by identity-relay, each handled once by a consumer in the trace of its request
 	@$(QA_RUN) tools/qa install apps/identity packages/platform-messaging
+	@$(FGA_APPLY)
 	@sh tests/identity-events/check.sh
 
 .PHONY: test-audit-consumer
@@ -318,8 +322,9 @@ test-authentik: .env $(ROOT_CA) ## Start authentik, mark a built-in blueprint as
 	exit $$status
 
 .PHONY: test-login
-test-login: .env $(ROOT_CA) ## Start web and identity, then sign in to web as alice through Traefik and authentik and check the cookie, Valkey, the login hook web calls, the name of identity on the landing page, also after renaming her, and a new login when identity refuses her token
+test-login: .env $(ROOT_CA) ## Start web and identity with OpenFGA, then sign in to web as alice through Traefik and authentik and check the cookie, Valkey, the login hook web calls, the name of identity on the landing page, also after renaming her, and a new login when identity refuses her token
 	@$(QA_RUN) tools/qa install apps/web apps/identity
+	@$(FGA_APPLY)
 	@status=0; \
 	if $(COMPOSE) --profile core up --detach --wait web identity \
 		&& $(COMPOSE) --profile core run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then \
@@ -331,21 +336,24 @@ test-login: .env $(ROOT_CA) ## Start web and identity, then sign in to web as al
 	exit $$status
 
 .PHONY: test-e2e
-test-e2e: .env $(ROOT_CA) ## Start web, identity and audit with the relay of identity, Kafka, the audit consumer and Grafana, then run the browser end-to-end suite of tests/e2e in its container; after it passed, require the vertical slice test to fail on the missing audit entry while the audit consumer is stopped and to pass again once it is back; grep=<pattern> runs the matching tests only; failed tests leave their artifacts in var/e2e, a failed run the logs of its containers in var/e2e/logs; cell=<file> starts nothing and runs the vertical slice test against a deployed cell, with the runner settings of the file, lines such as APP_URL=<url>, and PROVIDER_API_TOKEN from the environment
+test-e2e: .env $(ROOT_CA) ## Start web, identity and audit with OpenFGA, the relay of identity, Kafka, the audit consumer and Grafana, then run the browser end-to-end suite of tests/e2e in its container; after it passed, require the vertical slice test to fail on the missing audit entry while the audit consumer is stopped and to pass again once it is back; grep=<pattern> runs the matching tests only; failed tests leave their artifacts in var/e2e, a failed run the logs of its containers in var/e2e/logs; cell=<file> starts nothing and runs the vertical slice test against a deployed cell, with the runner settings of the file, lines such as APP_URL=<url>, and PROVIDER_API_TOKEN from the environment
 	$(if $(cell),$(if $(wildcard $(cell)),,$(error No runner settings in $(cell))))
 	@$(QA_RUN) tools/qa install $(if $(cell),,apps/web apps/identity apps/audit) tests/e2e
+	@$(if $(cell),,$(FGA_APPLY))
 	@mkdir -p var/e2e
 	@$(if $(cell),E2E_CELL='$(cell)' )sh tests/e2e/check.sh $(if $(grep),'$(grep)')
 
 .PHONY: test-obs
-test-obs: .env $(ROOT_CA) ## Start web, identity and the obs profile, check that the start log of the Collector names no deprecation, then check the data sources of Grafana, one trace across web and identity for a login with its log lines and without a token in either, the link from a log line to its trace, the JSON lines on the standard output, the logs and metrics paths of the Collector, consecutive requests of two users on one worker thread of web, the time tracing adds to a request, and thousands of requests on that thread while web exports to a Collector without the backends of obs: no refused export, no failed export of the SDK and no slower request
+test-obs: .env $(ROOT_CA) ## Start web and identity with OpenFGA and the obs profile, check that the start log of the Collector names no deprecation, then check the data sources of Grafana, one trace across web and identity for a login with its log lines and without a token in either, the link from a log line to its trace, the JSON lines on the standard output, the logs and metrics paths of the Collector, consecutive requests of two users on one worker thread of web, the time tracing adds to a request, and thousands of requests on that thread while web exports to a Collector without the backends of obs: no refused export, no failed export of the SDK and no slower request
 	@$(QA_RUN) tools/qa install apps/web apps/identity
+	@$(FGA_APPLY)
 	@sh tests/obs/check-obs.sh
 
 .PHONY: test-conformance
-test-conformance: .env $(ROOT_CA) ## Start web, identity, audit and the mock OIDC provider, then for each provider profile switch the three by their environment and check the login of alice through web, GET /v1/me of identity and the audit log of her tenant at audit with her access token, and their refusal of it once expired, of another issuer or client and of another provider; provider=<name> checks one profile
+test-conformance: .env $(ROOT_CA) ## Start web, identity and audit with OpenFGA and the mock OIDC provider, then for each provider profile switch the three by their environment and check the login of alice through web, GET /v1/me of identity and the audit log of her tenant at audit with her access token, and their refusal of it once expired, of another issuer or client and of another provider; provider=<name> checks one profile
 	$(if $(filter-out $(CONFORMANCE_PROFILES),$(provider)),$(error Unknown provider "$(provider)". Profiles: $(CONFORMANCE_PROFILES)))
 	@$(QA_RUN) tools/qa install apps/web apps/identity apps/audit
+	@$(FGA_APPLY)
 	@sh tests/conformance/check-conformance.sh $(or $(provider),$(CONFORMANCE_PROFILES))
 
 .PHONY: test-rls
@@ -359,8 +367,9 @@ bench-authz: .env ## Measure Check and BatchCheck of platform-authz from a Frank
 	@sh tests/authz-bench/bench.sh $(iterations)
 
 .PHONY: test-isolation
-test-isolation: .env $(ROOT_CA) ## Start identity, PgBouncer in transaction mode and two identity services of few workers, one connected directly and one through the pooler, then let k6 send the requests of two tenants to both at once and check that neither reads or writes the rows of the other, also when requests die mid-transaction, and that each mutant of the tenant reset, the setting and the entity manager fails the check
+test-isolation: .env $(ROOT_CA) ## Start identity with OpenFGA, PgBouncer in transaction mode and two identity services of few workers, one connected directly and one through the pooler, then let k6 send the requests of two tenants to both at once and check that neither reads or writes the rows of the other, also when requests die mid-transaction, and that each mutant of the tenant reset, the setting and the entity manager fails the check
 	@$(QA_RUN) tools/qa install apps/identity
+	@$(FGA_APPLY)
 	@sh tests/isolation/check-isolation.sh
 
 .PHONY: test-assets
