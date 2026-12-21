@@ -6,7 +6,8 @@ declare(strict_types=1);
 //   setup                  creates the inbox and consumer_sample of the fixture consumer in platform_test, empty
 //   drained <seconds>      waits until the outbox of identity is empty
 //   create                 signs alice in at authentik and creates an organization and a tenant of it through the API,
-//                          each request in a trace of its own, and remembers the run and its three events
+//                          each request in a trace of its own, remembering the name of the organization before its
+//                          POST and each id once it has it, and remembers the run and its three events
 //   pending                prints the number of unpublished and of marked outbox rows of the run
 //   topic <copies>         checks the records of the run on identity.events.v1: once or twice each, valid, keyed by
 //                          their aggregate, with tenant, actor, version and the traceparent of their request, and
@@ -16,7 +17,10 @@ declare(strict_types=1);
 //   events                 prints the ids of the events of the run, one per line
 //   trace                  checks each consumer span of each event of the run in VictoriaTraces: a child of the
 //                          server span of identity that wrote the event
-//   remove                 deletes the membership, the tenant, the organization and its admin of the run from identity
+//   remove [openfga]       deletes the organization of the run from identity with its admins, its tenants and their
+//                          memberships, also when create stopped after the organization or got no answer to its POST;
+//                          with openfga also the tuples they grant, from the store of the OPENFGA_* settings, before the
+//                          deletion commits
 // with the variables of tests/identity-events/compose.yaml set. tests/identity-events/check.sh runs it.
 
 use Doctrine\DBAL\Connection;
@@ -148,7 +152,88 @@ function run(): array
     $file = env('STATE_DIR') . '/run.json';
     $run = is_file($file) ? json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR) : null;
 
-    return is_array($run) ? $run : fail('No run was created.');
+    return is_array($run) && isset($run['events']) ? $run : fail('No run was created.');
+}
+
+/**
+ * The organization of a name, or null when no organization has it.
+ */
+function organizationNamed(Connection $identity, string $name): ?Ulid
+{
+    $ids = $identity->createQueryBuilder()->select('id')->from('organization')->where('name = :name')->setParameter('name', $name)->executeQuery()->fetchFirstColumn();
+    expect(count($ids) <= 1, sprintf('%d organizations are named %s.', count($ids), $name));
+
+    return [] === $ids ? null : Ulid::fromString((string) $ids[0]);
+}
+
+/**
+ * The tuples that identity writes for the rows of an organization: of its admins, and of each of its tenants that of
+ * the organization and those of its memberships.
+ *
+ * @param list<string> $tenants the tenant ids in RFC 4122 form
+ *
+ * @return list<array{user: string, relation: string, object: string}>
+ */
+function granted(Connection $identity, Ulid $organization, array $tenants): array
+{
+    $tuples = [];
+    $admins = $identity->createQueryBuilder()->select('user_id')->from('organization_admin')->where('organization_id = :organization')->setParameter('organization', $organization->toRfc4122())->executeQuery()->fetchFirstColumn();
+    foreach ($admins as $user) {
+        $tuples[] = ['user' => 'user:' . $user, 'relation' => 'admin', 'object' => 'organization:' . $organization];
+    }
+    foreach ($tenants as $tenant) {
+        $object = 'tenant:' . Ulid::fromString($tenant);
+        $tuples[] = ['user' => 'organization:' . $organization, 'relation' => 'organization', 'object' => $object];
+        $memberships = $identity->createQueryBuilder()->select('user_id', 'role')->from('membership')->where('tenant_id = :tenant')->setParameter('tenant', $tenant)->executeQuery()->fetchAllAssociative();
+        foreach ($memberships as $membership) {
+            $relation = match ($membership['role']) {
+                'owner' => 'owner',
+                default => fail(sprintf('The tenant %s has a membership of the unknown role %s.', $object, var_export($membership['role'], true))),
+            };
+            $tuples[] = ['user' => 'user:' . $membership['user_id'], 'relation' => $relation, 'object' => $object];
+        }
+    }
+
+    return $tuples;
+}
+
+/**
+ * The settings of make fga-apply that identity reads, or null without them.
+ *
+ * @return array{url: string, store: string, model: string}|null
+ */
+function openFgaSettings(): ?array
+{
+    $settings = ['url' => getenv('OPENFGA_API_URL'), 'store' => getenv('OPENFGA_STORE_ID'), 'model' => getenv('OPENFGA_MODEL_ID')];
+
+    return in_array(false, $settings, true) || in_array('', $settings, true) ? null : $settings;
+}
+
+/**
+ * Deletes tuples in one Write of OpenFGA; a missing tuple is no error.
+ *
+ * @param array{url: string, store: string, model: string}            $settings
+ * @param list<array{user: string, relation: string, object: string}> $tuples
+ */
+function deleteTuples(array $settings, array $tuples): void
+{
+    if ([] === $tuples) {
+        return;
+    }
+    expect(count($tuples) <= 100, sprintf('%d tuples do not fit in one Write of OpenFGA.', count($tuples)));
+    $curl = curl_init(sprintf('%s/stores/%s/write', rtrim($settings['url'], '/'), $settings['store']));
+    expect($curl !== false, 'curl_init() failed');
+    curl_setopt_array($curl, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 10,
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['authorization_model_id' => $settings['model'], 'deletes' => ['tuple_keys' => $tuples, 'on_missing' => 'ignore']], JSON_THROW_ON_ERROR),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+    ]);
+    $answer = curl_exec($curl);
+    expect(is_string($answer), sprintf('The Write of OpenFGA failed: %s', curl_error($curl)));
+    $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    expect(200 === $status, sprintf('The Write of OpenFGA answered %d: %s', $status, substr($answer, 0, 300)));
 }
 
 /**
@@ -265,8 +350,12 @@ switch ($action) {
         post('/v1/me/session', $token, traceparent());
         $traces = ['organization' => traceparent(), 'tenant' => traceparent()];
         $suffix = bin2hex(random_bytes(4));
-        $organization = text(post('/v1/organizations', $token, $traces['organization'], ['name' => 'Identity events check ' . $suffix]), 'id');
+        $name = 'Identity events check ' . $suffix;
+        remember(['name' => $name]);
+        $organization = text(post('/v1/organizations', $token, $traces['organization'], ['name' => $name]), 'id');
+        remember(['organization' => $organization]);
         $tenant = text(post(sprintf('/v1/organizations/%s/tenants', $organization), $token, $traces['tenant'], ['name' => 'Kill test ' . $suffix]), 'id');
+        remember(['organization' => $organization, 'tenant' => $tenant]);
         $identity = connect('IDENTITY_SYSTEM_DATABASE_URL');
         $memberships = $identity->createQueryBuilder()->select('id')->from('membership')->where('tenant_id = :tenant')->setParameter('tenant', Ulid::fromString($tenant)->toRfc4122())->executeQuery()->fetchFirstColumn();
         expect(1 === count($memberships), sprintf('The tenant %s has %d memberships.', $tenant, count($memberships)));
@@ -447,22 +536,42 @@ switch ($action) {
 
     case 'remove':
         $file = env('STATE_DIR') . '/run.json';
-        if (!is_file($file)) {
+        $run = is_file($file) ? json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR) : null;
+        $identity = connect('IDENTITY_SYSTEM_DATABASE_URL');
+        $organization = match (true) {
+            !is_array($run) => null,
+            is_string($run['organization'] ?? null) => Ulid::fromString($run['organization']),
+            is_string($run['name'] ?? null) => organizationNamed($identity, $run['name']),
+            default => null,
+        };
+        if (null === $organization) {
             echo "No run to remove.\n";
             break;
         }
-        $run = run();
-        $identity = connect('IDENTITY_SYSTEM_DATABASE_URL');
-        $tenant = Ulid::fromString($run['tenant'])->toRfc4122();
-        $organization = Ulid::fromString($run['organization'])->toRfc4122();
-        $identity->transactional(static function (Connection $identity) use ($organization, $tenant): void {
-            $identity->createQueryBuilder()->delete('membership')->where('tenant_id = :tenant')->setParameter('tenant', $tenant)->executeStatement();
-            $identity->createQueryBuilder()->delete('tenant')->where('tenant_id = :tenant')->setParameter('tenant', $tenant)->executeStatement();
-            $identity->createQueryBuilder()->delete('organization_admin')->where('organization_id = :organization')->setParameter('organization', $organization)->executeStatement();
-            $identity->createQueryBuilder()->delete('organization')->where('id = :organization')->setParameter('organization', $organization)->executeStatement();
+        $openFga = 'openfga' === ($argv[2] ?? null) ? openFgaSettings() : null;
+        $removed = $identity->transactional(static function (Connection $identity) use ($organization, $openFga): array {
+            $id = $organization->toRfc4122();
+            $tenants = array_map(strval(...), $identity->createQueryBuilder()->select('tenant_id')->from('tenant')->where('organization_id = :organization')->setParameter('organization', $id)->executeQuery()->fetchFirstColumn());
+            $tuples = granted($identity, $organization, $tenants);
+            if ([] !== $tenants) {
+                $identity->createQueryBuilder()->delete('membership')->where('tenant_id IN (:tenants)')->setParameter('tenants', $tenants, Doctrine\DBAL\ArrayParameterType::STRING)->executeStatement();
+            }
+            $identity->createQueryBuilder()->delete('tenant')->where('organization_id = :organization')->setParameter('organization', $id)->executeStatement();
+            $identity->createQueryBuilder()->delete('organization_admin')->where('organization_id = :organization')->setParameter('organization', $id)->executeStatement();
+            $identity->createQueryBuilder()->delete('organization')->where('id = :organization')->setParameter('organization', $id)->executeStatement();
+            if (null !== $openFga) {
+                deleteTuples($openFga, $tuples);
+            }
+
+            return ['tenants' => count($tenants), 'tuples' => null === $openFga ? null : count($tuples)];
         });
         unlink($file);
-        printf("Removed the tenant %s and the organization %s of the run.\n", $run['tenant'], $run['organization']);
+        printf(
+            "Removed the organization %s of the run with its admins and %s with their memberships, %s.\n",
+            $organization,
+            1 === $removed['tenants'] ? 'its tenant' : sprintf('its %d tenants', $removed['tenants']),
+            null === $removed['tuples'] ? 'without tuples, as identity reached no OpenFGA' : sprintf('and their %d tuples of OpenFGA', $removed['tuples']),
+        );
         break;
 
     default:
