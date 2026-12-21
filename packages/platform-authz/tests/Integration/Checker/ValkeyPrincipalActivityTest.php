@@ -11,6 +11,7 @@ use GardenManager\Platform\Authz\Checker\ValkeyPrincipalActivity;
 use GardenManager\Platform\Authz\Tests\Fixture\TestValkey;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Redis;
 use Symfony\Component\Uid\Ulid;
@@ -56,9 +57,22 @@ final class ValkeyPrincipalActivityTest extends TestCase
         self::assertLessThanOrEqual(ValkeyPrincipalActivity::TTL, $ttl);
     }
 
-    public function testAValkeyItCannotReachIsUnavailable(): void
+    /**
+     * @return iterable<string, array{Closure(): Redis}>
+     */
+    public static function unreachableConnections(): iterable
     {
-        $activity = new ValkeyPrincipalActivity(TestValkey::unreachable());
+        yield 'a connection' => [TestValkey::unreachable(...)];
+        yield 'a lazy connection of Symfony Cache' => [TestValkey::unreachableLazily(...)];
+    }
+
+    /**
+     * @param Closure(): Redis $connection
+     */
+    #[DataProvider('unreachableConnections')]
+    public function testAValkeyItCannotReachIsUnavailable(Closure $connection): void
+    {
+        $activity = new ValkeyPrincipalActivity($connection());
 
         self::assertTrue($this->unavailable(fn() => $activity->read($this->alice)));
         self::assertTrue($this->unavailable(function () use ($activity): void {

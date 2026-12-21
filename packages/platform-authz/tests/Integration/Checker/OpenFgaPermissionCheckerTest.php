@@ -152,6 +152,17 @@ final class OpenFgaPermissionCheckerTest extends TestCase
         self::assertSame(['HIGHER_CONSISTENCY', 'MINIMIZE_LATENCY', 'HIGHER_CONSISTENCY', 'HIGHER_CONSISTENCY', 'MINIMIZE_LATENCY'], $this->consistencies());
     }
 
+    public function testWithoutValkeyEveryCheckIsAnsweredWithHigherConsistencyAndOneWarning(): void
+    {
+        $checker = $this->worker(valkey: TestValkey::unreachableLazily());
+
+        self::assertTrue($checker->isGranted($this->alice, 'can_view_tenant', $this->north, false));
+        self::assertFalse($checker->isGranted($this->alice, 'admin', $this->north, false));
+
+        self::assertSame(['HIGHER_CONSISTENCY', 'HIGHER_CONSISTENCY'], $this->consistencies());
+        self::assertSame(['The checks of {principal} ask for higher consistency: {reason}'], $this->logger->messages(LogLevel::WARNING));
+    }
+
     public function testAnUnreachableOpenFgaDeniesWithAnErrorLog(): void
     {
         $checker = $this->worker(fn(): OpenFgaClient => new OpenFgaClient($this->http, new OpenFgaSettings('http://127.0.0.1:9', $this->settings->storeId, $this->settings->modelId)));
@@ -201,14 +212,15 @@ final class OpenFgaPermissionCheckerTest extends TestCase
     }
 
     /**
-     * The checker of one worker, with the memo and the policy that it keeps across requests.
+     * The checker of one worker, with the memo and the policy that it keeps across requests, on the Valkey of the tests
+     * unless $valkey is given.
      *
      * @param (Closure(): OpenFgaClient)|null $client
      */
-    private function worker(?Closure $client = null): OpenFgaPermissionChecker
+    private function worker(?Closure $client = null, ?Redis $valkey = null): OpenFgaPermissionChecker
     {
         $memo = new CheckMemo();
-        $policy = new ConsistencyPolicy(new ValkeyPrincipalActivity($this->valkey), $this->tenants, $this->clock, $this->logger);
+        $policy = new ConsistencyPolicy(new ValkeyPrincipalActivity($valkey ?? $this->valkey), $this->tenants, $this->clock, $this->logger);
         $this->workers[] = [$memo, $policy];
 
         return new OpenFgaPermissionChecker($client ?? fn(): OpenFgaClient => $this->client, $memo, $policy, new CheckMetrics(Globals::meterProvider()), $this->logger);

@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Authz\Checker;
 
 use GardenManager\Platform\Cqrs\Authorization\Principal;
+use InvalidArgumentException;
 use Redis;
 use RedisException;
 use Symfony\Component\Uid\Ulid;
 
 /**
  * Keeps the activity of each principal in Valkey, as the hash `authz:principal:<principal>` with the fields `tenant`
- * and `written_until`, for a day after its last change.
+ * and `written_until`, for a day after its last change. A lazy connection of Symfony Cache reports a connection it
+ * cannot open as an InvalidArgumentException, any later failure as a RedisException.
  */
 final readonly class ValkeyPrincipalActivity implements PrincipalActivity
 {
@@ -26,7 +28,7 @@ final readonly class ValkeyPrincipalActivity implements PrincipalActivity
     {
         try {
             $values = $this->redis->hMget(self::key($principal), ['tenant', 'written_until']);
-        } catch (RedisException $exception) {
+        } catch (RedisException|InvalidArgumentException $exception) {
             throw PrincipalActivityUnavailable::because($exception);
         }
         if (!is_array($values)) {
@@ -62,7 +64,7 @@ final readonly class ValkeyPrincipalActivity implements PrincipalActivity
         try {
             $this->redis->hSet($key, $field, $value);
             $this->redis->expire($key, self::TTL);
-        } catch (RedisException $exception) {
+        } catch (RedisException|InvalidArgumentException $exception) {
             throw PrincipalActivityUnavailable::because($exception);
         }
     }
