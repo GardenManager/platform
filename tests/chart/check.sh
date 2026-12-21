@@ -210,12 +210,12 @@ expect 'the Collector logs no deprecated component or setting at start' \
     '' "$(printf '%s\n' "$collector_log" | grep -i 'deprecat')"
 
 printf '\n== Settings\n'
-defaults=$(render --set interim.allowAllPermissions=false --set interim.allTenantsActive=false)
-expect 'without the interim settings, identity and audit keep every permission and tenant closed' \
+defaults=$(render --set interim.allTenantsActive=false)
+expect 'without the interim setting, audit keeps every tenant closed' \
     'false' \
-    "$(printf '%s\n' "$defaults" | yq -N '.. | select(has("env")) | .env[] | select(.name == "INTERIM_ALLOW_ALL_PERMISSIONS" or .name == "INTERIM_ALL_TENANTS_ACTIVE") | .value' | sort -u)"
-expect 'the chart closes them by default' \
-    'false false' "$(yq '(.interim.allowAllPermissions | tostring) + " " + (.interim.allTenantsActive | tostring)' "$CHART/values.yaml")"
+    "$(printf '%s\n' "$defaults" | yq -N '.. | select(has("env")) | .env[] | select(.name == "INTERIM_ALL_TENANTS_ACTIVE") | .value' | sort -u)"
+expect 'the chart closes it by default' \
+    'false' "$(yq '.interim.allTenantsActive | tostring' "$CHART/values.yaml")"
 for required in images.tag web.host oidc.issuer cell.namespace audit.partitions.retentionMonths telemetry.traces.entryPoints; do
     if output=$(run "$HELM" template garden-manager "$CHART" --values "$VALUES" --set images.tag="$TAG" --set "$required=" 2>&1); then
         fail "the chart refuses to render without $required"

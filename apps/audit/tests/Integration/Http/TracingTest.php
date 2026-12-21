@@ -43,7 +43,6 @@ final class TracingTest extends WebTestCase
     {
         $tenant = new Ulid();
         $user = TestUser::create();
-        TestUser::allow(self::getContainer(), $user->principal, 'can_write_samples', $tenant);
 
         $this->client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe', server: [
             'HTTP_AUTHORIZATION' => 'Bearer ' . $user->accessToken,

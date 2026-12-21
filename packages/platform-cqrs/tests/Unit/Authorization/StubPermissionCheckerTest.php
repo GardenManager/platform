@@ -21,7 +21,7 @@ final class StubPermissionCheckerTest extends TestCase
         $logger = new RecordingLogger();
         $tenant = new ObjectReference('tenant', new Ulid());
 
-        self::assertTrue(new StubPermissionChecker($logger)->isGranted(Principal::service('audit'), 'can_view_audit_log', $tenant));
+        self::assertTrue(new StubPermissionChecker($logger)->isGranted(Principal::service('audit'), 'can_view_audit_log', $tenant, false));
         self::assertSame(LogLevel::WARNING, $logger->records[0]['level'] ?? null);
         self::assertSame(
             ['permission' => 'can_view_audit_log', 'object' => (string) $tenant, 'principal' => 'service:audit'],

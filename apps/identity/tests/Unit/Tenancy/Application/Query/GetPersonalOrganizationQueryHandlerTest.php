@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Unit\Tenancy\Application\Query;
 
 use DateTimeImmutable;
-use GardenManager\Identity\Tenancy\Application\Query\GetOrganizationQuery;
-use GardenManager\Identity\Tenancy\Application\Query\GetOrganizationQueryHandler;
 use GardenManager\Identity\Tenancy\Application\Query\GetPersonalOrganizationQuery;
 use GardenManager\Identity\Tenancy\Application\Query\GetPersonalOrganizationQueryHandler;
 use GardenManager\Identity\Tenancy\Application\View\OrganizationView;
@@ -19,7 +17,6 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(GetPersonalOrganizationQueryHandler::class)]
-#[CoversClass(GetOrganizationQueryHandler::class)]
 #[CoversClass(OrganizationView::class)]
 final class GetPersonalOrganizationQueryHandlerTest extends TestCase
 {
@@ -35,7 +32,6 @@ final class GetPersonalOrganizationQueryHandlerTest extends TestCase
         $view = new GetPersonalOrganizationQueryHandler($organizations)(new GetPersonalOrganizationQuery(Principal::user($principalId)));
 
         self::assertEquals(new OrganizationView($personal->id(), 'Alice Example', true, $now), $view);
-        self::assertEquals($view, new GetOrganizationQueryHandler($organizations)(new GetOrganizationQuery(Principal::user(Uuid::v4()), $personal->id())));
     }
 
     public function testAPrincipalWithoutOneGetsANotFoundProblem(): void
@@ -43,12 +39,5 @@ final class GetPersonalOrganizationQueryHandlerTest extends TestCase
         $this->expectException(OrganizationNotFound::class);
 
         new GetPersonalOrganizationQueryHandler(new InMemoryOrganizationRepository())(new GetPersonalOrganizationQuery(Principal::user(Uuid::v4())));
-    }
-
-    public function testAnUnknownOrganizationIsANotFoundProblem(): void
-    {
-        $this->expectException(OrganizationNotFound::class);
-
-        new GetOrganizationQueryHandler(new InMemoryOrganizationRepository())(new GetOrganizationQuery(Principal::user(Uuid::v4()), Organization::newId()));
     }
 }

@@ -53,6 +53,7 @@ services:
       PLATFORM_TEST_SYSTEM_DATABASE_URL: postgresql://platform_system:${POSTGRES_PASSWORD}@postgres:5432/platform_test?serverVersion=19.0&charset=utf8
       # The integration tests of platform-authz create a store of their own in it.
       PLATFORM_TEST_OPENFGA_URL: http://openfga:8080
+      PLATFORM_TEST_VALKEY_URL: redis://valkey:6379
 
   traefik:
     image: traefik:v3.8.1@sha256:e7db1d52872c35deece0a5094549bd49ff8f63f940b88b92b9fc6a48a80c729a

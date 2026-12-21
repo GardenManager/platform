@@ -5,10 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Cqrs\Tests\Integration;
 
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
-use GardenManager\Platform\Cqrs\Authorization\DenyingPermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
-use GardenManager\Platform\Cqrs\Authorization\InMemoryPermissionChecker;
-use GardenManager\Platform\Cqrs\Authorization\InterimPermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
 use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
@@ -17,6 +14,7 @@ use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Cqrs\Messenger\QueryBus;
 use GardenManager\Platform\Cqrs\PlatformCqrsBundle;
 use GardenManager\Platform\Cqrs\Tests\Fixture\AllowingChecker;
+use GardenManager\Platform\Cqrs\Tests\Fixture\GrantingChecker;
 use GardenManager\Platform\Cqrs\Tests\Fixture\Handler\UnboundProbeHandler;
 use GardenManager\Platform\Cqrs\Tests\Fixture\Message\DescribeProbeQuery;
 use GardenManager\Platform\Cqrs\Tests\Fixture\Message\RecordProbeCommand;
@@ -57,20 +55,20 @@ final class PlatformCqrsBundleTest extends TestCase
 
     public function testSwappingTheCheckerTakesOnlyAnAlias(): void
     {
-        $container = $this->boot('test', InMemoryPermissionChecker::class);
+        $container = $this->boot('test', GrantingChecker::class);
         $tenant = new Ulid();
         $query = new DescribeProbeQuery(Principal::service('audit'), $tenant);
 
         self::assertInstanceOf(PermissionDenied::class, $this->failure(fn(): mixed => $this->get($container, QueryBus::class)->ask($query)));
 
-        $this->get($container, InMemoryPermissionChecker::class)
+        $this->get($container, GrantingChecker::class)
             ->grant($query->principal, 'can_view_probe', new ObjectReference('tenant', $tenant));
         self::assertSame('probe of ' . $tenant, $this->get($container, QueryBus::class)->ask($query));
     }
 
     public function testTheCommandBusChecksThePermissionBeforeValidating(): void
     {
-        $container = $this->boot('test', InMemoryPermissionChecker::class);
+        $container = $this->boot('test', GrantingChecker::class);
         $invalid = new RecordProbeCommand(Principal::service('identity'), new Ulid(), '');
 
         self::assertInstanceOf(PermissionDenied::class, $this->failure(fn() => $this->get($container, CommandBus::class)->dispatch($invalid)));
@@ -79,9 +77,9 @@ final class PlatformCqrsBundleTest extends TestCase
 
     public function testTheCommandBusValidatesBeforeOpeningATransaction(): void
     {
-        $container = $this->boot('test', InMemoryPermissionChecker::class);
+        $container = $this->boot('test', GrantingChecker::class);
         $invalid = new RecordProbeCommand(Principal::user(Uuid::v4()), new Ulid(), '');
-        $this->get($container, InMemoryPermissionChecker::class)
+        $this->get($container, GrantingChecker::class)
             ->grant($invalid->principal, 'can_record_probe', new ObjectReference('tenant', $invalid->tenantId));
 
         self::assertInstanceOf(ValidationFailedException::class, $this->failure(fn() => $this->get($container, CommandBus::class)->dispatch($invalid)));
@@ -125,45 +123,15 @@ final class PlatformCqrsBundleTest extends TestCase
         self::assertTrue($principal->equals(Principal::user(Uuid::fromString(DevelopmentPrincipal::ID))));
     }
 
-    public function testTheProdContainerWithTheDenyingCheckerDeniesEveryPermission(): void
+    public function testTheProdContainerDeniesWhatItsCheckerDenies(): void
     {
-        $container = $this->boot('prod', DenyingPermissionChecker::class);
+        $container = $this->boot('prod', GrantingChecker::class);
 
         self::assertFalse($container->has(CurrentPrincipal::class));
         $denied = $this->failure(fn(): mixed => $this->get($container, QueryBus::class)
             ->ask(new DescribeProbeQuery(Principal::service('audit'), new Ulid())));
         self::assertInstanceOf(PermissionDenied::class, $denied);
         self::assertSame(403, $denied->status());
-    }
-
-    public function testTheProdContainerWithTheInterimCheckerDeniesEveryPermissionByDefault(): void
-    {
-        $container = $this->boot('prod', InterimPermissionChecker::class);
-
-        $denied = $this->failure(fn(): mixed => $this->get($container, QueryBus::class)
-            ->ask(new DescribeProbeQuery(Principal::service('audit'), new Ulid())));
-        self::assertInstanceOf(PermissionDenied::class, $denied);
-    }
-
-    public function testTheProdContainerWithTheInterimCheckerAllowsAndLogsEveryPermissionWhenItsSettingIsOn(): void
-    {
-        $tenant = new Ulid();
-        $_SERVER[InterimPermissionChecker::SETTING] = 'true';
-        try {
-            $container = $this->boot('prod', InterimPermissionChecker::class);
-            $answer = $this->get($container, QueryBus::class)->ask(new DescribeProbeQuery(Principal::service('audit'), $tenant));
-        } finally {
-            unset($_SERVER[InterimPermissionChecker::SETTING]);
-        }
-
-        self::assertSame('probe of ' . $tenant, $answer);
-        self::assertContains(
-            ['level' => LogLevel::WARNING, 'message' => 'The interim permission checker allowed {permission} on {object} for {principal}.'],
-            array_map(
-                static fn(array $record): array => ['level' => $record['level'], 'message' => $record['message']],
-                $this->get($container, RecordingLogger::class)->records,
-            ),
-        );
     }
 
     public function testTheProdContainerAcceptsAnotherChecker(): void

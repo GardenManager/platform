@@ -10,7 +10,6 @@ use GardenManager\Identity\Tenancy\Domain\Persistence\CellBootstrapRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\OrganizationRepository;
 use GardenManager\Identity\Tenancy\Domain\Policy\SignUpPolicy;
 use GardenManager\Platform\Cqrs\Authorization\PrincipalType;
-use Psr\Clock\ClockInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Symfony\Component\Uid\Uuid;
 
@@ -20,7 +19,6 @@ final readonly class CreateOrganizationCommandHandler
     public function __construct(
         private OrganizationRepository $organizations,
         private SignUpPolicy $policy,
-        private ClockInterface $clock,
         private CellBootstrapRepository $cells,
         private TenancyEvents $events,
     ) {}
@@ -29,7 +27,7 @@ final readonly class CreateOrganizationCommandHandler
     {
         $operator = PrincipalType::User === $command->principal->type && $this->cells->isOperator(Uuid::fromString($command->principal->id));
         $this->policy->assertMayCreateOrganization($command->emailVerified, $operator);
-        $organization = Organization::create($command->organizationId, trim($command->name), $this->clock->now());
+        $organization = Organization::create($command->organizationId, trim($command->name), $command->createdAt);
         $this->organizations->add($organization);
         $this->events->organizationCreated($organization);
     }

@@ -7,7 +7,7 @@ namespace GardenManager\Platform\Cqrs\Authorization;
 use Psr\Log\LoggerInterface;
 
 /**
- * Allows everything and logs each decision. The container refuses it in the prod environment.
+ * Allows everything and logs each decision. The container refuses it outside the development environments.
  */
 final readonly class StubPermissionChecker implements PermissionChecker
 {
@@ -15,7 +15,7 @@ final readonly class StubPermissionChecker implements PermissionChecker
         private LoggerInterface $logger,
     ) {}
 
-    public function isGranted(Principal $principal, string $permission, ObjectReference $object): bool
+    public function isGranted(Principal $principal, string $permission, ObjectReference $object, bool $accessChange): bool
     {
         $this->logger->warning('The stub permission checker allowed {permission} on {object} for {principal}.', [
             'permission' => $permission,

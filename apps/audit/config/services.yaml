@@ -30,17 +30,18 @@ services:
     # The user that the access token of the request authenticates, in every environment.
     GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal: '@GardenManager\Platform\Cqrs\Authorization\AuthenticatedPrincipal'
 
-# Until the OpenFGA checker and a source of the tenant statuses exist, prod denies every permission and knows no
-# tenant, unless INTERIM_ALLOW_ALL_PERMISSIONS and INTERIM_ALL_TENANTS_ACTIVE open them.
+# OpenFGA answers the permission checks of prod and test; dev keeps the stub checker of platform-cqrs, which allows
+# every permission. Until a source of the tenant statuses exists, prod knows no tenant, unless
+# INTERIM_ALL_TENANTS_ACTIVE takes every tenant for active.
 when@prod:
     services:
-        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\InterimPermissionChecker'
+        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Authz\Checker\OpenFgaPermissionChecker'
         GardenManager\Platform\Tenancy\Status\TenantStatuses: '@GardenManager\Platform\Tenancy\Status\InterimTenantStatuses'
 
-# A test grants each permission it needs.
+# A test grants each permission it needs in the OpenFGA store of its run.
 when@test:
     services:
-        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\InMemoryPermissionChecker'
+        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Authz\Checker\OpenFgaPermissionChecker'
         GardenManager\Platform\Security\Testing\StubOidcProvider: ~
         GardenManager\Platform\Messaging\Outbox\RepresentedUser:
             class: GardenManager\Audit\Tests\Fixture\Outbox\SampleRepresentation

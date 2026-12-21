@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Audit\Tests\Fixture\Http;
 
-use GardenManager\Platform\Cqrs\Authorization\InMemoryPermissionChecker;
+use GardenManager\Platform\Authz\OpenFgaClient;
+use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Security\PrincipalIdFactory;
@@ -16,7 +17,7 @@ use Symfony\Component\Uid\Uuid;
 
 /**
  * A user of the stub provider with an access token, as the principal that the token authenticates, and the
- * permissions the test grants it on a tenant in the permission checker of the test environment.
+ * permissions the test grants it on a tenant in the OpenFGA store of the test run.
  */
 final readonly class TestUser
 {
@@ -35,12 +36,17 @@ final readonly class TestUser
     }
 
     /**
-     * Grants $permission on the tenant to the principal for as long as the kernel of $container runs.
+     * Grants $permission on the tenant to the principal through a role of the tenant of its own, as the model of
+     * contracts/authz grants a permission that a role may hold, such as can_view_audit_log.
      */
     public static function allow(ContainerInterface $container, Principal $principal, string $permission, Ulid $tenantId): void
     {
-        $checker = $container->get(InMemoryPermissionChecker::class);
-        Assert::assertInstanceOf(InMemoryPermissionChecker::class, $checker);
-        $checker->grant($principal, $permission, new ObjectReference('tenant', $tenantId));
+        $client = $container->get(OpenFgaClient::class);
+        Assert::assertInstanceOf(OpenFgaClient::class, $client);
+        $role = sprintf('role:%s/%s', $tenantId, new Ulid());
+        $client->write([
+            new TupleKey((string) $principal, 'assignee', $role),
+            new TupleKey($role . '#assignee', $permission, (string) new ObjectReference('tenant', $tenantId)),
+        ]);
     }
 }

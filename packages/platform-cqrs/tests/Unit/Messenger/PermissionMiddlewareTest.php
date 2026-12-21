@@ -21,6 +21,7 @@ use GardenManager\Platform\Cqrs\Tests\Fixture\Invalid\DoublyDeclaredCommand;
 use GardenManager\Platform\Cqrs\Tests\Fixture\Invalid\ObjectlessCommand;
 use GardenManager\Platform\Cqrs\Tests\Fixture\Invalid\UndeclaredCommand;
 use GardenManager\Platform\Cqrs\Tests\Fixture\Message\CountProbesQuery;
+use GardenManager\Platform\Cqrs\Tests\Fixture\Message\GrantProbeCommand;
 use GardenManager\Platform\Cqrs\Tests\Fixture\Message\RecordProbeCommand;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -83,6 +84,15 @@ final class PermissionMiddlewareTest extends TestCase
         $this->bus(Command::class, granted: true)->dispatch(new RecordProbeCommand($this->principal(), $tenant, 'note'));
 
         self::assertSame(['check can_record_probe on tenant:' . $tenant, 'validation', 'handler'], $this->calls);
+    }
+
+    public function testPassesTheAccessChangeMarkOfTheDeclarationToTheChecker(): void
+    {
+        $tenant = new Ulid();
+
+        $this->bus(Command::class, granted: true)->dispatch(new GrantProbeCommand($this->principal(), $tenant));
+
+        self::assertSame(['check can_grant_probe on tenant:' . $tenant . ' guarding an access change', 'validation', 'handler'], $this->calls);
     }
 
     public function testRefusesAMessageFromATransportThatDidNotVerifyIt(): void
@@ -155,6 +165,7 @@ final class PermissionMiddlewareTest extends TestCase
                 DoublyDeclaredCommand::class => [$handler],
                 ObjectlessCommand::class => [$handler],
                 RecordProbeCommand::class => [$handler],
+                GrantProbeCommand::class => [$handler],
                 CountProbesQuery::class => [$handler],
             ])),
         ]);
@@ -171,9 +182,9 @@ final class PermissionMiddlewareTest extends TestCase
                 private Closure $record,
             ) {}
 
-            public function isGranted(Principal $principal, string $permission, ObjectReference $object): bool
+            public function isGranted(Principal $principal, string $permission, ObjectReference $object, bool $accessChange): bool
             {
-                ($this->record)(sprintf('check %s on %s', $permission, $object));
+                ($this->record)(sprintf('check %s on %s%s', $permission, $object, $accessChange ? ' guarding an access change' : ''));
 
                 return $this->granted;
             }

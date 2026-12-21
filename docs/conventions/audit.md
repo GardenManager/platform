@@ -89,7 +89,7 @@ Deduplicate by the id of the event, not by its subject, a ULID of its own that m
 
 ## Read the audit log
 
-`GET /v1/tenants/{tenantId}/audit-entries` of `audit`, at `https://api.gm.localtest.me/audit/v1/tenants/{tenantId}/audit-entries` through Traefik, answers a page of the audit log of the tenant of the URL to a caller with an access token and the permission `can_view_audit_log` on that tenant; `ListAuditEntriesQuery` declares it. Until the checker of OpenFGA exists, `dev` allows it to everyone and `prod` to no one; the tests of `audit` grant it with `InMemoryPermissionChecker`. Without a token the answer is a 401 `unauthenticated` problem, without the permission a 403 `permission-denied`.
+`GET /v1/tenants/{tenantId}/audit-entries` of `audit`, at `https://api.gm.localtest.me/audit/v1/tenants/{tenantId}/audit-entries` through Traefik, answers a page of the audit log of the tenant of the URL to a caller with an access token and the permission `can_view_audit_log` on that tenant; `ListAuditEntriesQuery` declares it. OpenFGA answers the check in `prod` and in the tests, which grant it through a role of the tenant of their own in the store of the run (`TestUser::allow()`); `dev` allows it to everyone. Without a token the answer is a 401 `unauthenticated` problem, without the permission a 403 `permission-denied`.
 
 ```json
 {

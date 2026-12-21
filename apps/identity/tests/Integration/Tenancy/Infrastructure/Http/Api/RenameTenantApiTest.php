@@ -8,6 +8,7 @@ use GardenManager\Identity\Tenancy\Application\Command\RenameTenantCommandHandle
 use GardenManager\Identity\Tenancy\Application\Query\GetTenantQueryHandler;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\RenameTenantProcessor;
+use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
@@ -47,10 +48,10 @@ final class RenameTenantApiTest extends WebTestCase
         $this->client = self::createClient();
         $this->token = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122(), ['email' => 'jo@example.com', 'email_verified' => true]);
         self::startSession($this->client, $this->token);
-        $organization = self::call($this->client, 'POST', '/v1/organizations', $this->token, ['name' => 'Riverside Allotments']);
+        $organization = self::createOrganization($this->client, $this->token);
         self::assertIsString($organization['id'] ?? null);
         $this->organizationId = $organization['id'];
-        $tenant = self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', $this->organizationId), $this->token, ['name' => 'North plots']);
+        $tenant = self::createTenant($this->client, $this->token, $this->organizationId);
         self::assertIsString($tenant['id'] ?? null);
         $this->tenantId = $tenant['id'];
     }
@@ -91,21 +92,28 @@ final class RenameTenantApiTest extends WebTestCase
         self::assertSame('North plots', TenancyRows::tenantsOf(Ulid::fromString($this->organizationId)->toRfc4122())[0]['name'] ?? null);
     }
 
-    public function testThePrincipalNeedsThePermissionToManageTheTenant(): void
+    public function testThePrincipalNeedsThePermissionToManageTheTenantAndToViewItsAnswer(): void
     {
-        CapturedLog::clear();
-
         $this->rename($this->tenantId, ['name' => 'South plots']);
 
-        $checked = [];
-        foreach (CapturedLog::records() as $record) {
-            $context = $record['context'] ?? null;
-            if (is_array($context) && is_string($context['permission'] ?? null)) {
-                $checked[] = [$context['permission'], $context['object'] ?? null];
-            }
-        }
+        $principal = AuthorizationTuples::principalOf($this->token)->toRfc4122();
+        self::assertSame([
+            ['check' => sprintf('tenant:%s#can_manage_tenant@user:%s', $this->tenantId, $principal), 'consistency' => 'HIGHER_CONSISTENCY'],
+            ['check' => sprintf('tenant:%s#can_view_tenant@user:%s', $this->tenantId, $principal), 'consistency' => 'MINIMIZE_LATENCY'],
+        ], self::openFgaChecks(), 'The first check in the tenant reads the datastore.');
+    }
 
-        self::assertSame([['can_manage_tenant', 'tenant:' . $this->tenantId], ['can_view_tenant', 'tenant:' . $this->tenantId]], $checked);
+    public function testAPlainMemberGetsAPermissionProblemAndTheNameStays(): void
+    {
+        $member = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122());
+        AuthorizationTuples::member(self::getContainer(), Ulid::fromString($this->tenantId), AuthorizationTuples::principalOf($member));
+        $this->token = $member;
+
+        $problem = $this->rename($this->tenantId, ['name' => 'South plots']);
+
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame('permission-denied', $problem['type'] ?? null);
+        self::assertSame('North plots', TenancyRows::tenantsOf(Ulid::fromString($this->organizationId)->toRfc4122())[0]['name'] ?? null);
     }
 
     public function testOnlyTheTenantOfTheUrlIsRenamed(): void

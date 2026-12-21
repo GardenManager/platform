@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Http\A
 
 use GardenManager\Identity\Tenancy\Application\Command\CreateTenantCommandHandler;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\CreateTenantProcessor;
+use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\FailAfterTenantInsert;
@@ -43,7 +44,7 @@ final class TenantApiTest extends WebTestCase
         $this->subject = Uuid::v4()->toRfc4122();
         $this->token = StubOidcProvider::accessToken($this->subject, ['email' => 'jo@example.com', 'email_verified' => true]);
         self::startSession($this->client, $this->token);
-        $organization = self::call($this->client, 'POST', '/v1/organizations', $this->token, ['name' => 'Riverside Allotments']);
+        $organization = self::createOrganization($this->client, $this->token);
         self::assertIsString($organization['id'] ?? null);
         $this->organizationId = $organization['id'];
     }
@@ -104,6 +105,7 @@ final class TenantApiTest extends WebTestCase
         $tenants = TenancyRows::tenants();
         $memberships = TenancyRows::memberships();
         $stranger = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122(), ['email' => 'kai@example.com', 'email_verified' => true]);
+        AuthorizationTuples::organizationAdmin(self::getContainer(), Ulid::fromString($this->organizationId), AuthorizationTuples::principalOf($stranger));
 
         $problem = self::call($this->client, 'POST', $this->tenants(), $stranger, ['name' => 'North plots']);
 
@@ -112,26 +114,45 @@ final class TenantApiTest extends WebTestCase
         self::assertSame([$tenants, $memberships], [TenancyRows::tenants(), TenancyRows::memberships()]);
     }
 
-    public function testThePrincipalNeedsThePermissionToCreateATenantOfTheOrganization(): void
+    public function testAnAdminOfTheOrganizationCreatesATenantAfterACheckThatReadsTheDatastore(): void
     {
         self::call($this->client, 'POST', $this->tenants(), $this->token, ['name' => 'North plots']);
 
-        $checked = [];
-        foreach (CapturedLog::records() as $record) {
-            $context = $record['context'] ?? null;
-            if (is_array($context) && 'can_create_tenant' === ($context['permission'] ?? null)) {
-                $checked[] = $context['object'] ?? null;
-            }
-        }
-
-        self::assertSame(['organization:' . $this->organizationId], $checked);
+        self::assertResponseStatusCodeSame(201);
+        self::assertContains(
+            ['check' => sprintf('organization:%s#can_create_tenant@user:%s', $this->organizationId, self::principalIdOf($this->subject)->toRfc4122()), 'consistency' => 'HIGHER_CONSISTENCY'],
+            self::openFgaChecks(),
+        );
     }
 
-    public function testAnUnknownOrganizationIsANotFoundProblemAndNothingIsCreated(): void
+    public function testAUserWhoIsNoAdminOfTheOrganizationGetsAPermissionProblemAndNothingIsCreated(): void
     {
         $tenants = TenancyRows::tenants();
+        $member = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122(), ['email' => 'kai@example.com', 'email_verified' => true]);
+        self::startSession($this->client, $member);
 
+        $problem = self::call($this->client, 'POST', $this->tenants(), $member, ['name' => 'North plots']);
+
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame('permission-denied', $problem['type'] ?? null);
+        self::assertSame($tenants, TenancyRows::tenants());
+    }
+
+    public function testAnUnknownOrganizationIsAPermissionProblem(): void
+    {
         $problem = self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', new Ulid()), $this->token, ['name' => 'North plots']);
+
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame('permission-denied', $problem['type'] ?? null);
+    }
+
+    public function testAnUnknownOrganizationThatThePrincipalAdministersIsANotFoundProblemAndNothingIsCreated(): void
+    {
+        $tenants = TenancyRows::tenants();
+        $unknown = new Ulid();
+        AuthorizationTuples::organizationAdmin(self::getContainer(), $unknown, self::principalIdOf($this->subject));
+
+        $problem = self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', $unknown), $this->token, ['name' => 'North plots']);
 
         self::assertResponseStatusCodeSame(404);
         self::assertSame('organization-not-found', $problem['type'] ?? null);

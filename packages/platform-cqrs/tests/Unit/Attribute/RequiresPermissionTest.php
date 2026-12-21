@@ -18,6 +18,12 @@ final class RequiresPermissionTest extends TestCase
         self::assertSame('tenantId', new RequiresPermission('can_manage_members')->objectProperty());
     }
 
+    public function testGuardsNoAccessChangeByDefault(): void
+    {
+        self::assertFalse(new RequiresPermission('can_manage_tenant')->accessChange);
+        self::assertTrue(new RequiresPermission('can_manage_members', accessChange: true)->accessChange);
+    }
+
     /**
      * @return iterable<string, array{string, string}>
      */

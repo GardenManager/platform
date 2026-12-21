@@ -57,7 +57,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
    PROVIDER_API_TOKEN="$(wl-paste --no-newline)" make test-e2e cell=<file>
    ```
 
-   It starts nothing locally and runs only `VerticalSliceTest`. The other tests use the development pages of `web` and the test users of the blueprints.
+   It starts nothing locally and runs only `VerticalSliceTest`. The other tests use the development pages of `web` and the test users of the blueprints. The test creates a tenant, which needs a permission: until the chart runs OpenFGA, that request answers 503 and the test fails there.
 
 ## Roll out a version
 
@@ -71,11 +71,12 @@ Argo CD applies a wave only once every resource of the waves before it is health
 
 ## Settings
 
-- **Interim switches.**
-  - `interim.allowAllPermissions` and `interim.allTenantsActive` turn on `INTERIM_ALLOW_ALL_PERMISSIONS` and `INTERIM_ALL_TENANTS_ACTIVE`.
-  - Without them, the prod configuration denies every permission and `audit` knows no tenant, until the OpenFGA checker and a source of the tenant statuses exist.
-  - With them, every signed-in user may do anything in every tenant, and `identity` and `audit` log each check at `warning`.
-  - Turn them on only in a cell without real data.
+- **Permissions.** OpenFGA answers the permission checks of `identity` and `audit`. The chart runs no OpenFGA yet, so every request that requires a permission answers 503 until a later story of GM-7 adds it.
+- **Interim switch.**
+  - `interim.allTenantsActive` turns on `INTERIM_ALL_TENANTS_ACTIVE` of `audit`.
+  - Without it, `audit` knows no tenant, until a source of the tenant statuses exists.
+  - With it, `audit` takes every tenant for active and logs each answer at `warning`.
+  - Turn it on only in a cell without real data.
 - **Database.** The relays hold their leader lock on the `-rw` service of the database, directly, without a pooler. With two relays of a service, the second waits for the lock. `outbox.leader` in VictoriaMetrics shows which relay holds it, and `OutboxLeaderMissing` fires when none does for a minute.
 - **Restart of a database.** A change of the resources or the image of a `Cluster` restarts its single instance. CloudNativePG first waits up to `smartShutdownTimeout`, 15 s in the chart, for the open sessions, and then cuts them: meanwhile new connections are refused and the readiness of the apps fails. The sync attempts fail while the `Cluster` is degraded, and the retry of the Application finishes the sync afterwards. The relays and the consumer reconnect by themselves.
 - **Retention.** `audit.partitions.retentionMonths` has no default. Dropping a partition is irreversible. The replay of the dead letters of `audit`, the CronJob `audit-replay`, reads the same settings, so it never sends back an event of a month past the retention. [Audit partitions](audit-partitions.md#replay-the-dead-letters-of-a-missing-month) runs it by hand.

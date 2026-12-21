@@ -60,7 +60,7 @@ final class AuditedTenancyTest extends WebTestCase
 
     public function testCreatingATenantRecordsTheCreationOfTheTenantAndOfItsOwnerMembershipInThatTenant(): void
     {
-        $organizationId = $this->id(self::call($this->client, 'POST', '/v1/organizations', $this->token, ['name' => 'Riverside Allotments']));
+        $organizationId = $this->id(self::createOrganization($this->client, $this->token));
         self::assertSame([], $this->audit());
 
         $this->recordedSpans()->clear();
@@ -110,7 +110,7 @@ final class AuditedTenancyTest extends WebTestCase
 
     public function testACommandThatFailsRecordsNothing(): void
     {
-        $organizationId = $this->id(self::call($this->client, 'POST', '/v1/organizations', $this->token, ['name' => 'Riverside Allotments']));
+        $organizationId = $this->id(self::createOrganization($this->client, $this->token));
         FailAfterTenantInsert::$armed = true;
         self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', $organizationId), $this->token, ['name' => 'North plots']);
         self::assertResponseStatusCodeSame(500);
@@ -188,9 +188,9 @@ final class AuditedTenancyTest extends WebTestCase
 
     private function tenant(): string
     {
-        $organizationId = $this->id(self::call($this->client, 'POST', '/v1/organizations', $this->token, ['name' => 'Riverside Allotments']));
+        $organizationId = $this->id(self::createOrganization($this->client, $this->token));
 
-        return $this->id(self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', $organizationId), $this->token, ['name' => 'North plots']));
+        return $this->id(self::createTenant($this->client, $this->token, $organizationId));
     }
 
     private function rename(string $tenantId, string $name): void

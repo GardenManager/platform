@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "103b8a6b69c440f66cd880bb46d11f8d",
+    "content-hash": "0984c507f4c17aa8f3430a17e4f8fc30",
     "packages": [
         {
             "name": "api-platform/documentation",
@@ -2510,6 +2510,58 @@
                 "AGPL-3.0-only"
             ],
             "description": "Audit events of the data changes of a command, through the transactional outbox",
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
+            "name": "garden-manager/platform-authz",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../../packages/platform-authz"
+            },
+            "require": {
+                "ext-redis": "*",
+                "garden-manager/platform-api": "dev-main",
+                "garden-manager/platform-cqrs": "dev-main",
+                "garden-manager/platform-observability": "dev-main",
+                "garden-manager/platform-tenancy": "dev-main",
+                "open-telemetry/api": "^1.13",
+                "php": ">=8.6",
+                "psr/clock": "^1.0",
+                "psr/log": "^3.0.2",
+                "symfony/config": "^8.2.1",
+                "symfony/dependency-injection": "^8.2.1",
+                "symfony/http-client": "^8.2.1",
+                "symfony/http-client-contracts": "^3.8.1",
+                "symfony/http-kernel": "^8.2.1",
+                "symfony/messenger": "^8.2.1",
+                "symfony/service-contracts": "^3.8.1",
+                "symfony/uid": "^8.2.1"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^13.5",
+                "symfony/cache": "^8.2.1",
+                "symfony/clock": "^8.2",
+                "symfony/framework-bundle": "^8.2.1",
+                "symfony/security-bundle": "^8.2.1"
+            },
+            "type": "symfony-bundle",
+            "autoload": {
+                "psr-4": {
+                    "GardenManager\\Platform\\Authz\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "GardenManager\\Platform\\Authz\\Tests\\": "tests/"
+                }
+            },
+            "license": [
+                "AGPL-3.0-only"
+            ],
+            "description": "The thin client of the OpenFGA HTTP API and the permission checker of the command and query buses that asks it",
             "transport-options": {
                 "relative": true
             }
@@ -12481,6 +12533,7 @@
     "stability-flags": {
         "garden-manager/platform-api": 20,
         "garden-manager/platform-audit": 20,
+        "garden-manager/platform-authz": 20,
         "garden-manager/platform-cqrs": 20,
         "garden-manager/platform-messaging": 20,
         "garden-manager/platform-observability": 20,

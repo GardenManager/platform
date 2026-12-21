@@ -39,7 +39,7 @@ final readonly class PermissionMiddleware implements MiddlewareInterface
                 throw UnexpectedMessage::onBus($message::class, Command::class . '|' . Query::class);
             }
             $object = $this->declarations->objectOf($message, $declaration);
-            if (!$this->checker->isGranted($message->principal, $declaration->permission, $object)) {
+            if (!$this->checker->isGranted($message->principal, $declaration->permission, $object, $declaration->accessChange)) {
                 throw new PermissionDenied($message->principal, $declaration->permission, $object, $message::class);
             }
         }

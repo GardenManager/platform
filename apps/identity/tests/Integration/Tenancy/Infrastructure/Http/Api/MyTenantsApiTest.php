@@ -56,7 +56,7 @@ final class MyTenantsApiTest extends WebTestCase
         self::startSession($this->client, $this->alice);
         self::startSession($this->client, $this->bob);
 
-        $organization = self::call($this->client, 'POST', '/v1/organizations', $this->alice, ['name' => 'Riverside Allotments']);
+        $organization = self::createOrganization($this->client, $this->alice);
         self::assertIsString($organization['id'] ?? null);
         foreach (['North plots', 'South plots'] as $name) {
             $tenant = self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', $organization['id']), $this->alice, ['name' => $name]);
