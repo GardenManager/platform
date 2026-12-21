@@ -6,7 +6,6 @@ namespace GardenManager\Web\Tenancy\Infrastructure\Http;
 
 use GardenManager\Platform\ApiClient\Exception\ApiProblemException;
 use GardenManager\Platform\Tenancy\TenantContext;
-use GardenManager\Web\Shell\Application\Query\TurboRequest;
 use GardenManager\Web\Tenancy\Infrastructure\Session\LastUsedTenant;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -25,7 +24,7 @@ use Throwable;
  * as the last-used one and redirects to the landing page, which lists the user's tenants, with a warning, as
  * TenantAccessGate does for a tenant that is not one of the user's. The tenant is that of the URL of the call, else
  * that of the page. A Live Component follows the redirect with a visit of the landing page. A prefetch changes neither
- * the last-used tenant nor the flash messages.
+ * the last-used tenant nor the flash messages, unless it comes from a page of the same tenant (OpenedPages).
  *
  * The refusal may be wrapped, as Twig wraps an exception of a template.
  */
@@ -41,6 +40,7 @@ final readonly class LeaveRevokedTenant
         private TenantContext $context,
         private Security $security,
         private UrlGeneratorInterface $urls,
+        private OpenedPages $pages,
         private LoggerInterface $logger,
     ) {}
 
@@ -58,7 +58,7 @@ final readonly class LeaveRevokedTenant
             'tenant' => $tenantId?->toString(),
             'message' => $refusal->getMessage(),
         ]);
-        if (!TurboRequest::isPrefetch($request)) {
+        if ($this->pages->opens($request, $tenantId)) {
             if (null !== $tenantId) {
                 $this->lastUsed->forget($principalId, $tenantId);
             }

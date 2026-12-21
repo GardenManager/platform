@@ -6,6 +6,7 @@ namespace GardenManager\Web\Tests\Integration\Tenancy\Infrastructure\Http;
 
 use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Web\Tenancy\Infrastructure\Http\LeaveRevokedTenant;
+use GardenManager\Web\Tenancy\Infrastructure\Http\OpenedPages;
 use GardenManager\Web\Tenancy\Infrastructure\Session\LastUsedTenant;
 use GardenManager\Web\Tests\Fixture\FlashToasts;
 use GardenManager\Web\Tests\Fixture\SignsIn;
@@ -27,6 +28,7 @@ use Symfony\UX\LiveComponent\Test\InteractsWithLiveComponents;
  * membership was revoked, leads back to the landing page with a warning, and the tenant is no longer the last-used one.
  */
 #[CoversClass(LeaveRevokedTenant::class)]
+#[CoversClass(OpenedPages::class)]
 final class LeaveRevokedTenantTest extends WebTestCase
 {
     use InteractsWithLiveComponents;
@@ -118,6 +120,20 @@ final class LeaveRevokedTenantTest extends WebTestCase
         self::assertResponseRedirects('/', Response::HTTP_SEE_OTHER);
         self::assertSame(self::TENANT, $this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
         self::assertSame([], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+    }
+
+    public function testAPrefetchFromAPageOfTheSameTenantCountsAsOpenedSinceTurboShowsItOnTheClick(): void
+    {
+        StubAuditApi::answer(self::TENANT, self::revoked());
+
+        $this->browser->request('GET', self::AUDIT_LOG, server: [
+            'HTTP_X_SEC_PURPOSE' => 'prefetch',
+            'HTTP_REFERER' => self::APP . '/t/' . self::TENANT,
+        ]);
+
+        self::assertResponseRedirects('/', Response::HTTP_SEE_OTHER);
+        self::assertFalse($this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
+        self::assertSame([['warning', self::WARNING]], array_slice(FlashToasts::typesAndTitles($this->browser->followRedirect()), 0, 1));
     }
 
     private static function revoked(): MockResponse
