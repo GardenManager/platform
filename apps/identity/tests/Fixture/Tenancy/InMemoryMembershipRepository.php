@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
+use GardenManager\Identity\Tenancy\Domain\Enum\MembershipRole;
 use GardenManager\Identity\Tenancy\Domain\Persistence\MembershipRepository;
 use GardenManager\Platform\Tenancy\Attribute\CrossTenant;
 use Symfony\Component\Uid\Ulid;
@@ -25,6 +26,34 @@ final class InMemoryMembershipRepository implements MembershipRepository
     public function ofTenantForShare(Ulid $tenantId): array
     {
         return array_values(array_filter($this->memberships, static fn(Membership $membership): bool => $membership->tenantId()->equals($tenantId)));
+    }
+
+    public function ownersOfTenantForUpdate(Ulid $tenantId): array
+    {
+        $owners = [];
+        foreach ($this->ofTenantForShare($tenantId) as $membership) {
+            match ($membership->role()) {
+                MembershipRole::Owner => $owners[] = $membership,
+            };
+        }
+
+        return $owners;
+    }
+
+    public function ofUserForUpdate(Ulid $tenantId, Uuid $userId): ?Membership
+    {
+        foreach ($this->ofTenantForShare($tenantId) as $membership) {
+            if ($membership->userId()->equals($userId)) {
+                return $membership;
+            }
+        }
+
+        return null;
+    }
+
+    public function remove(Membership $membership): void
+    {
+        $this->memberships = array_values(array_filter($this->memberships, static fn(Membership $kept): bool => $kept !== $membership));
     }
 
     /**

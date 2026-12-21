@@ -75,6 +75,35 @@ final class StoredTenants
     }
 
     /**
+     * Adds an owner membership of the user to the tenant, committed in the tenant's own transaction with the audit
+     * events of a command of the service test, and the tuple of OpenFGA that makes the user its owner.
+     */
+    public static function addOwner(ContainerInterface $container, Ulid $tenantId, Uuid $owner): void
+    {
+        $context = $container->get(TenantContext::class);
+        $transaction = $container->get(TenantTransaction::class);
+        $entityManager = $container->get('doctrine.orm.entity_manager');
+        Assert::assertInstanceOf(TenantContext::class, $context);
+        Assert::assertInstanceOf(TenantTransaction::class, $transaction);
+        Assert::assertInstanceOf(EntityManagerInterface::class, $entityManager);
+        self::storeUser($container, $owner);
+
+        $context->reset();
+        $context->enter($tenantId);
+        try {
+            $transaction->run(static fn() => CommandFlush::run($container, static function () use ($entityManager, $tenantId, $owner): void {
+                $tenant = $entityManager->find(Tenant::class, $tenantId);
+                Assert::assertInstanceOf(Tenant::class, $tenant);
+                $entityManager->persist(Membership::owner($tenant, Membership::newId(), $owner, new DateTimeImmutable()));
+            }));
+        } finally {
+            $entityManager->clear();
+            $context->reset();
+        }
+        AuthorizationTuples::owner($container, $tenantId, $owner);
+    }
+
+    /**
      * Stores the user record of the principal, which a membership needs, unless it exists.
      */
     public static function storeUser(ContainerInterface $container, Uuid $principalId): void

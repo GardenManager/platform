@@ -41,9 +41,13 @@ final class RevokeBeforeCommitTest extends KernelTestCase
 
     private ?string $apiUrl = null;
 
+    /** Another owner of the tenant, so that the owner may leave it. */
+    private Uuid $coOwner;
+
     protected function setUp(): void
     {
         RemoveMembershipProbeCommandHandler::$rowsAfterRevocation = null;
+        $this->coOwner = Uuid::v4();
     }
 
     protected function tearDown(): void
@@ -58,11 +62,12 @@ final class RevokeBeforeCommitTest extends KernelTestCase
     {
         $owner = Uuid::v4();
         $tenant = StoredTenants::create(self::getContainer(), owner: $owner);
+        StoredTenants::addOwner(self::getContainer(), $tenant, $this->coOwner);
 
         self::assertNull($this->removeOwner($tenant, $owner));
 
         self::assertSame(0, RemoveMembershipProbeCommandHandler::$rowsAfterRevocation, 'The revocation wrote the removal of the row before it deleted the tuple.');
-        self::assertSame([], TenancyRows::membershipsOf($tenant->toRfc4122()));
+        self::assertSame([['user_id' => $this->coOwner->toRfc4122(), 'role' => 'owner']], TenancyRows::membershipsOf($tenant->toRfc4122()));
         self::assertFalse(TupleReads::holds(self::getContainer(), 'user:' . $owner->toRfc4122(), 'owner', 'tenant:' . $tenant));
     }
 
@@ -70,13 +75,14 @@ final class RevokeBeforeCommitTest extends KernelTestCase
     {
         $owner = Uuid::v4();
         $tenant = StoredTenants::create(self::getContainer(), owner: $owner);
+        StoredTenants::addOwner(self::getContainer(), $tenant, $this->coOwner);
         $user = 'user:' . $owner->toRfc4122();
         self::assertTrue(TupleReads::holds(self::getContainer(), $user, 'owner', 'tenant:' . $tenant));
 
         $failure = $this->removeOwner($tenant, $owner, failTheCommit: true);
 
         self::assertInstanceOf(AbortedTransaction::class, $failure);
-        self::assertSame([['user_id' => $owner->toRfc4122(), 'role' => 'owner']], TenancyRows::membershipsOf($tenant->toRfc4122()));
+        self::assertEqualsCanonicalizing([['user_id' => $owner->toRfc4122(), 'role' => 'owner'], ['user_id' => $this->coOwner->toRfc4122(), 'role' => 'owner']], TenancyRows::membershipsOf($tenant->toRfc4122()));
         self::assertFalse(TupleReads::holds(self::getContainer(), $user, 'owner', 'tenant:' . $tenant), 'The access stays removed.');
 
         self::ensureKernelShutdown();
@@ -91,6 +97,7 @@ final class RevokeBeforeCommitTest extends KernelTestCase
     {
         $owner = Uuid::v4();
         $tenant = StoredTenants::create(self::getContainer(), owner: $owner);
+        StoredTenants::addOwner(self::getContainer(), $tenant, $this->coOwner);
         $apiUrl = $_SERVER['OPENFGA_API_URL'] ?? null;
         self::assertIsString($apiUrl);
         $this->apiUrl = $apiUrl;
@@ -101,7 +108,7 @@ final class RevokeBeforeCommitTest extends KernelTestCase
         $failure = $this->removeOwner($tenant, $owner);
 
         self::assertInstanceOf(OpenFgaUnavailable::class, $failure);
-        self::assertSame([['user_id' => $owner->toRfc4122(), 'role' => 'owner']], TenancyRows::membershipsOf($tenant->toRfc4122()));
+        self::assertEqualsCanonicalizing([['user_id' => $owner->toRfc4122(), 'role' => 'owner'], ['user_id' => $this->coOwner->toRfc4122(), 'role' => 'owner']], TenancyRows::membershipsOf($tenant->toRfc4122()));
         $problems = self::getContainer()->get(ProblemDetailsListener::class);
         self::assertInstanceOf(ProblemDetailsListener::class, $problems);
         self::assertSame(503, $problems->problem($failure)->status);

@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Unit\Tenancy\Domain\Exception;
 
 use GardenManager\Identity\Tenancy\Domain\Exception\EmailNotVerified;
+use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationCreationNotAllowed;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\SelfSignUpDisabled;
+use GardenManager\Identity\Tenancy\Domain\Exception\TenantLastOwner;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Ulid;
@@ -17,6 +19,8 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(OrganizationCreationNotAllowed::class)]
 #[CoversClass(OrganizationNotFound::class)]
 #[CoversClass(SelfSignUpDisabled::class)]
+#[CoversClass(TenantLastOwner::class)]
+#[CoversClass(MembershipNotFound::class)]
 final class ProblemTypesTest extends TestCase
 {
     public function testTheRefusalsOfTheSignUpPolicyAreForbidden(): void
@@ -55,5 +59,20 @@ final class ProblemTypesTest extends TestCase
         $problem = OrganizationNotFound::personalOf(Uuid::fromString('cec7633c-828d-5577-8a4a-bbc0cc5aacfe'));
 
         self::assertSame('Principal cec7633c-828d-5577-8a4a-bbc0cc5aacfe has no personal organization; POST /v1/me/sign-up creates it.', $problem->getMessage());
+    }
+
+    public function testTheLastOwnerIsAConflictAndAMissingMembershipIsNotFound(): void
+    {
+        $tenant = Ulid::fromString('01KCF8Y6K2V4N9R7T5W3X1Z0AB');
+        $user = Uuid::fromString('cec7633c-828d-5577-8a4a-bbc0cc5aacfe');
+
+        self::assertSame(
+            [['tenant-last-owner', 'Last owner of the tenant', 409], ['membership-not-found', 'Membership not found', 404]],
+            array_map(
+                static fn($problem): array => [$problem->type(), $problem->title(), $problem->status()],
+                [TenantLastOwner::of($tenant, $tenant), MembershipNotFound::ofUser($tenant, $user)],
+            ),
+        );
+        self::assertSame(['tenant_id' => '01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'user_id' => 'cec7633c-828d-5577-8a4a-bbc0cc5aacfe'], MembershipNotFound::ofUser($tenant, $user)->context());
     }
 }

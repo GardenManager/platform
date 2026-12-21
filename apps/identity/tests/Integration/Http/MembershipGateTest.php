@@ -125,6 +125,7 @@ final class MembershipGateTest extends WebTestCase
     public function testARemovedMemberIsRefusedAtTheNextRequest(): void
     {
         $tenant = StoredTenants::create(self::getContainer(), owner: $this->principal);
+        StoredTenants::addOwner(self::getContainer(), $tenant, Uuid::v4());
         self::call($this->client, 'GET', self::probe($tenant), $this->token);
         self::assertResponseStatusCodeSame(200);
 
@@ -223,8 +224,8 @@ final class MembershipGateTest extends WebTestCase
     }
 
     /**
-     * Removes the membership of the principal as a command that removes a membership will: the row, then the tuple
-     * through the TupleStore, then the commit.
+     * Removes the membership of the principal through MembershipRemoval: the row, then the tuple through the
+     * TupleStore, then the commit.
      */
     private function removeMembership(Ulid $tenant, Uuid $principal): void
     {
