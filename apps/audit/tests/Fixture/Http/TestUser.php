@@ -46,6 +46,20 @@ final readonly class TestUser
     }
 
     /**
+     * Makes the principal an admin of an organization of its own that owns the tenant, without a membership of it.
+     */
+    public static function organizationAdmin(ContainerInterface $container, Principal $principal, Ulid $tenantId): void
+    {
+        $client = $container->get(OpenFgaClient::class);
+        Assert::assertInstanceOf(OpenFgaClient::class, $client);
+        $organization = (string) new ObjectReference('organization', new Ulid());
+        $client->write([
+            new TupleKey($organization, 'organization', (string) new ObjectReference('tenant', $tenantId)),
+            new TupleKey((string) $principal, 'admin', $organization),
+        ]);
+    }
+
+    /**
      * Grants $permission on the tenant to the principal through a role of the tenant of its own, as the model of
      * contracts/authz grants a permission that a role may hold, such as can_view_audit_log.
      */
