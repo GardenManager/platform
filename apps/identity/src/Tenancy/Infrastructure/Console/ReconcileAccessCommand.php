@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Infrastructure\Console;
 
+use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\Tenancy\Application\AccessRepair;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
@@ -39,6 +40,7 @@ final readonly class ReconcileAccessCommand
         private TenancyAccess $access,
         private TenantTransaction $transaction,
         private TenantContext $context,
+        private EntityManagerInterface $entityManager,
         private AccessDriftMetrics $metrics,
         private LoggerInterface $logger,
     ) {}
@@ -132,6 +134,7 @@ final readonly class ReconcileAccessCommand
             return $this->transaction->run(fn(): AccessRepair => $this->access->syncOrganization($objectId));
         } finally {
             $this->context->reset();
+            $this->entityManager->clear();
         }
     }
 
