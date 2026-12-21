@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 
+use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tenancy\Domain\Enum\TenantAccess;
 use GardenManager\Identity\Tenancy\Domain\Persistence\TenantRepository;
+use GardenManager\Identity\Tenancy\Domain\ValueObject\AccessibleTenant;
 use GardenManager\Platform\Tenancy\Attribute\CrossTenant;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The tenants in memory, of whose users the memberships tell.
+ * The tenants in memory, of whose users the memberships and the admins of their organizations tell.
  */
 final class InMemoryTenantRepository implements TenantRepository
 {
@@ -22,6 +25,7 @@ final class InMemoryTenantRepository implements TenantRepository
 
     public function __construct(
         private readonly InMemoryMembershipRepository $memberships = new InMemoryMembershipRepository(),
+        private readonly InMemoryOrganizationAdminRepository $admins = new InMemoryOrganizationAdminRepository(),
     ) {}
 
     public function add(Tenant $tenant): void
@@ -39,16 +43,16 @@ final class InMemoryTenantRepository implements TenantRepository
         return $this->find($tenantId);
     }
 
-    public function ofMemberAfter(Uuid $userId, ?Ulid $after, int $limit): array
+    public function accessibleAfter(Uuid $userId, ?Ulid $after, int $limit): array
     {
-        $tenants = array_filter($this->ofMember($userId), static fn(Tenant $tenant): bool => null === $after || $tenant->tenantId()->toString() > $after->toString());
+        $tenants = array_filter($this->accessible($userId), static fn(AccessibleTenant $accessible): bool => null === $after || $accessible->tenant->tenantId()->toString() > $after->toString());
 
-        return array_slice($tenants, 0, $limit);
+        return array_slice(array_values($tenants), 0, $limit);
     }
 
-    public function ofMemberBefore(Uuid $userId, Ulid $before, int $limit): array
+    public function accessibleBefore(Uuid $userId, Ulid $before, int $limit): array
     {
-        $tenants = array_filter($this->ofMember($userId), static fn(Tenant $tenant): bool => $tenant->tenantId()->toString() < $before->toString());
+        $tenants = array_filter($this->accessible($userId), static fn(AccessibleTenant $accessible): bool => $accessible->tenant->tenantId()->toString() < $before->toString());
 
         return array_slice(array_reverse($tenants), 0, $limit);
     }
@@ -63,12 +67,24 @@ final class InMemoryTenantRepository implements TenantRepository
     }
 
     /**
-     * @return list<Tenant> in ascending order of their ids
+     * @return list<AccessibleTenant> in ascending order of their ids
      */
-    private function ofMember(Uuid $userId): array
+    private function accessible(Uuid $userId): array
     {
-        $tenants = array_values(array_intersect_key($this->tenants, array_flip($this->memberships->tenantsOf($userId))));
-        usort($tenants, static fn(Tenant $a, Tenant $b): int => $a->tenantId()->toString() <=> $b->tenantId()->toString());
+        $ofMember = array_flip($this->memberships->tenantsOf($userId));
+        $administered = array_map(
+            static fn(OrganizationAdmin $admin): string => $admin->organizationId()->toString(),
+            array_values(array_filter($this->admins->all(), static fn(OrganizationAdmin $admin): bool => $admin->userId()->equals($userId))),
+        );
+        $tenants = [];
+        foreach ($this->tenants as $id => $tenant) {
+            if (isset($ofMember[$id])) {
+                $tenants[] = new AccessibleTenant($tenant, TenantAccess::Member);
+            } elseif (in_array($tenant->organizationId()->toString(), $administered, true)) {
+                $tenants[] = new AccessibleTenant($tenant, TenantAccess::OrganizationAdmin);
+            }
+        }
+        usort($tenants, static fn(AccessibleTenant $a, AccessibleTenant $b): int => $a->tenant->tenantId()->toString() <=> $b->tenant->tenantId()->toString());
 
         return $tenants;
     }

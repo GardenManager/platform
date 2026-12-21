@@ -76,7 +76,7 @@ final class SignUpApiTest extends WebTestCase
         self::assertCount(1, $tenants);
         self::assertSame([['user_id' => self::principalIdOf($subject)->toRfc4122(), 'role' => 'owner']], TenancyRows::membershipsOf($tenants[0]['tenant_id']));
         self::assertSame(
-            ['items' => [['id' => Ulid::fromString($tenants[0]['tenant_id'])->toBase32(), 'name' => 'Gail Example', 'status' => 'active']], 'next' => null, 'previous' => null],
+            ['items' => [['id' => Ulid::fromString($tenants[0]['tenant_id'])->toBase32(), 'name' => 'Gail Example', 'status' => 'active', 'access' => 'member']], 'next' => null, 'previous' => null],
             self::call($client, 'GET', '/v1/me/tenants', $token),
         );
     }

@@ -924,7 +924,7 @@
             },
             "MyTenants": {
                 "type": "object",
-                "description": "A page of the tenants in which the principal has a membership, in the order of their ids.",
+                "description": "A page of the tenants that the principal reaches, through a membership or as an admin of their organization, in the order of their ids.",
                 "properties": {
                     "items": {
                         "type": "array",
@@ -945,12 +945,20 @@
                                         "suspended",
                                         "deleting"
                                     ]
+                                },
+                                "access": {
+                                    "type": "string",
+                                    "enum": [
+                                        "member",
+                                        "organization-admin"
+                                    ]
                                 }
                             },
                             "required": [
                                 "id",
                                 "name",
-                                "status"
+                                "status",
+                                "access"
                             ]
                         }
                     },

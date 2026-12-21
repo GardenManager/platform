@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Integration\Http;
 
 use GardenManager\Identity\Tenancy\Application\TenantPermissionCatalog;
+use GardenManager\Identity\Tenancy\Domain\Enum\TenantAccess;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
 use PHPUnit\Framework\Attributes\CoversNothing;
@@ -67,8 +68,9 @@ final class OpenApiContractTest extends KernelTestCase
             $this->member($operation, 'parameters'),
         ));
         self::assertSame(['items', 'next', 'previous'], array_keys($properties));
-        self::assertSame(['id', 'name', 'status'], $this->member($item, 'required'));
+        self::assertSame(['id', 'name', 'status', 'access'], $this->member($item, 'required'));
         self::assertSame(array_column(TenantStatus::cases(), 'value'), $this->member($this->member($this->member($item, 'properties'), 'status'), 'enum'));
+        self::assertSame(array_column(TenantAccess::cases(), 'value'), $this->member($this->member($this->member($item, 'properties'), 'access'), 'enum'));
     }
 
     public function testTheDocumentDescribesThePermissionsOfThePrincipalInATenant(): void

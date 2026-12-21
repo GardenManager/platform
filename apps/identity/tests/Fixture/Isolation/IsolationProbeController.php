@@ -92,8 +92,8 @@ final readonly class IsolationProbeController
     }
 
     /**
-     * What a request outside a tenant sees of the tenant data, which has to be the memberships of its own user and
-     * their tenants only.
+     * What a request outside a tenant sees of the tenant data, which has to be the memberships of its own user, their
+     * tenants and the tenants of the organizations its user administers only.
      */
     #[Route('/v1/isolation-probe', name: 'test_isolation_probe_tenant_less', methods: ['GET'])]
     #[TenantLess(reason: 'The isolation probe of a tenant-less route, which has to see only the tenant data of its own user.')]
