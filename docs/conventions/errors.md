@@ -35,6 +35,12 @@ prefetch forgets nothing and adds no warning, unless it comes from a page of the
 click. A Turbo Frame would get the landing page, which lacks the frame: no page
 of `web` loads a frame that calls an API yet.
 
+The permissions of the user in the tenant of a page, which only decide what the page shows, are the one call of a
+page whose failure presents no error, as the calls of `EnterTenantOnLogin` are for a login: `RequestTenantPermissions` of the `Tenancy` module takes a 5xx, an error without a problem
+document, a success that is not a list of permissions, no answer in time and an API that was not reached for no
+permission, logs a warning and lets the page render without the entries and actions that need one. Any other refusal
+of that call goes through the table above.
+
 The text is the one the module registered for the problem type; an unknown type has the generic text of its
 presentation: `validation.refused` of `common` for form errors, `toast.failed` of `error` for a toast, and the text
 of the status for an error page, in the domain `error`. A page shows neither the `detail` of the problem, nor the URL
@@ -118,7 +124,9 @@ The same pages answer the failures of `web`:
   `RuntimeException`, `Exception` or `Throwable`. A class or method that must catch one is a documented exception: it
   carries `#[HandlesApiFailures(reason: '…')]` with a constant reason. Today these are `ApiFormSubmission`, which
   presents a failure as `ApiFailures` decides, `StartSessionOnLogin` and `StoreTokensOnLogin`, which undo a login,
-  and `ErrorPageRenderer`, which falls back to a simpler page.
+  `EnterTenantOnLogin`, which leaves a login on the landing page, `ErrorPageRenderer`, which falls back to a simpler
+  page, and `RequestTenantPermissions`, which takes a 5xx, a timeout or an answer it cannot read of the permissions of
+  the tenant of a page for none, with a warning, so that the page renders without what needs one.
 - `PresentApiFailures` turns a failure that nobody caught, also one that Twig wrapped, into a `PresentedApiFailure`
   with the status and the text to show. Symfony logs it: a 4xx at `warning`, from 500 on at `critical`, with the failure
   of the call as its previous exception. `ErrorPageRenderer`, which decorates Symfony's HTML error renderer, answers it.

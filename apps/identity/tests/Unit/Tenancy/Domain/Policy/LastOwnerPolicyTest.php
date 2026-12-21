@@ -48,6 +48,14 @@ final class LastOwnerPolicyTest extends TestCase
         new LastOwnerPolicy($this->memberships)->lockForRemovalOrDemotion($this->tenant->tenantId(), $this->owner->userId());
     }
 
+    public function testAMemberMayLeaveTheLastOwnerBehind(): void
+    {
+        $member = Membership::member($this->tenant, Membership::newId(), Uuid::v4(), new DateTimeImmutable());
+        $this->memberships->add($member);
+
+        self::assertSame($member, new LastOwnerPolicy($this->memberships)->lockForRemovalOrDemotion($this->tenant->tenantId(), $member->userId()));
+    }
+
     public function testAUserWithoutAMembershipOfTheTenantIsNotFound(): void
     {
         $this->expectException(MembershipNotFound::class);

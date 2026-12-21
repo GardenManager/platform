@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Integration\Http;
 
+use GardenManager\Identity\Tenancy\Application\TenantPermissionCatalog;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
 use PHPUnit\Framework\Attributes\CoversNothing;
@@ -68,6 +69,22 @@ final class OpenApiContractTest extends KernelTestCase
         self::assertSame(['items', 'next', 'previous'], array_keys($properties));
         self::assertSame(['id', 'name', 'status'], $this->member($item, 'required'));
         self::assertSame(array_column(TenantStatus::cases(), 'value'), $this->member($this->member($this->member($item, 'properties'), 'status'), 'enum'));
+    }
+
+    public function testTheDocumentDescribesThePermissionsOfThePrincipalInATenant(): void
+    {
+        $operation = $this->member($this->member($this->member($this->committed(), 'paths'), '/v1/tenants/{tenantId}/me/permissions'), 'get');
+        $answer = $this->member($this->member($this->member($this->committed(), 'components'), 'schemas'), 'MyPermissions');
+        $permissions = $this->member($this->member($answer, 'properties'), 'permissions');
+
+        self::assertSame(['application/json'], array_keys($this->member($this->member($this->member($operation, 'responses'), '200'), 'content')));
+        self::assertSame([['name' => 'tenantId', 'in' => 'path', 'required' => true]], array_map(
+            static fn(mixed $parameter): array => is_array($parameter) ? array_intersect_key($parameter, ['name' => 0, 'in' => 0, 'required' => 0]) : [],
+            $this->member($operation, 'parameters'),
+        ));
+        self::assertSame(['permissions'], $this->member($answer, 'required'));
+        self::assertSame('array', $permissions['type'] ?? null);
+        self::assertSame(TenantPermissionCatalog::PERMISSIONS, $this->member($this->member($permissions, 'items'), 'enum'));
     }
 
     /**

@@ -36,6 +36,7 @@ final readonly class LastOwnerPolicy
 
         return match ($membership->role()) {
             MembershipRole::Owner => self::ownerWithAnother($membership, $owners),
+            MembershipRole::Member => $membership,
         };
     }
 

@@ -12,8 +12,9 @@ use Symfony\Component\HttpClient\Response\MockResponse;
  * the login hook and GET /v1/me with the user that start() sets, and a request without a bearer token with a 401
  * problem; answer() replaces the answer of one endpoint. It keeps the tenants of the user, one active tenant after
  * start(), which tenants() replaces: GET /v1/me/tenants lists them in pages of TENANTS_PER_PAGE, the sign-up adds a
- * personal tenant to a user without one, a new tenant is added and a rename changes the name. It records every
- * request it receives.
+ * personal tenant to a user without one, a new tenant is added and a rename changes the name. In each of the tenants
+ * the user holds the permissions that permissions() sets, every permission of the catalog after start(), and in any
+ * other tenant the membership gate refuses. It records every request it receives.
  */
 final class StubIdentityApi
 {
@@ -31,6 +32,8 @@ final class StubIdentityApi
     public const string ORGANIZATION_ID = '01JF3Q7X8Y9Z0A1B2C3D4E5F8J';
     public const string CREATED_TENANT_ID = '01JF3Q7X8Y9Z0A1B2C3D4E5F9K';
     public const int TENANTS_PER_PAGE = 2;
+    /** The catalog of GET /v1/tenants/{tenantId}/me/permissions. */
+    public const array EVERY_PERMISSION = ['can_view_tenant', 'can_manage_tenant', 'can_manage_members', 'can_manage_groups', 'can_manage_roles', 'can_view_audit_log'];
 
     private static string $principalId = '';
     private static ?string $displayName = null;
@@ -38,6 +41,9 @@ final class StubIdentityApi
 
     /** @var list<array{id: string, name: string, status: string}> */
     private static array $tenants = [];
+
+    /** @var list<string> */
+    private static array $permissions = [];
 
     /** @var array<string, MockResponse> by method and URL */
     private static array $answers = [];
@@ -56,6 +62,25 @@ final class StubIdentityApi
         self::$answers = [];
         self::$requests = [];
         self::$tenants = [['id' => self::TENANT_ID, 'name' => self::TENANT_NAME, 'status' => 'active']];
+        self::$permissions = self::EVERY_PERMISSION;
+    }
+
+    /**
+     * Replaces the permissions that the user holds in each of their tenants.
+     *
+     * @param list<string> $permissions
+     */
+    public static function permissions(array $permissions): void
+    {
+        self::$permissions = $permissions;
+    }
+
+    /**
+     * The URL of the permissions of the user in the tenant.
+     */
+    public static function myPermissions(string $tenantId): string
+    {
+        return sprintf('%sv1/tenants/%s/me/permissions', self::BASE_URI, $tenantId);
     }
 
     /**
@@ -157,6 +182,7 @@ final class StubIdentityApi
             'POST ' . self::ORGANIZATIONS === $method . ' ' . $path => self::json(['id' => self::ORGANIZATION_ID, 'name' => $name, 'personal' => false, 'createdAt' => '2026-12-13T10:00:00+00:00'], 201),
             'POST' === $method && 1 === preg_match('#^' . preg_quote(self::ORGANIZATIONS, '#') . '/([0-9A-Z]{26})/tenants$#', $path, $organization) => self::createTenant($organization[1], $name),
             'PATCH' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})$#', $path, $tenant) => self::rename($tenant[1], $name),
+            'GET' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})/me/permissions$#', $path, $tenant) => self::permissionsIn($tenant[1]),
             default => self::problem(404, ['type' => 'not-found', 'title' => 'Not Found', 'status' => 404]),
         };
     }
@@ -199,6 +225,13 @@ final class StubIdentityApi
         self::$tenants[] = ['id' => self::CREATED_TENANT_ID, 'name' => $name, 'status' => 'active'];
 
         return self::json(['id' => self::CREATED_TENANT_ID, 'organizationId' => $organizationId, 'name' => $name], 201);
+    }
+
+    private static function permissionsIn(string $tenantId): MockResponse
+    {
+        return in_array($tenantId, array_column(self::$tenants, 'id'), true)
+            ? self::json(['permissions' => self::$permissions])
+            : self::problem(403, ['type' => 'tenant-access-revoked', 'title' => 'Tenant access revoked', 'status' => 403, 'detail' => 'You are no member of this tenant.']);
     }
 
     private static function rename(string $tenantId, string $name): MockResponse

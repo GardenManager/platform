@@ -211,6 +211,78 @@ final class OpenFgaPermissionCheckerTest extends TestCase
         ], $this->checkAttributes());
     }
 
+    public function testHeldAsksOneBatchCheckForThePermissionsTheMemoDoesNotAnswer(): void
+    {
+        $checker = $this->worker();
+        $checker->isGranted($this->alice, 'can_view_tenant', $this->north, false);
+
+        self::assertSame(['can_view_tenant', 'member'], $checker->held($this->alice, $this->north, ['can_view_tenant', 'admin', 'member']));
+        self::assertSame(['member'], $checker->held($this->alice, $this->north, ['admin', 'member']));
+        self::assertTrue($checker->isGranted($this->alice, 'member', $this->north, false));
+
+        self::assertCount(1, $this->checks());
+        self::assertSame(
+            [[(string) $this->north . '#admin@' . $this->alice, (string) $this->north . '#member@' . $this->alice]],
+            array_map(static fn(array $request): array => self::tuples($request['json']), $this->batchChecks()),
+        );
+        self::assertSame(['MINIMIZE_LATENCY'], array_map(static fn(array $request): mixed => is_array($request['json']) ? $request['json']['consistency'] ?? null : null, $this->batchChecks()));
+        self::assertEqualsCanonicalizing([
+            ['value' => 1, 'attributes' => ['source' => 'openfga', 'outcome' => 'allowed', 'consistency' => 'higher_consistency']],
+            ['value' => 1, 'attributes' => ['source' => 'openfga', 'outcome' => 'denied', 'consistency' => 'minimize_latency']],
+            ['value' => 1, 'attributes' => ['source' => 'openfga', 'outcome' => 'allowed', 'consistency' => 'minimize_latency']],
+            ['value' => 3, 'attributes' => ['source' => 'memo', 'outcome' => 'allowed']],
+            ['value' => 1, 'attributes' => ['source' => 'memo', 'outcome' => 'denied']],
+        ], $this->checkPoints());
+    }
+
+    public function testHeldFollowsTheConsistencyPolicyAndRecordsTheTenant(): void
+    {
+        $checker = $this->worker();
+        $south = new ObjectReference('tenant', new Ulid());
+
+        self::assertSame(['member'], $checker->held($this->alice, $this->north, ['admin', 'member']));
+        $this->endRequest();
+        self::assertSame(['member'], $checker->held($this->alice, $this->north, ['admin', 'member']));
+        $this->endRequest();
+        self::assertSame([], $checker->held($this->alice, $south, ['admin', 'member']));
+
+        self::assertSame(['HIGHER_CONSISTENCY', 'MINIMIZE_LATENCY', 'HIGHER_CONSISTENCY'], array_map(static fn(array $request): mixed => is_array($request['json']) ? $request['json']['consistency'] ?? null : null, $this->batchChecks()));
+    }
+
+    public function testHeldWithoutPermissionsOrWithEveryAnswerRememberedAsksNothing(): void
+    {
+        $checker = $this->worker();
+
+        self::assertSame([], $checker->held($this->alice, $this->north, []));
+        $checker->isGranted($this->alice, 'member', $this->north, false);
+        self::assertSame(['member'], $checker->held($this->alice, $this->north, ['member']));
+
+        self::assertSame([], $this->batchChecks());
+    }
+
+    public function testABatchCheckThatOpenFgaDoesNotAnswerDeniesEveryPermissionWithAnErrorLog(): void
+    {
+        $checker = $this->worker(fn(): OpenFgaClient => new OpenFgaClient($this->http, new OpenFgaSettings('http://127.0.0.1:9', $this->settings->storeId, $this->settings->modelId)));
+
+        $failure = $this->failure(fn(): array => $checker->held($this->alice, $this->north, ['admin', 'member']));
+
+        self::assertInstanceOf(PermissionCheckUnavailable::class, $failure);
+        self::assertStringStartsWith(sprintf('Which of admin, member %s holds on %s is unknown: ', $this->alice, $this->north), $failure->getMessage());
+        self::assertSame(['OpenFGA did not answer which of {permissions} {principal} holds on {object}, which denies them.'], $this->logger->messages(LogLevel::ERROR));
+        self::assertSame(['permissions' => 'admin, member', 'object' => (string) $this->north], array_intersect_key($this->logger->records[0]['context'] ?? [], ['permissions' => 0, 'object' => 0]));
+        self::assertSame([['value' => 2, 'attributes' => ['source' => 'openfga', 'outcome' => 'unavailable', 'consistency' => 'higher_consistency']]], $this->checkPoints());
+    }
+
+    public function testABatchCheckThatOpenFgaRefusesFailsWithAnErrorLog(): void
+    {
+        $checker = $this->worker();
+
+        $failure = $this->failure(fn(): array => $checker->held($this->alice, $this->north, ['member', 'can_fly']));
+
+        self::assertInstanceOf(PermissionCheckFailed::class, $failure);
+        self::assertSame(['OpenFGA refused to check which of {permissions} {principal} holds on {object}, which denies them.'], $this->logger->messages(LogLevel::ERROR));
+    }
+
     /**
      * The checker of one worker, with the memo and the policy that it keeps across requests, on the Valkey of the tests
      * unless $valkey is given.
@@ -256,6 +328,30 @@ final class OpenFgaPermissionCheckerTest extends TestCase
     }
 
     /**
+     * @return list<array{method: string, url: string, json: mixed}>
+     */
+    private function batchChecks(): array
+    {
+        return array_values(array_filter($this->http->requests, static fn(array $request): bool => str_ends_with($request['url'], '/batch-check')));
+    }
+
+    /**
+     * The checks of the body of a BatchCheck, such as `tenant:<id>#member@user:<id>`.
+     *
+     * @return list<string>
+     */
+    private static function tuples(mixed $body): array
+    {
+        $checks = is_array($body) && is_array($body['checks'] ?? null) ? $body['checks'] : [];
+
+        return array_values(array_map(static function (mixed $check): string {
+            $tuple = is_array($check) && is_array($check['tuple_key'] ?? null) ? $check['tuple_key'] : [];
+
+            return sprintf('%s#%s@%s', is_string($tuple['object'] ?? null) ? $tuple['object'] : '', is_string($tuple['relation'] ?? null) ? $tuple['relation'] : '', is_string($tuple['user'] ?? null) ? $tuple['user'] : '');
+        }, $checks));
+    }
+
+    /**
      * @return list<mixed>
      */
     private function consistencies(): array
@@ -271,6 +367,16 @@ final class OpenFgaPermissionCheckerTest extends TestCase
         Telemetry::flush();
 
         return array_map(static fn(array $point): array => $point['attributes'], $this->metrics->points(CheckMetrics::CHECKS));
+    }
+
+    /**
+     * @return list<array{value: float|int, attributes: array<array-key, mixed>}>
+     */
+    private function checkPoints(): array
+    {
+        Telemetry::flush();
+
+        return $this->metrics->points(CheckMetrics::CHECKS);
     }
 
     private function failure(Closure $check): Throwable

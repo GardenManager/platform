@@ -42,6 +42,18 @@ final class HttpTenancyApi implements TenancyApi, ResetInterface
         return null === $cursor ? $this->firstPage = $tenants : $tenants;
     }
 
+    public function myPermissions(Ulid $tenantId): array
+    {
+        $path = sprintf('v1/tenants/%s/me/permissions', $tenantId);
+        $answer = $this->api->request('GET', $path)['permissions'] ?? null;
+        $permissions = [];
+        foreach (is_array($answer) && array_is_list($answer) ? $answer : [null] as $permission) {
+            $permissions[] = is_string($permission) ? $permission : throw ApiTransportFailed::unexpectedResponse('GET', $path, 200, 'without a list of permissions');
+        }
+
+        return $permissions;
+    }
+
     public function signUp(): void
     {
         $this->firstPage = null;

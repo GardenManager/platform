@@ -90,6 +90,32 @@ trait ApiRequests
     }
 
     /**
+     * The BatchChecks that the checker of the current container sent to OpenFGA, each with its checks and consistency:
+     * those of the last request, or of every request of a kernel browser that does not reboot.
+     *
+     * @return list<array{checks: list<string>, consistency: mixed}> checks such as `tenant:<id>#can_manage_tenant@user:<id>`
+     */
+    private static function openFgaBatchChecks(): array
+    {
+        $http = static::getContainer()->get(RecordingHttpClient::class);
+        Assert::assertInstanceOf(RecordingHttpClient::class, $http);
+        $batches = [];
+        foreach ($http->requests as $request) {
+            $body = $request['json'];
+            if (str_ends_with($request['url'], '/batch-check') && is_array($body) && is_array($body['checks'] ?? null)) {
+                $checks = [];
+                foreach ($body['checks'] as $check) {
+                    $tuple = is_array($check) && is_array($check['tuple_key'] ?? null) ? $check['tuple_key'] : [];
+                    $checks[] = sprintf('%s#%s@%s', is_string($tuple['object'] ?? null) ? $tuple['object'] : '', is_string($tuple['relation'] ?? null) ? $tuple['relation'] : '', is_string($tuple['user'] ?? null) ? $tuple['user'] : '');
+                }
+                $batches[] = ['checks' => $checks, 'consistency' => $body['consistency'] ?? null];
+            }
+        }
+
+        return $batches;
+    }
+
+    /**
      * Calls the login hook, which creates the user record of the principal that owning a tenant needs.
      */
     private static function startSession(KernelBrowser $client, string $accessToken): void

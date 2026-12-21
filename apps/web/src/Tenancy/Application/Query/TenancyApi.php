@@ -21,6 +21,16 @@ interface TenancyApi
     public function myTenants(?string $cursor = null): MyTenants;
 
     /**
+     * GET /v1/tenants/{tenantId}/me/permissions: the permissions of the tenant that the user holds, such as
+     * `can_view_audit_log`.
+     *
+     * @return list<string>
+     *
+     * @throws ApiException
+     */
+    public function myPermissions(Ulid $tenantId): array;
+
+    /**
      * POST /v1/me/sign-up: creates the personal organization of the user and its tenant, unless the user has them.
      *
      * @throws ApiException

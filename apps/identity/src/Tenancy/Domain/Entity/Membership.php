@@ -51,6 +51,14 @@ final class Membership
         return new self($tenant, $id, $userId, MembershipRole::Owner, $now);
     }
 
+    /**
+     * A membership without a permission of the tenant beyond entering it.
+     */
+    public static function member(Tenant $tenant, Ulid $id, Uuid $userId, DateTimeImmutable $now): self
+    {
+        return new self($tenant, $id, $userId, MembershipRole::Member, $now);
+    }
+
     public function tenantId(): Ulid
     {
         return $this->tenant->tenantId();

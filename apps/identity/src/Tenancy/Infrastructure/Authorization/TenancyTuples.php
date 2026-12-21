@@ -55,6 +55,7 @@ final class TenancyTuples
     {
         $relation = match ($role) {
             MembershipRole::Owner => 'owner',
+            MembershipRole::Member => 'member',
         };
 
         return new TupleKey((string) Principal::user($userId), $relation, self::tenant($tenantId));

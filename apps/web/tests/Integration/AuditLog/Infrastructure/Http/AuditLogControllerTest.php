@@ -329,10 +329,12 @@ final class AuditLogControllerTest extends WebTestCase
         self::assertCount(0, $page->filter('[data-test="audit-log-clear"]'));
     }
 
-    public function testAUserWithoutThePermissionGetsTheForbiddenPageOfTheShellInsteadOfTheTable(): void
+    public function testAUserWithoutThePermissionSeesNoEntryAndGetsTheForbiddenPageOfTheShellAtItsUrl(): void
     {
+        StubIdentityApi::permissions(['can_view_tenant']);
         StubAuditApi::answer(self::TENANT, StubAuditApi::problem(403, ['type' => 'permission-denied', 'title' => 'Permission denied', 'status' => 403, 'detail' => 'can_view_audit_log']));
 
+        self::assertCount(0, $this->browser->request('GET', self::APP . '/t/' . self::TENANT)->filter('[data-test="navigation"] a[href$="/audit-log"]'));
         $page = $this->browser->request('GET', self::PAGE);
 
         self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
@@ -342,6 +344,7 @@ final class AuditLogControllerTest extends WebTestCase
         self::assertSame('You do not have permission to see this.', $error->filter('[data-test="error-message"]')->text());
         self::assertCount(0, $page->filter('[data-test="audit-log-entries"]'));
         self::assertStringNotContainsString('can_view_audit_log', (string) $this->browser->getResponse()->getContent());
+        self::assertCount(0, $page->filter('[data-test="navigation"] a[href$="/audit-log"]'));
     }
 
     /**

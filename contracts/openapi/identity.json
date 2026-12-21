@@ -188,6 +188,58 @@
                 "parameters": []
             }
         },
+        "/v1/tenants/{tenantId}/me/permissions": {
+            "get": {
+                "operationId": "my_permissions",
+                "tags": [
+                    "MyPermissions"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "MyPermissions resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MyPermissions"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Retrieves a MyPermissions resource.",
+                "description": "Retrieves a MyPermissions resource.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "MyPermissions identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            }
+        },
         "/v1/me/tenants": {
             "get": {
                 "operationId": "my_tenants",
@@ -846,6 +898,30 @@
                     }
                 }
             },
+            "MyPermissions": {
+                "type": "object",
+                "description": "The permissions of the tenant that the principal holds, in the order of the catalog.",
+                "required": [
+                    "permissions"
+                ],
+                "properties": {
+                    "permissions": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "can_view_tenant",
+                                "can_manage_tenant",
+                                "can_manage_members",
+                                "can_manage_groups",
+                                "can_manage_roles",
+                                "can_view_audit_log"
+                            ]
+                        },
+                        "uniqueItems": true
+                    }
+                }
+            },
             "MyTenants": {
                 "type": "object",
                 "description": "A page of the tenants in which the principal has a membership, in the order of their ids.",
@@ -979,6 +1055,10 @@
         {
             "name": "Bootstrap",
             "description": "Resource 'Bootstrap' operations."
+        },
+        {
+            "name": "MyPermissions",
+            "description": "Resource 'MyPermissions' operations."
         },
         {
             "name": "MyTenants",
