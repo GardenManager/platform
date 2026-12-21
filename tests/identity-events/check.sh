@@ -3,10 +3,11 @@
 # event backbone from the API to a consumer: alice creates an organization and a tenant, whose three events wait in the
 # outbox of identity; a relay publishes them and is killed between the delivery reports and the mark, so nothing is
 # marked; identity-relay publishes them again; a consumer built on the consumer runtime handles each event once, in its
-# tenant or in none, in the trace of the request that wrote it. Removes the organization of the run with what it holds,
-# the tuples they grant where OpenFGA runs, the consumer and the killed relay at the end, also when a step failed, and
-# fails when the organization or its tuples could not be removed. Leaves identity and identity-relay running. Run from
-# the repository root.
+# tenant or in none, in the trace of the request that wrote it. At the end, also when a step failed, starts
+# identity-relay again if the run left it stopped and waits until it has emptied the outbox, then removes the
+# organization of the run with what it holds, the tuples they grant where OpenFGA runs, the consumer and the killed
+# relay; fails when identity-relay does not empty the outbox or the organization or its tuples could not be removed.
+# Leaves identity and identity-relay running. Run from the repository root.
 set -eu
 
 IDENTITY_EVENTS_STATE=$(mktemp -d)
@@ -18,10 +19,21 @@ compose() {
         --profile core --profile events --profile obs "$@"
 }
 
+# Set while this script holds identity-relay stopped.
+relay_stopped=
+
 cleanup() {
     status=$?
     if [ "$status" -ne 0 ]; then
         compose logs --no-color identity-relay identity-relay-faulty identity-events-consumer >&2 || true
+    fi
+    if [ -n "$relay_stopped" ]; then
+        # The faulty relay may still hold the leader lock.
+        compose rm --stop --force identity-relay-faulty >/dev/null 2>&1 || true
+        if ! { compose up --detach --no-deps identity-relay && check drained 60; }; then
+            printf 'FAIL  identity-relay did not start again and empty the outbox of identity\n' >&2
+            [ "$status" -ne 0 ] || status=1
+        fi
     fi
     if [ -f "$IDENTITY_EVENTS_STATE/run.json" ] && ! remove; then
         printf 'FAIL  the organization of the run and what it holds could not be removed: %s\n' "$(cat "$IDENTITY_EVENTS_STATE/run.json")" >&2
@@ -73,6 +85,7 @@ check setup
 step 'An empty outbox, then no relay'
 compose up --detach --no-deps identity-relay
 check drained 120
+relay_stopped=1
 compose stop identity-relay
 ok 'identity-relay published what the outbox held and stopped'
 
@@ -93,6 +106,7 @@ ok 'the broker holds each event once and the outbox still all three, unmarked'
 
 step 'Restart'
 compose up --detach --no-deps identity-relay
+relay_stopped=
 check drained 60
 check topic twice
 ok 'identity-relay published the three events again and cleared them'
