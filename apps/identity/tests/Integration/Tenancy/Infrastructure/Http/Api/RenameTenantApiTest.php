@@ -92,12 +92,13 @@ final class RenameTenantApiTest extends WebTestCase
         self::assertSame('North plots', TenancyRows::tenantsOf(Ulid::fromString($this->organizationId)->toRfc4122())[0]['name'] ?? null);
     }
 
-    public function testThePrincipalNeedsThePermissionToManageTheTenantAndToViewItsAnswer(): void
+    public function testThePrincipalNeedsTheMembershipAndThePermissionToManageTheTenantAndToViewItsAnswer(): void
     {
         $this->rename($this->tenantId, ['name' => 'South plots']);
 
         $principal = AuthorizationTuples::principalOf($this->token)->toRfc4122();
         self::assertSame([
+            ['check' => sprintf('tenant:%s#member@user:%s', $this->tenantId, $principal), 'consistency' => 'HIGHER_CONSISTENCY'],
             ['check' => sprintf('tenant:%s#can_manage_tenant@user:%s', $this->tenantId, $principal), 'consistency' => 'HIGHER_CONSISTENCY'],
             ['check' => sprintf('tenant:%s#can_view_tenant@user:%s', $this->tenantId, $principal), 'consistency' => 'HIGHER_CONSISTENCY'],
         ], self::openFgaChecks(), 'Within 10 s of the authorization writes that created its tenant every check of the creator reads the datastore.');
@@ -129,17 +130,17 @@ final class RenameTenantApiTest extends WebTestCase
         self::assertSame('East plots', $names[Ulid::fromString($other['id'])->toRfc4122()] ?? null);
     }
 
-    public function testAnUnknownTenantIsATenantNotFoundProblem(): void
+    public function testAnUnknownTenantIsRefusedByTheMembershipGate(): void
     {
         $problem = $this->rename((string) new Ulid(), ['name' => 'South plots']);
 
-        self::assertResponseStatusCodeSame(404);
-        self::assertSame('tenant-not-found', $problem['type'] ?? null);
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame('tenant-access-revoked', $problem['type'] ?? null);
     }
 
     public function testASuspendedTenantIsRefusedByTheStatusGateAndKeepsItsName(): void
     {
-        $tenantId = StoredTenants::create(self::getContainer(), TenantStatus::Suspended);
+        $tenantId = StoredTenants::create(self::getContainer(), TenantStatus::Suspended, AuthorizationTuples::principalOf($this->token));
 
         $problem = $this->rename((string) $tenantId, ['name' => 'South plots']);
 

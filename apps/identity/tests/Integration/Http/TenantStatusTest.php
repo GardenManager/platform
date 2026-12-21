@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tests\Integration\Http;
 use Doctrine\DBAL\Connection;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Infrastructure\Tenancy\StoredTenantStatuses;
+use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
@@ -21,7 +22,8 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The status gate of the API, in front of the tenancy and transaction probes of the test environment.
+ * The status gate of the API, in front of the tenancy and transaction probes of the test environment, for a member of
+ * each tenant.
  */
 #[CoversClass(TenantStatusGate::class)]
 #[CoversClass(StoredTenantStatuses::class)]
@@ -43,7 +45,7 @@ final class TenantStatusTest extends WebTestCase
 
     public function testAnActiveTenantTakesTheRequest(): void
     {
-        $tenant = StoredTenants::create(self::getContainer());
+        $tenant = StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($this->token));
 
         self::assertSame(['tenantId' => (string) $tenant], self::call($this->client, 'GET', '/v1/tenants/' . $tenant . '/tenancy-probe', $this->token));
     }
@@ -61,7 +63,7 @@ final class TenantStatusTest extends WebTestCase
     #[DataProvider('refusedStatuses')]
     public function testATenantThatIsNotActiveIsAProblemOfItsStatus(TenantStatus $status, int $code, string $type, string $title, string $detail): void
     {
-        $tenant = StoredTenants::create(self::getContainer(), $status);
+        $tenant = StoredTenants::create(self::getContainer(), $status, AuthorizationTuples::principalOf($this->token));
 
         $problem = self::call($this->client, 'GET', '/v1/tenants/' . $tenant . '/tenancy-probe', $this->token);
 
@@ -71,9 +73,10 @@ final class TenantStatusTest extends WebTestCase
         self::assertSame([], $this->probeLines(), 'The probe never ran.');
     }
 
-    public function testAnUnknownTenantIsNotFound(): void
+    public function testATenantWithoutItsRowIsNotFoundForAMemberOfIt(): void
     {
         $tenant = new Ulid();
+        AuthorizationTuples::member(self::getContainer(), $tenant, AuthorizationTuples::principalOf($this->token));
 
         $problem = self::call($this->client, 'GET', '/v1/tenants/' . $tenant . '/tenancy-probe', $this->token);
 
@@ -83,7 +86,7 @@ final class TenantStatusTest extends WebTestCase
 
     public function testASuspendedTenantTakesNoWrite(): void
     {
-        $tenant = StoredTenants::create(self::getContainer(), TenantStatus::Suspended);
+        $tenant = StoredTenants::create(self::getContainer(), TenantStatus::Suspended, AuthorizationTuples::principalOf($this->token));
         $principal = Uuid::v4()->toRfc4122();
 
         self::call($this->client, 'POST', '/v1/tenants/' . $tenant . '/transaction-probe/write?principal=' . $principal, $this->token);

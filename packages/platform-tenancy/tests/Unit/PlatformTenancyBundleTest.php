@@ -7,10 +7,12 @@ namespace GardenManager\Platform\Tenancy\Tests\Unit;
 use GardenManager\Platform\Observability\Log\NoTenant;
 use GardenManager\Platform\Observability\Log\TenantIdSource;
 use GardenManager\Platform\Tenancy\DependencyInjection\LogTenantPass;
+use GardenManager\Platform\Tenancy\DependencyInjection\TenantMembershipPass;
 use GardenManager\Platform\Tenancy\DependencyInjection\TenantStatusesPass;
 use GardenManager\Platform\Tenancy\Http\TenantResolver;
 use GardenManager\Platform\Tenancy\Http\TenantStatusGate;
 use GardenManager\Platform\Tenancy\Log\ContextTenantId;
+use GardenManager\Platform\Tenancy\Membership\TenantMembership;
 use GardenManager\Platform\Tenancy\PlatformTenancyBundle;
 use GardenManager\Platform\Tenancy\Routing\RouteClassifier;
 use GardenManager\Platform\Tenancy\Routing\RouteTenancyTable;
@@ -40,7 +42,36 @@ final class PlatformTenancyBundleTest extends TestCase
         $resolver = $this->load()->getDefinition(TenantResolver::class);
 
         self::assertSame([['event' => 'kernel.request', 'priority' => 7]], $resolver->getTag('kernel.event_listener'));
-        self::assertEquals([new Reference(TenantContext::class), new Reference(RouteTenancyTable::class), new Reference(TenantRoutePrefix::class)], $resolver->getArguments());
+        self::assertEquals(
+            [new Reference(TenantContext::class), new Reference(RouteTenancyTable::class), new Reference(TenantRoutePrefix::class), new Reference(TenantMembership::class)],
+            $resolver->getArguments(),
+        );
+    }
+
+    public function testADisabledMembershipGateWithAReasonAsksNoMembership(): void
+    {
+        $resolver = $this->load(['membership_gate' => ['enabled' => false, 'reason' => 'The APIs check the membership.']])->getDefinition(TenantResolver::class);
+
+        self::assertNull($resolver->getArgument(3));
+    }
+
+    #[TestWith([null])]
+    #[TestWith([''])]
+    #[TestWith([" \t"])]
+    public function testRefusesADisabledMembershipGateWithoutAReason(?string $reason): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessageIsOrContains('A disabled membership gate needs a reason.');
+
+        $this->load(['membership_gate' => ['enabled' => false, 'reason' => $reason]]);
+    }
+
+    public function testChecksTheMembershipOfTheGateWhenTheContainerIsBuilt(): void
+    {
+        $container = new ContainerBuilder();
+        new PlatformTenancyBundle()->build($container);
+
+        self::assertNotSame([], array_filter($container->getCompilerPassConfig()->getBeforeOptimizationPasses(), static fn(object $pass): bool => $pass instanceof TenantMembershipPass));
     }
 
     public function testTheTableOfTheRoutesIsKeptInTheCacheDirectoryAndWarmedUp(): void

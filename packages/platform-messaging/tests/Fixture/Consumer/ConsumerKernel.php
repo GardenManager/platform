@@ -76,6 +76,7 @@ final class ConsumerKernel extends Kernel
             ->set('consumer.max_poll_interval', '300000')
             ->set('consumer.session_timeout', '45000');
         $container->extension('framework', ['secret' => 'platform-messaging', 'test' => 'test' === $this->environment]);
+        $container->extension('platform_tenancy', ['membership_gate' => ['enabled' => false, 'reason' => 'The kernel serves no request.']]);
         $container->extension('doctrine', ['dbal' => ['url' => '%env(PLATFORM_TEST_DATABASE_URL)%']]);
         $container->extension('platform_persistence', ['system_connection' => ['url' => '%env(PLATFORM_TEST_SYSTEM_DATABASE_URL)%']]);
         $container->extension('platform_messaging', ['consumer' => [

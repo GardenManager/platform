@@ -26,10 +26,15 @@ final class TracingTest extends WebTestCase
 
     private KernelBrowser $client;
     private RecordedSpans $spans;
+    private Ulid $tenant;
+    private TestUser $user;
 
     protected function setUp(): void
     {
         $this->client = self::createClient();
+        $this->tenant = new Ulid();
+        $this->user = TestUser::create();
+        TestUser::member(self::getContainer(), $this->user->principal, $this->tenant);
         $this->spans = RecordedSpans::start();
     }
 
@@ -41,11 +46,8 @@ final class TracingTest extends WebTestCase
 
     public function testARequestContinuesTheTraceItCarriesWithItsCommandAndQueries(): void
     {
-        $tenant = new Ulid();
-        $user = TestUser::create();
-
-        $this->client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe', server: [
-            'HTTP_AUTHORIZATION' => 'Bearer ' . $user->accessToken,
+        $this->client->request('POST', '/v1/tenants/' . $this->tenant . '/outbox-probe', server: [
+            'HTTP_AUTHORIZATION' => 'Bearer ' . $this->user->accessToken,
             'HTTP_TRACEPARENT' => '00-' . self::TRACE_ID . '-' . self::PARENT_ID . '-01',
         ]);
 
@@ -62,7 +64,7 @@ final class TracingTest extends WebTestCase
         foreach ($spans as $span) {
             self::assertSame(self::TRACE_ID, $span->getTraceId());
         }
-        self::assertStringNotContainsString($user->accessToken, $this->spans->dump());
+        self::assertStringNotContainsString($this->user->accessToken, $this->spans->dump());
         self::assertStringNotContainsString($sample->toRfc4122(), $this->spans->dump(), 'the parameters of a query are not recorded');
         self::assertStringNotContainsString($sample->toBase32(), $this->spans->dump(), 'the parameters of a query are not recorded');
     }

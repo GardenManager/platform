@@ -63,6 +63,7 @@ final class OpenApiContractTest extends WebTestCase
         $client->disableReboot();
         $user = TestUser::create();
         $tenant = new Ulid();
+        TestUser::member(self::getContainer(), $user->principal, $tenant);
         TestUser::allow(self::getContainer(), $user->principal, 'can_view_audit_log', $tenant);
         $month = StoredAuditEntries::month();
         StoredAuditEntries::addAll($tenant, [

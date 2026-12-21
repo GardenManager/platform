@@ -87,11 +87,14 @@ final class TestKernel extends Kernel implements CompilerPassInterface
                 'prefix' => __NAMESPACE__ . '\Entity',
             ]]],
         ]);
-        $container->extension('platform_tenancy', ['tenant_less_routes' => [
-            self::TENANT_LESS_ROUTE => 'The probe of a tenant-less route.',
-            'live' => 'The probe of a liveness check.',
-            'live_settings' => 'The probe of a statement without a transaction.',
-        ]]);
+        $container->extension('platform_tenancy', [
+            'tenant_less_routes' => [
+                self::TENANT_LESS_ROUTE => 'The probe of a tenant-less route.',
+                'live' => 'The probe of a liveness check.',
+                'live_settings' => 'The probe of a statement without a transaction.',
+            ],
+            'membership_gate' => ['enabled' => false, 'reason' => 'The probes authenticate no principal.'],
+        ]);
         $persistence = [
             'routes_without_transaction' => [
                 'live' => 'The probe of a liveness check.',

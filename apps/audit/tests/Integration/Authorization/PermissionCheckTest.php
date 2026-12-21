@@ -53,6 +53,6 @@ final class PermissionCheckTest extends WebTestCase
         self::assertSame('service-unavailable', $problem['type'] ?? null);
         $errors = CapturedLog::messages('error');
         self::assertCount(1, $errors);
-        self::assertStringStartsWith(sprintf('OpenFGA did not answer whether %s holds can_view_audit_log on tenant:', $user->principal), $errors[0]);
+        self::assertStringStartsWith(sprintf('OpenFGA did not answer whether %s holds member on tenant:', $user->principal), $errors[0], 'The membership gate asks before the query.');
     }
 }

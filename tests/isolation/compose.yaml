@@ -84,6 +84,10 @@ services:
       target: dev
     profiles: [core]
     user: "10000:10000"
+    # The OpenFGA settings that identity reads, for the tuples of the tenants of the run.
+    env_file:
+      - path: var/openfga/${COMPOSE_PROJECT_NAME}.env
+        required: false
     environment:
       AUTHENTIK_URL: https://auth.gm.localtest.me
       DEV_USER_PASSWORD: ${DEV_USER_PASSWORD}

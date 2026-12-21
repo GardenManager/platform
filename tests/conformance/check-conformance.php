@@ -269,9 +269,9 @@ $checks = [
     },
     'another tenant' => static function () use ($lastLogin): string {
         $answer = auditLog(FOREIGN_TENANT, (string) $lastLogin()->tokens['access_token']);
-        expect($answer['status'] === 403 && $answer['type'] === 'application/problem+json' && ($answer['body']['type'] ?? null) === 'permission-denied', sprintf('GET /v1/tenants/%s/audit-entries of audit, a tenant that is not hers, answered %d %s: %s', FOREIGN_TENANT, $answer['status'], $answer['type'], json_encode($answer['body'])));
+        expect($answer['status'] === 403 && $answer['type'] === 'application/problem+json' && ($answer['body']['type'] ?? null) === 'tenant-access-revoked', sprintf('GET /v1/tenants/%s/audit-entries of audit, a tenant that is not hers, answered %d %s: %s', FOREIGN_TENANT, $answer['status'], $answer['type'], json_encode($answer['body'])));
 
-        return sprintf('with the same token, GET /v1/tenants/%s/audit-entries of audit, a tenant that is not hers, answers the 403 permission-denied problem of OpenFGA', FOREIGN_TENANT);
+        return sprintf('with the same token, GET /v1/tenants/%s/audit-entries of audit, a tenant that is not hers, answers the 403 tenant-access-revoked problem of the membership gate', FOREIGN_TENANT);
     },
     'no token' => static function () use (&$tenant): string {
         foreach (['without a token' => null, 'with a string that is no token' => 'not-a-token'] as $case => $token) {

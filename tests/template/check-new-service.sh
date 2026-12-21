@@ -278,8 +278,8 @@ if output=$(make build service="$name" target=prod 2>&1); then
     fi
     tenant=01JF8ZQ7W5W9W1G3Q9V6Y2T3K4
     denied=$(docker exec "$name-prod-check" curl -sS -w ' %{http_code}' "http://localhost:8080/v1/tenants/$tenant/examples/$tenant" 2>&1)
-    if printf '%s' "$denied" | grep -q '"type":"tenant-not-found".* 404$'; then
-        ok "  without a source of the tenant statuses it knows no tenant of the example API: $denied"
+    if printf '%s' "$denied" | grep -q '"type":"unauthenticated".* 401$'; then
+        ok "  without an authenticator the membership gate refuses every request of the example API: $denied"
     else
         fail "  the example API answers: $denied"
     fi

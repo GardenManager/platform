@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 // The client side of `make test-isolation` that is no load, from a container of the dev base image:
 //   php check-isolation.php setup <file>   signs alice and bob in at authentik, stores an active tenant for each, of
-//                                          its own organization and with the owner membership of its user, and writes
-//                                          the tenants, their access tokens and principals to <file> for the load
+//                                          its own organization and with the owner membership of its user and its
+//                                          tuple of OpenFGA, and writes the tenants, their access tokens and principals
+//                                          to <file> for the load
 //   php check-isolation.php tokens <file>  signs both in again and writes their new access tokens to <file>
 //   php check-isolation.php verify <file>  checks that each tenant's row holds only what its own requests wrote and
 //                                          that the other tenant's request wrote nothing into it
-//   php check-isolation.php remove <file>  deletes both tenants with their memberships and their organizations
-// with AUTHENTIK_URL, DEV_USER_PASSWORD, WEB_OIDC_CLIENT_SECRET, CELL_NAMESPACE and IDENTITY_DATABASE_URL, the PDO
-// DSN of the app role of identity, set. tests/isolation/check-isolation.sh runs it.
+//   php check-isolation.php remove <file>  deletes both tenants with their memberships, their tuples and their
+//                                          organizations
+// with AUTHENTIK_URL, DEV_USER_PASSWORD, WEB_OIDC_CLIENT_SECRET, CELL_NAMESPACE, IDENTITY_DATABASE_URL, the PDO DSN of
+// the app role of identity, and the OPENFGA_* settings of make fga-apply set. tests/isolation/check-isolation.sh runs
+// it.
 
 require '/docker/authentik/api.php';
 require '/tests/login/web.php';
@@ -73,6 +76,46 @@ function accessToken(string $user): string
     ], ['Authorization: Basic ' . base64_encode(CLIENT . ':' . env('WEB_OIDC_CLIENT_SECRET'))]);
 
     return text($tokens, 'access_token');
+}
+
+/**
+ * Writes or deletes the tuples in one Write of the OpenFGA store that identity reads; a tuple that exists, or a missing
+ * one, is no error.
+ *
+ * @param 'writes'|'deletes'                                          $kind
+ * @param list<array{user: string, relation: string, object: string}> $tuples
+ */
+function tuples(string $kind, array $tuples): void
+{
+    if ([] === $tuples) {
+        return;
+    }
+    $curl = curl_init(sprintf('%s/stores/%s/write', rtrim(env('OPENFGA_API_URL'), '/'), env('OPENFGA_STORE_ID')));
+    expect($curl !== false, 'curl_init() failed');
+    $option = 'writes' === $kind ? ['on_duplicate' => 'ignore'] : ['on_missing' => 'ignore'];
+    curl_setopt_array($curl, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 10,
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['authorization_model_id' => env('OPENFGA_MODEL_ID'), $kind => ['tuple_keys' => $tuples, ...$option]], JSON_THROW_ON_ERROR),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+    ]);
+    $answer = curl_exec($curl);
+    expect(is_string($answer), sprintf('The Write of OpenFGA failed: %s', curl_error($curl)));
+    $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    expect(200 === $status, sprintf('The Write of OpenFGA answered %d: %s', $status, substr($answer, 0, 300)));
+}
+
+/**
+ * The tuple that makes the user of a tenant of the run its owner, as identity writes it for an owner membership.
+ *
+ * @param array{id: string, principal?: string} $tenant
+ *
+ * @return list<array{user: string, relation: string, object: string}>
+ */
+function ownerTuple(array $tenant): array
+{
+    return isset($tenant['principal']) ? [['user' => 'user:' . $tenant['principal'], 'relation' => 'owner', 'object' => 'tenant:' . $tenant['id']]] : [];
 }
 
 function database(): PDO
@@ -161,6 +204,7 @@ function setup(string $file): void
         });
         $tenants[array_key_last($tenants)] += $signedIn;
         save($file, ['tenants' => $tenants]);
+        tuples('writes', ownerTuple($tenants[array_key_last($tenants)]));
     }
     printf("stored the tenants %s of alice and %s of bob\n", $tenants[0]['id'], $tenants[1]['id']);
 }
@@ -196,6 +240,7 @@ function remove(string $file): void
 {
     $database = database();
     foreach (load($file)['tenants'] as $tenant) {
+        tuples('deletes', ownerTuple($tenant));
         inTenant($database, $tenant['uuid'], static function (PDO $database): void {
             $database->exec('DELETE FROM membership');
             $database->exec('DELETE FROM tenant');

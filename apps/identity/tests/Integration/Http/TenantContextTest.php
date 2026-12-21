@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Integration\Http;
 
+use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
@@ -39,7 +40,7 @@ final class TenantContextTest extends WebTestCase
 
     public function testATenantScopedRouteExposesTheTenantOfTheUrl(): void
     {
-        $tenant = (string) StoredTenants::create(self::getContainer());
+        $tenant = (string) StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($this->token));
 
         self::assertSame(['tenantId' => $tenant], self::call($this->client, 'GET', '/v1/tenants/' . $tenant . '/tenancy-probe', $this->token));
         self::assertSame([$tenant], $this->loggedTenantsOfTheProbe());
@@ -76,8 +77,8 @@ final class TenantContextTest extends WebTestCase
     public function testTheSecondRequestOfAWorkerNeverSeesTheTenantOfTheFirst(): void
     {
         $this->client->disableReboot();
-        $first = (string) StoredTenants::create(self::getContainer());
-        $second = (string) StoredTenants::create(self::getContainer());
+        $first = (string) StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($this->token));
+        $second = (string) StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($this->token));
 
         self::assertSame(['tenantId' => $first], self::call($this->client, 'GET', '/v1/tenants/' . $first . '/tenancy-probe', $this->token));
         self::assertSame(['tenantId' => $second], self::call($this->client, 'GET', '/v1/tenants/' . $second . '/tenancy-probe', $this->token));
@@ -88,7 +89,7 @@ final class TenantContextTest extends WebTestCase
     public function testTheLinesOfATenantLessRouteNameNoTenant(): void
     {
         $this->client->disableReboot();
-        self::call($this->client, 'GET', '/v1/tenants/' . StoredTenants::create(self::getContainer()) . '/tenancy-probe', $this->token);
+        self::call($this->client, 'GET', '/v1/tenants/' . StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($this->token)) . '/tenancy-probe', $this->token);
         CapturedLog::clear();
 
         self::call($this->client, 'POST', '/v1/me/session', $this->token);

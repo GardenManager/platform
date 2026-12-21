@@ -14,6 +14,10 @@ use GardenManager\Platform\Authz\Checker\ValkeyPrincipalActivity;
 use GardenManager\Platform\Authz\Exception\OpenFgaUnavailable;
 use GardenManager\Platform\Authz\Exception\PermissionCheckFailed;
 use GardenManager\Platform\Authz\Exception\PermissionCheckUnavailable;
+use GardenManager\Platform\Authz\Membership\CheckedTenantMembership;
+use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
+use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
+use GardenManager\Platform\Tenancy\Membership\TenantMembership;
 use GardenManager\Platform\Tenancy\TenantContext;
 use OpenTelemetry\API\Globals;
 use Psr\Log\LogLevel;
@@ -33,6 +37,9 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service_c
  * aliases PermissionChecker to. The checker remembers its answers until kernel.reset and keeps the activity of each
  * principal in Valkey through the application's Redis service, and TupleStore, through which an application keeps the
  * tuples of its types in step with its data. A check or a write that OpenFGA cannot answer is a 503 problem.
+ *
+ * TenantMembership of platform-tenancy is CheckedTenantMembership: the membership gate asks the PermissionChecker for
+ * the relation member of the tenant.
  */
 final class PlatformAuthzBundle extends AbstractBundle
 {
@@ -79,5 +86,7 @@ final class PlatformAuthzBundle extends AbstractBundle
         ]);
         $services->set(RecentAuthorizationWrites::class)->args([service(ConsistencyPolicy::class), service(CheckMemo::class)]);
         $services->set(TupleStore::class)->args([service_closure(OpenFgaClient::class), service(RecentAuthorizationWrites::class)]);
+        $services->set(CheckedTenantMembership::class)->args([service(CurrentPrincipal::class), service(PermissionChecker::class)]);
+        $services->alias(TenantMembership::class, CheckedTenantMembership::class);
     }
 }

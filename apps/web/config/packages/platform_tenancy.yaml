@@ -7,6 +7,9 @@ platform_tenancy:
         _oidc_login_start_main: 'Signing in comes before a tenant is chosen.'
         _oidc_login_callback_main: 'Signing in comes before a tenant is chosen.'
         ux_live_component: 'The Live Components on this route act in no tenant.'
+    membership_gate:
+        enabled: false
+        reason: 'web holds no tenant data; every API it calls refuses a principal that is no member of the tenant.'
     status_gate:
         enabled: false
         reason: 'web holds no tenant data; every API it calls refuses a tenant that is not active.'
