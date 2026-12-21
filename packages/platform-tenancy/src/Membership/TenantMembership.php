@@ -14,4 +14,9 @@ use Symfony\Component\Uid\Ulid;
 interface TenantMembership
 {
     public function admits(Ulid $tenantId): bool;
+
+    /**
+     * The permission on the tenant that admits a member, such as can_view_tenant, which a refusal names.
+     */
+    public function permission(): string;
 }

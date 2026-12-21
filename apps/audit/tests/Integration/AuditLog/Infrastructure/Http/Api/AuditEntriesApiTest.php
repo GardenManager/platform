@@ -12,6 +12,7 @@ use GardenManager\Audit\AuditLog\Infrastructure\Http\Api\AuditEntryCursor;
 use GardenManager\Audit\AuditLog\Infrastructure\Persistence\DoctrineAuditEntryRepository;
 use GardenManager\Audit\Tests\Fixture\AuditLog\StoredAuditEntries;
 use GardenManager\Audit\Tests\Fixture\Http\ApiRequests;
+use GardenManager\Audit\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Audit\Tests\Fixture\Http\TestUser;
 use GardenManager\Platform\Api\Pagination\OpaqueCursor;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
@@ -33,6 +34,7 @@ use Symfony\Component\Uid\Ulid;
 final class AuditEntriesApiTest extends WebTestCase
 {
     use ApiRequests;
+    use RecordsSpans;
 
     private const string OTHER_ACTOR = 'user:9b0f4c2e-7d4a-5e3b-8c7d-9a1e2f3b4c5d';
     private const string SERVICE = 'service:identity';

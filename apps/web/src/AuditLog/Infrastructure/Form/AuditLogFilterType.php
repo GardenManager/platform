@@ -34,11 +34,14 @@ final class AuditLogFilterType extends AbstractType
             ])
             ->add('action', ChoiceType::class, [
                 'label' => new TranslatableMessage('filter.action.label', domain: 'audit_log'),
-                'choices' => [AuditEntry::CREATE, AuditEntry::UPDATE, AuditEntry::DELETE],
+                'choices' => [AuditEntry::CREATE, AuditEntry::UPDATE, AuditEntry::DELETE, AuditEntry::ACCESS_DENIED, AuditEntry::GRANT, AuditEntry::REVOKE],
                 'choice_label' => static fn(string $action): TranslatableMessage => match ($action) {
                     AuditEntry::CREATE => new TranslatableMessage('entry.action.create', domain: 'audit_log'),
                     AuditEntry::UPDATE => new TranslatableMessage('entry.action.update', domain: 'audit_log'),
-                    default => new TranslatableMessage('entry.action.delete', domain: 'audit_log'),
+                    AuditEntry::DELETE => new TranslatableMessage('entry.action.delete', domain: 'audit_log'),
+                    AuditEntry::ACCESS_DENIED => new TranslatableMessage('entry.action.access_denied', domain: 'audit_log'),
+                    AuditEntry::GRANT => new TranslatableMessage('entry.action.grant', domain: 'audit_log'),
+                    default => new TranslatableMessage('entry.action.revoke', domain: 'audit_log'),
                 },
                 'placeholder' => new TranslatableMessage('filter.action.any', domain: 'audit_log'),
                 'required' => false,

@@ -66,7 +66,7 @@ final class LastOwnerPolicyTest extends WebTestCase
         self::assertSame([['user_id' => $other->toRfc4122(), 'role' => 'owner']], TenancyRows::membershipsOf($tenant->toRfc4122()));
         self::assertFalse(TupleReads::holds(self::getContainer(), 'user:' . $this->owner->toRfc4122(), 'owner', 'tenant:' . $tenant));
         self::assertTrue(TupleReads::holds(self::getContainer(), 'user:' . $other->toRfc4122(), 'owner', 'tenant:' . $tenant));
-        self::assertSame(['audit.data.changed.v1'], array_column(TenancyRows::eventsOf($this->owner), 'type'));
+        self::assertSame(['audit.data.changed.v1', 'audit.permission.changed.v1'], array_column(TenancyRows::eventsOf($this->owner), 'type'), 'The deletion of the membership and the revocation of its permission.');
         $problem = self::call($this->client, 'GET', sprintf('/v1/tenants/%s/tenancy-probe', $tenant), $this->token);
         self::assertResponseStatusCodeSame(403);
         self::assertSame('tenant-access-revoked', $problem['type'] ?? null);

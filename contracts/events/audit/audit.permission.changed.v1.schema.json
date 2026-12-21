@@ -1,0 +1,40 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "A command of the tenant granted a subject a relation on an object, or revoked it, in the transaction that changed the rows granting it. The actor is the principal of the command; the subject of the event is a ULID of its own per event, so the changes have no order between them on the topic.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "required": ["tenant", "time"],
+    "properties": {
+        "type": { "const": "audit.permission.changed.v1" },
+        "tenant": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+        "time": { "$ref": "../envelope.schema.json#/properties/time" },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["change", "subject", "relation", "object"],
+            "properties": {
+                "change": {
+                    "description": "Whether the subject gained the relation or lost it.",
+                    "type": "string",
+                    "enum": ["grant", "revoke"]
+                },
+                "subject": {
+                    "description": "Who gained or lost the relation: user:<principal id>.",
+                    "allOf": [{ "$ref": "../envelope.schema.json#/definitions/user" }]
+                },
+                "relation": {
+                    "description": "The relation of the authorization model, or the role, the subject gained or lost, such as owner.",
+                    "type": "string",
+                    "maxLength": 255,
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                },
+                "object": {
+                    "description": "The object of the relation, <type>:<id> as the authorization model names it, such as tenant:01KCD8MPQJBE4YJ8JPWBRPVT1Z.",
+                    "type": "string",
+                    "maxLength": 255,
+                    "pattern": "^[a-z][a-z0-9_]*:[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                }
+            }
+        }
+    }
+}

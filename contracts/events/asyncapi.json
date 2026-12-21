@@ -26,6 +26,34 @@
                         "schema": { "$ref": "./audit/audit.data.changed.v1.schema.json" }
                     }
                 },
+                "accessDenied": {
+                    "name": "audit.access.denied.v1",
+                    "description": "A denied request of a tenant, recorded by the service that denied it in a transaction of its own. The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "A ULID of its own per event, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./audit/audit.access.denied.v1.schema.json" }
+                    }
+                },
+                "permissionChanged": {
+                    "name": "audit.permission.changed.v1",
+                    "description": "A grant or a revocation of a relation in a tenant, recorded by the service whose command changed it, in the transaction of the command. The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "A ULID of its own per event, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./audit/audit.permission.changed.v1.schema.json" }
+                    }
+                },
                 "sample": {
                     "name": "audit.sample.recorded.v1",
                     "description": "Test fixture only. The Kafka key equals the CloudEvent subject.",

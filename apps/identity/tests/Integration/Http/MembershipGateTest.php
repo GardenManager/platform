@@ -87,12 +87,10 @@ final class MembershipGateTest extends WebTestCase
         self::assertSame($ofOthers->headers->get('Content-Type'), $unknown->headers->get('Content-Type'));
     }
 
-    public function testARefusedRequestRunsNoStatementAndLogsItsTenantAndPrincipal(): void
+    public function testARefusedRequestRunsNoStatementButTheRecordOfItsDenialAndLogsItsTenantAndPrincipal(): void
     {
         $tenant = StoredTenants::create(self::getContainer(), owner: Uuid::v4());
-        $connection = self::getContainer()->get('doctrine.dbal.default_connection');
-        self::assertInstanceOf(Connection::class, $connection);
-        $connection->close();
+        CapturedLog::clear();
 
         $this->client->request('PATCH', '/v1/tenants/' . $tenant, server: [
             ...self::headers($this->token),
@@ -100,7 +98,18 @@ final class MembershipGateTest extends WebTestCase
         ], content: '{"name":"South plots"}');
 
         self::assertResponseStatusCodeSame(403);
-        self::assertFalse($connection->isConnected(), 'No statement reached PostgreSQL.');
+        $statements = [];
+        foreach (CapturedLog::records() as $record) {
+            $context = $record['context'] ?? null;
+            if ('doctrine' === ($record['channel'] ?? null) && is_array($context) && is_string($context['sql'] ?? null)) {
+                $statements[] = strtok($context['sql'], '(');
+            }
+        }
+        self::assertSame(
+            ['SELECT set_config', 'SAVEPOINT DOCTRINE_2', 'INSERT INTO outbox ', 'RELEASE SAVEPOINT DOCTRINE_2'],
+            $statements,
+            'The refused request read nothing and wrote only the record of its denial, in a transaction of its own.',
+        );
         $refusals = array_values(array_filter(CapturedLog::records(), static fn(array $record): bool => is_array($record['context'] ?? null) && 'tenant-access-revoked' === ($record['context']['problem_type'] ?? null)));
         self::assertCount(1, $refusals);
         self::assertSame(

@@ -2475,6 +2475,7 @@
             "require": {
                 "doctrine/doctrine-bundle": "^3.4.2",
                 "doctrine/orm": "^3.8",
+                "ext-redis": "*",
                 "garden-manager/platform-api": "dev-main",
                 "garden-manager/platform-cqrs": "dev-main",
                 "garden-manager/platform-messaging": "dev-main",
@@ -2483,16 +2484,20 @@
                 "garden-manager/platform-tenancy": "dev-main",
                 "open-telemetry/api": "^1.13",
                 "php": ">=8.6",
+                "psr/clock": "^1.0",
                 "psr/container": "^2.0",
+                "psr/log": "^3.0.2",
                 "symfony/config": "^8.2.1",
                 "symfony/dependency-injection": "^8.2.1",
                 "symfony/http-kernel": "^8.2.1",
                 "symfony/messenger": "^8.2.1",
+                "symfony/security-core": "^8.2.1",
                 "symfony/service-contracts": "^3.8.1",
                 "symfony/uid": "^8.2.1"
             },
             "require-dev": {
                 "phpunit/phpunit": "^13.5",
+                "symfony/cache": "^8.2.1",
                 "symfony/framework-bundle": "^8.2.1"
             },
             "type": "symfony-bundle",

@@ -10,6 +10,7 @@ use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\FailAfterTenantInsert;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
+use GardenManager\Platform\Audit\AccessAuditEmitter;
 use GardenManager\Platform\Audit\AuditEmitter;
 use GardenManager\Platform\Messaging\Testing\EventContract;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
@@ -169,7 +170,7 @@ final class OutboxTenancyEventsTest extends WebTestCase
         self::assertSame(self::EMAIL, TenancyRows::tenantsOf($organization[0]['id'])[0]['name'] ?? null);
 
         $events = TenancyRows::eventsOf(self::principalIdOf($this->subject));
-        self::assertSame([OutboxTenancyEvents::ORGANIZATION_CREATED, OutboxTenancyEvents::TENANT_CREATED, OutboxTenancyEvents::MEMBERSHIP_CREATED, AuditEmitter::TYPE, AuditEmitter::TYPE], array_column($events, 'type'));
+        self::assertSame([OutboxTenancyEvents::ORGANIZATION_CREATED, OutboxTenancyEvents::TENANT_CREATED, OutboxTenancyEvents::MEMBERSHIP_CREATED, AccessAuditEmitter::PERMISSION_CHANGED, AuditEmitter::TYPE, AuditEmitter::TYPE], array_column($events, 'type'));
         foreach ($events as $event) {
             self::assertStringNotContainsString('@', $event['payload'], $event['type']);
         }

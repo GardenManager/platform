@@ -9,7 +9,7 @@ Run `make test-events` from the repository root. It needs Docker and Git, with n
 3. Add a message to the matching channel of [asyncapi.json](../../contracts/events/asyncapi.json) with the type as its name, a relative reference to the schema and a Kafka UUID key. Channel addresses match [topics.csv](../../contracts/events/topics.csv). Add a new topic and its dead-letter topic `<topic>.dlq` to both files together; the dead-letter channel carries only `{ "$ref": "#/components/messages/deadLetter" }`. Once on `main`, a topic and its channel stay in both files, and an event version stays on its topic. To publish on another topic, add a new version there.
 4. Test the producer output and give a validated example to the consumer. Run `make test-events` before opening the pull request.
 
-The audit sample exists only for contract tests. No application publishes it. `audit.data.changed.v1`, the event of the [audit of data changes](audit.md), shares its topic `audit.events.v1`; every service writes it through `platform-audit`, not by hand.
+The audit sample exists only for contract tests. No application publishes it. `audit.data.changed.v1`, the event of the [audit of data changes](audit.md), and `audit.access.denied.v1` and `audit.permission.changed.v1`, the events of [denied requests and permission changes](audit.md#denied-requests-and-permission-changes), share its topic `audit.events.v1`; every service writes them through `platform-audit`, not by hand.
 
 ## Emit an event
 

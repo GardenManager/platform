@@ -47,7 +47,7 @@ final class RevokeBeforeCommitTest extends KernelTestCase
     protected function setUp(): void
     {
         RemoveMembershipProbeCommandHandler::$rowsAfterRevocation = null;
-        $this->coOwner = Uuid::v4();
+        $this->coOwner = self::principalId();
     }
 
     protected function tearDown(): void
@@ -60,7 +60,7 @@ final class RevokeBeforeCommitTest extends KernelTestCase
 
     public function testTheRowIsGoneInTheTransactionBeforeTheTupleAndBothAreGoneAfterTheCommit(): void
     {
-        $owner = Uuid::v4();
+        $owner = self::principalId();
         $tenant = StoredTenants::create(self::getContainer(), owner: $owner);
         StoredTenants::addOwner(self::getContainer(), $tenant, $this->coOwner);
 
@@ -73,7 +73,7 @@ final class RevokeBeforeCommitTest extends KernelTestCase
 
     public function testARevocationWhoseCommitFailedKeepsTheAccessRemovedUntilTheReconcileWritesItAgain(): void
     {
-        $owner = Uuid::v4();
+        $owner = self::principalId();
         $tenant = StoredTenants::create(self::getContainer(), owner: $owner);
         StoredTenants::addOwner(self::getContainer(), $tenant, $this->coOwner);
         $user = 'user:' . $owner->toRfc4122();
@@ -95,7 +95,7 @@ final class RevokeBeforeCommitTest extends KernelTestCase
 
     public function testARevocationThatOpenFgaDoesNotAnswerFailsTheCommandWithA503ProblemAndKeepsTheRow(): void
     {
-        $owner = Uuid::v4();
+        $owner = self::principalId();
         $tenant = StoredTenants::create(self::getContainer(), owner: $owner);
         StoredTenants::addOwner(self::getContainer(), $tenant, $this->coOwner);
         $apiUrl = $_SERVER['OPENFGA_API_URL'] ?? null;
@@ -112,6 +112,14 @@ final class RevokeBeforeCommitTest extends KernelTestCase
         $problems = self::getContainer()->get(ProblemDetailsListener::class);
         self::assertInstanceOf(ProblemDetailsListener::class, $problems);
         self::assertSame(503, $problems->problem($failure)->status);
+    }
+
+    /**
+     * A principal id, a UUIDv5 as the cell derives it from a subject, which the audit of a permission change names.
+     */
+    private static function principalId(): Uuid
+    {
+        return Uuid::v5(Uuid::fromString(Uuid::NAMESPACE_URL), Uuid::v4()->toRfc4122());
     }
 
     /**

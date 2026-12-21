@@ -78,7 +78,7 @@
                     {
                         "name": "action",
                         "in": "query",
-                        "description": "Only the changes of this kind.",
+                        "description": "Only the entries of this action: a change, a denied request, or a grant or revocation of a relation.",
                         "required": false,
                         "deprecated": false,
                         "schema": {
@@ -86,7 +86,10 @@
                             "enum": [
                                 "create",
                                 "update",
-                                "delete"
+                                "delete",
+                                "access-denied",
+                                "grant",
+                                "revoke"
                             ]
                         },
                         "style": "form",
@@ -217,7 +220,10 @@
                                     "enum": [
                                         "create",
                                         "update",
-                                        "delete"
+                                        "delete",
+                                        "access-denied",
+                                        "grant",
+                                        "revoke"
                                     ]
                                 },
                                 "resourceType": {

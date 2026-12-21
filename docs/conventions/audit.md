@@ -1,6 +1,6 @@
 # Audit of data changes
 
-Every creation, change and deletion of tenant data reaches the audit log with its values before and after. `packages/platform-audit` records each one in the transaction of its command as the event `audit.data.changed.v1` on `audit.events.v1`, through the outbox of the service, so an audit event exists exactly when the change was committed. `audit-consumer` of the `audit` service records each one as an entry of the audit log of its tenant in `audit_entry`.
+Every creation, change and deletion of tenant data reaches the audit log with its values before and after. `packages/platform-audit` records each one in the transaction of its command as the event `audit.data.changed.v1` on `audit.events.v1`, through the outbox of the service, so an audit event exists exactly when the change was committed. The requests of a tenant that were denied and the permissions a command granted or revoked reach it the same way, as [denied requests and permission changes](#denied-requests-and-permission-changes). `audit-consumer` of the `audit` service records each one as an entry of the audit log of its tenant in `audit_entry`.
 
 ## Mark every entity
 
@@ -75,15 +75,49 @@ $this->audit->updated($tenantId, 'garden.sensor', $sensorId, ['reading' => 1], [
 
 `created()`, `updated()` and `deleted()` take the tenant, the resource type, the identifier and the values by field, in the forms above or as the objects they come from. `updated()` names the same fields before and after, at least one. The emitter refuses a resource type of another form and a field whose name contains `mail` with a value other than null or `AuditEmitter::MASKED`.
 
+## Denied requests and permission changes
+
+Two more audit events of a tenant share `audit.events.v1`: `audit.access.denied.v1`, a request that was denied, and `audit.permission.changed.v1`, a relation that a command granted or revoked. `AccessAuditEmitter` of `platform-audit` writes both through the outbox, each an aggregate of its own, version 1, with the principal of its command as the actor and the trace of the request. The audit log records only the entries of a tenant, so by the owner's decision a denial on a tenant-less route and the grant or revocation of an organization admin, which belong to the cell, are not recorded until a log of the cell exists (GM-124).
+
+| Type | `data` |
+|---|---|
+| `audit.access.denied.v1` | `permission`, the relation the principal lacks; `object`, `<type>:<ULID>` of the authorization model; `deniedBy`, `membership-gate`, `permission` or `voter`; `route`, the name of the route; `messageClass`, the command or query, for `permission` only |
+| `audit.permission.changed.v1` | `change`, `grant` or `revoke`; `subject`, `user:<principal id>`; `relation`, such as `owner`; `object`, `<type>:<ULID>` |
+
+### Record a denied request
+
+`DeniedAccessRecorder` of `platform-audit` listens to `kernel.exception` at priority 16, after the request transaction rolled back and before `ProblemDetailsListener` answers the problem, and records a main request of a tenant that was denied:
+
+- by the membership gate: `TenantAccessRevoked` names the tenant and the permission the gate checked, `can_view_tenant`, on `tenant:<id>`, for the principal of the request;
+- by the permission a command or a query declares: `PermissionDenied` names its principal, permission, object and message class;
+- by a voter: an `AccessDeniedException` whose attributes are one permission and whose subject is an `ObjectReference`, as `denyAccessUnlessGranted()` and `#[IsGranted]` throw it; a denial of the firewall, whose subject is no object of the model, is not recorded.
+
+The denied request made no change, so the recorder clears the entity manager, so that nothing the request left there commits with the record, and dispatches `RecordDeniedAccessCommand`, which needs no permission, as the denied principal in a `TenantTransaction::run()` of its own, inside the tenant of the request. By the owner's decision a refusal of the gate reads nothing of the tenant and runs no statement but this one record. Failures of a check, the 503 and 500 of the checker, are no denials.
+
+By the owner's decisions the audit log records up to 10 denials of a principal in a tenant per minute (`DenialLimit::TENANT_LIMIT`) and up to 30 in every tenant (`DenialLimit::PRINCIPAL_LIMIT`), so that a principal that tries many tenants, which need not exist, records no more. `DenialLimit` counts them in Valkey under `audit:denials:<principal>:<tenant>:<minute>` and `audit:denials:<principal>:<minute>`, through the `Redis` service of the application; the first denial over each limit logs a warning, and every denial counts in `audit.denials` by `outcome`: `recorded`, `suppressed` or `failed`, though a request worker does not export metrics yet. Without Valkey a denial is recorded with a warning. A denial that cannot be recorded logs an error and leaves the answer to the request as it is. No upstream limit exists yet: Traefik limits no rate, and a cell routes only `web`.
+
+`web` records nothing: it holds no data, turns the membership gate off, and every call it makes meets the gate and the checks of an API, which record the denial.
+
+### Record a permission change
+
+A command that grants or revokes a relation of a tenant calls `granted()` or `revoked()` of `AccessAuditEmitter` in its transaction, with the tenant, the user, the relation and the object, so a command that rolls back records nothing:
+
+```php
+$this->audit->revoked($tenantId, Principal::user($userId), 'owner', new ObjectReference('tenant', $tenantId));
+```
+
+`identity` calls it through `PermissionAudit` of its `Tenancy` module: `CreateTenantCommand` and `SignUpCommand` record the grant of the owner membership, and `MembershipRemoval` the revocation of the membership it removes, after it deleted the tuple. A membership is also audited as data, so adding or removing one writes both events.
+
 ## Consume audit events
 
-Deduplicate by the id of the event, not by its subject, a ULID of its own that matches neither the event id nor the resource. Every audit event has a tenant and a time, and `before` and `after` are objects, empty for a creation and a deletion. The test environment of every service validates each audit event against [its schema](../../contracts/events/audit/audit.data.changed.v1.schema.json) before the outbox takes it.
+Deduplicate by the id of the event, not by its subject, a ULID of its own that matches neither the event id nor the resource. Every audit event has a tenant and a time; in an audit event of a data change `before` and `after` are objects, empty for a creation and a deletion. The test environment of every service validates each audit event against its schema in [contracts/events/audit](../../contracts/events/audit) before the outbox takes it.
 
 `audit-consumer`, the consumer of the group `audit.entries` in the `events` profile, reads `audit.events.v1` and records each audit event once:
 
 - `DataChangedHandler` of the `AuditLog` module translates the event into `RecordAuditEntryCommand` on `command.bus`, as the service `audit`, with `#[NoPermissionRequired]`: the command that made the change checked its permission. Its handler appends an `AuditEntry`, which is `#[NotAudited]`, in the tenant transaction of the event, in which the inbox claims the event.
+- `AccessDeniedHandler` and `PermissionChangedHandler` record the other two types the same way, through `AuditEventEntries`, as the actions `access-denied`, `grant` and `revoke`. The resource of the entry is the object of the authorization model: its type is `<module>.<type>`, by the module of [contracts/authz](../../contracts/authz) that defines the type, so a denial on `tenant:<id>` names the resource `identity.tenant` that the data changes of the tenant name too, and a filter by the resource shows them together. `AuthorizationObject` holds the modules, and `AuthorizationObjectTest` fails when `model.json` defines a type it does not know. A denial keeps `permission`, `deniedBy`, `route` and `messageClass` as the values after; a grant keeps `subject` and `relation` as the values after, and a revocation as the values before.
 - An entry holds the tenant, the actor and `onbehalfof` of the envelope, the action, the resource type and id, the values before and after, none for an empty side, the `time` of the event as `occurred_at`, the event id as `source_event_id` and the trace id of the `traceparent`, so that it leads to the trace of the request that made the change. Its own id is a new ULID.
-- A delivery again finds the event in the inbox and records nothing. Once the inbox forgot the event, after 30 days, its entry is still there, and the event counts as processed before, by the owner's decision: `DoctrineAuditEntryRepository::add()` inserts the entry with the query builder in a savepoint, and after a unique violation it looks up the entry of the source event in the same transaction. When it is there the command fails with `AuditEntryAlreadyRecorded`, which `DataChangedHandler` turns into `EventAlreadyProcessed` of `platform-messaging`: the inbox claims the event again, and the record is committed without a retry or a dead letter. PostgreSQL names the index of the partition in the violation, such as `audit_entry_2026_12_tenant_id_source_event_id_occurred_at_idx`, never `audit_entry_source_event`, so the lookup tells the two apart; any other unique violation fails the attempts as before.
+- A delivery again finds the event in the inbox and records nothing. Once the inbox forgot the event, after 30 days, its entry is still there, and the event counts as processed before, by the owner's decision: `DoctrineAuditEntryRepository::add()` inserts the entry with the query builder in a savepoint, and after a unique violation it looks up the entry of the source event in the same transaction. When it is there the command fails with `AuditEntryAlreadyRecorded`, which `AuditEventEntries` turns into `EventAlreadyProcessed` of `platform-messaging`: the inbox claims the event again, and the record is committed without a retry or a dead letter. PostgreSQL names the index of the partition in the violation, such as `audit_entry_2026_12_tenant_id_source_event_id_occurred_at_idx`, never `audit_entry_source_event`, so the lookup tells the two apart; any other unique violation fails the attempts as before.
 - An event of a month without its partition fails with SQLSTATE 23514 on every attempt and is dead-lettered after the fifth, with the SQLSTATE in `dlq-message`; [the replay](#replay-the-events-of-a-missing-partition) sends it back once the partition exists. While the database is unavailable the consumer retries in place and commits nothing.
 - `consumer.processed` with the outcome `handled` of the group `audit.entries` counts the entries it recorded, `duplicate` the events the inbox held or whose entry was there, `consumer.dead_lettered` the dead letters and `consumer.lag` what waits; a log line tells the two kinds of duplicate apart. `make test-audit-consumer` checks it against a real broker and PostgreSQL.
 

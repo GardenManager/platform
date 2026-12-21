@@ -36,7 +36,7 @@ use Symfony\Component\Validator\Constraints as Assert;
                 ),
                 'action' => new QueryParameter(
                     schema: ['type' => 'string', 'enum' => self::ACTIONS],
-                    description: 'Only the changes of this kind.',
+                    description: 'Only the entries of this action: a change, a denied request, or a grant or revocation of a relation.',
                     required: false,
                     constraints: [new Assert\Choice(choices: self::ACTIONS)],
                 ),
@@ -95,7 +95,14 @@ final readonly class AuditEntriesResource
     private const string RESOURCE_TYPE_REGEX = '/' . self::RESOURCE_TYPE . '/D';
     private const string RESOURCE_ID_REGEX = '/' . self::RESOURCE_ID . '/D';
     private const string INSTANT_REGEX = '/' . self::INSTANT . '/D';
-    private const array ACTIONS = [AuditAction::Create->value, AuditAction::Update->value, AuditAction::Delete->value];
+    private const array ACTIONS = [
+        AuditAction::Create->value,
+        AuditAction::Update->value,
+        AuditAction::Delete->value,
+        AuditAction::AccessDenied->value,
+        AuditAction::Grant->value,
+        AuditAction::Revoke->value,
+    ];
 
     /**
      * @param list<AuditEntryResource> $items

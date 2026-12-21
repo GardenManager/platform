@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Application\Command;
 
+use GardenManager\Identity\Tenancy\Application\PermissionAudit;
 use GardenManager\Identity\Tenancy\Application\PersonalPrincipal;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
 use GardenManager\Identity\Tenancy\Application\TenancyEvents;
@@ -35,12 +36,13 @@ final readonly class SignUpCommandHandler
         private ClockInterface $clock,
         private TenancyEvents $events,
         private TenancyAccess $access,
+        private PermissionAudit $audit,
     ) {}
 
     /**
      * Creates the personal organization with the principal as its admin, its tenant and the owner membership of the
-     * principal, whose user record has to exist, unless the principal has a personal organization; grants that access
-     * once the transaction commits.
+     * principal, whose user record has to exist, unless the principal has a personal organization; records the grant of
+     * the owner in the audit log of the tenant and grants that access once the transaction commits.
      */
     public function __invoke(SignUpCommand $command): void
     {
@@ -66,6 +68,7 @@ final readonly class SignUpCommandHandler
         $this->events->organizationCreated($organization);
         $this->events->tenantCreated($tenant);
         $this->events->membershipCreated($owner);
+        $this->audit->granted($owner);
         $this->access->grantAfterCommit($admin, $tenant, $owner);
     }
 }

@@ -8,28 +8,31 @@ use GardenManager\E2e\Accessibility;
 use GardenManager\E2e\Arrival;
 use GardenManager\E2e\Environment;
 use GardenManager\E2e\Tests\Tenancy\TenancyTestCase;
+use Playwright\Locator\LocatorInterface;
 use Playwright\Page\PageInterface;
 
 /**
- * The audit log of a tenant in web, which reads the changes that identity made through its outbox, Kafka and the
- * consumer of audit. The vertical slice test follows the trace link of an entry.
+ * The audit log of a tenant in web, which reads the changes and the permission changes that identity made through its
+ * outbox, Kafka and the consumer of audit. The vertical slice test follows the trace link of an entry.
  */
 final class AuditLogTest extends TenancyTestCase
 {
-    public function testTheAuditLogOfANewTenantShowsTheCreationOfTheTenantAndOfItsOwnerMembership(): void
+    public function testTheAuditLogOfANewTenantShowsTheCreationOfTheTenantAndOfItsOwnerMembershipAndTheGrantOfItsOwner(): void
     {
         [$page, $tenant] = $this->signUp($this->newUser('Avery Example'));
 
         $this->testId($page, 'navigation')->getByRole('link', ['name' => 'Audit log'])->click();
         $page->waitForURL(Environment::app('/t/' . $tenant . '/audit-log'));
-        $this->entries($page, 2);
+        $this->entries($page, 3);
 
         self::assertSame(
-            [['You', 'Created', 'Membership'], ['You', 'Created', 'Tenant']],
-            self::rows($page, 'membership', 'tenant'),
+            [['You', 'Created', 'Membership'], ['You', 'Created', 'Tenant'], ['You', 'Granted', 'Tenant']],
+            self::rows($page, ['membership', 'create'], ['tenant', 'create'], ['tenant', 'grant']),
         );
-        $this->expect($page->locator('[data-test="entry-resource"][data-resource-type="identity.tenant"] [data-test="entry-resource-id"]'))->toHaveExactText($tenant);
-        $changes = $page->locator('[data-test="entry-resource"][data-resource-type="identity.tenant"]')->locator('xpath=ancestor::tr[1]')->locator('[data-test="entry-changes"]');
+        $created = self::row($page, 'tenant', 'create');
+        $this->expect($created->locator('[data-test="entry-resource-id"]'))->toHaveExactText($tenant);
+        $this->expect(self::row($page, 'tenant', 'grant')->locator('[data-test="entry-resource-id"]'))->toHaveExactText($tenant);
+        $changes = $created->locator('[data-test="entry-changes"]');
         $changes->locator('summary')->click();
         $this->expect($changes->locator('[data-test="entry-changes-table"]'))->toBeVisible();
         $value = static fn(string $field): string => trim((string) $changes->locator(sprintf('[data-test="entry-changes-table"] tr[data-field="%s"] td[data-side="after"]', $field))->textContent());
@@ -41,7 +44,7 @@ final class AuditLogTest extends TenancyTestCase
     {
         [$page, $tenant] = $this->signUp($this->newUser('Morgan Example'));
         $page->goto(Environment::app('/t/' . $tenant . '/audit-log'));
-        $this->entries($page, 2);
+        $this->entries($page, 3);
 
         $page->locator('#resourceType')->fill('identity.membership');
         $this->testId($page, 'audit-log-filter')->click();
@@ -59,7 +62,7 @@ final class AuditLogTest extends TenancyTestCase
         self::assertSame($filtered, self::ids($page));
         $this->testId($page, 'audit-log-clear')->click();
         $page->waitForURL(Environment::app('/t/' . $tenant . '/audit-log'));
-        $this->expect($page->locator('[data-entry-id]'))->toHaveCount(2);
+        $this->expect($page->locator('[data-entry-id]'))->toHaveCount(3);
     }
 
     public function testPagingForwardShowsEveryEntryOnce(): void
@@ -79,16 +82,16 @@ final class AuditLogTest extends TenancyTestCase
         $actions = self::actions($page);
         $page->locator('[data-test="audit-log-entries"] a[rel="next"]')->click();
         $page->waitForURL('**/audit-log?cursor=*');
-        $this->expect($page->locator('[data-entry-id]'))->toHaveCount(2 + $renames - 20);
+        $this->expect($page->locator('[data-entry-id]'))->toHaveCount(3 + $renames - 20);
         $second = self::ids($page);
         $actions = [...$actions, ...self::actions($page)];
 
         $all = [...$first, ...$second];
-        self::assertCount(2 + $renames, $all);
+        self::assertCount(3 + $renames, $all);
         self::assertSame($all, array_values(array_unique($all)), 'no entry shows twice');
         $counts = array_count_values($actions);
         ksort($counts);
-        self::assertSame(['create' => 2, 'update' => $renames], $counts);
+        self::assertSame(['create' => 2, 'grant' => 1, 'update' => $renames], $counts);
         $this->expect($page->locator('[data-test="audit-log-entries"] a[rel="next"]'))->toHaveCount(0);
         $page->reload();
         self::assertSame($second, self::ids($page));
@@ -128,15 +131,17 @@ final class AuditLogTest extends TenancyTestCase
     }
 
     /**
-     * The actor, the action and the resource of the rows of the entries of $resources, in the order of the table.
+     * The actor, the action and the resource of the rows of the entries of each resource and action, in the order given.
+     *
+     * @param array{string, string} ...$entries the resource of identity and the action of each entry
      *
      * @return list<list<string>>
      */
-    private static function rows(PageInterface $page, string ...$resources): array
+    private static function rows(PageInterface $page, array ...$entries): array
     {
         $rows = [];
-        foreach ($resources as $resource) {
-            $row = $page->locator(sprintf('tr:has([data-test="entry-resource"][data-resource-type="identity.%s"])', $resource));
+        foreach ($entries as [$resource, $action]) {
+            $row = self::row($page, $resource, $action);
             $rows[] = [
                 trim((string) $row->locator('[data-test="entry-actor"]')->textContent()),
                 trim((string) $row->locator('[data-test="entry-action"]')->textContent()),
@@ -145,6 +150,14 @@ final class AuditLogTest extends TenancyTestCase
         }
 
         return $rows;
+    }
+
+    /**
+     * The row of the entry of a resource of identity with the action.
+     */
+    private static function row(PageInterface $page, string $resource, string $action): LocatorInterface
+    {
+        return $page->locator(sprintf('tr:has([data-test="entry-resource"][data-resource-type="identity.%s"]):has([data-test="entry-action"][data-action="%s"])', $resource, $action));
     }
 
     /**

@@ -120,6 +120,9 @@ final readonly class AuditEntriesTable implements TableSource
             AuditEntry::CREATE => new TranslatableMessage('entry.action.create', domain: 'audit_log'),
             AuditEntry::UPDATE => new TranslatableMessage('entry.action.update', domain: 'audit_log'),
             AuditEntry::DELETE => new TranslatableMessage('entry.action.delete', domain: 'audit_log'),
+            AuditEntry::ACCESS_DENIED => new TranslatableMessage('entry.action.access_denied', domain: 'audit_log'),
+            AuditEntry::GRANT => new TranslatableMessage('entry.action.grant', domain: 'audit_log'),
+            AuditEntry::REVOKE => new TranslatableMessage('entry.action.revoke', domain: 'audit_log'),
             default => null,
         };
     }

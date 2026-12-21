@@ -4,7 +4,7 @@ navigation:
     audit_log: 'Audit log'
 page:
     title: 'Audit log'
-    intro: 'Every change to the data of this tenant: who made it, when and what changed. Times are in UTC.'
+    intro: 'Every change to the data and the permissions of this tenant and every denied request: who, when and what. Times are in UTC.'
 filter:
     heading: Filters
     submit: Filter
@@ -32,7 +32,7 @@ list:
     heading: Entries
     empty:
         title: 'No entries'
-        text: 'No change to this tenant matches the filters.'
+        text: 'No entry of this tenant matches the filters.'
     failed:
         title: 'The entries could not be listed'
         text: 'Check the filters and try again.'
@@ -49,6 +49,9 @@ entry:
         create: Created
         update: Changed
         delete: Deleted
+        access_denied: 'Access denied'
+        grant: Granted
+        revoke: Revoked
     resource:
         label: Resource
         identity_tenant: Tenant

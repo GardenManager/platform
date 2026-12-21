@@ -1,0 +1,109 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Platform\Audit;
+
+use GardenManager\Platform\Audit\Access\DeniedBy;
+use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
+use GardenManager\Platform\Cqrs\Authorization\Principal;
+use GardenManager\Platform\Cqrs\Authorization\PrincipalType;
+use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
+use InvalidArgumentException;
+use Symfony\Component\Uid\Ulid;
+
+/**
+ * Records who was denied what and who changed who may do what in a tenant, as the audit events audit.access.denied.v1
+ * and audit.permission.changed.v1 of the tenant in the outbox, in the transaction of the command. The actor of the
+ * envelope is the principal of the command: the principal that was denied, or the one that changed the permission.
+ * Each event is an aggregate of its own, as an audit event of a data change is.
+ */
+final readonly class AccessAuditEmitter
+{
+    public const string ACCESS_DENIED = 'audit.access.denied.v1';
+    public const string PERMISSION_CHANGED = 'audit.permission.changed.v1';
+
+    private const int VERSION = 1;
+    private const string RELATION = '/^[a-z][a-z0-9_]*$/D';
+    private const string CLASS_NAME = '/^[A-Za-z_][A-Za-z0-9_]*(\\\\[A-Za-z_][A-Za-z0-9_]*)*$/D';
+    private const int MAX_LENGTH = 255;
+
+    public function __construct(private OutboxEmitter $outbox) {}
+
+    /**
+     * @param string      $permission   the relation the principal does not hold on $object
+     * @param string      $route        the name of the route of the denied request
+     * @param string|null $messageClass the command or query whose permission was denied, for DeniedBy::Permission only
+     */
+    public function denied(Ulid $tenantId, string $permission, ObjectReference $object, DeniedBy $deniedBy, string $route, ?string $messageClass = null): Ulid
+    {
+        if ('' === $route || strlen($route) > self::MAX_LENGTH) {
+            throw new InvalidArgumentException('A denied request names its route, of at most 255 bytes.');
+        }
+        if ((DeniedBy::Permission === $deniedBy) !== (null !== $messageClass)) {
+            throw new InvalidArgumentException('A denial names the class of its message exactly when the permission of a message denied it.');
+        }
+        if (null !== $messageClass && (1 !== preg_match(self::CLASS_NAME, $messageClass) || strlen($messageClass) > self::MAX_LENGTH)) {
+            throw new InvalidArgumentException(sprintf('"%s" is no class name of at most 255 bytes.', $messageClass));
+        }
+        $data = [
+            'permission' => self::relation($permission),
+            'object' => self::object($object),
+            'deniedBy' => $deniedBy->value,
+            'route' => $route,
+        ];
+        if (null !== $messageClass) {
+            $data['messageClass'] = $messageClass;
+        }
+
+        return $this->outbox->emitIn($tenantId, self::ACCESS_DENIED, new Ulid(), self::VERSION, $data);
+    }
+
+    /**
+     * @param Principal $subject the user who gained $relation on $object
+     */
+    public function granted(Ulid $tenantId, Principal $subject, string $relation, ObjectReference $object): Ulid
+    {
+        return $this->changed($tenantId, 'grant', $subject, $relation, $object);
+    }
+
+    /**
+     * @param Principal $subject the user who lost $relation on $object
+     */
+    public function revoked(Ulid $tenantId, Principal $subject, string $relation, ObjectReference $object): Ulid
+    {
+        return $this->changed($tenantId, 'revoke', $subject, $relation, $object);
+    }
+
+    private function changed(Ulid $tenantId, string $change, Principal $subject, string $relation, ObjectReference $object): Ulid
+    {
+        if (PrincipalType::User !== $subject->type) {
+            throw new InvalidArgumentException(sprintf('Only a user gains or loses a permission, not %s.', $subject));
+        }
+
+        return $this->outbox->emitIn($tenantId, self::PERMISSION_CHANGED, new Ulid(), self::VERSION, [
+            'change' => $change,
+            'subject' => (string) $subject,
+            'relation' => self::relation($relation),
+            'object' => self::object($object),
+        ]);
+    }
+
+    private static function relation(string $relation): string
+    {
+        if (1 !== preg_match(self::RELATION, $relation) || strlen($relation) > self::MAX_LENGTH) {
+            throw new InvalidArgumentException(sprintf('"%s" is no relation of the authorization model.', $relation));
+        }
+
+        return $relation;
+    }
+
+    private static function object(ObjectReference $object): string
+    {
+        if (!$object->id instanceof Ulid) {
+            throw new InvalidArgumentException(sprintf('The object %s has no ULID, which an audit event of access needs.', $object));
+        }
+
+        return $object->type . ':' . $object->id->toBase32();
+    }
+}

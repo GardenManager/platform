@@ -32,6 +32,11 @@ final class CheckedTenantMembershipTest extends TestCase
         self::assertSame([[(string) $user, 'can_view_tenant', 'tenant:' . $tenant, false]], $checker->checks);
     }
 
+    public function testARefusalNamesThePermissionItChecks(): void
+    {
+        self::assertSame('can_view_tenant', new CheckedTenantMembership(self::current(Principal::user(Uuid::v4())), new RecordingPermissionChecker(true))->permission());
+    }
+
     public function testAdmitsNoServiceAndAsksNothing(): void
     {
         $checker = new RecordingPermissionChecker(true);

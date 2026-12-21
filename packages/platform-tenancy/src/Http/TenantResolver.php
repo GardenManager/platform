@@ -65,7 +65,7 @@ final readonly class TenantResolver
         $tenantId = self::tenantId(is_array($parameters) ? $parameters[$this->prefix->variable] ?? null : null);
         $this->context->enter($tenantId);
         if (null !== $this->membership && !$this->membership->admits($tenantId)) {
-            throw TenantAccessRevoked::tenant($tenantId);
+            throw TenantAccessRevoked::tenant($tenantId, $this->membership->permission());
         }
     }
 
