@@ -25,6 +25,8 @@ tenant:
         help: 'Such as the name of the garden or the district.'
     status:
         label: Status
+    access:
+        label: Access
     list:
         caption: 'Your tenants'
     create:

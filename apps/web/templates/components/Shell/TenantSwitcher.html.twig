@@ -2,7 +2,7 @@
 {%- props
     ## string|null The name of the tenant of the page, or null outside a tenant.
     current = null,
-    ## list<{label: string, url: string, current: 'page'|'true'|'false'}> The tenants to switch to; current is the aria-current of the link: page on the home page of the tenant of the page, true on its other pages.
+    ## list<{label: string, url: string, current: 'page'|'true'|'false', administered?: boolean}> The tenants to switch to; current is the aria-current of the link: page on the home page of the tenant of the page, true on its other pages; administered marks a tenant that the user reaches only as an admin of its organization.
     items = [],
     ## boolean Whether the user has more tenants than the items.
     more = false,
@@ -29,6 +29,7 @@
             {%- for item in items %}
                 <twig:ui:DropdownMenu:Item as="a" href="{{ item.url }}" aria-current="{{ item.current }}" data-turbo-prefetch="false" data-test="tenant-switcher-item">
                     <span class="flex-1 truncate">{{ item.label }}</span>
+                    {% if item.administered ?? false %}<twig:ui:Badge variant="secondary" data-test="tenant-switcher-administered">{{ 'tenant_switcher.organization_admin'|trans }}</twig:ui:Badge>{% endif -%}
                     {%- if item.current != 'false' %}<twig:ux:icon name="lucide:check" aria-hidden="true" />{% endif -%}
                 </twig:ui:DropdownMenu:Item>
             {%- endfor %}

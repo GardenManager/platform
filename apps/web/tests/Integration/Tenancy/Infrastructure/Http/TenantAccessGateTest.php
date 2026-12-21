@@ -118,6 +118,46 @@ final class TenantAccessGateTest extends WebTestCase
         self::assertCount(0, $switcher->filter('[data-test="tenant-switcher-create"]'), 'the cell of the tests is invite-only');
     }
 
+    public function testATenantThatTheUserOnlyAdministersIsLetInMarkedInTheSwitcherAndBecomesTheLastUsedTenant(): void
+    {
+        StubIdentityApi::tenants([
+            ['id' => StubIdentityApi::TENANT_ID, 'name' => 'North plots', 'status' => 'active'],
+            ['id' => self::EAST, 'name' => 'East plots', 'status' => 'active', 'access' => 'organization-admin'],
+        ]);
+
+        $page = $this->browser->request('GET', self::APP . '/t/' . self::EAST);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame('East plots', $page->filter('main [data-test="tenant-name"]')->text());
+        self::assertSame(self::EAST, $this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
+        self::assertSame(
+            [['North plots', 0], ['East plots Organization admin', 1]],
+            $page->filter('[data-test="tenant-switcher-item"]')->each(
+                static fn(Crawler $item): array => [trim($item->text()), $item->filter('[data-test="tenant-switcher-administered"]')->count()],
+            ),
+        );
+    }
+
+    public function testATenantOfAnOrganizationThatTheUserNoLongerAdministersRedirectsTheNextRequestWithAWarning(): void
+    {
+        StubIdentityApi::tenants([
+            ['id' => StubIdentityApi::TENANT_ID, 'name' => 'North plots', 'status' => 'active'],
+            ['id' => self::EAST, 'name' => 'East plots', 'status' => 'active', 'access' => 'organization-admin'],
+        ]);
+        $this->browser->request('GET', self::APP . '/t/' . self::EAST);
+        self::assertResponseIsSuccessful();
+        StubIdentityApi::tenants([['id' => StubIdentityApi::TENANT_ID, 'name' => 'North plots', 'status' => 'active']]);
+
+        $this->browser->request('GET', self::APP . '/t/' . self::EAST . '/settings');
+
+        self::assertResponseRedirects('/', Response::HTTP_SEE_OTHER);
+        self::assertFalse($this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
+        $page = $this->browser->followRedirect();
+        self::assertResponseIsSuccessful();
+        self::assertSame([['warning', 'That tenant is not available to you. Choose one of yours.']], array_slice(FlashToasts::typesAndTitles($page), 0, 1));
+        self::assertSame(['North plots'], $page->filter('[data-test="my-tenants"] [data-test="tenant-link"]')->each(static fn(Crawler $link): string => $link->text()));
+    }
+
     public function testTheCurrentTenantOnTheFirstPageIsMarked(): void
     {
         $page = $this->browser->request('GET', self::APP . '/t/' . StubIdentityApi::TENANT_ID);

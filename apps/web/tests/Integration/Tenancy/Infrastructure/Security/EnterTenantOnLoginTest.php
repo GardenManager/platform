@@ -80,6 +80,22 @@ final class EnterTenantOnLoginTest extends WebTestCase
         self::assertSelectorTextSame('[data-test="tenant-name"]', 'East plots');
     }
 
+    public function testTheLoginEntersTheLastUsedTenantThatTheUserOnlyAdministers(): void
+    {
+        StubIdentityApi::tenants([
+            ['id' => StubIdentityApi::TENANT_ID, 'name' => 'North plots', 'status' => 'active'],
+            ['id' => self::OTHER_TENANT, 'name' => 'East plots', 'status' => 'active', 'access' => 'organization-admin'],
+        ]);
+        $this->lastUsed(self::OTHER_TENANT);
+
+        $this->startBrowser();
+
+        self::assertResponseRedirects('/t/' . self::OTHER_TENANT);
+        $this->browser->followRedirect();
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('[data-test="tenant-name"]', 'East plots');
+    }
+
     public function testALastUsedTenantThatIsNoLongerTheUsersLandsOnTheLandingPageAndIsForgotten(): void
     {
         $this->lastUsed(self::OTHER_TENANT);
@@ -173,6 +189,17 @@ final class EnterTenantOnLoginTest extends WebTestCase
     public function testInASelfSignUpCellAUserWithATenantDoesNotSignUp(): void
     {
         self::selfSignUp(true);
+
+        $this->startBrowser();
+
+        self::assertResponseRedirects(self::APP . '/');
+        self::assertNotContains(['POST', StubIdentityApi::SIGN_UP], self::calls());
+    }
+
+    public function testInASelfSignUpCellAUserWhoOnlyAdministersTenantsDoesNotSignUp(): void
+    {
+        self::selfSignUp(true);
+        StubIdentityApi::tenants([['id' => self::OTHER_TENANT, 'name' => 'East plots', 'status' => 'active', 'access' => 'organization-admin']]);
 
         $this->startBrowser();
 

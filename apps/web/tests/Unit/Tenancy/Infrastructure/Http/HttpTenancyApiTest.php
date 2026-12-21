@@ -33,16 +33,20 @@ final class HttpTenancyApiTest extends TestCase
             $calls[] = $method . ' ' . $url;
 
             return str_contains($url, 'cursor=')
-                ? new JsonMockResponse(['items' => [['id' => self::SOUTH, 'name' => 'South plots', 'status' => 'suspended']], 'next' => null, 'previous' => 'b0'])
-                : new JsonMockResponse(['items' => [['id' => self::NORTH, 'name' => 'North plots', 'status' => 'active']], 'next' => 'a1', 'previous' => null]);
+                ? new JsonMockResponse(['items' => [['id' => self::SOUTH, 'name' => 'South plots', 'status' => 'suspended', 'access' => 'organization-admin']], 'next' => null, 'previous' => 'b0'])
+                : new JsonMockResponse(['items' => [['id' => self::NORTH, 'name' => 'North plots', 'status' => 'active', 'access' => 'member']], 'next' => 'a1', 'previous' => null]);
         }, self::BASE_URI));
 
         $first = $api->myTenants();
-        self::assertEquals(new MyTenants([new MyTenant(Ulid::fromString(self::NORTH), 'North plots', 'active')], 'a1'), $first);
-        self::assertTrue(($first->items[0] ?? self::fail('no tenant'))->isActive());
+        self::assertEquals(new MyTenants([new MyTenant(Ulid::fromString(self::NORTH), 'North plots', 'active', 'member')], 'a1'), $first);
+        $north = $first->items[0] ?? self::fail('no tenant');
+        self::assertTrue($north->isActive());
+        self::assertFalse($north->isAdministered());
         self::assertSame($first, $api->myTenants());
         $second = $api->myTenants('a1');
-        self::assertFalse(($second->items[0] ?? self::fail('no tenant'))->isActive());
+        $south = $second->items[0] ?? self::fail('no tenant');
+        self::assertFalse($south->isActive());
+        self::assertTrue($south->isAdministered());
         self::assertSame('b0', $second->previous);
         $api->reset();
         $api->myTenants();
@@ -108,10 +112,11 @@ final class HttpTenancyApiTest extends TestCase
      */
     public static function itemsThatAreNoTenant(): iterable
     {
-        yield 'without an id' => [['name' => 'North plots', 'status' => 'active']];
-        yield 'with an id that is no ULID' => [['id' => 'north', 'name' => 'North plots', 'status' => 'active']];
-        yield 'with a name that is not text' => [['id' => self::NORTH, 'name' => 7, 'status' => 'active']];
-        yield 'without a status' => [['id' => self::NORTH, 'name' => 'North plots']];
+        yield 'without an id' => [['name' => 'North plots', 'status' => 'active', 'access' => 'member']];
+        yield 'with an id that is no ULID' => [['id' => 'north', 'name' => 'North plots', 'status' => 'active', 'access' => 'member']];
+        yield 'with a name that is not text' => [['id' => self::NORTH, 'name' => 7, 'status' => 'active', 'access' => 'member']];
+        yield 'without a status' => [['id' => self::NORTH, 'name' => 'North plots', 'access' => 'member']];
+        yield 'without an access' => [['id' => self::NORTH, 'name' => 'North plots', 'status' => 'active']];
     }
 
     /**
@@ -123,7 +128,7 @@ final class HttpTenancyApiTest extends TestCase
         $api = new HttpTenancyApi(new MockHttpClient(new JsonMockResponse(['items' => [$item], 'next' => null, 'previous' => null]), self::BASE_URI));
 
         $this->expectException(ApiTransportFailed::class);
-        $this->expectExceptionMessageIsOrContains('GET v1/me/tenants answered 200 with a tenant that is not {id, name, status}.');
+        $this->expectExceptionMessageIsOrContains('GET v1/me/tenants answered 200 with a tenant that is not {id, name, status, access}.');
 
         $api->myTenants();
     }
@@ -137,7 +142,7 @@ final class HttpTenancyApiTest extends TestCase
             $index = (int) ($query['cursor'] ?? 0);
 
             return new JsonMockResponse([
-                'items' => [['id' => 2 === $index ? self::SOUTH : (string) new Ulid(), 'name' => 'Plot ' . $index, 'status' => 'active']],
+                'items' => [['id' => 2 === $index ? self::SOUTH : (string) new Ulid(), 'name' => 'Plot ' . $index, 'status' => 'active', 'access' => 'member']],
                 'next' => (string) ($index + 1),
                 'previous' => null,
             ]);

@@ -39,7 +39,7 @@ final class StubIdentityApi
     private static ?string $displayName = null;
     private static ?string $email = null;
 
-    /** @var list<array{id: string, name: string, status: string}> */
+    /** @var list<array{id: string, name: string, status: string, access: string}> */
     private static array $tenants = [];
 
     /** @var list<string> */
@@ -61,7 +61,7 @@ final class StubIdentityApi
         self::$email = $email;
         self::$answers = [];
         self::$requests = [];
-        self::$tenants = [['id' => self::TENANT_ID, 'name' => self::TENANT_NAME, 'status' => 'active']];
+        self::$tenants = [['id' => self::TENANT_ID, 'name' => self::TENANT_NAME, 'status' => 'active', 'access' => 'member']];
         self::$permissions = self::EVERY_PERMISSION;
     }
 
@@ -84,17 +84,17 @@ final class StubIdentityApi
     }
 
     /**
-     * Replaces the tenants of the user.
+     * Replaces the tenants of the user, each of a membership unless its access says otherwise.
      *
-     * @param list<array{id: string, name: string, status: string}> $tenants
+     * @param list<array{id: string, name: string, status: string, access?: string}> $tenants
      */
     public static function tenants(array $tenants): void
     {
-        self::$tenants = $tenants;
+        self::$tenants = array_map(static fn(array $tenant): array => $tenant + ['access' => 'member'], $tenants);
     }
 
     /**
-     * @return list<array{id: string, name: string, status: string}>
+     * @return list<array{id: string, name: string, status: string, access: string}>
      */
     public static function currentTenants(): array
     {
@@ -214,7 +214,7 @@ final class StubIdentityApi
     {
         $name = self::$displayName ?? self::$email ?? 'Personal';
         if ([] === self::$tenants) {
-            self::$tenants[] = ['id' => self::SIGNED_UP_TENANT_ID, 'name' => $name, 'status' => 'active'];
+            self::$tenants[] = ['id' => self::SIGNED_UP_TENANT_ID, 'name' => $name, 'status' => 'active', 'access' => 'member'];
         }
 
         return self::json(['id' => self::ORGANIZATION_ID, 'name' => $name, 'personal' => true, 'createdAt' => '2026-12-13T10:00:00+00:00']);
@@ -222,7 +222,7 @@ final class StubIdentityApi
 
     private static function createTenant(string $organizationId, string $name): MockResponse
     {
-        self::$tenants[] = ['id' => self::CREATED_TENANT_ID, 'name' => $name, 'status' => 'active'];
+        self::$tenants[] = ['id' => self::CREATED_TENANT_ID, 'name' => $name, 'status' => 'active', 'access' => 'member'];
 
         return self::json(['id' => self::CREATED_TENANT_ID, 'organizationId' => $organizationId, 'name' => $name], 201);
     }

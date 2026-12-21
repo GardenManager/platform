@@ -146,6 +146,7 @@ shell:
     sample_user: 'Alex Gardener'
     sample_tenant: 'North plots'
     sample_tenant_other: 'Riverside allotments'
+    sample_tenant_administered: 'Parks department'
     breadcrumb:
         components: Components
         shell: 'App shell'
@@ -213,7 +214,7 @@ patterns:
         states: 'A caption, a header and a footer row; the current page, a gap and the previous and the next page.'
     shell:
         title: 'App shell'
-        states: 'The skip link, the sidebar expanded, collapsed to its icons and as a drawer below 768 px, the current page in the navigation, the breadcrumbs, the tenant switcher with its current tenant, the user menu, and a toast of each type from flash messages and from a Turbo Stream.'
+        states: 'The skip link, the sidebar expanded, collapsed to its icons and as a drawer below 768 px, the current page in the navigation, the breadcrumbs, the tenant switcher with its current tenant and a tenant that the user only administers, the user menu, and a toast of each type from flash messages and from a Turbo Stream.'
         link: 'Open the app shell in this theme'
     error_pages:
         title: 'Error pages'

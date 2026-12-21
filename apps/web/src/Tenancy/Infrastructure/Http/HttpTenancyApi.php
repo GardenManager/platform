@@ -103,11 +103,12 @@ final class HttpTenancyApi implements TenancyApi, ResetInterface
         $id = $item['id'] ?? null;
         $name = $item['name'] ?? null;
         $status = $item['status'] ?? null;
-        if (!is_string($id) || !Ulid::isValid($id, \Symfony\Component\Uid\Ulid::FORMAT_BASE_32) || !is_string($name) || !is_string($status)) {
-            throw ApiTransportFailed::unexpectedResponse('GET', self::MY_TENANTS, 200, 'with a tenant that is not {id, name, status}');
+        $access = $item['access'] ?? null;
+        if (!is_string($id) || !Ulid::isValid($id, \Symfony\Component\Uid\Ulid::FORMAT_BASE_32) || !is_string($name) || !is_string($status) || !is_string($access)) {
+            throw ApiTransportFailed::unexpectedResponse('GET', self::MY_TENANTS, 200, 'with a tenant that is not {id, name, status, access}');
         }
 
-        return new MyTenant(Ulid::fromString($id), $name, $status);
+        return new MyTenant(Ulid::fromString($id), $name, $status, $access);
     }
 
     /**

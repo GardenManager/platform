@@ -14,7 +14,8 @@ use Twig\Attribute\AsTwigFunction;
 
 /**
  * The props of Shell:TenantSwitcher for the signed-in user: the tenant of the page, the first page of the user's
- * tenants, the landing page, which lists them all, and, in a self sign-up cell, the new organization. The tenant of the
+ * tenants, each marked when the user reaches it only as an admin of its organization, the landing page, which lists them
+ * all, and, in a self sign-up cell, the new organization. The tenant of the
  * page is the current page on its home page and only current on its other pages, as the sidebar marks its entries.
  */
 final readonly class TenantSwitcher
@@ -30,7 +31,7 @@ final readonly class TenantSwitcher
     ) {}
 
     /**
-     * @return array{current: ?string, items: list<array{label: string, url: string, current: 'page'|'true'|'false'}>, more: bool, allUrl: string, createUrl: ?string}
+     * @return array{current: ?string, items: list<array{label: string, url: string, current: 'page'|'true'|'false', administered: bool}>, more: bool, allUrl: string, createUrl: ?string}
      */
     #[AsTwigFunction('tenancy_switcher')]
     public function props(): array
@@ -48,6 +49,7 @@ final readonly class TenantSwitcher
                     'home_tenant' === $this->requests->getMainRequest()?->attributes->get('_route') => 'page',
                     default => 'true',
                 },
+                'administered' => $tenant->isAdministered(),
             ];
         }
 
