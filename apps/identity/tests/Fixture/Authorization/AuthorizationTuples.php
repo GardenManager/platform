@@ -16,7 +16,7 @@ use Symfony\Component\Uid\Uuid;
 
 /**
  * Writes the tuples of the model of contracts/authz that a test needs to the store of the test run, through the
- * client of the kernel, as the projection of the facts of identity will.
+ * client of the kernel, for rows that the test stored without a command of identity, which would have written them.
  */
 final class AuthorizationTuples
 {
