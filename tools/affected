@@ -158,7 +158,14 @@ classify() {
             turn_on test-new-service
             ;;
         contracts/events/topics.csv) select_every_app; turn_on test-kafka ;;
-        contracts/authz/* | docker/openfga/*) turn_on fga-test test-authz ;;
+        # The tests of identity and audit read the JSON of the model, which make fga-test holds against its DSL.
+        contracts/authz/*)
+            for app in apps/identity apps/audit; do
+                if [ -f "$app/composer.json" ]; then select_project "$app"; fi
+            done
+            turn_on fga-test test-authz
+            ;;
+        docker/openfga/*) turn_on fga-test test-authz ;;
         contracts/*) select_every_app ;;
         tests/kafka/* | docker/kafka/*) turn_on test-kafka ;;
         tests/relay/* | tests/consumer/* | tests/identity-events/* | tests/audit-consumer/* | tests/audit-partitions/* | \

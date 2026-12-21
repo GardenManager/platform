@@ -150,13 +150,16 @@ tests/audit-partitions/compose.yaml' \
     expect 'the Kafka check runs itself' \
         'tests/kafka/check.sh' \
         '' 'cross-cutting test-isolation test-kafka'
-    expect 'the authorization model runs the model tests and the OpenFGA check, and no app' \
+    expect 'the authorization model runs the model tests, the OpenFGA check and identity and audit, whose tests read its JSON' \
         'contracts/authz/identity.fga
 contracts/authz/fga.mod' \
-        '' 'cross-cutting test-isolation fga-test test-authz'
-    expect 'a model test runs the model tests and the OpenFGA check' \
+        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz'
+    expect 'the JSON of the model runs the model tests, which hold it against the DSL, and identity and audit' \
+        'contracts/authz/model.json' \
+        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz'
+    expect 'a model test runs the model tests, the OpenFGA check and identity and audit' \
         'contracts/authz/audit.fga.yaml' \
-        '' 'cross-cutting test-isolation fga-test test-authz'
+        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz'
     expect 'the fga image and its scripts run the model tests and the OpenFGA check' \
         'docker/openfga/Dockerfile
 docker/openfga/mutants.jq' \
