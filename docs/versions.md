@@ -1475,7 +1475,7 @@ Decided by the owner on 2026-12-16 for the smoke test of the vertical slice (`GM
 
 ## Continuous integration
 
-Verified on 2026-12-10 by `GM-51` on GitHub-hosted runners, in the run of the pull request that added the workflow and in a rerun of it. [.github/workflows/ci.yaml](../.github/workflows/ci.yaml) is the workflow; [.github/actions/setup](../.github/actions/setup/action.yaml) prepares Docker in every job that needs it but `test-ci`.
+Verified on 2026-12-10 by `GM-51` on GitHub-hosted runners, in the run of the pull request that added the workflow and in a rerun of it. [.github/workflows/ci.yaml](../.github/workflows/ci.yaml) is the workflow of every pull request and push, and [.github/workflows/cold-build.yaml](../.github/workflows/cold-build.yaml) the weekly build without a cache (see [The cold build](#the-cold-build)); [.github/actions/setup](../.github/actions/setup/action.yaml) prepares Docker in every job that needs it but `test-ci`.
 
 | Component | Version | Notes |
 |---|---|---|
@@ -1547,7 +1547,9 @@ Measured on 2026-12-20 on this machine, each read on a fresh `docker:28.0.4-dind
 
 ### The cold build
 
-Decided by the owner on 2026-12-21 for `GM-141`, after the layer caches had hidden for days that the base images no longer built (see [PEAR](#pear)): [.github/workflows/cold-build.yaml](../.github/workflows/cold-build.yaml) builds the FrankenPHP base images without a layer cache every Monday at 04:17 UTC, by hand, and for a pull request that changes `docker/frankenphp/` or the workflow. Its job `cold-build` runs `make test-images` without `cache=` on a fresh runner, whose builder holds no cache, as `docker buildx du` shows before the build. It sets up Docker with `.github/actions/setup` without Composer, reads and writes no cache, and stays out of `ci`, so it never blocks a merge. Only a build without a cache sees a download that broke, such as the PEAR installer or a package of PECL or Debian; the schedule finds one within a week.
+Decided by the owner on 2026-12-21 for `GM-141`, after the layer caches had hidden for days that the base images no longer built (see [PEAR](#pear)): [.github/workflows/cold-build.yaml](../.github/workflows/cold-build.yaml) builds the FrankenPHP base images without a layer cache every Monday at 04:17 UTC, by hand, and for a pull request that changes `docker/frankenphp/` or the workflow. Its job `cold-build` runs `make test-images` without `cache=` on a fresh runner, whose builder holds no cache: a step before the build fails unless `docker buildx du` reports a total of `0B`. It sets up Docker with `.github/actions/setup` without Composer, uses no layer or Composer cache, and stays out of `ci`, so it never blocks a merge. Only a build without a cache sees a download that broke, such as the PEAR installer or a package of PECL or Debian; the schedule finds one within a week.
+
+The first run, for pull request #83 on Docker Engine 28.0.4, [run 50757369126](https://github.com/GardenManager/platform/actions/runs/50757369126), passed in 2 min 20 s: the builder held `0B`, the PEAR step reported PEAR 1.10.18, the bundled extensions with opentelemetry and redis took 71 s, rdkafka and protobuf 26 s, the dev layer 15 s, and every check of `make test-images` passed.
 
 ### Run time
 

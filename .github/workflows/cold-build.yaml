@@ -32,6 +32,9 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           composer: none
-      # The builder of a fresh runner holds no layer cache, and no cache= reads one.
-      - run: docker buildx du
+      # make test-images reads no layer cache without cache=.
+      - name: Check that the builder holds no layer cache
+        run: |
+          docker buildx du
+          test "$(docker buildx du | awk '/^Total:/ { print $2 }')" = 0B
       - run: make test-images
