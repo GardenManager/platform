@@ -15,7 +15,9 @@ use PHPUnit\Framework\TestCase;
 final class EventTopicsTest extends TestCase
 {
     public const array CATALOG = [
+        'audit.access.denied.v1' => 'audit.events.v1',
         'audit.data.changed.v1' => 'audit.events.v1',
+        'audit.permission.changed.v1' => 'audit.events.v1',
         'audit.sample.recorded.v1' => 'audit.events.v1',
         'identity.membership.created.v1' => 'identity.events.v1',
         'identity.organization-admin.granted.v1' => 'identity.events.v1',
