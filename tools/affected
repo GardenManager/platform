@@ -130,6 +130,10 @@ classify() {
     case $1 in
         apps/identity/compose.yaml | apps/audit/compose.yaml) turn_on test-authz ;;
     esac
+    # The checks whose flows ask OpenFGA for a permission run on the model that make fga-apply writes.
+    case $1 in
+        contracts/authz/* | docker/openfga/*) turn_on test-identity-events test-conformance test-e2e ;;
+    esac
     # The chart renders its topics from the Kafka catalog and its alerts from the rules of vmalert.
     case $1 in
         deploy/* | tests/chart/* | contracts/events/topics.csv | docker/vmalert/rules/*) turn_on test-chart ;;
@@ -183,6 +187,8 @@ classify() {
         tests/isolation/* | tests/ci/* | tests/kafka-client/* | tests/authz-bench/* | tests/events/* | tests/chart/* | \
         tests/build-cache/* | deploy/*) ;;
         docker/traefik/* | docker/mkcert/* | docker/doctor.sh | docker/check-doctor.sh) turn_on test-edge ;;
+        # make doctor and make up refuse profiles that start identity or audit without authz.
+        docker/require-authz.sh) turn_on test-edge test-new-service ;;
         docker/postgres/*) turn_on test-infra test-new-service ;;
         docker/authentik/*) turn_on test-new-service test-login test-obs test-conformance test-e2e ;;
         docker/qa/*)

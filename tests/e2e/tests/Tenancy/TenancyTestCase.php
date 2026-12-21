@@ -34,10 +34,10 @@ abstract class TenancyTestCase extends BrowserTestCase
     }
 
     /**
-     * Creates an organization and its first tenant through the forms of web, starting at the tenant switcher; returns
-     * the id of the tenant, whose home page $page ends on.
+     * Creates an organization through the form of web, starting at the tenant switcher; returns the path of the form of
+     * its first tenant, which $page ends on.
      */
-    protected function createTenant(PageInterface $page, string $organization, string $tenant): string
+    protected function createOrganization(PageInterface $page, string $organization): string
     {
         $this->testId($page, 'tenant-switcher-trigger')->click();
         $this->testId($page, 'tenant-switcher-create')->click();
@@ -45,6 +45,17 @@ abstract class TenancyTestCase extends BrowserTestCase
         $page->locator('#organization_name')->fill($organization);
         $this->testId($page, 'organization-form')->locator('button[type="submit"]')->click();
         $page->waitForURL(Environment::app('/organizations/*/tenants/new'));
+
+        return (string) parse_url($page->url(), PHP_URL_PATH);
+    }
+
+    /**
+     * Creates an organization and its first tenant through the forms of web, starting at the tenant switcher; returns
+     * the id of the tenant, whose home page $page ends on.
+     */
+    protected function createTenant(PageInterface $page, string $organization, string $tenant): string
+    {
+        $this->createOrganization($page, $organization);
         $page->locator('#tenant_name')->fill($tenant);
         $this->testId($page, 'tenant-form')->locator('button[type="submit"]')->click();
         $page->waitForURL(Environment::app('/t/**'));

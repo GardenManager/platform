@@ -5,9 +5,10 @@
 # marked; identity-relay publishes them again; a consumer built on the consumer runtime handles each event once, in its
 # tenant or in none, in the trace of the request that wrote it. At the end, also when a step failed, starts
 # identity-relay again if the run left it stopped and waits until it has emptied the outbox, saying so with its logs
-# when it has not, then removes the organization of the run with what it holds, the tuples they grant where OpenFGA
-# runs, the consumer and the killed relay, and fails when the organization or its tuples could not be removed. A
-# further signal does not stop the cleanup. Leaves identity and identity-relay running. Run from the repository root.
+# when it has not, then removes the organization of the run with what it holds, the tuples they grant, the consumer and
+# the killed relay, and fails when the organization or its tuples could not be removed. A further signal does not stop
+# the cleanup. Leaves identity and identity-relay running. Needs the store and model of make fga-apply. Run from the
+# repository root.
 set -eu
 
 IDENTITY_EVENTS_STATE=$(mktemp -d)
@@ -16,7 +17,7 @@ export IDENTITY_EVENTS_STATE IDENTITY_EVENTS_GROUP
 
 compose() {
     docker compose --progress quiet --file compose.yaml --file tests/identity-events/compose.yaml \
-        --profile core --profile events --profile obs "$@"
+        --profile core --profile authz --profile events --profile obs "$@"
 }
 
 # Set while this script holds identity-relay stopped.
@@ -54,14 +55,7 @@ step() { printf '\n== %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*" >&2; exit 1; }
 ok() { printf 'ok    %s\n' "$*"; }
 check() { compose run --rm --no-deps -T identity-events-check php /srv/gm/tests/identity-events/check.php "$@"; }
-# Removes the run, and its tuples while openfga of the authz profile runs.
-remove() {
-    if compose --profile authz ps --status running --services | grep -qx openfga; then
-        check remove openfga
-    else
-        check remove
-    fi
-}
+remove() { check remove; }
 pending() { check pending | tr -d '\r'; }
 exit_code() { docker inspect --format '{{.State.ExitCode}}' "$(compose ps --all --quiet "$1")"; }
 exited() { compose ps --all --status exited --services | grep -qx "$1"; }
