@@ -34,6 +34,12 @@ services:
         arguments:
             $bootstrapLimiter: '@identity.bootstrap_limiter'
 
+    GardenManager\Identity\Tenancy\Infrastructure\Observability\AccessDriftMetrics:
+        arguments:
+            $meters: !service
+                class: OpenTelemetry\API\Metrics\MeterProviderInterface
+                factory: ['OpenTelemetry\API\Globals', 'meterProvider']
+
     GardenManager\Platform\Api\Health\Check\DatabaseCheck: ~
     GardenManager\Platform\Api\Health\Check\RedisCheck: ~
 
