@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Cqrs\Tests\Unit;
 
 use GardenManager\Platform\Cqrs\Authorization\AuthenticatedPrincipal;
+use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
+use GardenManager\Platform\Cqrs\Authorization\PermissionVoter;
 use GardenManager\Platform\Cqrs\Message\Command;
 use GardenManager\Platform\Cqrs\Message\Query;
 use GardenManager\Platform\Cqrs\Messenger\PermissionMiddleware;
@@ -39,9 +41,20 @@ final class PlatformCqrsBundleTest extends TestCase
         self::assertEquals([new Reference('security.token_storage')], $container->getDefinition(AuthenticatedPrincipal::class)->getArguments());
     }
 
-    public function testDoesNotOfferTheAuthenticatedPrincipalWithoutSecurityBundle(): void
+    public function testRegistersThePermissionVoterOnTheCheckerWithSecurityBundle(): void
     {
-        self::assertFalse($this->load([FrameworkBundle::class])->hasDefinition(AuthenticatedPrincipal::class));
+        $voter = $this->load([FrameworkBundle::class, SecurityBundle::class])->getDefinition(PermissionVoter::class);
+
+        self::assertEquals([new Reference(PermissionChecker::class)], $voter->getArguments());
+        self::assertTrue($voter->hasTag('security.voter'));
+    }
+
+    public function testDoesNotOfferTheAuthenticatedPrincipalOrThePermissionVoterWithoutSecurityBundle(): void
+    {
+        $container = $this->load([FrameworkBundle::class]);
+
+        self::assertFalse($container->hasDefinition(AuthenticatedPrincipal::class));
+        self::assertFalse($container->hasDefinition(PermissionVoter::class));
     }
 
     /**
