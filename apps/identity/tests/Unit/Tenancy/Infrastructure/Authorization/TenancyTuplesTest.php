@@ -39,11 +39,13 @@ final class TenancyTuplesTest extends TestCase
             [
                 'tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB#organization@organization:01KCF8Y6K2V4N9R7T5W3X1Z0AE',
                 'tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB#owner@user:cec7633c-828d-5577-8a4a-bbc0cc5aacfe',
+                'tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB#member@user:cec7633c-828d-5577-8a4a-bbc0cc5aacfe',
                 'organization:01KCF8Y6K2V4N9R7T5W3X1Z0AE#admin@user:cec7633c-828d-5577-8a4a-bbc0cc5aacfe',
             ],
             array_map(static fn(Tenant|Membership|OrganizationAdmin $row): string => TenancyTuples::of($row)->toString(), [
                 $tenant,
                 Membership::owner($tenant, Membership::newId(), $user, $now),
+                Membership::member($tenant, Membership::newId(), $user, $now),
                 OrganizationAdmin::first($organization, OrganizationAdmin::newId(), $user, $now),
             ]),
         );

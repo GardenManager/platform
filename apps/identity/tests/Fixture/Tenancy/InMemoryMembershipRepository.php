@@ -34,6 +34,7 @@ final class InMemoryMembershipRepository implements MembershipRepository
         foreach ($this->ofTenantForShare($tenantId) as $membership) {
             match ($membership->role()) {
                 MembershipRole::Owner => $owners[] = $membership,
+                MembershipRole::Member => null,
             };
         }
 

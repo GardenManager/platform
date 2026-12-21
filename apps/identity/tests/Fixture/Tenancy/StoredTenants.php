@@ -80,27 +80,18 @@ final class StoredTenants
      */
     public static function addOwner(ContainerInterface $container, Ulid $tenantId, Uuid $owner): void
     {
-        $context = $container->get(TenantContext::class);
-        $transaction = $container->get(TenantTransaction::class);
-        $entityManager = $container->get('doctrine.orm.entity_manager');
-        Assert::assertInstanceOf(TenantContext::class, $context);
-        Assert::assertInstanceOf(TenantTransaction::class, $transaction);
-        Assert::assertInstanceOf(EntityManagerInterface::class, $entityManager);
-        self::storeUser($container, $owner);
-
-        $context->reset();
-        $context->enter($tenantId);
-        try {
-            $transaction->run(static fn() => CommandFlush::run($container, static function () use ($entityManager, $tenantId, $owner): void {
-                $tenant = $entityManager->find(Tenant::class, $tenantId);
-                Assert::assertInstanceOf(Tenant::class, $tenant);
-                $entityManager->persist(Membership::owner($tenant, Membership::newId(), $owner, new DateTimeImmutable()));
-            }));
-        } finally {
-            $entityManager->clear();
-            $context->reset();
-        }
+        self::addMembership($container, $tenantId, $owner, Membership::owner(...));
         AuthorizationTuples::owner($container, $tenantId, $owner);
+    }
+
+    /**
+     * Adds a membership of the member role of the user to the tenant, committed as addOwner() commits one, and the
+     * tuple of OpenFGA that makes the user its member.
+     */
+    public static function addMember(ContainerInterface $container, Ulid $tenantId, Uuid $member): void
+    {
+        self::addMembership($container, $tenantId, $member, Membership::member(...));
+        AuthorizationTuples::member($container, $tenantId, $member);
     }
 
     /**
@@ -114,5 +105,32 @@ final class StoredTenants
         Assert::assertInstanceOf(TenantTransaction::class, $transaction);
 
         $transaction->run(static fn(): mixed => $users->provision($principalId, null, null));
+    }
+
+    /**
+     * @param callable(Tenant, Ulid, Uuid, DateTimeImmutable): Membership $membership
+     */
+    private static function addMembership(ContainerInterface $container, Ulid $tenantId, Uuid $user, callable $membership): void
+    {
+        $context = $container->get(TenantContext::class);
+        $transaction = $container->get(TenantTransaction::class);
+        $entityManager = $container->get('doctrine.orm.entity_manager');
+        Assert::assertInstanceOf(TenantContext::class, $context);
+        Assert::assertInstanceOf(TenantTransaction::class, $transaction);
+        Assert::assertInstanceOf(EntityManagerInterface::class, $entityManager);
+        self::storeUser($container, $user);
+
+        $context->reset();
+        $context->enter($tenantId);
+        try {
+            $transaction->run(static fn() => CommandFlush::run($container, static function () use ($entityManager, $tenantId, $user, $membership): void {
+                $tenant = $entityManager->find(Tenant::class, $tenantId);
+                Assert::assertInstanceOf(Tenant::class, $tenant);
+                $entityManager->persist($membership($tenant, Membership::newId(), $user, new DateTimeImmutable()));
+            }));
+        } finally {
+            $entityManager->clear();
+            $context->reset();
+        }
     }
 }
