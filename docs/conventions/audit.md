@@ -92,9 +92,9 @@ Two more audit events of a tenant share `audit.events.v1`: `audit.access.denied.
 - by the permission a command or a query declares: `PermissionDenied` names its principal, permission, object and message class;
 - by a voter: an `AccessDeniedException` whose attributes are one permission and whose subject is an `ObjectReference`, as `denyAccessUnlessGranted()` and `#[IsGranted]` throw it; a denial of the firewall, whose subject is no object of the model, is not recorded.
 
-The denied request made no change, so the recorder dispatches `RecordDeniedAccessCommand`, which needs no permission, as the denied principal in a `TenantTransaction::run()` of its own, inside the tenant of the request: a refusal of the gate runs no statement but this one record. Failures of a check, the 503 and 500 of the checker, are no denials.
+The denied request made no change, so the recorder clears the entity manager, so that nothing the request left there commits with the record, and dispatches `RecordDeniedAccessCommand`, which needs no permission, as the denied principal in a `TenantTransaction::run()` of its own, inside the tenant of the request. By the owner's decision a refusal of the gate reads nothing of the tenant and runs no statement but this one record. Failures of a check, the 503 and 500 of the checker, are no denials.
 
-By the owner's decision the audit log records the first 10 denials of a principal in a tenant per minute (`DenialLimit::LIMIT`). `DenialLimit` counts them in Valkey under `audit:denials:<principal>:<tenant>:<minute>`, through the `Redis` service of the application; the 11th logs a warning, and every denial counts in `audit.denials` by `outcome`: `recorded`, `suppressed` or `failed`. Without Valkey a denial is recorded with a warning. A denial that cannot be recorded logs an error and leaves the answer to the request as it is. No upstream limit exists yet: Traefik limits no rate, and a cell routes only `web`.
+By the owner's decisions the audit log records up to 10 denials of a principal in a tenant per minute (`DenialLimit::TENANT_LIMIT`) and up to 30 in every tenant (`DenialLimit::PRINCIPAL_LIMIT`), so that a principal that tries many tenants, which need not exist, records no more. `DenialLimit` counts them in Valkey under `audit:denials:<principal>:<tenant>:<minute>` and `audit:denials:<principal>:<minute>`, through the `Redis` service of the application; the first denial over each limit logs a warning, and every denial counts in `audit.denials` by `outcome`: `recorded`, `suppressed` or `failed`, though a request worker does not export metrics yet. Without Valkey a denial is recorded with a warning. A denial that cannot be recorded logs an error and leaves the answer to the request as it is. No upstream limit exists yet: Traefik limits no rate, and a cell routes only `web`.
 
 `web` records nothing: it holds no data, turns the membership gate off, and every call it makes meets the gate and the checks of an API, which record the denial.
 
@@ -110,7 +110,7 @@ $this->audit->revoked($tenantId, Principal::user($userId), 'owner', new ObjectRe
 
 ## Consume audit events
 
-Deduplicate by the id of the event, not by its subject, a ULID of its own that matches neither the event id nor the resource. Every audit event has a tenant and a time, and `before` and `after` are objects, empty for a creation and a deletion. The test environment of every service validates each audit event against its schema in [contracts/events/audit](../../contracts/events/audit) before the outbox takes it.
+Deduplicate by the id of the event, not by its subject, a ULID of its own that matches neither the event id nor the resource. Every audit event has a tenant and a time; in an audit event of a data change `before` and `after` are objects, empty for a creation and a deletion. The test environment of every service validates each audit event against its schema in [contracts/events/audit](../../contracts/events/audit) before the outbox takes it.
 
 `audit-consumer`, the consumer of the group `audit.entries` in the `events` profile, reads `audit.events.v1` and records each audit event once:
 
