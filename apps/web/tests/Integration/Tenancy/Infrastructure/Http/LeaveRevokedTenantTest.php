@@ -111,11 +111,11 @@ final class LeaveRevokedTenantTest extends WebTestCase
         self::assertFalse($this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
     }
 
-    public function testAPrefetchLeadsToTheLandingPageAndChangesNothing(): void
+    public function testAPrefetchFromAPageOutsideTheTenantLeadsToTheLandingPageAndChangesNothing(): void
     {
         StubAuditApi::answer(self::TENANT, self::revoked());
 
-        $this->browser->request('GET', self::AUDIT_LOG, server: ['HTTP_X_SEC_PURPOSE' => 'prefetch']);
+        $this->browser->request('GET', self::AUDIT_LOG, server: ['HTTP_X_SEC_PURPOSE' => 'prefetch', 'HTTP_REFERER' => self::APP . '/']);
 
         self::assertResponseRedirects('/', Response::HTTP_SEE_OTHER);
         self::assertSame(self::TENANT, $this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
