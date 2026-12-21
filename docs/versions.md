@@ -75,10 +75,11 @@ What a build of both targets without a layer cache downloads, as seen on 2026-12
 
 | Download | Version | From | Pinned by |
 |---|---|---|---|
+| Dockerfile frontend | `docker/dockerfile:1`, `sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183` on 2026-12-21 | Docker Hub | Nothing: the tag `1` of the `# syntax` line moves with each release |
 | FrankenPHP image | 1.14.1 with PHP 8.6.0 on Debian 13 | Docker Hub | Digest |
 | PEAR installer | Release 1.10.26 of pear/pearweb_phars, PEAR 1.10.18 | `raw.githubusercontent.com` | Commit and SHA-256 |
 | Debian package lists | trixie, trixie-updates and trixie-security | `deb.debian.org` | Nothing: the mirror of the day |
-| Libraries the extensions build against | ICU 76.1-4, libpq 17.12-0+deb13u1, librdkafka 2.8.0-1, Oniguruma 6.9.9-1+b1, libcurl 8.14.1-2+deb13u7, OpenSSL 3.5.10-1~deb13u1 and zstd 1.5.7+dfsg-1+deb13u1, with the `-dev` packages that install-php-extensions removes afterwards | `deb.debian.org` | Nothing |
+| Libraries the extensions build against | ICU 76.1-4, libpq 17.12-0+deb13u1, librdkafka 2.8.0-1, Oniguruma 6.9.9-1+b1, libcurl 8.14.1-2+deb13u7, OpenSSL 3.5.10-1~deb13u1, zstd 1.5.7+dfsg-1+deb13u1 and LZ4 1.10.0-4, with the `-dev` packages, xxHash 0.8.3-2 among them as a dependency of `liblz4-dev`, that install-php-extensions removes afterwards | `deb.debian.org` | Nothing |
 | PECL channel | `channel.xml` and the REST API | `pecl.php.net` | Nothing |
 | opentelemetry, redis, rdkafka, protobuf | 1.5.0, 6.4.0RC3, 6.0.5, 5.37.0 | `pecl.php.net` | Version |
 | Git and unzip (dev only) | 1:2.47.3-0+deb13u1 and 6.0-29+deb13u1 | `deb.debian.org` | Nothing |
