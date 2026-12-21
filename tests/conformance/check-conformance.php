@@ -5,7 +5,8 @@ declare(strict_types=1);
 // Checks the login of web and the token validation of identity and audit against the provider of the profile they run
 // with, from a container of the dev base image: `php check-conformance.php <profile>` signs alice in through web, calls
 // identity and the audit log of one of her tenants at audit with her access token and with the tokens of the negative
-// cases, checks the tokens other profiles left in /handover, and leaves her access token and tenant there;
+// cases, and the audit log of a tenant that is not hers, which OpenFGA denies her, checks the tokens other profiles left
+// in /handover, and leaves her access token and tenant there;
 // `php check-conformance.php --other-providers` only checks those tokens. The settings come from the OIDC_* variables
 // of the profile; `make test-conformance` runs it.
 
@@ -15,6 +16,8 @@ require '/tests/conformance/providers.php';
 
 const HANDOVER = '/handover';
 const ROUTE_TIMEOUT = 30;
+// A tenant of nobody, which the stub tenant statuses of development take for active.
+const FOREIGN_TENANT = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
 /**
  * Waits until Traefik routes to the recreated web, identity and audit, a moment after they are healthy.
@@ -263,6 +266,12 @@ $checks = [
         $entries = expectAuditPage(auditLog($herTenant(), $accessToken), $herTenant(), 'with the access token web stored');
 
         return sprintf('with the access token web stored, GET /v1/tenants/%s/audit-entries of audit answers a page of %d entries of her tenant', $herTenant(), $entries);
+    },
+    'another tenant' => static function () use ($lastLogin): string {
+        $answer = auditLog(FOREIGN_TENANT, (string) $lastLogin()->tokens['access_token']);
+        expect($answer['status'] === 403 && $answer['type'] === 'application/problem+json' && ($answer['body']['type'] ?? null) === 'permission-denied', sprintf('GET /v1/tenants/%s/audit-entries of audit, a tenant that is not hers, answered %d %s: %s', FOREIGN_TENANT, $answer['status'], $answer['type'], json_encode($answer['body'])));
+
+        return sprintf('with the same token, GET /v1/tenants/%s/audit-entries of audit, a tenant that is not hers, answers the 403 permission-denied problem of OpenFGA', FOREIGN_TENANT);
     },
     'no token' => static function () use (&$tenant): string {
         foreach (['without a token' => null, 'with a string that is no token' => 'not-a-token'] as $case => $token) {

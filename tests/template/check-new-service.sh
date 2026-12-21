@@ -149,7 +149,7 @@ fi
 
 if output=$(make up profiles=core 2>&1); then
     fail 'make up profiles=core starts the stack without OpenFGA'
-elif printf '%s\n' "$output" | grep -qE "does not start authz, so every permission check of (.* )?$name( .*)? would answer 503"; then
+elif printf '%s\n' "$output" | grep -qE "start (.* )?$name( .*)?, which read the settings of make fga-apply, but not authz, so every permission check of the stack would answer 503"; then
     ok "make up profiles=core refuses to start $name without OpenFGA"
 else
     fail "make up profiles=core fails without naming $name and the missing authz"
@@ -170,6 +170,13 @@ if [ -n "$expected" ] && [ "$actual" = "$expected" ]; then
 else
     fail "$name gets other OpenFGA settings than var/openfga/$project.env holds"
     printf 'expected:\n%s\ngot:\n%s\n' "$expected" "$actual" | indent
+fi
+checker=$(compose exec -T "$name" php bin/console debug:container 'GardenManager\Platform\Cqrs\Authorization\PermissionChecker' --format=json 2>&1)
+if printf '%s\n' "$checker" | grep -qF '"service": "GardenManager\\Platform\\Authz\\Checker\\OpenFgaPermissionChecker"'; then
+    ok "$name asks OpenFGA for its permission checks in dev"
+else
+    fail "$name does not ask OpenFGA for its permission checks in dev"
+    printf '%s\n' "$checker" | head -n 10 | indent
 fi
 for path in health/live health/ready; do
     if body=$(curl -fsS --cacert "$ca" "$api/$path") && printf '%s' "$body" | grep -q '"status":"pass"'; then
