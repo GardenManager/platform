@@ -98,6 +98,24 @@ final class OutboxTenancyEventsTest extends WebTestCase
         $this->assertEvent($events[2], OutboxTenancyEvents::MEMBERSHIP_CREATED, $tenantId, Ulid::fromString($events[2]['aggregateid'])->toBase32(), $traceparent);
     }
 
+    public function testGrantingAndRevokingAnAdminWriteFactsOfTheCellOfTheAdmin(): void
+    {
+        $organizationId = $this->organization();
+        $other = Uuid::v4()->toRfc4122();
+        self::startSession($this->client, StubOidcProvider::accessToken($other));
+        $admin = sprintf('/v1/organizations/%s/admins/%s', $organizationId, self::principalIdOf($other)->toRfc4122());
+
+        [, $granted] = $this->traced('PUT', $admin);
+        [, $revoked] = $this->traced('DELETE', $admin);
+
+        $events = array_slice($this->events(), 1);
+        self::assertCount(2, $events);
+        $aggregateId = Ulid::fromString($events[0]['aggregateid'])->toBase32();
+        $data = (object) ['organizationId' => $organizationId, 'userId' => self::principalIdOf($other)->toRfc4122()];
+        self::assertEquals($data, $this->assertEvent($events[0], OutboxTenancyEvents::ORGANIZATION_ADMIN_GRANTED, null, $aggregateId, $granted)->data);
+        self::assertEquals($data, $this->assertEvent($events[1], OutboxTenancyEvents::ORGANIZATION_ADMIN_REVOKED, null, $aggregateId, $revoked, 2)->data);
+    }
+
     public function testACommandThatFailsWritesNothing(): void
     {
         $organizationId = $this->organization();
@@ -202,14 +220,14 @@ final class OutboxTenancyEventsTest extends WebTestCase
     /**
      * @param array{tenant_id: ?string, aggregatetype: string, aggregateid: string, aggregate_version: int, type: string, topic: string, traceparent: string, payload: string} $row
      */
-    private function assertEvent(array $row, string $type, ?string $tenantId, string $aggregateId, string $traceparent): stdClass
+    private function assertEvent(array $row, string $type, ?string $tenantId, string $aggregateId, string $traceparent, int $version = 1): stdClass
     {
         // The outbox keeps the JSON text the emitter encoded, which the relay publishes unchanged.
         self::assertStringStartsWith('{"specversion":"1.0","type":"' . $type . '","source":"urn:gm:identity",', $row['payload']);
         $event = json_decode($row['payload'], flags: JSON_THROW_ON_ERROR);
         self::assertInstanceOf(stdClass::class, $event);
         new EventContract(dirname(__DIR__, 7) . '/contracts/events', $type)->assertProduced($event);
-        self::assertSame([$type, 'identity.events.v1', explode('.', $type)[1] ?? '', 1, $traceparent], [$row['type'], $row['topic'], $row['aggregatetype'], $row['aggregate_version'], $row['traceparent']]);
+        self::assertSame([$type, 'identity.events.v1', explode('.', $type)[1] ?? '', $version, $traceparent], [$row['type'], $row['topic'], $row['aggregatetype'], $row['aggregate_version'], $row['traceparent']]);
         self::assertSame(null === $tenantId ? null : Ulid::fromString($tenantId)->toRfc4122(), $row['tenant_id']);
         if (null === $tenantId) {
             self::assertObjectNotHasProperty('tenant', $event);
@@ -218,7 +236,7 @@ final class OutboxTenancyEventsTest extends WebTestCase
         }
         self::assertSame(Ulid::fromString($aggregateId)->toRfc4122(), $row['aggregateid']);
         self::assertSame($row['aggregateid'], $event->subject ?? null);
-        self::assertSame(1, $event->aggregateversion ?? null);
+        self::assertSame($version, $event->aggregateversion ?? null);
         self::assertSame('user:' . self::principalIdOf($this->subject)->toRfc4122(), $event->actor ?? null);
         self::assertSame($traceparent, $event->traceparent ?? null);
         self::assertObjectNotHasProperty('onbehalfof', $event);

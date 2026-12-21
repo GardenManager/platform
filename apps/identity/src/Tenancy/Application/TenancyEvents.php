@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tenancy\Application;
 
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
+use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 
 /**
@@ -19,4 +20,12 @@ interface TenancyEvents
     public function tenantCreated(Tenant $tenant): void;
 
     public function membershipCreated(Membership $membership): void;
+
+    /**
+     * An admin of the organization made the user an admin too; the first admin of an organization comes with its
+     * creation.
+     */
+    public function organizationAdminGranted(OrganizationAdmin $admin): void;
+
+    public function organizationAdminRevoked(OrganizationAdmin $admin): void;
 }

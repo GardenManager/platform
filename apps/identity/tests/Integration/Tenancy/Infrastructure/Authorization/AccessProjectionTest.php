@@ -10,6 +10,8 @@ use GardenManager\Identity\Tenancy\Infrastructure\Authorization\OpenFgaTenancyAc
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\AccessProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\AuthorizationStoreUnavailable;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\MembershipCreatedProjector;
+use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OrganizationAdminGrantedProjector;
+use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OrganizationAdminRevokedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OrganizationCreatedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OutboxTenancyEvents;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\TenantCreatedProjector;
@@ -18,6 +20,8 @@ use GardenManager\Identity\Tests\Fixture\Authorization\TupleReads;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
+use GardenManager\Platform\Authz\OpenFgaClient;
+use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Messaging\Consumer\ConsumedEvent;
 use GardenManager\Platform\Messaging\Consumer\EventDecoder;
 use GardenManager\Platform\Messaging\Consumer\EventHandler;
@@ -45,6 +49,8 @@ use Throwable;
 #[CoversClass(OrganizationCreatedProjector::class)]
 #[CoversClass(TenantCreatedProjector::class)]
 #[CoversClass(MembershipCreatedProjector::class)]
+#[CoversClass(OrganizationAdminGrantedProjector::class)]
+#[CoversClass(OrganizationAdminRevokedProjector::class)]
 #[CoversClass(SyncTenantAccessCommandHandler::class)]
 #[CoversClass(SyncOrganizationAccessCommandHandler::class)]
 final class AccessProjectionTest extends WebTestCase
@@ -222,6 +228,39 @@ final class AccessProjectionTest extends WebTestCase
         self::assertInstanceOf(OrganizationCreatedProjector::class, $handlers->for(OutboxTenancyEvents::ORGANIZATION_CREATED));
         self::assertInstanceOf(TenantCreatedProjector::class, $handlers->for(OutboxTenancyEvents::TENANT_CREATED));
         self::assertInstanceOf(MembershipCreatedProjector::class, $handlers->for(OutboxTenancyEvents::MEMBERSHIP_CREATED));
+        self::assertInstanceOf(OrganizationAdminGrantedProjector::class, $handlers->for(OutboxTenancyEvents::ORGANIZATION_ADMIN_GRANTED));
+        self::assertInstanceOf(OrganizationAdminRevokedProjector::class, $handlers->for(OutboxTenancyEvents::ORGANIZATION_ADMIN_REVOKED));
+    }
+
+    public function testTheEventsOfAGrantedAndARevokedAdminMakeTheTuplesOfTheOrganizationWhatItsAdminsGrant(): void
+    {
+        $client = self::createClient();
+        [$token, $user, $principalId] = self::user();
+        [$otherToken, $other] = self::user();
+        self::startSession($client, $token);
+        self::startSession($client, $otherToken);
+        [$organization] = $this->signUp($client, $token);
+        $admin = sprintf('/v1/organizations/%s/admins/%s', $organization, substr($other, strlen('user:')));
+        $tuple = new TupleKey($other, 'admin', 'organization:' . $organization);
+        $openFga = self::getContainer()->get(OpenFgaClient::class);
+        self::assertInstanceOf(OpenFgaClient::class, $openFga);
+
+        self::call($client, 'PUT', $admin, $token);
+        self::assertResponseStatusCodeSame(204);
+        $openFga->write(deletes: [$tuple]);
+        $granted = array_values(array_filter(self::recordsOf($principalId), static fn(Record $record): bool => str_contains((string) $record->value, OutboxTenancyEvents::ORGANIZATION_ADMIN_GRANTED)));
+        self::assertCount(1, $granted);
+        self::assertSame(ProcessOutcome::Handled, $this->consume($granted[0]));
+        self::assertTrue(TupleReads::holds(self::getContainer(), $other, 'admin', 'organization:' . $organization), 'The projector wrote the access that a failed write left missing.');
+
+        self::call($client, 'DELETE', $admin, $token);
+        self::assertResponseStatusCodeSame(204);
+        $openFga->write([$tuple]);
+        $revoked = array_values(array_filter(self::recordsOf($principalId), static fn(Record $record): bool => str_contains((string) $record->value, OutboxTenancyEvents::ORGANIZATION_ADMIN_REVOKED)));
+        self::assertCount(1, $revoked);
+        self::assertSame(ProcessOutcome::Handled, $this->consume($revoked[0]));
+
+        self::assertSame([sprintf('organization:%s#admin@%s', $organization, $user)], TupleReads::of(self::getContainer(), 'organization:' . $organization));
     }
 
     /**

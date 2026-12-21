@@ -51,7 +51,7 @@
         },
         "identity": {
             "address": "identity.events.v1",
-            "description": "The facts of identity: organizations, tenants and memberships. Each record is keyed by its aggregate, so the events of different aggregates have no order between them.",
+            "description": "The facts of identity: organizations and their admins, tenants and memberships. Each record is keyed by its aggregate, so the events of different aggregates have no order between them.",
             "messages": {
                 "organizationCreated": {
                     "name": "identity.organization.created.v1",
@@ -93,6 +93,34 @@
                     "payload": {
                         "schemaFormat": "application/schema+json;version=draft-07",
                         "schema": { "$ref": "./identity/identity.membership.created.v1.schema.json" }
+                    }
+                },
+                "organizationAdminGranted": {
+                    "name": "identity.organization-admin.granted.v1",
+                    "description": "A fact of the cell without a tenant. The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The organization admin, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.organization-admin.granted.v1.schema.json" }
+                    }
+                },
+                "organizationAdminRevoked": {
+                    "name": "identity.organization-admin.revoked.v1",
+                    "description": "A fact of the cell without a tenant. The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The organization admin, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.organization-admin.revoked.v1.schema.json" }
                     }
                 }
             }

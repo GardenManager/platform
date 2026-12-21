@@ -10,9 +10,9 @@ use PHPUnit\Framework\Assert;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The organizations, tenants, memberships and outbox events of identity_test as its system role reads them, past
- * row-level security, for the tests that count what a request created, and the removals that the tests of the
- * authorization tuples make.
+ * The organizations and their admins, tenants, memberships and outbox events of identity_test as its system role reads
+ * them, past row-level security, for the tests that count what a request created, and the removals that the tests of
+ * the authorization tuples make.
  */
 final class TenancyRows
 {
@@ -49,6 +49,15 @@ final class TenancyRows
     {
         /** @var list<array{user_id: string, role: string}> */
         return self::read('SELECT user_id, role FROM membership WHERE tenant_id = ? ORDER BY id', [$tenantId]);
+    }
+
+    /**
+     * @return list<string> the principal ids of the admins of the organization, in the order of their rows
+     */
+    public static function adminsOf(string $organizationId): array
+    {
+        /** @var list<string> */
+        return array_column(self::read('SELECT user_id FROM organization_admin WHERE organization_id = ? ORDER BY id', [$organizationId]), 'user_id');
     }
 
     public static function memberships(): int

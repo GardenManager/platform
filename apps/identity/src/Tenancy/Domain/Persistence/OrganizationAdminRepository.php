@@ -20,4 +20,14 @@ interface OrganizationAdminRepository
      * @return list<OrganizationAdmin>
      */
     public function ofOrganizationForShare(Ulid $organizationId): array;
+
+    /**
+     * The admins of the organization, their rows locked for update in the order of their ids until the transaction
+     * ends.
+     *
+     * @return list<OrganizationAdmin>
+     */
+    public function ofOrganizationForUpdate(Ulid $organizationId): array;
+
+    public function remove(OrganizationAdmin $admin): void;
 }

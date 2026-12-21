@@ -10,6 +10,7 @@ tests:
           admin: true
           member: true
           can_create_tenant: true
+          can_manage_admins: true
           can_view_organization: true
       - user: user:dave
         object: organization:acme
@@ -17,6 +18,7 @@ tests:
           admin: false
           member: true
           can_create_tenant: false
+          can_manage_admins: false
           can_view_organization: true
       - user: user:anne
         object: organization:acme
@@ -24,7 +26,14 @@ tests:
           admin: false
           member: false
           can_create_tenant: false
+          can_manage_admins: false
           can_view_organization: false
+      - user: user:carol
+        object: organization:umbrella
+        assertions:
+          admin: false
+          can_create_tenant: false
+          can_manage_admins: false
 
   - name: the owner of a tenant is its admin and member and holds every permission on it
     check:

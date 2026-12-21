@@ -6,6 +6,8 @@ namespace GardenManager\Identity\Tests\Fixture\User;
 
 use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
 use GardenManager\Identity\User\Application\Query\GetCurrentUserQueryHandler;
+use GardenManager\Identity\User\Application\Query\GetUserQuery;
+use GardenManager\Identity\User\Application\Query\GetUserQueryHandler;
 use GardenManager\Platform\Cqrs\Messenger\QueryBus;
 use Symfony\Component\Messenger\Handler\HandlersLocator;
 use Symfony\Component\Messenger\MessageBus;
@@ -21,6 +23,7 @@ final class UserQueries
     {
         return new QueryBus(new MessageBus([new HandleMessageMiddleware(new HandlersLocator([
             GetCurrentUserQuery::class => [new GetCurrentUserQueryHandler($users)],
+            GetUserQuery::class => [new GetUserQueryHandler($users)],
         ]))], unwrapExceptions: true));
     }
 }

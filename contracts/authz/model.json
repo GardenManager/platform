@@ -31,6 +31,7 @@
             ]
           },
           "can_create_tenant": {},
+          "can_manage_admins": {},
           "can_view_organization": {},
           "member": {
             "directly_related_user_types": [
@@ -49,6 +50,11 @@
           "this": {}
         },
         "can_create_tenant": {
+          "computedUserset": {
+            "relation": "admin"
+          }
+        },
+        "can_manage_admins": {
           "computedUserset": {
             "relation": "admin"
           }

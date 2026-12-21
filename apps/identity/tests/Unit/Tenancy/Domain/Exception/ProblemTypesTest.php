@@ -6,7 +6,9 @@ namespace GardenManager\Identity\Tests\Unit\Tenancy\Domain\Exception;
 
 use GardenManager\Identity\Tenancy\Domain\Exception\EmailNotVerified;
 use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
+use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationAdminNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationCreationNotAllowed;
+use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationLastAdmin;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\SelfSignUpDisabled;
 use GardenManager\Identity\Tenancy\Domain\Exception\TenantLastOwner;
@@ -21,6 +23,8 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(SelfSignUpDisabled::class)]
 #[CoversClass(TenantLastOwner::class)]
 #[CoversClass(MembershipNotFound::class)]
+#[CoversClass(OrganizationLastAdmin::class)]
+#[CoversClass(OrganizationAdminNotFound::class)]
 final class ProblemTypesTest extends TestCase
 {
     public function testTheRefusalsOfTheSignUpPolicyAreForbidden(): void
@@ -74,5 +78,20 @@ final class ProblemTypesTest extends TestCase
             ),
         );
         self::assertSame(['tenant_id' => '01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'user_id' => 'cec7633c-828d-5577-8a4a-bbc0cc5aacfe'], MembershipNotFound::ofUser($tenant, $user)->context());
+    }
+
+    public function testTheLastAdminIsAConflictAndAMissingAdminIsNotFound(): void
+    {
+        $organization = Ulid::fromString('01KCF8Y6K2V4N9R7T5W3X1Z0AB');
+        $user = Uuid::fromString('cec7633c-828d-5577-8a4a-bbc0cc5aacfe');
+
+        self::assertSame(
+            [['organization-last-admin', 'Last admin of the organization', 409], ['organization-admin-not-found', 'Organization admin not found', 404]],
+            array_map(
+                static fn($problem): array => [$problem->type(), $problem->title(), $problem->status()],
+                [OrganizationLastAdmin::of($organization, $user), OrganizationAdminNotFound::of($organization, $user)],
+            ),
+        );
+        self::assertSame(['organization_id' => '01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'user_id' => 'cec7633c-828d-5577-8a4a-bbc0cc5aacfe'], OrganizationLastAdmin::of($organization, $user)->context());
     }
 }

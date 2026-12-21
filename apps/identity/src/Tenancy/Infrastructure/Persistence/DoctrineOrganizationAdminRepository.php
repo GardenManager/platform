@@ -37,4 +37,24 @@ final readonly class DoctrineOrganizationAdminRepository implements Organization
             ->setHint(Query::HINT_REFRESH, true)
             ->getResult();
     }
+
+    public function ofOrganizationForUpdate(Ulid $organizationId): array
+    {
+        /** @var list<OrganizationAdmin> */
+        return $this->entityManager->createQueryBuilder()
+            ->select('a')
+            ->from(OrganizationAdmin::class, 'a')
+            ->where('IDENTITY(a.organization) = :organizationId')
+            ->setParameter('organizationId', $organizationId, UlidType::NAME)
+            ->orderBy('a.id')
+            ->getQuery()
+            ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+    }
+
+    public function remove(OrganizationAdmin $admin): void
+    {
+        $this->entityManager->remove($admin);
+    }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Infrastructure\Persistence;
 
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
@@ -55,6 +56,11 @@ final readonly class DoctrineOrganizationRepository implements OrganizationRepos
     public function find(Ulid $organizationId): ?Organization
     {
         return $this->entityManager->find(Organization::class, $organizationId);
+    }
+
+    public function findForUpdate(Ulid $organizationId): ?Organization
+    {
+        return $this->entityManager->find(Organization::class, $organizationId, LockMode::PESSIMISTIC_WRITE);
     }
 
     public function findPersonal(Uuid $principalId): ?Organization

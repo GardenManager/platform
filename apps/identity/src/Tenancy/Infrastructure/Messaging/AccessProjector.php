@@ -37,6 +37,18 @@ final readonly class AccessProjector
         $this->dispatch(new SyncOrganizationAccessCommand(Principal::service(self::SERVICE), $organizationId));
     }
 
+    /**
+     * Syncs the organization that the data of the event names in organizationId.
+     */
+    public function syncOrganizationOf(ConsumedEvent $event): void
+    {
+        $organizationId = $event->data->organizationId ?? null;
+        if (!is_string($organizationId) || !Ulid::isValid($organizationId, Ulid::FORMAT_BASE_32)) {
+            throw new UnprocessableEvent(sprintf('The event %s of the type "%s" names no organization.', $event->id, $event->type));
+        }
+        $this->syncOrganization(Ulid::fromString($organizationId));
+    }
+
     private function dispatch(SyncTenantAccessCommand|SyncOrganizationAccessCommand $command): void
     {
         try {

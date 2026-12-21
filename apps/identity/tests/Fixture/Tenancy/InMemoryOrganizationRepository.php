@@ -47,6 +47,11 @@ final class InMemoryOrganizationRepository implements OrganizationRepository
         return $this->organizations[$organizationId->toString()] ?? null;
     }
 
+    public function findForUpdate(Ulid $organizationId): ?Organization
+    {
+        return $this->find($organizationId);
+    }
+
     public function findPersonal(Uuid $principalId): ?Organization
     {
         foreach ($this->organizations as $organization) {

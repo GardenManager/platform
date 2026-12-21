@@ -47,6 +47,14 @@ final class OrganizationAdmin
         return new self($id, $organization, $userId, $now);
     }
 
+    /**
+     * A user whom an admin of the organization made an admin too.
+     */
+    public static function granted(Organization $organization, Ulid $id, Uuid $userId, DateTimeImmutable $now): self
+    {
+        return new self($id, $organization, $userId, $now);
+    }
+
     public function id(): Ulid
     {
         return $this->id;

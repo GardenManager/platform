@@ -9,6 +9,7 @@ type organization
     define admin: [user]
     define member: [user] or admin
     define can_create_tenant: admin
+    define can_manage_admins: admin
     define can_view_organization: member
 
 type group
