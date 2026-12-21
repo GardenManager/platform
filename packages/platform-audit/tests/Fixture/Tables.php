@@ -15,6 +15,7 @@ use Doctrine\DBAL\Schema\Table;
 use Doctrine\DBAL\Tools\DsnParser;
 use Doctrine\DBAL\Types\Types;
 use LogicException;
+use stdClass;
 
 /**
  * The tables of the audit fixtures in platform_test, created again by platform_owner: the outbox of the service
@@ -61,6 +62,42 @@ final class Tables
         } finally {
             $owner->close();
         }
+    }
+
+    /**
+     * The events of the outbox of the type, oldest first, with the tenant of their row.
+     *
+     * @phpstan-impure
+     *
+     * @return list<array{tenant_id: string|null, event: stdClass}>
+     */
+    public static function outboxEvents(string $type): array
+    {
+        $system = self::system();
+        try {
+            $rows = $system->createQueryBuilder()
+                ->select('tenant_id', 'payload')
+                ->from('outbox')
+                ->where('type = :type')
+                ->setParameter('type', $type)
+                ->orderBy('position')
+                ->executeQuery()
+                ->fetchAllAssociative();
+        } finally {
+            $system->close();
+        }
+        $events = [];
+        foreach ($rows as $row) {
+            $tenant = $row['tenant_id'] ?? null;
+            $payload = $row['payload'] ?? null;
+            $event = is_string($payload) ? json_decode($payload, flags: JSON_THROW_ON_ERROR) : null;
+            if (!$event instanceof stdClass || (null !== $tenant && !is_string($tenant))) {
+                throw new LogicException('An outbox row holds no event.');
+            }
+            $events[] = ['tenant_id' => $tenant, 'event' => $event];
+        }
+
+        return $events;
     }
 
     /**

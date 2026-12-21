@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace GardenManager\Audit\Tests\Integration\Http;
 
-use Doctrine\DBAL\Connection;
 use GardenManager\Audit\Tests\Fixture\Http\ApiRequests;
+use GardenManager\Audit\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Audit\Tests\Fixture\Http\TestUser;
 use GardenManager\Platform\Authz\Membership\CheckedTenantMembership;
+use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Platform\Tenancy\Http\TenantResolver;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -22,6 +23,7 @@ use Symfony\Component\Uid\Ulid;
 final class MembershipGateTest extends WebTestCase
 {
     use ApiRequests;
+    use RecordsSpans;
 
     private KernelBrowser $client;
     private Ulid $tenant;
@@ -58,13 +60,11 @@ final class MembershipGateTest extends WebTestCase
         self::assertResponseStatusCodeSame(200);
     }
 
-    public function testAnUnknownTenantAnswersAsATenantOfOthersWithoutAStatement(): void
+    public function testAnUnknownTenantAnswersAsATenantOfOthersWithoutAStatementButTheRecordOfTheDenial(): void
     {
         $user = TestUser::create();
         TestUser::member(self::getContainer(), TestUser::create()->principal, $this->tenant);
-        $connection = self::getContainer()->get('doctrine.dbal.default_connection');
-        self::assertInstanceOf(Connection::class, $connection);
-        $connection->close();
+        CapturedLog::clear();
 
         $this->client->disableReboot();
         $answers = [];
@@ -75,7 +75,15 @@ final class MembershipGateTest extends WebTestCase
 
         self::assertSame(403, $answers[0][0]);
         self::assertSame($answers[0], $answers[1]);
-        self::assertFalse($connection->isConnected(), 'No statement reached PostgreSQL.');
+        $statements = [];
+        foreach (CapturedLog::records() as $record) {
+            $context = $record['context'] ?? null;
+            if ('doctrine' === ($record['channel'] ?? null) && is_array($context) && is_string($context['sql'] ?? null)) {
+                $statements[] = strtok($context['sql'], '(');
+            }
+        }
+        $denial = ['SELECT set_config', 'SAVEPOINT DOCTRINE_2', 'INSERT INTO outbox ', 'RELEASE SAVEPOINT DOCTRINE_2'];
+        self::assertSame([...$denial, ...$denial], $statements, 'Each refused request read nothing and wrote only the record of its denial, in a transaction of its own.');
     }
 
     private function auditLog(?Ulid $tenant = null): string
