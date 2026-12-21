@@ -1,0 +1,157 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tests\Integration\Authorization;
+
+use GardenManager\Identity\Tenancy\Application\Command\CreateTenantCommand;
+use GardenManager\Identity\Tenancy\Application\Command\RenameTenantCommand;
+use GardenManager\Identity\Tenancy\Application\Query\GetTenantQuery;
+use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
+use GardenManager\Identity\Tests\Fixture\Authorization\DeclaredPermissions;
+use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
+use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
+use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
+use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
+use GardenManager\Platform\Authz\Checker\OpenFgaPermissionChecker;
+use GardenManager\Platform\Cqrs\Messenger\PermissionMiddleware;
+use GardenManager\Platform\Observability\Testing\CapturedLog;
+use GardenManager\Platform\Security\Testing\StubOidcProvider;
+use PHPUnit\Framework\Attributes\CoversClass;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
+
+/**
+ * The permission checks of identity against the OpenFGA of the test run, through its API and the probe of the
+ * permission checker, which dispatches a command that requires can_manage_members and asks a query that requires
+ * can_view_tenant twice, on the tenant of its URL.
+ */
+#[CoversClass(OpenFgaPermissionChecker::class)]
+#[CoversClass(PermissionMiddleware::class)]
+final class PermissionCheckTest extends WebTestCase
+{
+    use ApiRequests;
+    use RecordsSpans;
+
+    private const string UNREACHABLE = 'http://127.0.0.1:9';
+
+    private ?string $apiUrl = null;
+
+    protected function setUp(): void
+    {
+        CapturedLog::clear();
+    }
+
+    protected function tearDown(): void
+    {
+        if (null !== $this->apiUrl) {
+            $_SERVER['OPENFGA_API_URL'] = $_ENV['OPENFGA_API_URL'] = $this->apiUrl;
+        }
+        parent::tearDown();
+    }
+
+    public function testATenantAdminManagesTheMembersAndAPlainMemberGetsAPermissionProblem(): void
+    {
+        $client = self::createClient();
+        $owner = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122());
+        $organizationAdmin = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122());
+        $member = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122());
+        $tenant = StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($owner));
+        $organization = new Ulid();
+        AuthorizationTuples::tenantOf(self::getContainer(), $tenant, $organization);
+        AuthorizationTuples::organizationAdmin(self::getContainer(), $organization, AuthorizationTuples::principalOf($organizationAdmin));
+        AuthorizationTuples::member(self::getContainer(), $tenant, AuthorizationTuples::principalOf($member));
+
+        foreach (['the owner' => $owner, 'an admin of its organization' => $organizationAdmin] as $who => $token) {
+            $client->request('POST', self::members($tenant), server: ['HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => 'Bearer ' . $token]);
+
+            self::assertSame(204, $client->getResponse()->getStatusCode(), $who);
+            self::assertSame([self::manageMembers($tenant, $token)], self::openFgaChecks(), $who);
+        }
+        $problem = self::call($client, 'POST', self::members($tenant), $member);
+
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame('permission-denied', $problem['type'] ?? null);
+        self::assertSame([self::manageMembers($tenant, $member)], self::openFgaChecks());
+    }
+
+    public function testTheSameCheckTwiceInARequestAsksOpenFgaOnceAndTheNextRequestOfTheWorkerAsksAgain(): void
+    {
+        $client = self::createClient();
+        $client->disableReboot();
+        $token = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122());
+        $tenant = StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($token));
+        $check = sprintf('tenant:%s#can_view_tenant@user:%s', $tenant, AuthorizationTuples::principalOf($token)->toRfc4122());
+
+        self::assertSame(['name' => 'North plots'], self::call($client, 'GET', sprintf('/v1/tenants/%s/authorization-probe/tenant', $tenant), $token));
+        self::assertSame([['check' => $check, 'consistency' => 'HIGHER_CONSISTENCY']], self::openFgaChecks());
+
+        self::assertSame(['name' => 'North plots'], self::call($client, 'GET', sprintf('/v1/tenants/%s/authorization-probe/tenant', $tenant), $token));
+        self::assertSame([
+            ['check' => $check, 'consistency' => 'HIGHER_CONSISTENCY'],
+            ['check' => $check, 'consistency' => 'MINIMIZE_LATENCY'],
+        ], self::openFgaChecks(), 'The worker asks again in its next request, in the tenant of its last check.');
+    }
+
+    public function testWithOpenFgaUnreachableEveryMessageThatRequiresAPermissionIsDeniedWithAnErrorLog(): void
+    {
+        $apiUrl = $_SERVER['OPENFGA_API_URL'] ?? null;
+        self::assertIsString($apiUrl);
+        $this->apiUrl = $apiUrl;
+        $_SERVER['OPENFGA_API_URL'] = $_ENV['OPENFGA_API_URL'] = self::UNREACHABLE;
+        $client = self::createClient();
+        $token = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122(), ['email' => 'jo@example.com', 'email_verified' => true]);
+        self::startSession($client, $token);
+        $tenant = StoredTenants::create(self::getContainer());
+        $organization = self::call($client, 'POST', '/v1/organizations', $token, ['name' => 'Riverside Allotments']);
+        self::assertResponseStatusCodeSame(201);
+        self::assertIsString($organization['id'] ?? null);
+        CapturedLog::clear();
+
+        $requests = [
+            CreateTenantCommand::class => fn(): array => self::call($client, 'POST', sprintf('/v1/organizations/%s/tenants', $organization['id']), $token, ['name' => 'North plots']),
+            RenameTenantCommand::class => function () use ($client, $tenant, $token): array {
+                $client->request('PATCH', '/v1/tenants/' . $tenant, server: [
+                    'HTTP_ACCEPT' => 'application/json',
+                    'HTTP_AUTHORIZATION' => 'Bearer ' . $token,
+                    'CONTENT_TYPE' => 'application/merge-patch+json',
+                ], content: '{"name":"South plots"}');
+
+                return self::body($client);
+            },
+            GetTenantQuery::class => fn(): array => self::call($client, 'GET', sprintf('/v1/tenants/%s/authorization-probe/tenant', $tenant), $token),
+        ];
+        self::assertSame(DeclaredPermissions::messages(), array_keys($requests), 'Every message of identity that requires a permission is requested.');
+        $requests['the probe of can_manage_members'] = fn(): array => self::call($client, 'POST', self::members($tenant), $token);
+        foreach ($requests as $message => $request) {
+            $problem = $request();
+
+            self::assertSame(503, $client->getResponse()->getStatusCode(), $message);
+            self::assertSame('service-unavailable', $problem['type'] ?? null, $message);
+        }
+
+        $errors = CapturedLog::messages('error');
+        self::assertCount(count($requests), $errors);
+        foreach ($errors as $error) {
+            self::assertStringStartsWith('OpenFGA did not answer whether user:', $error);
+        }
+        self::assertSame([], TenancyRows::tenantsOf(Ulid::fromString($organization['id'])->toRfc4122()));
+    }
+
+    private static function members(Ulid $tenant): string
+    {
+        return sprintf('/v1/tenants/%s/authorization-probe/members', $tenant);
+    }
+
+    /**
+     * @return array{check: string, consistency: string}
+     */
+    private static function manageMembers(Ulid $tenant, string $token): array
+    {
+        return [
+            'check' => sprintf('tenant:%s#can_manage_members@user:%s', $tenant, AuthorizationTuples::principalOf($token)->toRfc4122()),
+            'consistency' => 'HIGHER_CONSISTENCY',
+        ];
+    }
+}

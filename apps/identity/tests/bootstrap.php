@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Tools\DsnParser;
+use GardenManager\Platform\Authz\Testing\TestStores;
 use Symfony\Component\Dotenv\Dotenv;
+use Symfony\Component\HttpClient\HttpClient;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
@@ -34,3 +36,17 @@ foreach ([['doctrine:schema:drop', '--full-database', '--force'], ['doctrine:mig
         throw new RuntimeException(sprintf('"%s" failed on the test database.', $command[0]));
     }
 }
+
+// The permission checks of the run ask a store of its own with the model of contracts/authz, deleted at its end.
+$openFga = $_SERVER['OPENFGA_API_URL'] ?? null;
+$model = file_get_contents(dirname(__DIR__, 3) . '/contracts/authz/model.json');
+if (!is_string($openFga) || '' === $openFga || false === $model) {
+    throw new RuntimeException('OPENFGA_API_URL or contracts/authz/model.json is missing; run the tests through make test.');
+}
+$stores = new TestStores(HttpClient::create(), $openFga);
+$store = $stores->create('identity-tests', $model);
+foreach (['OPENFGA_STORE_ID' => $store->storeId, 'OPENFGA_MODEL_ID' => $store->modelId] as $name => $value) {
+    $_SERVER[$name] = $_ENV[$name] = $value;
+    putenv($name . '=' . $value);
+}
+register_shutdown_function(static fn() => $stores->delete($store));

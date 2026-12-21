@@ -16,8 +16,8 @@ when@dev: &isolation_probe
             namespace: GardenManager\Identity\Tests\Fixture\Isolation
         type: attribute
 
-# A tenant-scoped and a tenant-less probe of the TenantContext, a probe of the tenant transaction and the probe of
-# make test-isolation.
+# A tenant-scoped and a tenant-less probe of the TenantContext, a probe of the tenant transaction, a probe of the
+# permission checker and the probe of make test-isolation.
 when@test:
     <<: *isolation_probe
     tenancy_probe:
@@ -29,4 +29,9 @@ when@test:
         resource:
             path: ../tests/Fixture/Persistence/
             namespace: GardenManager\Identity\Tests\Fixture\Persistence
+        type: attribute
+    authorization_probe:
+        resource:
+            path: ../tests/Fixture/Authorization/
+            namespace: GardenManager\Identity\Tests\Fixture\Authorization
         type: attribute

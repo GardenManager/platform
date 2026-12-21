@@ -58,6 +58,11 @@ when@dev:
 when@test:
     services:
         <<: *isolation_probe
+        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Authz\Checker\OpenFgaPermissionChecker'
+        GardenManager\Platform\Authz\Testing\RecordingHttpClient:
+            decorates: platform_authz.http_client
+            arguments: ['@.inner']
+            public: true
         GardenManager\Platform\Security\Testing\StubOidcProvider: ~
         GardenManager\Identity\Tests\Fixture\Tenancy\TenancyProbeController:
             autowire: true
@@ -65,12 +70,17 @@ when@test:
         GardenManager\Identity\Tests\Fixture\Persistence\TransactionProbeController:
             autowire: true
             tags: [controller.service_arguments]
+        GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationProbeController:
+            autowire: true
+            tags: [controller.service_arguments]
+        GardenManager\Identity\Tests\Fixture\Authorization\ManageMembersProbeCommandHandler:
+            autoconfigure: true
         GardenManager\Identity\Tests\Fixture\Tenancy\FailAfterTenantInsert:
             tags:
                 - { name: doctrine.orm.entity_listener, event: postPersist, entity: GardenManager\Identity\Tenancy\Domain\Entity\Tenant }
 
-# Until the OpenFGA checker exists, prod denies every permission that a message requires, unless
-# INTERIM_ALLOW_ALL_PERMISSIONS allows them all.
+# OpenFGA answers the permission checks of prod and test. Nothing writes the tuples of the development stack yet, so dev
+# keeps the stub checker of platform-cqrs, which allows every permission.
 when@prod:
     services:
-        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\InterimPermissionChecker'
+        GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Authz\Checker\OpenFgaPermissionChecker'

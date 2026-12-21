@@ -1,0 +1,69 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tests\Fixture\Authorization;
+
+use GardenManager\Platform\Authz\OpenFgaClient;
+use GardenManager\Platform\Authz\TupleKey;
+use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
+use GardenManager\Platform\Cqrs\Authorization\Principal;
+use GardenManager\Platform\Security\PrincipalIdFactory;
+use PHPUnit\Framework\Assert;
+use Psr\Container\ContainerInterface;
+use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
+
+/**
+ * Writes the tuples of the model of contracts/authz that a test needs to the store of the test run, through the
+ * client of the kernel, as the projection of the facts of identity will.
+ */
+final class AuthorizationTuples
+{
+    public static function owner(ContainerInterface $container, Ulid $tenantId, Uuid $principalId): void
+    {
+        self::write($container, self::tuple(Principal::user($principalId), 'owner', 'tenant', $tenantId));
+    }
+
+    public static function member(ContainerInterface $container, Ulid $tenantId, Uuid $principalId): void
+    {
+        self::write($container, self::tuple(Principal::user($principalId), 'member', 'tenant', $tenantId));
+    }
+
+    public static function organizationAdmin(ContainerInterface $container, Ulid $organizationId, Uuid $principalId): void
+    {
+        self::write($container, self::tuple(Principal::user($principalId), 'admin', 'organization', $organizationId));
+    }
+
+    public static function tenantOf(ContainerInterface $container, Ulid $tenantId, Ulid $organizationId): void
+    {
+        self::write($container, new TupleKey((string) new ObjectReference('organization', $organizationId), 'organization', (string) new ObjectReference('tenant', $tenantId)));
+    }
+
+    /**
+     * The principal id of the subject of an access token of the stub provider.
+     */
+    public static function principalOf(string $accessToken): Uuid
+    {
+        $claims = base64_decode(strtr(explode('.', $accessToken)[1] ?? '', '-_', '+/'), true);
+        $payload = false === $claims ? null : json_decode($claims, true);
+        $subject = is_array($payload) ? $payload['sub'] ?? null : null;
+        $cellNamespace = $_SERVER['CELL_NAMESPACE'] ?? null;
+        Assert::assertIsString($subject, 'The access token names a subject.');
+        Assert::assertIsString($cellNamespace, 'CELL_NAMESPACE is set in .env.test.');
+
+        return new PrincipalIdFactory($cellNamespace)->fromSubject($subject);
+    }
+
+    private static function tuple(Principal $principal, string $relation, string $type, Ulid $id): TupleKey
+    {
+        return new TupleKey((string) $principal, $relation, (string) new ObjectReference($type, $id));
+    }
+
+    private static function write(ContainerInterface $container, TupleKey $tuple): void
+    {
+        $client = $container->get(OpenFgaClient::class);
+        Assert::assertInstanceOf(OpenFgaClient::class, $client);
+        $client->write([$tuple]);
+    }
+}

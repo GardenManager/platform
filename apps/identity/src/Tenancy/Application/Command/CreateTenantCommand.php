@@ -13,7 +13,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 /**
  * Creates a tenant of the organization, active at once.
  */
-#[RequiresPermission('can_create_tenant', object: 'organization')]
+#[RequiresPermission('can_create_tenant', object: 'organization', accessChange: true)]
 final readonly class CreateTenantCommand implements Command
 {
     public function __construct(

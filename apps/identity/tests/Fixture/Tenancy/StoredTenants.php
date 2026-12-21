@@ -10,6 +10,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
+use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\User\Domain\Persistence\UserRepository;
 use GardenManager\Platform\Audit\Testing\CommandFlush;
 use GardenManager\Platform\Persistence\TenantTransaction;
@@ -21,7 +22,8 @@ use Symfony\Component\Uid\Uuid;
 
 /**
  * Stores a tenant of its own organization in the status a test asks for, with the owner membership of a user when one
- * is named, committed in the tenant's own transaction with the audit events of a command of the service test.
+ * is named, committed in the tenant's own transaction with the audit events of a command of the service test, and the
+ * tuple of OpenFGA that makes that user its owner.
  */
 final class StoredTenants
 {
@@ -64,6 +66,9 @@ final class StoredTenants
         } finally {
             $entityManager->clear();
             $context->reset();
+        }
+        if (null !== $owner) {
+            AuthorizationTuples::owner($container, $tenant->tenantId(), $owner);
         }
 
         return $tenant->tenantId();

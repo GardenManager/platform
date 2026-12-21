@@ -102,7 +102,7 @@ final class OutboxTenancyEventsTest extends WebTestCase
     {
         $organizationId = $this->organization();
         $refusals = [
-            'an unknown organization' => [404, fn(): array => self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', new Ulid()), $this->token, ['name' => 'North plots'])],
+            'an organization the principal does not administer' => [403, fn(): array => self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', new Ulid()), $this->token, ['name' => 'North plots'])],
             'a blank name' => [422, fn(): array => self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', $organizationId), $this->token, ['name' => ' '])],
             'a failure after the tenant was written' => [500, function () use ($organizationId): array {
                 FailAfterTenantInsert::$armed = true;
@@ -128,7 +128,7 @@ final class OutboxTenancyEventsTest extends WebTestCase
     public function testAReplayOfTheSameIdempotencyKeyWritesNoSecondEvent(): void
     {
         $key = Uuid::v4()->toRfc4122();
-        $first = self::call($this->client, 'POST', '/v1/organizations', $this->token, ['name' => 'Riverside Allotments'], ['Idempotency-Key' => $key]);
+        $first = self::createOrganization($this->client, $this->token, ['name' => 'Riverside Allotments'], ['Idempotency-Key' => $key]);
         $replay = self::call($this->client, 'POST', '/v1/organizations', $this->token, ['name' => 'Riverside Allotments'], ['Idempotency-Key' => $key]);
         self::assertResponseHeaderSame('Idempotency-Replayed', 'true');
         self::assertSame($first, $replay);
@@ -178,7 +178,7 @@ final class OutboxTenancyEventsTest extends WebTestCase
 
     private function organization(): string
     {
-        return $this->id(self::call($this->client, 'POST', '/v1/organizations', $this->token, ['name' => 'Riverside Allotments']));
+        return $this->id(self::createOrganization($this->client, $this->token));
     }
 
     /**
