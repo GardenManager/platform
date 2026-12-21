@@ -124,6 +124,17 @@ final class RequestTenantPermissionsTest extends WebTestCase
         self::assertStringStartsWith(sprintf('The page shows nothing that needs a permission, since identity did not answer which permissions the user holds in tenant %s: ', StubIdentityApi::TENANT_ID), $warnings[0]);
     }
 
+    public function testAnotherRefusalOfIdentityIsTheErrorPageOfTheShellAfterOneCall(): void
+    {
+        StubIdentityApi::answer('GET', StubIdentityApi::myPermissions(StubIdentityApi::TENANT_ID), StubIdentityApi::problem(409, ['type' => 'tenant-provisioning', 'title' => 'Tenant provisioning', 'status' => 409]));
+
+        $page = $this->browser->request('GET', self::TENANT_PAGE);
+
+        self::assertCount(1, $page->filter('[data-test="shell-main"] [data-test="error-page"]'));
+        self::assertSame([], self::gatedEntries($page));
+        self::assertCount(1, self::permissionRequests());
+    }
+
     public function testAMembershipThatIdentityRevokedLeavesTheTenantForTheLandingPage(): void
     {
         StubIdentityApi::answer('GET', StubIdentityApi::myPermissions(StubIdentityApi::TENANT_ID), StubIdentityApi::problem(403, ['type' => 'tenant-access-revoked', 'title' => 'Tenant access revoked', 'status' => 403, 'detail' => 'You are no member of this tenant.']));

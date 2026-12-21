@@ -17,7 +17,8 @@ use Symfony\Contracts\Service\ResetInterface;
 /**
  * Reads the permissions of the user in the tenant of the page from identity at their first use in a request and keeps
  * them until kernel.reset. A failure of identity or of the call leaves the user without any of them, with a warning;
- * any other refusal, such as that of the membership gate, is left to the error handling.
+ * any other refusal, such as that of the membership gate, is left to the error handling, and the error page that
+ * presents it finds the user without any of them, without a second call.
  */
 final class RequestTenantPermissions implements TenantPermissions, ResetInterface
 {
@@ -54,17 +55,17 @@ final class RequestTenantPermissions implements TenantPermissions, ResetInterfac
         if (null !== $this->tenant && $this->tenant->equals($tenant)) {
             return $this->permissions;
         }
+        $this->tenant = $tenant;
+        $this->permissions = [];
         try {
-            $permissions = $this->api->myPermissions($tenant);
+            $this->permissions = $this->api->myPermissions($tenant);
         } catch (ApiServerError|ApiTransportFailed $exception) {
             $this->logger->warning('The page shows nothing that needs a permission, since identity did not answer which permissions the user holds in tenant {tenant}: {message}', [
                 'tenant' => (string) $tenant,
                 'message' => $exception->getMessage(),
             ]);
-            $permissions = [];
         }
-        $this->tenant = $tenant;
 
-        return $this->permissions = $permissions;
+        return $this->permissions;
     }
 }
