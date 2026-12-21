@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Persistence;
 
-use Doctrine\DBAL\Connection;
+use GardenManager\Platform\Persistence\Dbal\TenantConnection;
 use GardenManager\Platform\Persistence\Exception\TransactionAlreadyOpen;
 use LogicException;
 use Psr\Log\LoggerInterface;
@@ -14,7 +14,8 @@ use Throwable;
 /**
  * The one transaction of a unit of work on the tenant connection: a request, a consumed message, an activity, or
  * what a console command or a test runs in run(). Its settings are those of the TenantContext when it begins; a
- * transaction begun inside it, such as that of an ORM flush, is a savepoint.
+ * transaction begun inside it, such as that of an ORM flush, is a savepoint. Work that has to wait for the commit,
+ * such as a write to another store, is added with afterCommit().
  *
  * reset() rolls back what a unit of work left open, before the next request of a worker and after each message of a
  * Messenger worker.
@@ -22,7 +23,7 @@ use Throwable;
 final readonly class TenantTransaction implements ResetInterface
 {
     public function __construct(
-        private Connection $connection,
+        private TenantConnection $connection,
         private LoggerInterface $logger,
     ) {}
 
@@ -76,7 +77,22 @@ final readonly class TenantTransaction implements ResetInterface
     }
 
     /**
-     * Commits the tenant transaction; one with a nested transaction still open is rolled back instead.
+     * Runs $callback once the tenant transaction committed, in a request before its response is sent. A rollback of
+     * the transaction, or of the savepoint open now, discards it. A callback that throws is logged as an error and
+     * fails nothing, since its transaction committed.
+     *
+     * @param callable(): void $callback
+     *
+     * @throws LogicException outside a transaction
+     */
+    public function afterCommit(callable $callback): void
+    {
+        $this->connection->afterCommit($callback);
+    }
+
+    /**
+     * Commits the tenant transaction, then runs the callbacks added with afterCommit(); one with a nested transaction
+     * still open is rolled back instead.
      */
     public function commit(): void
     {
@@ -89,6 +105,13 @@ final readonly class TenantTransaction implements ResetInterface
                 : sprintf('The tenant transaction still had %d nested transaction(s) open, so it was rolled back.', $nested));
         }
         $this->connection->commit();
+        foreach ($this->connection->takeCommitted() as $callback) {
+            try {
+                $callback();
+            } catch (Throwable $exception) {
+                $this->logger->error('A callback after the commit of the tenant transaction failed.', ['exception' => $exception]);
+            }
+        }
     }
 
     /**
