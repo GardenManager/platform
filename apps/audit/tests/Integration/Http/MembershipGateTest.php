@@ -49,6 +49,15 @@ final class MembershipGateTest extends WebTestCase
         self::assertSame(['type' => 'tenant-access-revoked', 'title' => 'Tenant access revoked', 'status' => 403, 'detail' => 'You are no member of this tenant.'], $problem);
     }
 
+    public function testAnAdminOfTheOrganizationReadsTheAuditLogWithoutAMembership(): void
+    {
+        $admin = TestUser::create();
+        TestUser::organizationAdmin(self::getContainer(), $admin->principal, $this->tenant);
+
+        self::assertSame([], self::call($this->client, 'GET', $this->auditLog(), $admin->accessToken)['items'] ?? null);
+        self::assertResponseStatusCodeSame(200);
+    }
+
     public function testAnUnknownTenantAnswersAsATenantOfOthersWithoutAStatement(): void
     {
         $user = TestUser::create();

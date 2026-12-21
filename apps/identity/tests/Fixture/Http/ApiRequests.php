@@ -99,11 +99,15 @@ trait ApiRequests
     }
 
     /**
-     * @return array<array-key, mixed>
+     * @return array<array-key, mixed> the JSON of the answer, or nothing for an answer without a body
      */
     private static function body(KernelBrowser $client): array
     {
-        $body = json_decode((string) $client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
+        $content = (string) $client->getResponse()->getContent();
+        if ('' === $content) {
+            return [];
+        }
+        $body = json_decode($content, true, flags: JSON_THROW_ON_ERROR);
         Assert::assertIsArray($body);
 
         return $body;

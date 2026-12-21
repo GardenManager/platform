@@ -1,0 +1,23 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "An admin of the organization made the user an admin of it, and so of every tenant of the organization; the subject is the organization admin. The first admin of an organization comes with identity.organization.created.v1. A fact of the cell, which has no tenant.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "properties": {
+        "type": { "const": "identity.organization-admin.granted.v1" },
+        "tenant": false,
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["organizationId", "userId"],
+            "properties": {
+                "organizationId": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+                "userId": {
+                    "description": "The principal id of the user: UUIDv5 of the subject claim in the namespace of the cell.",
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                }
+            }
+        }
+    }
+}

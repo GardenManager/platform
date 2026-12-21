@@ -377,6 +377,140 @@
                 }
             }
         },
+        "/v1/organizations/{organizationId}/admins/{userId}": {
+            "put": {
+                "operationId": "grant_organization_admin",
+                "tags": [
+                    "OrganizationAdmin"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The user is an admin of the organization.",
+                        "links": {}
+                    },
+                    "401": {
+                        "description": "Authentication is required."
+                    },
+                    "403": {
+                        "description": "The caller may not manage the admins of the organization, or it does not exist."
+                    },
+                    "404": {
+                        "description": "The user has no user record."
+                    },
+                    "400": {
+                        "description": "Invalid input",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "422": {
+                        "description": "An error occurred",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Make a user an admin of the organization.",
+                "description": "The user, by the principal id, becomes an admin of the organization and of every tenant of it; a user who is one already changes nothing. The user has to have signed in once.",
+                "parameters": [
+                    {
+                        "name": "organizationId",
+                        "in": "path",
+                        "description": "OrganizationAdmin identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "description": "OrganizationAdmin identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            },
+            "delete": {
+                "operationId": "revoke_organization_admin",
+                "tags": [
+                    "OrganizationAdmin"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The user is no admin of the organization."
+                    },
+                    "401": {
+                        "description": "Authentication is required."
+                    },
+                    "403": {
+                        "description": "The caller may not manage the admins of the organization, or it does not exist."
+                    },
+                    "404": {
+                        "description": "The user is no admin of the organization."
+                    },
+                    "409": {
+                        "description": "The user is the last admin of the organization."
+                    }
+                },
+                "summary": "Revoke the admin of the organization from a user.",
+                "description": "The user, by the principal id, is no longer an admin of the organization and keeps only the tenants of it they hold a membership of. The last admin of an organization stays.",
+                "parameters": [
+                    {
+                        "name": "organizationId",
+                        "in": "path",
+                        "description": "OrganizationAdmin identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "description": "OrganizationAdmin identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            }
+        },
         "/v1/organizations/{organizationId}/tenants": {
             "post": {
                 "operationId": "api_organizations_organizationIdtenants_post",
@@ -849,6 +983,10 @@
         {
             "name": "MyTenants",
             "description": "Resource 'MyTenants' operations."
+        },
+        {
+            "name": "OrganizationAdmin",
+            "description": "Resource 'OrganizationAdmin' operations."
         },
         {
             "name": "Organization",

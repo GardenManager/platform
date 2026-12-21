@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tenancy\Domain\Persistence;
 
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * The memberships. Row-level security shows them inside their tenant, and outside any tenant to their own user.
@@ -21,4 +22,19 @@ interface MembershipRepository
      * @return list<Membership>
      */
     public function ofTenantForShare(Ulid $tenantId): array;
+
+    /**
+     * The owner memberships of the tenant, their rows locked for update in the order of their ids until the
+     * transaction ends.
+     *
+     * @return list<Membership>
+     */
+    public function ownersOfTenantForUpdate(Ulid $tenantId): array;
+
+    /**
+     * The membership of the user in the tenant, its row locked for update until the transaction ends.
+     */
+    public function ofUserForUpdate(Ulid $tenantId, Uuid $userId): ?Membership;
+
+    public function remove(Membership $membership): void;
 }

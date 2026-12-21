@@ -18,6 +18,8 @@ final class EventTopicsTest extends TestCase
         'audit.data.changed.v1' => 'audit.events.v1',
         'audit.sample.recorded.v1' => 'audit.events.v1',
         'identity.membership.created.v1' => 'identity.events.v1',
+        'identity.organization-admin.granted.v1' => 'identity.events.v1',
+        'identity.organization-admin.revoked.v1' => 'identity.events.v1',
         'identity.organization.created.v1' => 'identity.events.v1',
         'identity.tenant.created.v1' => 'identity.events.v1',
     ];

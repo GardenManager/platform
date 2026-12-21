@@ -98,10 +98,9 @@ final class RenameTenantApiTest extends WebTestCase
 
         $principal = AuthorizationTuples::principalOf($this->token)->toRfc4122();
         self::assertSame([
-            ['check' => sprintf('tenant:%s#member@user:%s', $this->tenantId, $principal), 'consistency' => 'HIGHER_CONSISTENCY'],
-            ['check' => sprintf('tenant:%s#can_manage_tenant@user:%s', $this->tenantId, $principal), 'consistency' => 'HIGHER_CONSISTENCY'],
             ['check' => sprintf('tenant:%s#can_view_tenant@user:%s', $this->tenantId, $principal), 'consistency' => 'HIGHER_CONSISTENCY'],
-        ], self::openFgaChecks(), 'Within 10 s of the authorization writes that created its tenant every check of the creator reads the datastore.');
+            ['check' => sprintf('tenant:%s#can_manage_tenant@user:%s', $this->tenantId, $principal), 'consistency' => 'HIGHER_CONSISTENCY'],
+        ], self::openFgaChecks(), 'Within 10 s of the authorization writes that created its tenant every check of the creator reads the datastore, and the answer of the gate serves the view.');
     }
 
     public function testAPlainMemberGetsAPermissionProblemAndTheNameStays(): void

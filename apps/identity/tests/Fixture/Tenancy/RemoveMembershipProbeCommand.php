@@ -13,7 +13,7 @@ use Symfony\Component\Uid\Uuid;
 /**
  * Removes the membership of a user in the tenant and revokes its access, as a command that removes a membership will.
  */
-#[NoPermissionRequired(reason: 'A test of the revocation of identity removes a membership without the permission that a real command will need.')]
+#[NoPermissionRequired(reason: 'A test of the removal of a membership removes it without the permission that a real command will need.')]
 final readonly class RemoveMembershipProbeCommand implements Command
 {
     public function __construct(

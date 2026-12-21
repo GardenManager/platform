@@ -67,6 +67,10 @@ final readonly class GardenProblemTypes implements ProblemTypes
 - The types that a shared package answers in every service API belong to the `Error` module, in
   `PlatformProblemTypes`: `event-too-large`, a 422 of the outbox, shows at the form with `problem.event_too_large` of
   `error`.
+- `identity` answers the admins of an organization and the removal of a member with types that no screen of `web`
+  calls yet: `organization-last-admin` and `tenant-last-owner`, 409s for the last admin of an organization and the last
+  owner of a tenant, and `organization-admin-not-found` and `membership-not-found`, 404s. The module whose screen calls
+  them registers their texts.
 
 ## Where it shows
 

@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 use GardenManager\Identity\Tenancy\Application\TenancyEvents;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
+use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 
 /**
@@ -30,6 +31,16 @@ final class RecordedTenancyEvents implements TenancyEvents
     public function membershipCreated(Membership $membership): void
     {
         $this->recorded[] = ['membership.created', (string) $membership->id()];
+    }
+
+    public function organizationAdminGranted(OrganizationAdmin $admin): void
+    {
+        $this->recorded[] = ['organization-admin.granted', (string) $admin->id()];
+    }
+
+    public function organizationAdminRevoked(OrganizationAdmin $admin): void
+    {
+        $this->recorded[] = ['organization-admin.revoked', (string) $admin->id()];
     }
 
     /**

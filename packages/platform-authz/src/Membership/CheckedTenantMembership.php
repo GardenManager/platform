@@ -12,12 +12,12 @@ use GardenManager\Platform\Tenancy\Membership\TenantMembership;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * The membership gate of platform-tenancy: admits a user who holds the relation member of the tenant, as the
- * PermissionChecker answers it, and no service, which holds no relation of a tenant.
+ * The membership gate of platform-tenancy: admits a user who may view the tenant, as the PermissionChecker answers it,
+ * an admin of its organization without a membership too, and no service, which holds no relation of a tenant.
  */
 final readonly class CheckedTenantMembership implements TenantMembership
 {
-    public const string RELATION = 'member';
+    public const string RELATION = 'can_view_tenant';
     public const string OBJECT_TYPE = 'tenant';
 
     public function __construct(

@@ -22,14 +22,14 @@ final class CheckedTenantMembershipTest extends TestCase
 {
     #[TestWith([true])]
     #[TestWith([false])]
-    public function testAdmitsAUserByTheRelationMemberOfTheTenant(bool $granted): void
+    public function testAdmitsAUserWhoMayViewTheTenant(bool $granted): void
     {
         $user = Principal::user(Uuid::v4());
         $tenant = new Ulid();
         $checker = new RecordingPermissionChecker($granted);
 
         self::assertSame($granted, new CheckedTenantMembership(self::current($user), $checker)->admits($tenant));
-        self::assertSame([[(string) $user, 'member', 'tenant:' . $tenant, false]], $checker->checks);
+        self::assertSame([[(string) $user, 'can_view_tenant', 'tenant:' . $tenant, false]], $checker->checks);
     }
 
     public function testAdmitsNoServiceAndAsksNothing(): void

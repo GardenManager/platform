@@ -22,5 +22,11 @@ interface OrganizationRepository
 
     public function find(Ulid $organizationId): ?Organization;
 
+    /**
+     * The organization, its row locked for update until the transaction ends, so that its admins change one command at
+     * a time.
+     */
+    public function findForUpdate(Ulid $organizationId): ?Organization;
+
     public function findPersonal(Uuid $principalId): ?Organization;
 }
