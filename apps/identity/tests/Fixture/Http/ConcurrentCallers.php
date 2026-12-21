@@ -10,7 +10,7 @@ use PHPUnit\Framework\Assert;
 use RuntimeException;
 
 /**
- * Callers of concurrent-post.php, each in a process and a database session of its own, which an advisory lock the
+ * Callers of concurrent-request.php, each in a process and a database session of its own, which an advisory lock the
  * test holds releases at the same moment. The test holds a conflicting row or table lock
  * until every caller is blocked, then rolls back to let them race. The session-level lock outlives that rollback, so a
  * transaction of its own releases it when the test fails early.
@@ -23,12 +23,12 @@ trait ConcurrentCallers
      * Starts the callers after $block has taken the lock they will wait for.
      *
      * @param string|non-empty-list<string> $subject One subject for ten requests, or one per request.
-     * @param list<string>                     $arguments of concurrent-post.php after the lock
+     * @param list<string>                     $arguments of concurrent-request.php after the lock
      * @param callable(Connection): (int|string) $block
      *
      * @return list<array{status: int, replayed: string|null, body: array<array-key, mixed>, output: string}>
      */
-    private static function race(Connection $connection, TenantTransaction $transaction, callable $block, string $path, string|array $subject, array $arguments, ?string $body = null): array
+    private static function race(Connection $connection, TenantTransaction $transaction, callable $block, string $path, string|array $subject, array $arguments, ?string $body = null, string $method = 'POST'): array
     {
         $lock = random_int(1, 2 ** 31 - 1);
         $transaction->begin();
@@ -41,7 +41,7 @@ trait ConcurrentCallers
         try {
             $block($connection);
             foreach ($subjects as $caller) {
-                $callers[] = self::start([$path, $caller, (string) $lock, ...$arguments], $body);
+                $callers[] = self::start([$method, $path, $caller, (string) $lock, ...$arguments], $body);
             }
             $atTheLock = self::waiting($connection, <<<'SQL'
                     SELECT count(*) FROM pg_locks
@@ -77,7 +77,7 @@ trait ConcurrentCallers
     private static function start(array $arguments, ?string $body): array
     {
         $environment = ['APP_ENV' => 'test', 'SHELL_VERBOSITY' => '-1'] + getenv();
-        $process = proc_open([PHP_BINARY, __DIR__ . '/concurrent-post.php', ...$arguments], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $environment);
+        $process = proc_open([PHP_BINARY, __DIR__ . '/concurrent-request.php', ...$arguments], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $environment);
         if (!is_resource($process) || !is_resource($pipes[0] ?? null) || !is_resource($pipes[1] ?? null) || !is_resource($pipes[2] ?? null)) {
             throw new RuntimeException('A caller did not start.');
         }
