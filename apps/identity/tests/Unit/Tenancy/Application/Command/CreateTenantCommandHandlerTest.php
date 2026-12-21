@@ -14,6 +14,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationNotFound;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryMembershipRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryTenantRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedPermissionAudit;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyAccess;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyEvents;
 use GardenManager\Identity\Tests\Fixture\User\InMemoryUserRepository;
@@ -40,6 +41,7 @@ final class CreateTenantCommandHandlerTest extends TestCase
     private InMemoryUserRepository $users;
     private RecordedTenancyEvents $events;
     private RecordedTenancyAccess $access;
+    private RecordedPermissionAudit $audit;
     private Organization $organization;
     private Uuid $principalId;
 
@@ -51,6 +53,7 @@ final class CreateTenantCommandHandlerTest extends TestCase
         $this->users = new InMemoryUserRepository();
         $this->events = new RecordedTenancyEvents();
         $this->access = new RecordedTenancyAccess();
+        $this->audit = new RecordedPermissionAudit();
         $this->organization = Organization::create(Organization::newId(), 'Riverside Allotments', new DateTimeImmutable(self::NOW));
         $this->organizations->add($this->organization);
         $this->principalId = Uuid::v4();
@@ -80,6 +83,15 @@ final class CreateTenantCommandHandlerTest extends TestCase
             sprintf('tenant:%s#owner@user:%s', $tenantId, $this->principalId->toRfc4122()),
         ], $this->access->granted());
         self::assertSame([], $this->access->revoked());
+    }
+
+    public function testTheGrantOfTheOwnerIsRecordedInTheAuditLogOfTheTenant(): void
+    {
+        $tenantId = Tenant::newId();
+
+        $this->handler()(new CreateTenantCommand(Principal::user($this->principalId), $this->organization->id(), $tenantId, 'North plots'));
+
+        self::assertSame([['grant', sprintf('tenant:%s#owner@user:%s', $tenantId, $this->principalId->toRfc4122())]], $this->audit->recorded());
     }
 
     public function testTheCreatorIsTheOnlyMemberAndOwnsTheTenant(): void
@@ -147,12 +159,12 @@ final class CreateTenantCommandHandlerTest extends TestCase
             self::fail('The tenant was created.');
         } catch (Throwable $exception) {
             self::assertInstanceOf($refusal, $exception);
-            self::assertSame([[], [], []], [$this->tenants->all(), $this->memberships->all(), $this->events->recorded()]);
+            self::assertSame([[], [], [], []], [$this->tenants->all(), $this->memberships->all(), $this->events->recorded(), $this->audit->recorded()]);
         }
     }
 
     private function handler(): CreateTenantCommandHandler
     {
-        return new CreateTenantCommandHandler($this->organizations, $this->tenants, $this->memberships, UserQueries::of($this->users), new MockClock(self::NOW), $this->events, $this->access);
+        return new CreateTenantCommandHandler($this->organizations, $this->tenants, $this->memberships, UserQueries::of($this->users), new MockClock(self::NOW), $this->events, $this->access, $this->audit);
     }
 }

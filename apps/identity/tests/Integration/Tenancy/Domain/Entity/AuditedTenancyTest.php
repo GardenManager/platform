@@ -167,7 +167,7 @@ final class AuditedTenancyTest extends WebTestCase
     }
 
     /**
-     * The audit events whose actor is the user of the test, in the order they were written.
+     * The audit events of data changes whose actor is the user of the test, in the order they were written.
      *
      * @phpstan-impure
      *
@@ -177,7 +177,9 @@ final class AuditedTenancyTest extends WebTestCase
     {
         $events = [];
         foreach (TenancyRows::eventsOf(self::principalIdOf($this->subject), 'audit.events.v1') as $row) {
-            self::assertSame(AuditEmitter::TYPE, $row['type']);
+            if (AuditEmitter::TYPE !== $row['type']) {
+                continue;
+            }
             $event = json_decode($row['payload'], flags: JSON_THROW_ON_ERROR);
             self::assertInstanceOf(stdClass::class, $event);
             $events[] = ['row' => $row, 'event' => $event, 'payload' => $row['payload']];

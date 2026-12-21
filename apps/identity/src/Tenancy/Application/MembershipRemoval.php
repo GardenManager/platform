@@ -13,8 +13,8 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * Removes a membership in the transaction of a command, inside its tenant: the last owner stays, and the access of the
- * membership is revoked before the commit.
+ * Removes a membership in the transaction of a command, inside its tenant: the last owner stays, the access of the
+ * membership is revoked before the commit, and the revocation is recorded in the audit log of the tenant.
  */
 final readonly class MembershipRemoval
 {
@@ -22,6 +22,7 @@ final readonly class MembershipRemoval
         private LastOwnerPolicy $lastOwner,
         private MembershipRepository $memberships,
         private TenancyAccess $access,
+        private PermissionAudit $audit,
     ) {}
 
     /**
@@ -35,6 +36,7 @@ final readonly class MembershipRemoval
         $membership = $this->lastOwner->lockForRemovalOrDemotion($tenantId, $userId);
         $this->memberships->remove($membership);
         $this->access->revokeNow($membership);
+        $this->audit->revoked($membership);
 
         return $membership;
     }

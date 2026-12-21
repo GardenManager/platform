@@ -18,6 +18,7 @@ use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryMembershipRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationAdminRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryTenantRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedPermissionAudit;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyAccess;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyEvents;
 use GardenManager\Identity\Tests\Fixture\User\InMemoryUserRepository;
@@ -42,6 +43,7 @@ final class SignUpCommandHandlerTest extends TestCase
     private InMemoryUserRepository $users;
     private RecordedTenancyEvents $events;
     private RecordedTenancyAccess $access;
+    private RecordedPermissionAudit $audit;
     private InMemoryOrganizationAdminRepository $organizationAdmins;
     private Uuid $principalId;
 
@@ -53,6 +55,7 @@ final class SignUpCommandHandlerTest extends TestCase
         $this->users = new InMemoryUserRepository();
         $this->events = new RecordedTenancyEvents();
         $this->access = new RecordedTenancyAccess();
+        $this->audit = new RecordedPermissionAudit();
         $this->organizationAdmins = new InMemoryOrganizationAdminRepository();
         $this->principalId = Uuid::v4();
         $this->users->provision($this->principalId, 'Alice Example', 'alice@example.com');
@@ -117,6 +120,7 @@ final class SignUpCommandHandlerTest extends TestCase
             sprintf('tenant:%s#organization@organization:%s', $command->tenantId, $command->organizationId),
             sprintf('tenant:%s#owner@%s', $command->tenantId, $user),
         ], $this->access->granted());
+        self::assertSame([['grant', sprintf('tenant:%s#owner@%s', $command->tenantId, $user)]], $this->audit->recorded(), 'Only the owner of the tenant is recorded; the admin of the organization is a permission of the cell.');
     }
 
     public function testAPrincipalWithoutAUserRecordSignsUpToNothing(): void
@@ -127,7 +131,7 @@ final class SignUpCommandHandlerTest extends TestCase
             $this->handler(true)($this->command(emailVerified: true));
             self::fail('A principal without a user record signed up.');
         } catch (UserNotFound) {
-            self::assertSame([[], [], [], [], []], [$this->organizations->all(), $this->tenants->all(), $this->memberships->all(), $this->events->recorded(), $this->access->granted()]);
+            self::assertSame([[], [], [], [], [], []], [$this->organizations->all(), $this->tenants->all(), $this->memberships->all(), $this->events->recorded(), $this->access->granted(), $this->audit->recorded()]);
         }
     }
 
@@ -152,7 +156,7 @@ final class SignUpCommandHandlerTest extends TestCase
         $this->handler(true)($this->command(emailVerified: true));
 
         self::assertSame([$winner], $this->organizations->all());
-        self::assertSame([[], [], [], []], [$this->tenants->all(), $this->memberships->all(), $this->events->recorded(), $this->access->granted()]);
+        self::assertSame([[], [], [], [], []], [$this->tenants->all(), $this->memberships->all(), $this->events->recorded(), $this->access->granted(), $this->audit->recorded()]);
     }
 
     public function testAnEmailThatIsNotVerifiedCreatesNothing(): void
@@ -161,7 +165,7 @@ final class SignUpCommandHandlerTest extends TestCase
             $this->handler(true)($this->command(emailVerified: false));
             self::fail('The sign-up was not refused.');
         } catch (EmailNotVerified) {
-            self::assertSame([[], [], [], [], []], [$this->organizations->all(), $this->tenants->all(), $this->memberships->all(), $this->events->recorded(), $this->access->granted()]);
+            self::assertSame([[], [], [], [], [], []], [$this->organizations->all(), $this->tenants->all(), $this->memberships->all(), $this->events->recorded(), $this->access->granted(), $this->audit->recorded()]);
         }
     }
 
@@ -181,7 +185,7 @@ final class SignUpCommandHandlerTest extends TestCase
 
     private function handler(bool $selfSignUp): SignUpCommandHandler
     {
-        return new SignUpCommandHandler($this->organizations, $this->organizationAdmins, $this->tenants, $this->memberships, UserQueries::of($this->users), new SignUpPolicy($selfSignUp), new MockClock(self::NOW), $this->events, $this->access);
+        return new SignUpCommandHandler($this->organizations, $this->organizationAdmins, $this->tenants, $this->memberships, UserQueries::of($this->users), new SignUpPolicy($selfSignUp), new MockClock(self::NOW), $this->events, $this->access, $this->audit);
     }
 
     private function command(bool $emailVerified): SignUpCommand
