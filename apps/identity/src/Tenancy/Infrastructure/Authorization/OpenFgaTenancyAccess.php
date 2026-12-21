@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Infrastructure\Authorization;
 
+use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\Tenancy\Application\AccessRepair;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
@@ -22,7 +23,8 @@ use Symfony\Component\Uid\Ulid;
 /**
  * The tuples of the Tenancy module in OpenFGA. A sync reads the tuples of its object before the rows, and holds the
  * locks of the rows until its transaction ends: a tuple it finds was written after the commit of its rows, and a
- * command that removes a row waits for the sync before it deletes the tuple.
+ * command that removes a row waits for the sync before it deletes the tuple. A revocation flushes the changes of the
+ * command first, so that its transaction holds the locks of the rows before the tuples go.
  */
 final readonly class OpenFgaTenancyAccess implements TenancyAccess
 {
@@ -32,6 +34,7 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
         private TenantRepository $tenants,
         private MembershipRepository $memberships,
         private OrganizationAdminRepository $organizationAdmins,
+        private EntityManagerInterface $entityManager,
         private LoggerInterface $logger,
     ) {}
 
@@ -55,7 +58,9 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
 
     public function revokeNow(Membership|OrganizationAdmin ...$rows): void
     {
-        $this->tuples->write([], self::tuplesOf($rows));
+        $tuples = self::tuplesOf($rows);
+        $this->entityManager->flush();
+        $this->tuples->write([], $tuples);
     }
 
     public function syncTenant(Ulid $tenantId): AccessRepair

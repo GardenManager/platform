@@ -23,9 +23,9 @@ interface TenancyAccess
     public function grantAfterCommit(Tenant|Membership|OrganizationAdmin ...$rows): void;
 
     /**
-     * Deletes the access of rows at once. A command calls it after it removed or changed the rows, whose locks its
-     * transaction holds until the commit; if the commit fails, the access stays removed until the reconcile writes it
-     * again.
+     * Deletes the access of rows at once, before the commit. A command calls it after it removed or changed the rows in
+     * the entity manager: it writes those changes first, so that the transaction holds the locks of the rows until the
+     * commit. If the commit fails, the access stays removed until the reconcile writes it again.
      */
     public function revokeNow(Membership|OrganizationAdmin ...$rows): void;
 
