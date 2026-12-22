@@ -16,7 +16,8 @@ declare(strict_types=1);
 //                                    and none of the others
 //   committed <batch> <seconds>      waits until the group committed the offset after the last record of the batch
 //   uncommitted <batch> <seconds>    for that long, the group commits no record of the batch and dead-letters none
-//   answer <code>                    the mail server answers every recipient with that code
+//   answer <code> <stage>            the mail server answers the Sender or the Recipient of every email with that code,
+//                                    250 to take it
 //   health                           the health endpoints answer, and nothing under /v1 does
 //   hidden                           the output of the containers in output.log, the log records, the traces and the
 //                                    dlq- headers hold the trace of every command, and none of their links or addresses
@@ -37,10 +38,10 @@ const PARTITION = 0;
 const PARTITIONS = 3;
 const GROUP = 'notification.emails';
 const DEAD = [
-    'schema-invalid' => ['reason' => 'schema-invalid', 'attempts' => '0', 'message' => 'The event is no valid notification.invitation-email.send.v1: '],
-    'expired' => ['reason' => 'unprocessable', 'attempts' => '1', 'message' => 'The invitation expired at '],
-    'refused' => ['reason' => 'unprocessable', 'attempts' => '1', 'message' => 'The mail server refused the email with 550'],
-    'deferred' => ['reason' => 'retries-exhausted', 'attempts' => '5', 'message' => 'The mail server deferred the email with 451'],
+    'schema-invalid' => ['reason' => 'schema-invalid', 'attempts' => '0', 'message' => '/^The event is no valid notification\.invitation-email\.send\.v1: \{.*\}$/D'],
+    'expired' => ['reason' => 'unprocessable', 'attempts' => '1', 'message' => '/^The invitation expired at [0-9T:+-]+, before its email was sent\.$/D'],
+    'refused' => ['reason' => 'unprocessable', 'attempts' => '1', 'message' => '/^The mail server refused the email with 550( 5\.\d+\.\d+)?\.$/D'],
+    'deferred' => ['reason' => 'retries-exhausted', 'attempts' => '5', 'message' => '/^The mail server deferred the email with 451( 4\.\d+\.\d+)?\.$/D'],
 ];
 
 function fail(string $message): never
@@ -264,7 +265,7 @@ switch ($action) {
             $headers = $found[0]->headers;
             $found[0]->payload === $command['value'] && $found[0]->key === $command['key'] || fail("The dead letter of {$command['id']} is not the record it was.");
             array_intersect_key($headers, $command['headers']) == $command['headers'] || fail("The dead letter of {$command['id']} lost a header.");
-            $dead['reason'] === $headers['dlq-reason'] && $dead['attempts'] === $headers['dlq-attempts'] && GROUP === $headers['dlq-group'] && str_starts_with($headers['dlq-message'], $dead['message'])
+            $dead['reason'] === $headers['dlq-reason'] && $dead['attempts'] === $headers['dlq-attempts'] && GROUP === $headers['dlq-group'] && 1 === preg_match($dead['message'], $headers['dlq-message'])
                 || fail("The dead letter of the {$command['kind']} command has the headers " . json_encode($headers));
         }
         break;
@@ -288,7 +289,7 @@ switch ($action) {
         break;
 
     case 'answer':
-        $answer = request(getenv('MAIL_URL') . '/api/v1/chaos', 'PUT', json_encode(['Recipient' => ['ErrorCode' => '250' === $name ? 451 : (int) $name, 'Probability' => '250' === $name ? 0 : 100]], JSON_THROW_ON_ERROR));
+        $answer = request(getenv('MAIL_URL') . '/api/v1/chaos', 'PUT', json_encode([$arguments[0] => ['ErrorCode' => '250' === $name ? 451 : (int) $name, 'Probability' => '250' === $name ? 0 : 100]], JSON_THROW_ON_ERROR));
         200 === $answer['status'] || fail('Mailpit refused the chaos settings: ' . $answer['body']);
         break;
 

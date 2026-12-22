@@ -81,7 +81,8 @@ services:
     # extends would add the profile of the service.
     profiles: !override [events]
     init: true
-    stop_grace_period: 30s
+    # Longer than the timeout of MAILER_DSN: a consumer that is killed while it waits for a reply sends the email again.
+    stop_grace_period: 200s
     depends_on: !override
       postgres-init:
         condition: service_healthy

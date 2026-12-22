@@ -3,7 +3,7 @@
 # Collector, VictoriaLogs and VictoriaTraces: notification-consumer waits for the migrations; a command sends one email
 # with its invitation link and a delivery again sends none; a command that fails its schema, one of an expired
 # invitation, an email the mail server refuses and one it defers at every attempt go to the dead-letter topic while the
-# next command of their partition is sent; while the mail server is away the group commits nothing, and once it is back
+# next command of their partition is sent; while the mail server refuses the sender or is away the group commits nothing, and once it is back
 # the email is sent once; the service answers its health endpoints and nothing else; and no link and no address is in
 # the output of the containers, a log record, a trace or a dlq- header. Removes the project and its volumes on exit.
 set -eu
@@ -88,13 +88,13 @@ check dead-letters invalid
 ok 'both are dead letters, and the next command of the partition is sent'
 
 step 'An email the mail server refuses and one it defers'
-check answer 550
+check answer 550 Recipient
 check produce refused refused
 check committed refused 60
-check answer 451
+check answer 451 Recipient
 check produce deferred deferred
 check committed deferred 60
-check answer 250
+check answer 250 Recipient
 check produce after valid
 check committed after 60
 check emails refused
@@ -103,6 +103,15 @@ check emails after
 check dead-letters refused
 check dead-letters deferred
 ok 'both are dead letters without the reply of the server, and the next command is sent'
+
+step 'A mail server that refuses the sender'
+check answer 550 Sender
+check produce sender valid
+check uncommitted sender 12
+check answer 250 Sender
+check committed sender 60
+check emails sender
+ok 'nothing was committed or dead-lettered while the mail server refused the sender of every email, and afterwards the email was sent once'
 
 step 'The mail server stopped'
 docker compose stop --timeout 5 mailpit

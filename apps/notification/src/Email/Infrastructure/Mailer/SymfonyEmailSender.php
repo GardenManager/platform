@@ -17,9 +17,10 @@ use Symfony\Component\Mime\Exception\RfcComplianceException;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
- * Sends an email through Symfony Mailer, with a Message-ID derived from the id of the email. A reply of the mail server
- * may quote the recipient or the content, so of a reply only its codes reach an exception, and the exception of the
- * mailer is no cause of it.
+ * Sends an email through Symfony Mailer, with a Message-ID derived from the id of the email. Only what the mail server
+ * replies once it knows the recipient is about the email; before that, from the greeting to the sender, a failure is one
+ * of the server or of its settings and meets every email. A reply may quote the recipient or the content, so of a reply
+ * only its codes reach an exception, and the exception of the mailer is no cause of it.
  */
 final readonly class SymfonyEmailSender implements EmailSender
 {
@@ -28,6 +29,10 @@ final readonly class SymfonyEmailSender implements EmailSender
      * The reply of a server that closes the connection, whatever the email (RFC 5321, 3.8).
      */
     private const int CLOSING = 421;
+    /**
+     * The command that names the recipient, in the conversation that the mailer keeps with its exception.
+     */
+    private const string RECIPIENT = '> RCPT TO:';
 
     private Address $from;
 
@@ -46,10 +51,8 @@ final readonly class SymfonyEmailSender implements EmailSender
             $this->mailer->send($this->message($email));
         } catch (RfcComplianceException) {
             throw new EmailRefused('The recipient is no valid email address.');
-        } catch (UnexpectedResponseException $exception) {
-            throw self::refusal($exception);
         } catch (TransportExceptionInterface $exception) {
-            throw new MailServerUnavailable('The mail server is unavailable: ' . $exception->getMessage());
+            throw self::failure($exception);
         }
         $this->logger->info('The mail server accepted the email {email_id} of the template {template}.', ['email_id' => $email->id->toBase32(), 'template' => $email->template]);
     }
@@ -72,15 +75,19 @@ final readonly class SymfonyEmailSender implements EmailSender
         return $message;
     }
 
-    private static function refusal(UnexpectedResponseException $exception): RuntimeException
+    private static function failure(TransportExceptionInterface $exception): RuntimeException
     {
         $code = $exception->getCode();
+        if ($code < 1 && !$exception instanceof UnexpectedResponseException) {
+            return new MailServerUnavailable('The mail server is unavailable: ' . $exception->getMessage());
+        }
         $enhanced = preg_match('/with message "\d{3}[ -]([245]\.\d{1,3}\.\d{1,3})\b/', $exception->getMessage(), $matches) === 1 ? ' ' . $matches[1] : '';
         $reply = $code > 0 ? $code . $enhanced : 'an empty reply';
+        $aboutTheEmail = $exception instanceof UnexpectedResponseException && self::CLOSING !== $code && str_contains($exception->getDebug(), self::RECIPIENT);
 
         return match (true) {
-            $code >= 500 => new EmailRefused(sprintf('The mail server refused the email with %s.', $reply)),
-            $code >= 400 && self::CLOSING !== $code => new EmailDeferred(sprintf('The mail server deferred the email with %s.', $reply)),
+            $aboutTheEmail && $code >= 500 => new EmailRefused(sprintf('The mail server refused the email with %s.', $reply)),
+            $aboutTheEmail && $code >= 400 => new EmailDeferred(sprintf('The mail server deferred the email with %s.', $reply)),
             default => new MailServerUnavailable(sprintf('The mail server is unavailable: it answered with %s.', $reply)),
         };
     }

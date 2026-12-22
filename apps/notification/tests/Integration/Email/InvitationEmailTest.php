@@ -195,7 +195,10 @@ final class InvitationEmailTest extends KernelTestCase
         RecordingTransport::clear(static function () use (&$attempts, $code, $link): void {
             ++$attempts;
 
-            throw new UnexpectedResponseException(sprintf('Expected response code "250" but got code "%1$d", with message "%1$d 5.7.1 %2$s: %3$s is blocked".', $code, InvitationCommands::RECIPIENT, $link), $code);
+            $exception = new UnexpectedResponseException(sprintf('Expected response code "250" but got code "%1$d", with message "%1$d 5.7.1 %2$s: %3$s is blocked".', $code, InvitationCommands::RECIPIENT, $link), $code);
+            $exception->appendDebug('> RCPT TO:<' . InvitationCommands::RECIPIENT . ">\n");
+
+            throw $exception;
         });
         $command = InvitationCommands::command($this->token);
         $record = InvitationCommands::record($command);
