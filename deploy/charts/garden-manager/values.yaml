@@ -38,6 +38,10 @@ identity:
   replicas: 1
   workers: 4
   relayReplicas: 1
+  # The invitation emails, new and sent again, that a user sends in all of their tenants, and a tenant.
+  invitationEmails:
+    perUserAndHour: 20
+    perTenantAndDay: 100
   resources: *php
 
 audit:
@@ -61,6 +65,8 @@ notification:
   workers: 1
   # The consumer sends the emails; more replicas share the partitions of its topic.
   consumerReplicas: 1
+  # Required: the public key of externalSecrets.notificationPrivateKey, both X25519 keys of 32 bytes in base64.
+  publicKey: ""
   resources: *php
 
 # The mail server of the cell, reached with TLS only: implicit on port 465, STARTTLS on any other.
@@ -91,6 +97,7 @@ externalSecrets:
   redisPassword: {key: "", property: ""}
   smtpUsername: {key: "", property: ""}
   smtpPassword: {key: "", property: ""}
+  notificationPrivateKey: {key: "", property: ""}
 
 redis:
   host: ""

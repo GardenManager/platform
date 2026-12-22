@@ -31,6 +31,8 @@ final class MigrationSchemaTest extends KernelTestCase
             $cell->dropForeignKeyConstraintByUnquotedName('cell_operator_id');
         })->modifyTableByUnquotedName('organization_admin', static function (TableEditor $admin): void {
             $admin->dropForeignKeyConstraintByUnquotedName('organization_admin_user_id');
+        })->modifyTableByUnquotedName('invitation', static function (TableEditor $invitation): void {
+            $invitation->dropForeignKeyConstraintByUnquotedName('invitation_inviter_id');
         })->create();
 
         $added = MigrationSchema::withForeignKeysBetweenModules($mapped);
@@ -38,6 +40,8 @@ final class MigrationSchemaTest extends KernelTestCase
         self::assertTrue($comparator->compareTables($database->getTable('cell_bootstrap'), $added->getTable('cell_bootstrap'))->isEmpty());
         self::assertFalse($comparator->compareTables($database->getTable('organization_admin'), $mapped->getTable('organization_admin'))->isEmpty());
         self::assertTrue($comparator->compareTables($database->getTable('organization_admin'), $added->getTable('organization_admin'))->isEmpty());
+        self::assertFalse($comparator->compareTables($database->getTable('invitation'), $mapped->getTable('invitation'))->isEmpty());
+        self::assertTrue($comparator->compareTables($database->getTable('invitation'), $added->getTable('invitation'))->isEmpty());
         self::assertFalse($comparator->compareTables($database->getTable('membership'), $mapped->getTable('membership'))->isEmpty());
         self::assertTrue($comparator->compareTables($database->getTable('membership'), $added->getTable('membership'))->isEmpty());
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 
 use GardenManager\Identity\Tenancy\Application\TenancyEvents;
+use GardenManager\Identity\Tenancy\Domain\Entity\Invitation;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
@@ -57,6 +58,21 @@ final class RecordedTenancyEvents implements TenancyEvents
     public function roleDeleted(Role $role): void
     {
         $this->recorded[] = ['role.deleted', (string) $role->id()];
+    }
+
+    public function invitationCreated(Invitation $invitation): void
+    {
+        $this->recorded[] = ['invitation.created', (string) $invitation->id()];
+    }
+
+    public function invitationResent(Invitation $invitation): void
+    {
+        $this->recorded[] = ['invitation.resent', (string) $invitation->id()];
+    }
+
+    public function invitationRevoked(Invitation $invitation): void
+    {
+        $this->recorded[] = ['invitation.revoked', (string) $invitation->id()];
     }
 
     /**

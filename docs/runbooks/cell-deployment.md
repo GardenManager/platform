@@ -30,9 +30,16 @@ Argo CD applies a wave only once every resource of the waves before it is health
   - an `email` claim with `email_verified` true for the emails the cell trusts. Self sign-up refuses every other email.
 - **Store.** The client secret is where `externalSecrets.oidcClientSecret` points, and the Redis password is where `externalSecrets.redisPassword` points. The Redis password must be URL-safe.
 - **Mail server.** An SMTP server that offers TLS, implicit on port 465 or STARTTLS on any other, and a sign-in. Its host and port are `mailer.host` and `mailer.port`, the sender of every email is `mailer.from`, and the user and the password are where `externalSecrets.smtpUsername` and `externalSecrets.smtpPassword` point. The server must accept `mailer.from` as the sender of that user.
+- **Key pair of `notification`.** `identity` seals the links of invitations with the public key `notification.publicKey`, and only `notification-consumer` opens them with the private key, where `externalSecrets.notificationPrivateKey` points. This prints a new pair:
+
+  ```sh
+  docker run --rm --entrypoint php ghcr.io/gardenmanager/notification:<commit> -r '$pair = sodium_crypto_box_keypair(); echo "public  ", base64_encode(sodium_crypto_box_publickey($pair)), "\nprivate ", base64_encode(sodium_crypto_box_secretkey($pair)), "\n";'
+  ```
+
+  Put the private key into the store at once and keep it nowhere else. After a change of the pair, restart `notification-consumer` once the Secret `notification-private-key` is refreshed; the emails that were on their way are dead letters, and their invitations are sent again.
 - **Redis.** A database index of its own.
 - **VictoriaMetrics.** A `-dedup.minScrapeInterval` of at least `1ms`, up to the 60 s of the homelab. The Collector may write several sums of one counter with the same millisecond, which count as restarts of the counter without it.
-- **Network.** Entry points of the cluster's network only, in `telemetry.traces.entryPoints`, for the Jaeger API of the traces, which has no authentication. A CNI that enforces network policies: Kafka has no authentication, and the network policy that Strimzi creates for its listener lets in only the pods of the namespace of the cell. Every one of them can read the invitation links on `notification.send-email.v1`, so a cell with real data sends no invitation until Kafka has users and access control lists.
+- **Network.** Entry points of the cluster's network only, in `telemetry.traces.entryPoints`, for the Jaeger API of the traces, which has no authentication. A CNI that enforces network policies: Kafka has no authentication, and the network policy that Strimzi creates for its listener lets in only the pods of the namespace of the cell. Every one of them can read the addresses of the invited on `notification.send-email.v1`, whose links are sealed, so a cell with real data sends no invitation until Kafka has users and access control lists.
 - **Argo CD Application.**
   - Automated sync with prune and self-heal, and `CreateNamespace`.
   - A retry with backoff. At a first sync the operators whose resources the chart creates may still be starting, and a parent Application waits for them only when Argo CD checks the health of Applications.

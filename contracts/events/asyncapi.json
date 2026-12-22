@@ -2,7 +2,7 @@
     "asyncapi": "3.1.0",
     "info": {
         "title": "Garden Manager events",
-        "version": "0.3.0",
+        "version": "0.4.0",
         "x-breaking-changes": "Below 1.0.0 a change may break the contracts when it raises this version; from 1.0.0 no change breaks them, and the version never goes down.",
         "description": "Kafka records carrying structured CloudEvents: facts, and on the channels with x-kind command the commands of one service."
     },
@@ -192,6 +192,48 @@
                         "schemaFormat": "application/schema+json;version=draft-07",
                         "schema": { "$ref": "./identity/identity.role.deleted.v1.schema.json" }
                     }
+                },
+                "invitationCreated": {
+                    "name": "identity.invitation.created.v1",
+                    "description": "The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The invitation, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.invitation.created.v1.schema.json" }
+                    }
+                },
+                "invitationResent": {
+                    "name": "identity.invitation.resent.v1",
+                    "description": "The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The invitation, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.invitation.resent.v1.schema.json" }
+                    }
+                },
+                "invitationRevoked": {
+                    "name": "identity.invitation.revoked.v1",
+                    "description": "The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The invitation, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.invitation.revoked.v1.schema.json" }
+                    }
                 }
             }
         },
@@ -205,7 +247,7 @@
         "sendEmail": {
             "address": "notification.send-email.v1",
             "x-kind": "command",
-            "description": "The emails that notification sends, one type per email. A command names the address of its recipient and may carry a secret such as an invitation link, so this topic and its dead letters keep a record for a day and only notification reads them. Each record is keyed by a ULID of its own, so they have no order between them.",
+            "description": "The emails that notification sends, one type per email. A command names the address of its recipient and may carry a secret such as an invitation link, sealed for notification, so this topic and its dead letters keep a record for a day and only notification reads them. Each record is keyed by a ULID of its own, so they have no order between them.",
             "messages": {
                 "invitation": {
                     "name": "notification.invitation-email.send.v1",

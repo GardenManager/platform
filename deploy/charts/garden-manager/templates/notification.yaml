@@ -86,6 +86,11 @@ spec:
                   name: notification-mailer
                   key: {{ $key }}
             {{- end }}
+            - name: NOTIFICATION_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: notification-private-key
+                  key: key
             - name: MAILER_DSN
               value: smtp://$(MAILER_USERNAME):$(MAILER_PASSWORD)@{{ required "mailer.host is required" .Values.mailer.host }}:{{ .Values.mailer.port }}?require_tls=true&timeout=180
             - name: MAILER_FROM

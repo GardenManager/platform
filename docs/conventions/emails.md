@@ -19,9 +19,11 @@ open for 7 days by default, so under a steady flow of emails `retention.ms` alon
 A command is asked for with the outbox of the asking service, in the tenant it concerns:
 
 ```php
-$this->outbox->emit('notification.invitation-email.send.v1', new Ulid(), 1, [
+$type = 'notification.invitation-email.send.v1';
+$emailId = new Ulid();
+$this->outbox->emit($type, $emailId, 1, [
     'recipient' => $email,
-    'link' => $link,
+    'sealedLink' => $this->secrets->seal($type, $emailId, 'sealedLink', $link),
     'tenantName' => $tenant->name(),
     'inviterName' => $inviter->displayName(), // left out when the user has no name
     'expiresAt' => $expiresAt->format(DATE_RFC3339),
@@ -30,12 +32,16 @@ $this->outbox->emit('notification.invitation-email.send.v1', new Ulid(), 1, [
 
 - The aggregate is a new ULID per email and its version is 1, also for an email sent again. The id of the invitation
   would clash in the outbox with the event of the invitation that has the same version.
+- A secret, such as the link, is sealed: `SecretSealer` of `platform-messaging` encrypts it with the public key of
+  `notification` (`platform_messaging.secrets.public_key`), so the outbox, its backups, the topic and its dead letters
+  hold no link in clear. A sealed value belongs to one field of one command. `SecretOpener` opens it in
+  `notification-consumer`, the only container with the private key.
 - The names have 1 to 255 characters and no control character, and the link starts with `https://`. The outbox checks
   the schema in the test environment only, so the asking service validates them: a command that fails its schema is
   dead-lettered, and its email is never sent.
 - A second command is a second email. Only a delivery of the same event is sent once.
-- The JSON of the command holds the link and the address. In debug mode Doctrine logs the parameters of every statement
-  at `debug`, the insert into the outbox among them: keep `LOG_LEVEL` at `info` where the link must stay out of the logs.
+- The JSON of the command holds the address in clear. In debug mode Doctrine logs the parameters of every statement at
+  `debug`, the insert into the outbox among them: keep `LOG_LEVEL` at `info` where the address must stay out of the logs.
 
 ## Sending
 
@@ -53,6 +59,8 @@ $this->outbox->emit('notification.invitation-email.send.v1', new Ulid(), 1, [
 - **A refused email.** A 5xx reply to the recipient or the content is final: the command is dead-lettered at once
   (`unprocessable`). A 4xx reply to them, but 421, is tried five times and then dead-lettered (`retries-exhausted`).
 - **An expired invitation.** Its email is not sent and the command is dead-lettered (`unprocessable`).
+- **A secret that does not open.** One that was sealed for another command or with another key is dead-lettered
+  (`unprocessable`). Without a usable private key the consumer keeps every command and tries again.
 
 A mail server may quote the recipient and the content in its reply. `SymfonyEmailSender` therefore keeps only the codes
 of a reply, such as `550 5.7.1`, and never makes the exception of the mailer the cause of its own: whatever an exception
@@ -68,8 +76,9 @@ says reaches the log, the span of the event and the `dlq-message` header. `Invit
    of [notification](../../apps/notification). The handler builds an `OutgoingEmail`: the id of the event, the
    recipient, the subject as a `TranslatableMessage`, the name of the template and its variables. Mark the recipient and
    every secret `#[SensitiveParameter]`.
-3. **Handler.** Add an `EventHandler` with `#[AsEventHandler('<type>')]` to `Email/Infrastructure/Messaging`, which turns
-   the event into the command and `EmailRefused` into `UnprocessableEvent`, as `InvitationEmailHandler` does.
+3. **Handler.** Add an `EventHandler` with `#[AsEventHandler('<type>')]` to `Email/Infrastructure/Messaging`, which opens
+   the sealed fields, turns the event into the command and `EmailRefused` into `UnprocessableEvent`, as
+   `InvitationEmailHandler` does.
 4. **Templates.** Add `templates/email/<template>.html.twig` and `templates/email/<template>.txt.twig`, which extend the
    layout of their format. The HTML is escaped, the text is not. Styles are inline, because mail clients drop others.
 5. **Texts.** Every text is a key `<email>.<element>` of the domain `email`, in

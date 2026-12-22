@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
+use GardenManager\Identity\Tenancy\Domain\Entity\Invitation;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
@@ -14,6 +15,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
+use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationToken;
 use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\User\Domain\Persistence\UserRepository;
 use GardenManager\Platform\Audit\Testing\CommandFlush;
@@ -147,6 +149,14 @@ final class StoredTenants
     public static function addDefaultRole(ContainerInterface $container, Ulid $tenantId, DefaultRole $role): Ulid
     {
         return self::persistIn($container, $tenantId, static fn(Tenant $tenant, DateTimeImmutable $now): Role => Role::default($tenant, Role::newId(), $role, $now))->id();
+    }
+
+    /**
+     * Adds an open invitation, committed as addOwner() commits a membership, without an email.
+     */
+    public static function addInvitation(ContainerInterface $container, Ulid $tenantId, Uuid $inviterId, string $email, InvitationToken $token): Ulid
+    {
+        return self::persistIn($container, $tenantId, static fn(Tenant $tenant, DateTimeImmutable $now): Invitation => Invitation::create($tenant, Invitation::newId(), $inviterId, $email, $token, $now))->id();
     }
 
     /**

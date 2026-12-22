@@ -10,9 +10,9 @@ use Symfony\Component\RateLimiter\LimiterStateInterface;
 use Symfony\Component\RateLimiter\Storage\StorageInterface;
 
 /**
- * CacheStorage treats a failed read as a miss and ignores a failed save. Both must stop redemption.
+ * CacheStorage treats a failed read as a miss and ignores a failed save. Both must stop what is limited.
  */
-final readonly class BootstrapLimitStorage implements StorageInterface
+final readonly class ValkeyLimitStorage implements StorageInterface
 {
     private const string PREFIX = 'identity:limit:';
 
@@ -29,7 +29,7 @@ final readonly class BootstrapLimitStorage implements StorageInterface
         // @phpstan-ignore classConstant.internalClass (Only a serialized fixed-window state is accepted.)
         $state = is_string($value) ? unserialize($value, ['allowed_classes' => [\Symfony\Component\RateLimiter\Policy\Window::class]]) : null;
         if (!$state instanceof LimiterStateInterface || $state->getId() !== $limiterStateId) {
-            throw new RuntimeException('Cannot read the bootstrap limit.');
+            throw new RuntimeException('Cannot read the limit.');
         }
 
         return $state;
@@ -39,7 +39,7 @@ final readonly class BootstrapLimitStorage implements StorageInterface
     {
         $ttl = $limiterState->getExpirationTime();
         if (null === $ttl || true !== $this->redis->setex(self::PREFIX . $limiterState->getId(), $ttl, serialize($limiterState))) {
-            throw new RuntimeException('Cannot save the bootstrap limit.');
+            throw new RuntimeException('Cannot save the limit.');
         }
     }
 

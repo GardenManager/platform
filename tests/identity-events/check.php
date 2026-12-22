@@ -17,8 +17,12 @@ declare(strict_types=1);
 //   events                 prints the ids of the events of the run, one per line
 //   trace                  checks each consumer span of each event of the run in VictoriaTraces: a child of the
 //                          server span of identity that wrote the event
+//   invite <seconds>       alice invites a new address to the tenant of the run through the API, waits for the email in
+//                          Mailpit and checks its link: identity stored the hash of its token only, and the token is
+//                          neither in the answer nor in the command on notification.send-email.v1; writes the token to
+//                          the file token of the state for check.sh to search the logs for
 //   remove                 deletes the organization of the run from identity with its admins, its tenants and their
-//                          memberships and roles, also when create stopped after the organization or got no answer to
+//                          memberships, roles and invitations, also when create stopped after the organization or got no answer to
 //                          its POST, and the tuples they grant, from the store of the OPENFGA_* settings, before the
 //                          deletion commits
 // with the variables of tests/identity-events/compose.yaml set. tests/identity-events/check.sh runs it.
@@ -40,6 +44,7 @@ require '/tests/login/web.php';
 
 const TOPIC = 'identity.events.v1';
 const DEAD_LETTERS = TOPIC . '.dlq';
+const EMAILS = 'notification.send-email.v1';
 const PARTITIONS = 3;
 const CONTRACTS = '/srv/gm/contracts/events';
 const CLIENT = 'web';
@@ -549,6 +554,37 @@ switch ($action) {
         echo "Each copy of each event of the run was consumed in a span whose parent is the server span of identity that wrote the event.\n";
         break;
 
+    case 'invite':
+        $seconds = (int) ($argv[2] ?? 60);
+        $run = run();
+        $recipient = sprintf('invitee-%s@example.com', bin2hex(random_bytes(8)));
+        $answer = post(sprintf('/v1/tenants/%s/invitations', $run['tenant']), accessToken(), traceparent(), ['email' => $recipient]);
+        $mail = static function (string $path): array {
+            $body = @file_get_contents(env('MAIL_URL') . $path);
+
+            return is_string($body) && is_array($json = json_decode($body, true)) ? $json : [];
+        };
+        $found = [];
+        wait_until($seconds, static function () use ($mail, $recipient, &$found): bool {
+            $found = $mail('/api/v1/search?' . http_build_query(['query' => sprintf('to:"%s"', $recipient)]))['messages'] ?? [];
+
+            return [] !== $found;
+        }, "Mailpit got no email for $recipient within $seconds s.");
+        expect(1 === count($found), sprintf('Mailpit got %d emails for %s.', count($found), $recipient));
+        $email = (string) ($mail('/api/v1/message/' . $found[0]['ID'])['Text'] ?? '');
+        expect(1 === preg_match('~^https://app\.gm\.localtest\.me/invitation\?token=([A-Za-z0-9_-]{43})\r?$~m', $email, $matches), 'The email holds no invitation link: ' . $email);
+        $token = $matches[1];
+        file_put_contents(env('STATE_DIR') . '/token', $token);
+        $row = connect('IDENTITY_SYSTEM_DATABASE_URL')->createQueryBuilder()->select('*')->from('invitation')->where('id = :id')->setParameter('id', Ulid::fromString(text($answer, 'id'))->toRfc4122())->executeQuery()->fetchAssociative();
+        expect(is_array($row) && hash('sha256', $token) === $row['token_hash'], 'The invitation does not hold the hash of the token in the link.');
+        $commands = array_values(array_filter(records(EMAILS), static fn(array $record): bool => $recipient === ($record['event']['data']['recipient'] ?? null)));
+        expect(1 === count($commands), sprintf('%s holds %d commands for %s.', EMAILS, count($commands), $recipient));
+        foreach (['the invitation' => $row, 'the answer' => $answer, 'the command' => $commands] as $place => $content) {
+            expect(!str_contains((string) json_encode($content), $token), sprintf('The token is in %s.', $place));
+        }
+        printf("The invitation of %s reached Mailpit with its link, and identity holds the hash of its token only.\n", $recipient);
+        break;
+
     case 'remove':
         $file = env('STATE_DIR') . '/run.json';
         $run = is_file($file) ? json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR) : null;
@@ -569,6 +605,7 @@ switch ($action) {
             $tenants = array_map(strval(...), $identity->createQueryBuilder()->select('tenant_id')->from('tenant')->where('organization_id = :organization')->setParameter('organization', $id)->executeQuery()->fetchFirstColumn());
             $tuples = granted($identity, $organization, $tenants);
             if ([] !== $tenants) {
+                $identity->createQueryBuilder()->delete('invitation')->where('tenant_id IN (:tenants)')->setParameter('tenants', $tenants, Doctrine\DBAL\ArrayParameterType::STRING)->executeStatement();
                 $identity->createQueryBuilder()->delete('role')->where('tenant_id IN (:tenants)')->setParameter('tenants', $tenants, Doctrine\DBAL\ArrayParameterType::STRING)->executeStatement();
                 $identity->createQueryBuilder()->delete('membership')->where('tenant_id IN (:tenants)')->setParameter('tenants', $tenants, Doctrine\DBAL\ArrayParameterType::STRING)->executeStatement();
             }

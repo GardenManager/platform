@@ -58,9 +58,9 @@ check_projects() {
     expect 'the firewall of audit runs the conformance check, which switches audit between the providers' \
         'apps/audit/config/packages/security.yaml' \
         'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
-    expect 'a change in notification runs notification and its check' \
+    expect 'a change in notification runs notification, its check and the identity events check, which sends an invitation' \
         'apps/notification/templates/email/invitation.html.twig' \
-        'apps/notification' 'cross-cutting test-isolation test-notification'
+        'apps/notification' 'cross-cutting test-isolation test-notification test-identity-events'
     expect 'a change in identity runs identity and the login and conformance checks' \
         'apps/identity/src/Tenancy/Domain/Tenant.php' \
         'apps/identity' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-identity-events'
@@ -98,12 +98,12 @@ apps/identity/composer.lock' \
     expect 'a package that only audit requires runs audit, the audit consumer, partitions and conformance checks and the browser suite' \
         'packages/platform-audit/src/AuditListener.php' \
         'apps/audit packages/platform-audit' 'cross-cutting test-isolation test-new-service test-audit-consumer test-audit-partitions test-conformance test-e2e'
-    expect 'the messaging package runs itself, notification, the outbox tests of the generated service and the event, relay, consumer and notification checks' \
+    expect 'the messaging package runs itself, notification, the outbox tests of the generated service and the event, relay, consumer, notification and identity events checks' \
         'packages/platform-messaging/src/Relay/Relay.php' \
-        'apps/notification packages/platform-messaging' 'cross-cutting test-isolation test-new-service test-events test-relay test-consumer test-notification'
-    expect 'a package the messaging package requires runs both, notification and the relay, consumer and notification checks' \
+        'apps/notification packages/platform-messaging' 'cross-cutting test-isolation test-new-service test-events test-relay test-consumer test-notification test-identity-events'
+    expect 'a package the messaging package requires runs both, notification and the relay, consumer, notification and identity events checks' \
         'packages/platform-observability/src/OpenTelemetry/Telemetry.php' \
-        'apps/notification packages/platform-messaging packages/platform-observability' 'cross-cutting test-isolation test-new-service test-relay test-consumer test-notification'
+        'apps/notification packages/platform-messaging packages/platform-observability' 'cross-cutting test-isolation test-new-service test-relay test-consumer test-notification test-identity-events'
 }
 
 check_shared() {
@@ -236,10 +236,10 @@ check_checks() {
         'apps/identity' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e test-identity-events test-authz test-build-cache'
     expect 'the Compose file of notification runs no OpenFGA check' \
         'apps/notification/compose.yaml' \
-        'apps/notification' 'cross-cutting test-isolation test-rls test-notification test-build-cache'
-    expect 'the Compose file of web runs no OpenFGA check' \
+        'apps/notification' 'cross-cutting test-isolation test-rls test-notification test-identity-events test-build-cache'
+    expect 'the Compose file of web runs no OpenFGA check, but the chart check, which requests its routes' \
         'apps/web/compose.yaml' \
-        'apps/web' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e test-assets test-build-cache'
+        'apps/web' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e test-assets test-build-cache test-chart'
     expect 'the environment defaults run every project and check' \
         '.env.dist' \
         "$ALL_PROJECTS" "$CHECKS"

@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Unit\Tenancy\Domain\Exception;
 
 use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
+use GardenManager\Identity\Tenancy\Domain\Enum\InvitationStatus;
 use GardenManager\Identity\Tenancy\Domain\Exception\EmailNotVerified;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationAlreadyOpen;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationClosed;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationAdminNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationCreationNotAllowed;
@@ -35,6 +39,9 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(RoleLocked::class)]
 #[CoversClass(RoleNameTaken::class)]
 #[CoversClass(RoleInUse::class)]
+#[CoversClass(InvitationNotFound::class)]
+#[CoversClass(InvitationAlreadyOpen::class)]
+#[CoversClass(InvitationClosed::class)]
 final class ProblemTypesTest extends TestCase
 {
     public function testTheRefusalsOfTheSignUpPolicyAreForbidden(): void
@@ -123,5 +130,23 @@ final class ProblemTypesTest extends TestCase
             ),
         );
         self::assertSame(['tenant_id' => (string) $tenant, 'role_id' => (string) $role, 'users' => 3, 'groups' => 1], RoleInUse::by($tenant, $role, new RoleAssignees(3, 1))->context());
+    }
+
+    public function testTheProblemsOfAnInvitationNameItAndNeverItsAddress(): void
+    {
+        $tenant = Ulid::fromString('01KCF8Y6K2V4N9R7T5W3X1Z0AB');
+        $invitation = Ulid::fromString('01KCF8Y6K2V4N9R7T5W3X1Z0AD');
+
+        self::assertSame(
+            [
+                ['invitation-not-found', 'Invitation not found', 404, 'Invitation 01KCF8Y6K2V4N9R7T5W3X1Z0AD does not exist in tenant 01KCF8Y6K2V4N9R7T5W3X1Z0AB.'],
+                ['invitation-already-open', 'Invitation already open', 409, 'The tenant has the open invitation 01KCF8Y6K2V4N9R7T5W3X1Z0AD for this address; send that one again or revoke it.'],
+                ['invitation-closed', 'Invitation closed', 409, 'Invitation 01KCF8Y6K2V4N9R7T5W3X1Z0AD was accepted already.'],
+            ],
+            array_map(
+                static fn($problem): array => [$problem->type(), $problem->title(), $problem->status(), $problem->getMessage()],
+                [InvitationNotFound::withId($tenant, $invitation), InvitationAlreadyOpen::of($tenant, $invitation), InvitationClosed::of($tenant, $invitation, InvitationStatus::Accepted)],
+            ),
+        );
     }
 }

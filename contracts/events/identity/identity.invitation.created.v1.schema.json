@@ -1,0 +1,27 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "The tenant invited someone; the subject is the invitation. It names neither the address nor the link.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "required": ["tenant"],
+    "properties": {
+        "type": { "const": "identity.invitation.created.v1" },
+        "tenant": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["inviterId", "expiresAt"],
+            "properties": {
+                "inviterId": {
+                    "description": "The principal id of the user who created the invitation: UUIDv5 of the subject claim in the namespace of the cell.",
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                "expiresAt": {
+                    "description": "When the invitation expires.",
+                    "allOf": [{ "$ref": "../envelope.schema.json#/properties/time" }]
+                }
+            }
+        }
+    }
+}

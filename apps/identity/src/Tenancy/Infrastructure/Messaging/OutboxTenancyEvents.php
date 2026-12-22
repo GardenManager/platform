@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Infrastructure\Messaging;
 
 use GardenManager\Identity\Tenancy\Application\TenancyEvents;
+use GardenManager\Identity\Tenancy\Domain\Entity\Invitation;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
@@ -27,6 +28,9 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
     public const string ROLE_CREATED = 'identity.role.created.v1';
     public const string ROLE_CHANGED = 'identity.role.changed.v1';
     public const string ROLE_DELETED = 'identity.role.deleted.v1';
+    public const string INVITATION_CREATED = 'identity.invitation.created.v1';
+    public const string INVITATION_RESENT = 'identity.invitation.resent.v1';
+    public const string INVITATION_REVOKED = 'identity.invitation.revoked.v1';
 
     /**
      * The version of an aggregate its creation gives it.
@@ -86,6 +90,34 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
     public function roleDeleted(Role $role): void
     {
         $this->outbox->emitIn($role->tenantId(), self::ROLE_DELETED, $role->id(), $role->version() + 1, self::ofRole($role));
+    }
+
+    public function invitationCreated(Invitation $invitation): void
+    {
+        $this->outbox->emitIn($invitation->tenantId(), self::INVITATION_CREATED, $invitation->id(), $invitation->version(), self::ofOpen($invitation));
+    }
+
+    public function invitationResent(Invitation $invitation): void
+    {
+        $this->outbox->emitIn($invitation->tenantId(), self::INVITATION_RESENT, $invitation->id(), $invitation->version(), self::ofOpen($invitation));
+    }
+
+    public function invitationRevoked(Invitation $invitation): void
+    {
+        $this->outbox->emitIn($invitation->tenantId(), self::INVITATION_REVOKED, $invitation->id(), $invitation->version(), [
+            'inviterId' => $invitation->inviterId()->toRfc4122(),
+        ]);
+    }
+
+    /**
+     * @return array{inviterId: string, expiresAt: string}
+     */
+    private static function ofOpen(Invitation $invitation): array
+    {
+        return [
+            'inviterId' => $invitation->inviterId()->toRfc4122(),
+            'expiresAt' => $invitation->expiresAt()->format(DATE_RFC3339),
+        ];
     }
 
     /**

@@ -18,21 +18,43 @@ services:
         factory: ['Symfony\Component\Cache\Adapter\RedisAdapter', 'createConnection']
         arguments: ['%env(REDIS_URL)%', { lazy: true }]
 
-    identity.bootstrap_lock_store:
+    identity.limit_lock_store:
         class: Symfony\Component\Lock\Store\RedisStore
         arguments: ['@Redis']
-    identity.bootstrap_lock_factory:
+    identity.limit_lock_factory:
         class: Symfony\Component\Lock\LockFactory
-        arguments: ['@identity.bootstrap_lock_store']
+        arguments: ['@identity.limit_lock_store']
     identity.bootstrap_limiter:
         class: Symfony\Component\RateLimiter\RateLimiterFactory
         arguments:
             - { id: 'identity:bootstrap', policy: fixed_window, limit: 5, interval: '1 minute' }
-            - '@GardenManager\Identity\Tenancy\Infrastructure\Http\BootstrapLimitStorage'
-            - '@identity.bootstrap_lock_factory'
+            - '@GardenManager\Identity\Tenancy\Infrastructure\Http\ValkeyLimitStorage'
+            - '@identity.limit_lock_factory'
     GardenManager\Identity\Tenancy\Infrastructure\Http\LimitBootstrapRedemption:
         arguments:
             $bootstrapLimiter: '@identity.bootstrap_limiter'
+
+    # The emails with the link of an invitation: of a user in all of their tenants together, and of a tenant.
+    identity.invitation_sender_limiter:
+        class: Symfony\Component\RateLimiter\RateLimiterFactory
+        arguments:
+            - { id: 'identity:invitation-sender', policy: fixed_window, limit: '%env(int:INVITATION_EMAILS_PER_USER_AND_HOUR)%', interval: '1 hour' }
+            - '@GardenManager\Identity\Tenancy\Infrastructure\Http\ValkeyLimitStorage'
+            - '@identity.limit_lock_factory'
+    identity.invitation_tenant_limiter:
+        class: Symfony\Component\RateLimiter\RateLimiterFactory
+        arguments:
+            - { id: 'identity:invitation-tenant', policy: fixed_window, limit: '%env(int:INVITATION_EMAILS_PER_TENANT_AND_DAY)%', interval: '1 day' }
+            - '@GardenManager\Identity\Tenancy\Infrastructure\Http\ValkeyLimitStorage'
+            - '@identity.limit_lock_factory'
+    GardenManager\Identity\Tenancy\Infrastructure\Http\ValkeyInvitationLimits:
+        arguments:
+            $senderLimiter: '@identity.invitation_sender_limiter'
+            $tenantLimiter: '@identity.invitation_tenant_limiter'
+
+    GardenManager\Identity\Tenancy\Infrastructure\Messaging\OutboxInvitationEmails:
+        arguments:
+            $webBaseUrl: '%env(WEB_BASE_URL)%'
 
     GardenManager\Identity\Tenancy\Infrastructure\Observability\AccessDriftMetrics:
         arguments:

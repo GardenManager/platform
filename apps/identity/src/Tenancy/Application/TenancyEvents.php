@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Application;
 
+use GardenManager\Identity\Tenancy\Domain\Entity\Invitation;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
@@ -12,7 +13,8 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 
 /**
  * The facts of the Tenancy module that other services learn of, written with the state change in the transaction of
- * the command. They carry identifiers and the permissions of a role, never a name.
+ * the command. They carry identifiers, the permissions of a role and the expiry of an invitation, never a name or an
+ * address.
  */
 interface TenancyEvents
 {
@@ -38,4 +40,10 @@ interface TenancyEvents
     public function roleChanged(Role $role): void;
 
     public function roleDeleted(Role $role): void;
+
+    public function invitationCreated(Invitation $invitation): void;
+
+    public function invitationResent(Invitation $invitation): void;
+
+    public function invitationRevoked(Invitation $invitation): void;
 }

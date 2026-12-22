@@ -1,4 +1,7 @@
 platform_messaging:
+    # The commands of identity with a secret go to notification.
+    secrets:
+        public_key: '%env(NOTIFICATION_PUBLIC_KEY)%'
     relay:
         brokers: '%env(KAFKA_BROKERS)%'
     # The projector of the authorization tuples.

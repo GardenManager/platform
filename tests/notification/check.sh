@@ -1,11 +1,12 @@
 #!/bin/sh
 # make test-notification: checks apps/notification in a private Compose project with PostgreSQL, Kafka, Mailpit, the
 # Collector, VictoriaLogs and VictoriaTraces: notification-consumer waits for the migrations; a command sends one email
-# with its invitation link and a delivery again sends none; a command that fails its schema, one of an expired
-# invitation, an email the mail server refuses and one it defers at every attempt go to the dead-letter topic while the
-# next command of their partition is sent; while the mail server refuses the sender or is away the group commits nothing, and once it is back
-# the email is sent once; the service answers its health endpoints and nothing else; and no link and no address is in
-# the output of the containers, a log record, a trace or a dlq- header. Removes the project and its volumes on exit.
+# with its invitation link and a delivery again sends none; a command that fails its schema, one with a link sealed for
+# another command, one of an expired invitation, an email the mail server refuses and one it defers at every attempt go to
+# the dead-letter topic while the next command of their partition is sent; while the mail server refuses the sender or is
+# away the group commits nothing, and once it is back the email is sent once; the service answers its health endpoints and
+# nothing else; and no link and no address is in the output of the containers, a log record, a trace or a dlq- header.
+# Removes the project and its volumes on exit.
 set -eu
 
 COMPOSE_PROJECT_NAME="gm-notification-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
@@ -80,12 +81,12 @@ check emails valid
 logged 'The inbox already holds the event' || fail 'notification-consumer did not report the second delivery'
 ok 'the second delivery sent no second email'
 
-step 'A command that fails its schema and one of an expired invitation'
-check produce invalid schema-invalid expired valid
+step 'A command that fails its schema, one with a link sealed for another command and one of an expired invitation'
+check produce invalid schema-invalid missealed expired valid
 check committed invalid 60
 check emails invalid
 check dead-letters invalid
-ok 'both are dead letters, and the next command of the partition is sent'
+ok 'all three are dead letters, and the next command of the partition is sent'
 
 step 'An email the mail server refuses and one it defers'
 check answer 550 Recipient

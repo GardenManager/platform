@@ -45,6 +45,8 @@ use GardenManager\Platform\Messaging\Relay\Publisher;
 use GardenManager\Platform\Messaging\Relay\Relay;
 use GardenManager\Platform\Messaging\Relay\RelayMetrics;
 use GardenManager\Platform\Messaging\Relay\RelayOptions;
+use GardenManager\Platform\Messaging\Secret\SecretOpener;
+use GardenManager\Platform\Messaging\Secret\SecretSealer;
 use GardenManager\Platform\Persistence\System\SystemConnection;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
@@ -69,7 +71,8 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_lo
  * in `contracts` gives their type. With `relay`, the command outbox:relay publishes them to Kafka through the system
  * connection of platform_persistence. With `consumer`, the command events:consume runs the handler of each event of
  * its topics, which #[AsEventHandler] registers, once per event through the inbox. With `replay`, DeadLetterReplay sends
- * the dead letters of the consumer that a DeadLetterSelector of the service picks back to their topic.
+ * the dead letters of the consumer that a DeadLetterSelector of the service picks back to their topic. With `secrets`,
+ * SecretSealer seals the secrets of a command and SecretOpener opens them in the service that carries it out.
  */
 final class PlatformMessagingBundle extends AbstractBundle
 {
@@ -89,6 +92,14 @@ final class PlatformMessagingBundle extends AbstractBundle
                     ->defaultValue(OutboxEmitter::DEFAULT_MAX_EVENT_BYTES)
                     ->min(1024)
                     ->max(self::MAX_EVENT_BYTES_CEILING)
+                ->end()
+                ->arrayNode('secrets')
+                    ->info('The keys of the secrets that commands carry, X25519 keys of 32 bytes in base64: a service that asks for a command seals them, and only the service that carries it out opens them')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->scalarNode('public_key')->info('The public key of the service that carries the commands out, for SecretSealer')->defaultNull()->end()
+                        ->scalarNode('private_key')->info('The private key of this service, for SecretOpener')->defaultNull()->end()
+                    ->end()
                 ->end()
                 ->append($this->consumer())
                 ->arrayNode('replay')
@@ -168,6 +179,14 @@ final class PlatformMessagingBundle extends AbstractBundle
             ->tag('monolog.logger', ['channel' => KafkaLog::CHANNEL]);
         $services->set(DbalInboxRepository::class)->args([$connection, inline_service(NativeClock::class)]);
         $services->alias(InboxRepository::class, DbalInboxRepository::class);
+
+        $secrets = is_array($config['secrets'] ?? null) ? $config['secrets'] : [];
+        if (null !== ($secrets['public_key'] ?? null)) {
+            $services->set(SecretSealer::class)->args([$secrets['public_key']]);
+        }
+        if (null !== ($secrets['private_key'] ?? null)) {
+            $services->set(SecretOpener::class)->args([$secrets['private_key']]);
+        }
 
         $relay = $config['relay'] ?? [];
         if (is_array($relay) && true === ($relay['enabled'] ?? false)) {

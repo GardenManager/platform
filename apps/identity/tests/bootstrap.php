@@ -17,10 +17,11 @@ $owner = $_SERVER['MIGRATIONS_DATABASE_URL'] ?? null;
 if (!is_string($owner) || '' === $owner) {
     throw new RuntimeException('MIGRATIONS_DATABASE_URL is not set; run the tests through make test.');
 }
-// doctrine:schema:drop knows no policies, and a policy that reads another table keeps that table from being dropped.
+// doctrine:schema:drop knows neither policies nor functions, and a policy that reads another table keeps that table from
+// being dropped.
 $connection = DriverManager::getConnection(new DsnParser(['postgresql' => 'pdo_pgsql'])->parse($owner));
 try {
-    foreach ($connection->fetchFirstColumn("SELECT format('DROP POLICY %I ON %I', policyname, tablename) FROM pg_policies WHERE schemaname = 'public'") as $drop) {
+    foreach ($connection->fetchFirstColumn("SELECT format('DROP POLICY %I ON %I', policyname, tablename) FROM pg_policies WHERE schemaname = 'public' UNION ALL SELECT format('DROP FUNCTION %s', oid::regprocedure) FROM pg_proc WHERE pronamespace = 'public'::regnamespace") as $drop) {
         if (is_string($drop)) {
             $connection->executeStatement($drop);
         }
