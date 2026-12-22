@@ -26,6 +26,11 @@ use Symfony\Component\Uid\Ulid;
 final class Role
 {
     /**
+     * A name shows something and has no control character, which PostgreSQL would cut or refuse.
+     */
+    public const string NAME = '/^\P{Cc}*[^\p{Z}\p{C}]\P{Cc}*$/uD';
+
+    /**
      * @param list<string>|null $permissions
      */
     private function __construct(
