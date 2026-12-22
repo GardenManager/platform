@@ -10,6 +10,7 @@ use GardenManager\Platform\Authz\Tests\Fixture\Message\ViewTenantQuery;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use stdClass;
 
 #[CoversClass(AuthorizationModel::class)]
 final class AuthorizationModelTest extends TestCase
@@ -31,6 +32,31 @@ final class AuthorizationModelTest extends TestCase
         self::assertSame(['admin', 'can_view_tenant', 'member', 'organization'], $model->relations('tenant'));
         self::assertSame([], $model->relations('user'));
         self::assertSame([], $model->relations('garden'));
+    }
+
+    public function testListsTheRelationsThatATupleMayGiveToASubject(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'model');
+        self::assertIsString($file);
+        try {
+            file_put_contents($file, json_encode(['type_definitions' => [
+                ['type' => 'user'],
+                ['type' => 'tenant', 'relations' => array_fill_keys(['can_manage_roles', 'can_view_audit_log', 'can_manage_tenant', 'member'], ['this' => new stdClass()]), 'metadata' => ['relations' => [
+                    'can_manage_roles' => ['directly_related_user_types' => [['type' => 'role', 'relation' => 'assignee']]],
+                    'can_view_audit_log' => ['directly_related_user_types' => [['type' => 'user'], ['type' => 'role', 'relation' => 'assignee']]],
+                    'can_manage_tenant' => new stdClass(),
+                    'member' => ['directly_related_user_types' => [['type' => 'user'], ['type' => 'role']]],
+                ]]],
+            ]], JSON_THROW_ON_ERROR));
+            $model = AuthorizationModel::fromFile($file);
+        } finally {
+            unlink($file);
+        }
+
+        self::assertSame(['can_manage_roles', 'can_view_audit_log'], $model->relationsOf('tenant', 'role#assignee'));
+        self::assertSame(['can_view_audit_log', 'member'], $model->relationsOf('tenant', 'user'));
+        self::assertSame([], $model->relationsOf('user', 'user'));
+        self::assertSame([], $model->relationsOf('garden', 'user'));
     }
 
     public function testNamesTheDeclaredPermissionsThatTheModelDoesNotDefine(): void

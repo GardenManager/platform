@@ -16,10 +16,12 @@ use RuntimeException;
 final readonly class AuthorizationModel
 {
     /**
-     * @param array<string, list<string>> $relations the relations of each type
+     * @param array<string, list<string>>                $relations the relations of each type
+     * @param array<string, array<string, list<string>>> $subjects  what a tuple of each relation of each type may name
      */
     private function __construct(
         private array $relations,
+        private array $subjects,
     ) {}
 
     public static function fromFile(string $path): self
@@ -33,14 +35,15 @@ final readonly class AuthorizationModel
         } catch (JsonException $exception) {
             throw new RuntimeException(sprintf('The model %s is no JSON: %s', $path, $exception->getMessage()), 0, $exception);
         }
-        $relations = [];
+        $relations = $subjects = [];
         foreach (is_array($model) && is_array($model['type_definitions'] ?? null) ? $model['type_definitions'] : [] as $type) {
             if (is_array($type) && is_string($type['type'] ?? null)) {
                 $relations[$type['type']] = array_values(array_filter(array_keys(is_array($type['relations'] ?? null) ? $type['relations'] : []), is_string(...)));
+                $subjects[$type['type']] = self::subjectsOf($type);
             }
         }
 
-        return [] !== $relations ? new self($relations) : throw new RuntimeException(sprintf('The model %s defines no type.', $path));
+        return [] !== $relations ? new self($relations, $subjects) : throw new RuntimeException(sprintf('The model %s defines no type.', $path));
     }
 
     public function defines(string $type, string $relation): bool
@@ -56,6 +59,17 @@ final readonly class AuthorizationModel
     public function relations(string $type): array
     {
         return $this->relations[$type] ?? [];
+    }
+
+    /**
+     * The relations of the type that a tuple may give to $subject, such as `user` or the userset `role#assignee`, in
+     * the order of the model.
+     *
+     * @return list<string>
+     */
+    public function relationsOf(string $type, string $subject): array
+    {
+        return array_values(array_filter($this->relations($type), fn(string $relation): bool => in_array($subject, $this->subjects[$type][$relation] ?? [], true)));
     }
 
     /**
@@ -78,5 +92,27 @@ final readonly class AuthorizationModel
         }
 
         return $undefined;
+    }
+
+    /**
+     * @param array<array-key, mixed> $type
+     *
+     * @return array<string, list<string>>
+     */
+    private static function subjectsOf(array $type): array
+    {
+        $metadata = is_array($type['metadata'] ?? null) ? $type['metadata']['relations'] ?? null : null;
+        $subjects = [];
+        foreach (is_array($metadata) ? $metadata : [] as $relation => $definition) {
+            $allowed = is_array($definition) ? $definition['directly_related_user_types'] ?? null : null;
+            foreach (is_array($allowed) ? $allowed : [] as $subject) {
+                if (is_array($subject) && is_string($subject['type'] ?? null)) {
+                    $userset = $subject['relation'] ?? null;
+                    $subjects[(string) $relation][] = $subject['type'] . (is_string($userset) && '' !== $userset ? '#' . $userset : '');
+                }
+            }
+        }
+
+        return $subjects;
     }
 }
