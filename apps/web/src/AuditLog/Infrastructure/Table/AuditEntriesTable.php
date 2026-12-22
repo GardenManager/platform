@@ -135,6 +135,7 @@ final readonly class AuditEntriesTable implements TableSource
         return match ($resourceType) {
             'identity.tenant' => new TranslatableMessage('entry.resource.identity_tenant', domain: 'audit_log'),
             'identity.membership' => new TranslatableMessage('entry.resource.identity_membership', domain: 'audit_log'),
+            'identity.invitation' => new TranslatableMessage('entry.resource.identity_invitation', domain: 'audit_log'),
             'identity.role' => new TranslatableMessage('entry.resource.identity_role', domain: 'audit_log'),
             default => null,
         };
