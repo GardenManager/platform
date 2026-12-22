@@ -72,21 +72,27 @@ securityContext:
   value: none
 {{- end }}
 
-{{/* The settings that identity and audit share: dict with root, service and the role of DATABASE_URL, app by default. */}}
-{{- define "gm.serviceEnv" -}}
-{{- $v := .root.Values -}}
+{{/* The settings of every service with a database: dict with root, service and the role of DATABASE_URL, app by default. */}}
+{{- define "gm.databaseServiceEnv" -}}
 - name: APP_SECRET
   valueFrom:
     secretKeyRef:
       name: {{ .service }}-app-secret
       key: secret
+- name: TRUSTED_PROXIES
+  value: private_ranges
+{{ include "gm.databaseEnv" (dict "service" .service "role" (.role | default "app") "env" "DATABASE_URL") }}
+{{ include "gm.otelEnv" . }}
+{{- end }}
+
+{{/* The settings that identity and audit share: dict with root, service and the role of DATABASE_URL, app by default. */}}
+{{- define "gm.serviceEnv" -}}
+{{- $v := .root.Values -}}
 - name: REDIS_URL
   valueFrom:
     secretKeyRef:
       name: redis-url
       key: url
-- name: TRUSTED_PROXIES
-  value: private_ranges
 - name: MAILER_DSN
   value: null://null
 - name: OIDC_DISCOVERY_URL
@@ -101,8 +107,7 @@ securityContext:
   value: {{ $v.oidc.accessTokenHandler | quote }}
 - name: CELL_NAMESPACE
   value: {{ required "cell.namespace is required" $v.cell.namespace | quote }}
-{{ include "gm.databaseEnv" (dict "service" .service "role" (.role | default "app") "env" "DATABASE_URL") }}
-{{ include "gm.otelEnv" . }}
+{{ include "gm.databaseServiceEnv" . }}
 {{- end }}
 
 {{/* The pod of the partition job of audit, as the owner role: the root context. */}}

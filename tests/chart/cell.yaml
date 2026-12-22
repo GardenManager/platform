@@ -19,6 +19,10 @@ audit:
   partitions:
     retentionMonths: 12
 
+mailer:
+  host: smtp.cell.example.test
+  from: Garden Manager <no-reply@cell.example.test>
+
 routeAnnotations:
   external-dns.alpha.kubernetes.io/target: 192.0.2.30
 
@@ -32,6 +36,8 @@ externalSecrets:
     name: cell-store
   oidcClientSecret: {key: oidc-clients, property: garden-manager}
   redisPassword: {key: redis, property: password}
+  smtpUsername: {key: smtp, property: username}
+  smtpPassword: {key: smtp, property: password}
 
 redis:
   host: redis.cache.svc

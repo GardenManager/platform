@@ -106,34 +106,49 @@ expect 'the VMRules are those of the files of docker/vmalert/rules' \
 
 printf '\n== Databases\n'
 expect 'over the network only the roles of each service reach its database, and nothing reaches postgres or template1' \
-    "$(printf 'audit-db host audit audit_owner,audit_app,audit_system all scram-sha-256|host all all all reject\nidentity-db host identity identity_owner,identity_app,identity_system all scram-sha-256|host all all all reject')" \
+    "$(printf 'audit-db host audit audit_owner,audit_app,audit_system all scram-sha-256|host all all all reject\nidentity-db host identity identity_owner,identity_app,identity_system all scram-sha-256|host all all all reject\nnotification-db host notification notification_owner,notification_app,notification_system all scram-sha-256|host all all all reject')" \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .metadata.name + " " + (.spec.postgresql.pg_hba | join("|"))' | sort)"
 expect 'a restart of each database cuts the open sessions after 15 s' \
     '15
+15
 15' "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .spec.smartShutdownTimeout')"
 expect 'app is subject to row-level security and system bypasses it, in each database' \
-    "$(printf 'audit_app false\naudit_system true\nidentity_app false\nidentity_system true')" \
+    "$(printf 'audit_app false\naudit_system true\nidentity_app false\nidentity_system true\nnotification_app false\nnotification_system true')" \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .spec.managed.roles[] | .name + " " + (.bypassrls | tostring)' | sort)"
 expect 'the owner of each database is the role of its initdb' \
-    "$(printf 'audit audit_owner\nidentity identity_owner')" \
+    "$(printf 'audit audit_owner\nidentity identity_owner\nnotification notification_owner')" \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .spec.bootstrap.initdb.database + " " + .spec.bootstrap.initdb.owner' | sort)"
 expect 'only the migrations and the partition job read the passwords of the owners' \
-    "$(printf 'CronJob audit-partitions\nJob audit-migrate\nJob audit-partitions-sync\nJob identity-migrate')" \
+    "$(printf 'CronJob audit-partitions\nJob audit-migrate\nJob audit-partitions-sync\nJob identity-migrate\nJob notification-migrate')" \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.. | select(has("secretKeyRef")) | .secretKeyRef.name | test("-db-owner$")) | .kind + " " + .metadata.name' | sort -u)"
 
 expect 'the replay of the audit dead letters connects as the app role, reaches Kafka, keeps the retention of the partition job and exports the counts of each run' \
     "$(printf 'AUDIT_RETENTION_MONTHS=12\nDATABASE_URL_PASSWORD=audit-db-app\nKAFKA_BROKERS=kafka-kafka-bootstrap:9092\nOTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta')" \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "CronJob" and .metadata.name == "audit-replay") | .spec.jobTemplate.spec.template.spec.containers[].env[] | select(.name == "DATABASE_URL_PASSWORD" or .name == "KAFKA_BROKERS" or .name == "AUDIT_RETENTION_MONTHS" or .name == "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE") | .name + "=" + (.value // .valueFrom.secretKeyRef.name)' | sort)"
 
+printf '\n== Email\n'
+expect 'the consumer of notification connects as the app role, reaches Kafka and takes the mail server from its secret' \
+    "$(printf 'DATABASE_SYSTEM_URL_PASSWORD=notification-db-system\nDATABASE_URL_PASSWORD=notification-db-app\nKAFKA_BROKERS=kafka-kafka-bootstrap:9092\nMAILER_DSN=notification-mailer\nMAILER_FROM=Garden Manager <no-reply@cell.example.test>')" \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .metadata.name == "notification-consumer") | .spec.template.spec.containers[].env[] | select(.name == "DATABASE_URL_PASSWORD" or .name == "DATABASE_SYSTEM_URL_PASSWORD" or .name == "KAFKA_BROKERS" or .name == "MAILER_DSN" or .name == "MAILER_FROM") | .name + "=" + (.value // .valueFrom.secretKeyRef.name)' | sort)"
+expect 'only the consumer of notification holds the credentials of the mail server' \
+    'notification-consumer' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.. | select(has("secretKeyRef")) | .secretKeyRef.name == "notification-mailer") | .metadata.name' | sort -u)"
+# shellcheck disable=SC2016
+expect 'the mail server is reached with TLS only, with the user and the password of the store' \
+    'smtp://{{ .username | urlquery | replace "+" "%20" }}:{{ .password | urlquery | replace "+" "%20" }}@smtp.cell.example.test:587?require_tls=true&timeout=60
+smtp username,smtp password' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "ExternalSecret" and .metadata.name == "notification-mailer") | .spec.target.template.data.dsn + "\n" + ([.spec.data[] | .remoteRef.key + " " + .remoteRef.property] | join(","))')"
+
 printf '\n== Order\n'
 expect 'the migrations and a run of the partition job are hooks of every sync' \
     'audit-migrate Sync
 audit-partitions-sync Sync
-identity-migrate Sync' \
+identity-migrate Sync
+notification-migrate Sync' \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Job") | .metadata.name + " " + .metadata.annotations["argocd.argoproj.io/hook"]' | sort)"
 wave() { printf '%s\n' "$manifests" | yq -N "select($1) | .metadata.annotations[\"argocd.argoproj.io/sync-wave\"]" | sort -n; }
 migrations=$(wave '.kind == "Job" and (.metadata.name | test("-migrate$"))' | tail -n 1)
-workloads=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and (.metadata.name | test("^(web|identity|audit)")) or .kind == "CronJob") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | head -n 1)
+workloads=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and (.metadata.name | test("^(web|identity|audit|notification)")) or .kind == "CronJob") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | head -n 1)
 stores=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster" or .kind == "Kafka" or .kind == "KafkaTopic" or .kind == "ExternalSecret") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | tail -n 1)
 if [ "$stores" -lt "$migrations" ] && [ "$migrations" -lt "$workloads" ]; then
     ok "the databases, Kafka and the secrets (wave $stores) come before the migrations ($migrations), and these before the workloads ($workloads)"
@@ -176,7 +191,7 @@ expect 'every container and every pod of an operator asks for memory and has a m
         (select(.kind == "Cluster" or .kind == "KafkaNodePool" or .kind == "VTSingle") | select(.spec.resources.requests.memory == null or .spec.resources.limits.memory == null) | .kind + " " + .metadata.name),
         (select(.kind == "Kafka") | select(.spec.entityOperator.topicOperator.resources.requests.memory == null or .spec.entityOperator.topicOperator.resources.limits.memory == null) | .metadata.name + " topic operator")')"
 expect 'every container of the apps runs the image of the tag of the cell' \
-    "$(printf 'ghcr.io/gardenmanager/audit:%s\nghcr.io/gardenmanager/identity:%s\nghcr.io/gardenmanager/web:%s' "$TAG" "$TAG" "$TAG")" \
+    "$(printf 'ghcr.io/gardenmanager/audit:%s\nghcr.io/gardenmanager/identity:%s\nghcr.io/gardenmanager/notification:%s\nghcr.io/gardenmanager/web:%s' "$TAG" "$TAG" "$TAG" "$TAG")" \
     "$(printf '%s\n' "$manifests" | yq -N '.. | select(has("containers")) | .containers[].image | select(test("gardenmanager"))' | sort -u)"
 
 printf '\n== Collector\n'
@@ -224,7 +239,7 @@ expect 'without the interim setting, audit keeps every tenant closed' \
     "$(printf '%s\n' "$defaults" | yq -N '.. | select(has("env")) | .env[] | select(.name == "INTERIM_ALL_TENANTS_ACTIVE") | .value' | sort -u)"
 expect 'the chart closes it by default' \
     'false' "$(yq '.interim.allTenantsActive | tostring' "$CHART/values.yaml")"
-for required in images.tag web.host oidc.issuer cell.namespace audit.partitions.retentionMonths telemetry.traces.entryPoints; do
+for required in images.tag web.host oidc.issuer cell.namespace audit.partitions.retentionMonths telemetry.traces.entryPoints mailer.host mailer.from externalSecrets.smtpPassword.key; do
     if output=$(run "$HELM" template garden-manager "$CHART" --values "$VALUES" --set images.tag="$TAG" --set "$required=" 2>&1); then
         fail "the chart refuses to render without $required"
     elif printf '%s\n' "$output" | grep -qF "$required is required"; then
