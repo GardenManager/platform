@@ -417,7 +417,7 @@ The owner decided on 2026-12-22:
 
 - the topic keeps the name `notification.send-email.v1`, and each email is a type of its own with a closed schema, `notification.<email>.send.v<N>`; only a channel marked as one of commands may name an address, in the field `recipient`;
 - the command topic and its dead-letter topic keep a record for 24 hours, and `topics.csv` has the column `segment.ms`, an hour for the two;
-- the email is sent before the transaction commits, so a crash may repeat it and never loses it; a mail server that is away is retried in place, without retry topics; a final refusal is dead-lettered at once and any other after five attempts;
+- the email is sent before the transaction commits, so a crash may repeat it and never loses it; a mail server that is away is retried in place, without retry topics; a final refusal of an email is dead-lettered at once and any other after five attempts;
 - the service keeps only what it uses of the template, and the chart and the published images include it, with its HTTP server;
 - a cell gives the host, the port and the sender in its values and the user and the password in its secret store, and TLS is required;
 - the chart creates the command topic before Kafka has users and access control lists; a cell with real data sends no invitation until then.
@@ -426,6 +426,7 @@ The owner decided on 2026-12-22:
 
 - Kafka deletes only closed segments, and an active segment as a whole once its newest record is past the retention. With a record a second, a topic with `retention.ms` of 20 s still held every record after 80 s; the same topic with `segment.ms` of 5 s had dropped the first 62 of 87. The default of `segment.ms` is 7 days.
 - With Messenger installed, Symfony Mailer dispatches its message on the default bus, which here is `command.bus` and refuses what is no `Command`; `framework.mailer.message_bus: false` sends directly.
+- `EsmtpTransport` throws the same `UnexpectedResponseException` for a refused greeting, `STARTTLS`, sender, recipient or content. Its `getDebug()` holds the commands sent on the connection since the last email, never the content, so a `RCPT TO` in it tells that the reply is about the email. A failed sign-in is a `TransportException` whose message names the user and quotes the reply.
 - An `UnexpectedResponseException` of the mailer quotes the whole reply of the server, and a server may quote the recipient or a refused link. As the cause of another exception it reaches the span of the event, whose stack trace lists the causes, and the log line of an attempt that is tried again.
 - `doctrine:schema:drop` answers "No Metadata Classes to process" for an application without an entity and leaves the tables, also with `--full-database`, so the test database of `notification` is emptied table by table.
 - In debug mode the logging middleware of DBAL writes the parameters of every statement at `debug`. The outbox of a service that asks for an email inserts the link this way, so its `LOG_LEVEL` stays at `info` in development.

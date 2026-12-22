@@ -42,12 +42,15 @@ $this->outbox->emit('notification.invitation-email.send.v1', new Ulid(), 1, [
 - **Once, or twice after a crash.** The consumer claims the event in the inbox, hands the email to the mail server and
   then commits. An email is never lost; a consumer that dies between the acceptance and the commit sends it again. The
   `Message-ID` comes from the event id, so both are the same message to a mail client.
-- **A mail server that is away.** No connection, a failed TLS handshake or sign-in, or the reply 421 is a transient
-  failure: the consumer tries again for as long as it takes and holds its partitions, and `ConsumerStalled` fires after
-  5 minutes. The `timeout` of `MAILER_DSN`, 60 s, bounds the wait for each reply. A server that takes longer to accept an
-  email gets it again, so it stays well above what a content scan takes.
-- **A refused email.** A 5xx reply is final: the command is dead-lettered at once (`unprocessable`). Any other 4xx reply
-  is tried five times and then dead-lettered (`retries-exhausted`).
+- **A mail server that is away.** Everything before the server knows the recipient meets every email: no connection, a
+  failed TLS handshake or sign-in, and any refusal of the greeting or of the sender. These, a lost connection and the
+  reply 421 at any point are transient failures: the consumer tries again for as long as it takes and holds its
+  partitions, and `ConsumerStalled` fires after 5 minutes.
+- **A slow mail server.** The `timeout` of `MAILER_DSN`, 180 s, bounds the wait for each reply. A server that takes longer
+  to accept an email gets it again, at every attempt, until it answers in time or the invitation expires. The stop grace
+  period of the consumer is longer than one such wait, so a rollout does not cut it off.
+- **A refused email.** A 5xx reply to the recipient or the content is final: the command is dead-lettered at once
+  (`unprocessable`). A 4xx reply to them, but 421, is tried five times and then dead-lettered (`retries-exhausted`).
 - **An expired invitation.** Its email is not sent and the command is dead-lettered (`unprocessable`).
 
 A mail server may quote the recipient and the content in its reply. `SymfonyEmailSender` therefore keeps only the codes

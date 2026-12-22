@@ -60,9 +60,12 @@ a failure transient that never passes, such as a bug, holds its partitions until
 
 `notification-consumer` holds its partitions while the mail server is away: its line `The handler of
 notification.invitation-email.send.v1 failed on attempt <n> …` has `transient` true and the exception
-`MailServerUnavailable`, whose message names the host and the reason, such as a refused connection, a failed sign-in or
-missing TLS. Fix the mail server or, in a cell, `mailer.host`, `mailer.port` or the SMTP credentials of the store. The
-waiting emails then go out on their own, up to an outage of a day: `notification.send-email.v1` keeps a command for 24
+`MailServerUnavailable`, whose message names the host and the reason, such as a refused connection or
+missing TLS, or the code of the server: `535` for a failed sign-in, `530` or `550` for a sender it does not take. Fix the
+mail server, or the settings of the cell. A change of `mailer.host`, `mailer.port` or `mailer.from` restarts the consumer.
+A change of the user or the password in the store does not, and the consumer reads them only when it starts: wait until
+External Secrets refreshed the Secret `notification-mailer`, within an hour, then run `kubectl rollout restart
+deployment/notification-consumer`. The waiting emails then go out on their own, up to an outage of a day: `notification.send-email.v1` keeps a command for 24
 hours, and whoever asked for an older email has to ask again.
 
 ## Dead letters
@@ -94,7 +97,7 @@ Do not copy its value into a ticket, a chat or a file: the `dlq-` headers and th
 
 | `dlq-message` | Means |
 |---|---|
-| `The mail server refused the email with <code>.` | The mail server will not take this email, such as `550 5.1.1` for an address it does not know. The invitation needs another address. The same code for every email points at the sender or the account of the cell. |
+| `The mail server refused the email with <code>.` | The mail server will not take this email, such as `550 5.1.1` for an address it does not know. The invitation needs another address. The same code for every email points at the content or at what the account of the cell may send. |
 | `The mail server deferred the email with <code>.` | It answered with a 4xx code on five attempts within about 15 seconds, such as a full mailbox or greylisting. |
 | `The invitation expired at <time>, before its email was sent.` | The link leads nowhere any more. |
 | `The event is no valid notification.<email>.send.v1: …` | The service that asked for the email broke the contract. |
