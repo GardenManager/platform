@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tenancy\Infrastructure\Console;
 
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\Tenancy\Application\AccessRepair;
+use GardenManager\Identity\Tenancy\Application\RoleAccess;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
 use GardenManager\Identity\Tenancy\Infrastructure\Observability\AccessDriftMetrics;
@@ -28,8 +29,8 @@ use Throwable;
 /**
  * Compares the tuples of the relations identity owns in OpenFGA with what the rows of every tenant and organization
  * grant, read on the system connection, and syncs each object that differs, inside its tenant or outside every tenant.
- * A tuple of an object whose id is no ULID in canonical form, which no row can grant, is deleted directly. Records the
- * tuples it wrote and deleted as the drift, also when nothing differs.
+ * A tuple of an object whose id is no ULID in canonical form, or for a role no pair of them, which no row can grant, is
+ * deleted directly. Records the tuples it wrote and deleted as the drift, also when nothing differs.
  */
 #[AsCommand(name: 'identity:authz:reconcile', description: 'Repair the authorization tuples of identity in OpenFGA that its rows do not grant or that are missing.')]
 final readonly class ReconcileAccessCommand
@@ -38,6 +39,7 @@ final readonly class ReconcileAccessCommand
         private TupleStore $tuples,
         private SystemAccessGrants $grants,
         private TenancyAccess $access,
+        private RoleAccess $roles,
         private TenantTransaction $transaction,
         private TenantContext $context,
         private EntityManagerInterface $entityManager,
@@ -117,25 +119,44 @@ final readonly class ReconcileAccessCommand
     private function repair(string $object, array $actual): AccessRepair
     {
         [$type, $id] = explode(':', $object, 2) + ['', ''];
-        if (!Ulid::isValid($id, \Symfony\Component\Uid\Ulid::FORMAT_BASE_32) || Ulid::fromString($id)->toBase32() !== $id) {
+        $ids = self::ids($type, $id);
+        if (null === $ids) {
             $this->tuples->write([], $actual);
 
             return new AccessRepair(0, count($actual));
         }
-        $objectId = Ulid::fromString($id);
+        [$first, $second] = $ids;
         try {
-            if ('tenant' === $type) {
-                $this->context->enter($objectId);
+            if ('organization' === $type) {
+                $this->context->enterTenantLess(sprintf('The reconcile of %s', $object), 'An organization belongs to no tenant.');
 
-                return $this->transaction->run(fn(): AccessRepair => $this->access->syncTenant($objectId));
+                return $this->transaction->run(fn(): AccessRepair => $this->access->syncOrganization($first));
             }
-            $this->context->enterTenantLess(sprintf('The reconcile of %s', $object), 'An organization belongs to no tenant.');
+            $this->context->enter($first);
 
-            return $this->transaction->run(fn(): AccessRepair => $this->access->syncOrganization($objectId));
+            return $this->transaction->run(fn(): AccessRepair => null === $second ? $this->access->syncTenant($first) : $this->roles->syncRole($first, $second));
         } finally {
             $this->context->reset();
             $this->entityManager->clear();
         }
+    }
+
+    /**
+     * The ids in the id of an object: its own, and for a role that of its tenant and then its own.
+     *
+     * @return array{Ulid, Ulid|null}|null null when one is no ULID in canonical form
+     */
+    private static function ids(string $type, string $id): ?array
+    {
+        $ids = [];
+        foreach ('role' === $type ? explode('/', $id, 2) : [$id] as $part) {
+            if (!Ulid::isValid($part, \Symfony\Component\Uid\Ulid::FORMAT_BASE_32) || Ulid::fromString($part)->toBase32() !== $part) {
+                return null;
+            }
+            $ids[] = Ulid::fromString($part);
+        }
+
+        return ('role' === $type) === (2 === count($ids)) ? [$ids[0], $ids[1] ?? null] : null;
     }
 
     /**

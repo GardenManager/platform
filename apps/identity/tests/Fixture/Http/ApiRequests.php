@@ -38,6 +38,24 @@ trait ApiRequests
     }
 
     /**
+     * A PATCH of the fields as a JSON merge patch.
+     *
+     * @param array<string, mixed> $fields
+     *
+     * @return array<array-key, mixed>
+     */
+    private static function patch(KernelBrowser $client, string $uri, string $accessToken, array $fields): array
+    {
+        $client->request('PATCH', $uri, server: [
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_AUTHORIZATION' => 'Bearer ' . $accessToken,
+            'CONTENT_TYPE' => 'application/merge-patch+json',
+        ], content: json_encode((object) $fields, JSON_THROW_ON_ERROR));
+
+        return self::body($client);
+    }
+
+    /**
      * POST /v1/organizations, which makes the principal of the token the admin of the new organization.
      *
      * @param array<string, mixed>  $json

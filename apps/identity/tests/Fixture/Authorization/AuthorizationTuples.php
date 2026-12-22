@@ -41,6 +41,15 @@ final class AuthorizationTuples
     }
 
     /**
+     * Assigns a role of the tenant to a user, or to the members of a group of the tenant.
+     */
+    public static function assignee(ContainerInterface $container, Ulid $tenantId, Ulid $roleId, Uuid|Ulid $assignee): void
+    {
+        $user = $assignee instanceof Ulid ? sprintf('group:%s/%s#member', $tenantId, $assignee) : (string) Principal::user($assignee);
+        self::write($container, new TupleKey($user, 'assignee', sprintf('role:%s/%s', $tenantId, $roleId)));
+    }
+
+    /**
      * The principal id of the subject of an access token of the stub provider.
      */
     public static function principalOf(string $accessToken): Uuid

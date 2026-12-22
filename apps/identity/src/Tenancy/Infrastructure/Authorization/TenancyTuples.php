@@ -6,8 +6,10 @@ namespace GardenManager\Identity\Tenancy\Infrastructure\Authorization;
 
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
+use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\MembershipRole;
+use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleOfAnotherTenant;
 use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
@@ -22,10 +24,12 @@ use Symfony\Component\Uid\Uuid;
 final class TenancyTuples
 {
     /**
-     * The relations of each type whose tuples identity owns.
+     * The relations of each type whose tuples identity owns, besides the permissions of RolePermission on a tenant. No
+     * row assigns a role to anyone yet, so a sync deletes every assignee it finds.
      */
     public const array OWNED = [
         'organization' => ['admin', 'member'],
+        'role' => ['tenant', 'assignee'],
         'tenant' => ['organization', 'owner', 'member'],
     ];
 
@@ -67,16 +71,59 @@ final class TenancyTuples
     }
 
     /**
+     * The tenant of the role.
+     */
+    public static function tenantOfRole(Ulid $tenantId, Ulid $roleId): TupleKey
+    {
+        return new TupleKey(self::tenant($tenantId), 'tenant', self::role($tenantId, $roleId));
+    }
+
+    /**
      * A permission of the tenant that the assignees of a role hold.
      *
      * @throws RoleOfAnotherTenant when the role belongs to another tenant
      */
-    public static function rolePermission(Ulid $tenantId, string $permission, Ulid $roleTenantId, Ulid $roleId): TupleKey
+    public static function rolePermission(Ulid $tenantId, RolePermission $permission, Ulid $roleTenantId, Ulid $roleId): TupleKey
     {
-        $tuple = new TupleKey(sprintf('role:%s/%s#assignee', $roleTenantId, $roleId), $permission, self::tenant($tenantId));
+        $tuple = new TupleKey(self::roleAssignees($roleTenantId, $roleId), $permission->value, self::tenant($tenantId));
         self::assertOneTenant($tuple);
 
         return $tuple;
+    }
+
+    /**
+     * The permissions that the assignees of a role of the tenant hold.
+     *
+     * @param list<RolePermission> $permissions
+     *
+     * @return list<TupleKey>
+     */
+    public static function rolePermissions(Ulid $tenantId, Ulid $roleId, array $permissions): array
+    {
+        return array_map(static fn(RolePermission $permission): TupleKey => self::rolePermission($tenantId, $permission, $tenantId, $roleId), $permissions);
+    }
+
+    /**
+     * The tenant of the role and the permissions its assignees hold.
+     *
+     * @return list<TupleKey>
+     */
+    public static function ofRole(Role $role): array
+    {
+        return [self::tenantOfRole($role->tenantId(), $role->id()), ...self::rolePermissions($role->tenantId(), $role->id(), $role->permissions())];
+    }
+
+    public static function role(Ulid $tenantId, Ulid $roleId): string
+    {
+        return sprintf('role:%s/%s', $tenantId, $roleId);
+    }
+
+    /**
+     * The users and the members of the groups that a role is assigned to.
+     */
+    public static function roleAssignees(Ulid $tenantId, Ulid $roleId): string
+    {
+        return self::role($tenantId, $roleId) . '#assignee';
     }
 
     public static function tenant(Ulid $tenantId): string
@@ -93,7 +140,8 @@ final class TenancyTuples
     {
         $type = strstr($tuple->object, ':', true);
 
-        return false !== $type && in_array($tuple->relation, self::OWNED[$type] ?? [], true);
+        return false !== $type
+            && (in_array($tuple->relation, self::OWNED[$type] ?? [], true) || ('tenant' === $type && null !== RolePermission::tryFrom($tuple->relation)));
     }
 
     /**

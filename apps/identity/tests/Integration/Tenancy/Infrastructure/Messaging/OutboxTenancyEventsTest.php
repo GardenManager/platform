@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Messaging;
 
+use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OutboxTenancyEvents;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
@@ -37,6 +38,13 @@ final class OutboxTenancyEventsTest extends WebTestCase
     private const string TRACE = '0af7651916cd43dd8448eb211c80319c';
     private const string CALLER = 'b7ad6b7169203331';
     private const string EMAIL = 'jo@example.com';
+    private const array OF_A_NEW_TENANT = [
+        OutboxTenancyEvents::ORGANIZATION_CREATED,
+        OutboxTenancyEvents::TENANT_CREATED,
+        OutboxTenancyEvents::MEMBERSHIP_CREATED,
+        OutboxTenancyEvents::ROLE_CREATED,
+        OutboxTenancyEvents::ROLE_CREATED,
+    ];
 
     private KernelBrowser $client;
     private string $subject;
@@ -67,7 +75,7 @@ final class OutboxTenancyEventsTest extends WebTestCase
         self::assertEquals((object) ['personal' => false], $event->data);
     }
 
-    public function testCreatingATenantWritesTheTenantAndThenTheOwnerMembershipOfItsCreatorInThatTenant(): void
+    public function testCreatingATenantWritesTheTenantThenTheOwnerMembershipOfItsCreatorAndItsDefaultRolesInThatTenant(): void
     {
         $organizationId = $this->organization();
 
@@ -75,23 +83,58 @@ final class OutboxTenancyEventsTest extends WebTestCase
 
         $tenantId = $this->id($tenant);
         $events = array_slice($this->events(), 1);
-        self::assertCount(2, $events);
+        self::assertCount(4, $events);
         $created = $this->assertEvent($events[0], OutboxTenancyEvents::TENANT_CREATED, $tenantId, $tenantId, $traceparent);
         self::assertEquals((object) ['organizationId' => $organizationId, 'status' => 'active'], $created->data);
         $membership = $this->assertEvent($events[1], OutboxTenancyEvents::MEMBERSHIP_CREATED, $tenantId, Ulid::fromString($events[1]['aggregateid'])->toBase32(), $traceparent);
         self::assertEquals((object) ['userId' => self::principalIdOf($this->subject)->toRfc4122(), 'role' => 'owner'], $membership->data);
         self::assertSame([['user_id' => self::principalIdOf($this->subject)->toRfc4122(), 'role' => 'owner']], TenancyRows::membershipsOf(Ulid::fromString($tenantId)->toRfc4122()));
+        foreach ([RolePermission::values(), ['can_view_audit_log']] as $index => $permissions) {
+            $role = $events[2 + $index];
+            self::assertEquals((object) ['permissions' => $permissions], $this->assertEvent($role, OutboxTenancyEvents::ROLE_CREATED, $tenantId, Ulid::fromString($role['aggregateid'])->toBase32(), $traceparent)->data);
+        }
     }
 
-    public function testTheFirstSignUpWritesThePersonalOrganizationItsTenantAndTheOwnerMembershipAndARepeatedOneNothing(): void
+    public function testARoleWritesItsCreationItsChangesAndItsDeletionWithItsPermissionsAndWithoutItsName(): void
+    {
+        $tenant = $this->id(self::createTenant($this->client, $this->token, $this->organization()));
+        $roles = sprintf('/v1/tenants/%s/roles', $tenant);
+
+        [$role, $created] = $this->traced('POST', $roles, ['name' => 'Volunteers', 'permissions' => ['can_view_audit_log', 'can_manage_members']]);
+        $id = $this->id($role);
+        self::patch($this->client, $roles . '/' . $id, $this->token, ['permissions' => ['can_manage_groups', 'can_view_audit_log']]);
+        self::assertResponseStatusCodeSame(200);
+        self::patch($this->client, $roles . '/' . $id, $this->token, ['name' => 'Helpers']);
+        self::assertResponseStatusCodeSame(200);
+        self::patch($this->client, $roles . '/' . $id, $this->token, ['name' => 'Helpers', 'permissions' => ['can_view_audit_log', 'can_manage_groups']]);
+        self::assertResponseStatusCodeSame(200);
+        [, $deleted] = $this->traced('DELETE', $roles . '/' . $id);
+
+        $events = array_slice($this->events(), 5);
+        self::assertSame(
+            [[OutboxTenancyEvents::ROLE_CREATED, 1], [OutboxTenancyEvents::ROLE_CHANGED, 2], [OutboxTenancyEvents::ROLE_CHANGED, 3], [OutboxTenancyEvents::ROLE_DELETED, 4]],
+            array_map(static fn(array $event): array => [$event['type'], $event['aggregate_version']], $events),
+            'The change to what the role was already wrote nothing.',
+        );
+        self::assertCount(4, $events);
+        self::assertEquals((object) ['permissions' => ['can_manage_members', 'can_view_audit_log']], $this->assertEvent($events[0], OutboxTenancyEvents::ROLE_CREATED, $tenant, $id, $created)->data);
+        self::assertEquals((object) ['permissions' => ['can_manage_groups', 'can_view_audit_log']], $this->assertEvent($events[1], OutboxTenancyEvents::ROLE_CHANGED, $tenant, $id, $events[1]['traceparent'], 2)->data);
+        self::assertEquals((object) ['permissions' => ['can_manage_groups', 'can_view_audit_log']], $this->assertEvent($events[3], OutboxTenancyEvents::ROLE_DELETED, $tenant, $id, $deleted, 4)->data);
+        foreach ($events as $event) {
+            self::assertStringNotContainsString('Volunteers', $event['payload']);
+            self::assertStringNotContainsString('Helpers', $event['payload']);
+        }
+    }
+
+    public function testTheFirstSignUpWritesThePersonalOrganizationItsTenantTheOwnerMembershipAndTheDefaultRolesAndARepeatedOneNothing(): void
     {
         [$organization, $traceparent] = $this->traced('POST', '/v1/me/sign-up');
         self::call($this->client, 'POST', '/v1/me/sign-up', $this->token);
         self::assertResponseStatusCodeSame(200);
 
         $events = $this->events();
-        self::assertCount(3, $events);
-        self::assertSame([OutboxTenancyEvents::ORGANIZATION_CREATED, OutboxTenancyEvents::TENANT_CREATED, OutboxTenancyEvents::MEMBERSHIP_CREATED], array_column($events, 'type'));
+        self::assertCount(5, $events);
+        self::assertSame(self::OF_A_NEW_TENANT, array_column($events, 'type'));
         $personal = $this->assertEvent($events[0], OutboxTenancyEvents::ORGANIZATION_CREATED, null, $this->id($organization), $traceparent);
         self::assertEquals((object) ['personal' => true], $personal->data);
         $tenantId = Ulid::fromString($events[1]['aggregateid'])->toBase32();
@@ -158,7 +201,7 @@ final class OutboxTenancyEventsTest extends WebTestCase
         self::assertSame($tenant, self::call($this->client, 'POST', $tenants, $this->token, ['name' => 'North plots'], ['Idempotency-Key' => $key]));
         self::assertResponseHeaderSame('Idempotency-Replayed', 'true');
 
-        self::assertSame([OutboxTenancyEvents::ORGANIZATION_CREATED, OutboxTenancyEvents::TENANT_CREATED, OutboxTenancyEvents::MEMBERSHIP_CREATED], array_column($this->events(), 'type'));
+        self::assertSame(self::OF_A_NEW_TENANT, array_column($this->events(), 'type'));
     }
 
     public function testNoEventCarriesTheEmailOrTheNamesTheSignUpTookFromIt(): void
@@ -170,7 +213,7 @@ final class OutboxTenancyEventsTest extends WebTestCase
         self::assertSame(self::EMAIL, TenancyRows::tenantsOf($organization[0]['id'])[0]['name'] ?? null);
 
         $events = TenancyRows::eventsOf(self::principalIdOf($this->subject));
-        self::assertSame([OutboxTenancyEvents::ORGANIZATION_CREATED, OutboxTenancyEvents::TENANT_CREATED, OutboxTenancyEvents::MEMBERSHIP_CREATED, AccessAuditEmitter::PERMISSION_CHANGED, AuditEmitter::TYPE, AuditEmitter::TYPE], array_column($events, 'type'));
+        self::assertSame([...self::OF_A_NEW_TENANT, ...array_fill(0, 6, AccessAuditEmitter::PERMISSION_CHANGED), ...array_fill(0, 4, AuditEmitter::TYPE)], self::byTopicAndType($events));
         foreach ($events as $event) {
             self::assertStringNotContainsString('@', $event['payload'], $event['type']);
         }
@@ -193,6 +236,18 @@ final class OutboxTenancyEventsTest extends WebTestCase
         self::assertSame(self::CALLER, $servers[0]->getParentSpanId());
 
         return [$answer, sprintf('00-%s-%s-01', self::TRACE, $servers[0]->getSpanId())];
+    }
+
+    /**
+     * @param list<array{tenant_id: ?string, aggregatetype: string, aggregateid: string, aggregate_version: int, type: string, topic: string, traceparent: string, payload: string}> $events
+     *
+     * @return list<string> the types of the events, the facts of identity in order first, then the audited permissions and changes
+     */
+    private static function byTopicAndType(array $events): array
+    {
+        $of = static fn(string $prefix): array => array_values(array_filter(array_column($events, 'type'), static fn(string $type): bool => str_starts_with($type, $prefix)));
+
+        return [...$of('identity.'), ...$of(AccessAuditEmitter::PERMISSION_CHANGED), ...$of(AuditEmitter::TYPE)];
     }
 
     private function organization(): string

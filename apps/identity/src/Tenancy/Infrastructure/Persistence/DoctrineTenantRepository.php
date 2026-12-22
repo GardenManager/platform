@@ -41,17 +41,12 @@ final readonly class DoctrineTenantRepository implements TenantRepository
 
     public function findForShare(Ulid $tenantId): ?Tenant
     {
-        $tenant = $this->entityManager->createQueryBuilder()
-            ->select('t')
-            ->from(Tenant::class, 't')
-            ->where('t.tenantId = :tenantId')
-            ->setParameter('tenantId', $tenantId, UlidType::NAME)
-            ->getQuery()
-            ->setLockMode(LockMode::PESSIMISTIC_READ)
-            ->setHint(Query::HINT_REFRESH, true)
-            ->getOneOrNullResult();
+        return $this->locked($tenantId, LockMode::PESSIMISTIC_READ);
+    }
 
-        return $tenant instanceof Tenant ? $tenant : null;
+    public function findForUpdate(Ulid $tenantId): ?Tenant
+    {
+        return $this->locked($tenantId, LockMode::PESSIMISTIC_WRITE);
     }
 
     public function accessibleAfter(Uuid $userId, ?Ulid $after, int $limit): array
@@ -73,6 +68,21 @@ final readonly class DoctrineTenantRepository implements TenantRepository
             ->setMaxResults($limit);
 
         return $this->tenants($query);
+    }
+
+    private function locked(Ulid $tenantId, LockMode $mode): ?Tenant
+    {
+        $tenant = $this->entityManager->createQueryBuilder()
+            ->select('t')
+            ->from(Tenant::class, 't')
+            ->where('t.tenantId = :tenantId')
+            ->setParameter('tenantId', $tenantId, UlidType::NAME)
+            ->getQuery()
+            ->setLockMode($mode)
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getOneOrNullResult();
+
+        return $tenant instanceof Tenant ? $tenant : null;
     }
 
     private function accessible(Uuid $userId): QueryBuilder

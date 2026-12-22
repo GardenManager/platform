@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Application\Command;
 
+use GardenManager\Identity\Tenancy\Application\DefaultRoles;
 use GardenManager\Identity\Tenancy\Application\PermissionAudit;
 use GardenManager\Identity\Tenancy\Application\PersonalPrincipal;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
@@ -31,11 +32,12 @@ final readonly class CreateTenantCommandHandler
         private TenancyEvents $events,
         private TenancyAccess $access,
         private PermissionAudit $audit,
+        private DefaultRoles $defaultRoles,
     ) {}
 
     /**
-     * Creates the tenant with the owner membership of the principal, whose user record has to exist, records the grant
-     * of the owner in the audit log of the tenant and grants the owner the tenant once the transaction commits.
+     * Creates the tenant with the owner membership of the principal, whose user record has to exist, and the default
+     * roles, records what they grant in the audit log of the tenant and grants it once the transaction commits.
      */
     public function __invoke(CreateTenantCommand $command): void
     {
@@ -50,6 +52,6 @@ final readonly class CreateTenantCommandHandler
         $this->events->tenantCreated($tenant);
         $this->events->membershipCreated($owner);
         $this->audit->granted($owner);
-        $this->access->grantAfterCommit($tenant, $owner);
+        $this->access->grantAfterCommit($tenant, $owner, ...$this->defaultRoles->createIn($tenant, $now));
     }
 }

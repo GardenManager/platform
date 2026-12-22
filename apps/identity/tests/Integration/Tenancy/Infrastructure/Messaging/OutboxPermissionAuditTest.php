@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Messaging;
 
 use GardenManager\Identity\Tenancy\Application\MembershipRemoval;
+use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OutboxPermissionAudit;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
@@ -25,9 +26,9 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The grants and revocations of memberships in the outbox of identity_test, as the requests of the API write them: one
- * audit.permission.changed.v1 of the tenant each, with the actor, the subject, the relation and the trace of the
- * request, and none of a command that rolled back.
+ * The grants and revocations of memberships and of the permissions of roles in the outbox of identity_test, as the
+ * requests of the API write them: one audit.permission.changed.v1 of the tenant each, with the actor, the subject, the
+ * relation and the trace of the request, and none of a command that rolled back.
  */
 #[CoversClass(OutboxPermissionAudit::class)]
 #[CoversClass(MembershipRemoval::class)]
@@ -59,7 +60,7 @@ final class OutboxPermissionAuditTest extends WebTestCase
         parent::tearDown();
     }
 
-    public function testCreatingATenantRecordsTheGrantOfItsOwnerInTheTenant(): void
+    public function testCreatingATenantRecordsTheGrantOfItsOwnerAndOfThePermissionsOfItsDefaultRolesInTheTenant(): void
     {
         $organization = self::createOrganization($this->client, $this->token);
         self::assertIsString($organization['id'] ?? null);
@@ -68,21 +69,64 @@ final class OutboxPermissionAuditTest extends WebTestCase
 
         self::assertIsString($tenant['id'] ?? null);
         $changes = $this->changesOf($this->subject);
-        self::assertCount(1, $changes);
+        self::assertCount(6, $changes);
         self::assertEquals((object) [
             'change' => 'grant',
             'subject' => 'user:' . self::principalIdOf($this->subject)->toRfc4122(),
             'relation' => 'owner',
             'object' => 'tenant:' . $tenant['id'],
         ], $this->assertChange($changes[0], Ulid::fromString($tenant['id']), $this->subject, $traceparent)->data);
+        $roles = TenancyRows::defaultRolesOf(Ulid::fromString($tenant['id']));
+        $expected = [];
+        foreach ([[$roles['administrator'], RolePermission::values()], [$roles['auditor'], ['can_view_audit_log']]] as [$role, $permissions]) {
+            foreach ($permissions as $permission) {
+                $expected[] = (object) [
+                    'change' => 'grant',
+                    'subject' => sprintf('role:%s/%s#assignee', $tenant['id'], $role),
+                    'relation' => $permission,
+                    'object' => 'tenant:' . $tenant['id'],
+                ];
+            }
+        }
+        self::assertEquals($expected, array_map(fn(array $change): mixed => $this->assertChange($change, Ulid::fromString($tenant['id']), $this->subject, $traceparent)->data, array_slice($changes, 1)));
     }
 
-    public function testASignUpRecordsTheGrantOfTheOwnerOfItsTenantAndNotTheAdminOfItsOrganization(): void
+    public function testAChangeAndTheDeletionOfARoleRecordEachPermissionItGainedOrLost(): void
+    {
+        $organization = self::createOrganization($this->client, $this->token);
+        self::assertIsString($organization['id'] ?? null);
+        $tenant = self::createTenant($this->client, $this->token, $organization['id']);
+        self::assertIsString($tenant['id'] ?? null);
+        $roles = sprintf('/v1/tenants/%s/roles', $tenant['id']);
+        $role = self::call($this->client, 'POST', $roles, $this->token, ['name' => 'Volunteers', 'permissions' => ['can_manage_members', 'can_manage_groups']]);
+        self::assertIsString($role['id'] ?? null);
+
+        self::patch($this->client, $roles . '/' . $role['id'], $this->token, ['permissions' => ['can_manage_groups', 'can_view_audit_log']]);
+        self::assertResponseStatusCodeSame(200);
+        self::patch($this->client, $roles . '/' . $role['id'], $this->token, ['name' => 'Helpers']);
+        self::assertResponseStatusCodeSame(200);
+        self::call($this->client, 'DELETE', $roles . '/' . $role['id'], $this->token);
+        self::assertResponseStatusCodeSame(204);
+
+        $subject = sprintf('role:%s/%s#assignee', $tenant['id'], $role['id']);
+        $data = array_map(fn(array $change): mixed => $this->assertChange($change, Ulid::fromString($tenant['id']), $this->subject, $change['traceparent'])->data, array_slice($this->changesOf($this->subject), 6));
+        self::assertEquals(array_map(static fn(array $change): stdClass => (object) ['change' => $change[0], 'subject' => $subject, 'relation' => $change[1], 'object' => 'tenant:' . $tenant['id']], [
+            ['grant', 'can_manage_members'],
+            ['grant', 'can_manage_groups'],
+            ['revoke', 'can_manage_members'],
+            ['grant', 'can_view_audit_log'],
+            ['revoke', 'can_manage_groups'],
+            ['revoke', 'can_view_audit_log'],
+        ]), $data);
+    }
+
+    public function testASignUpRecordsTheGrantOfTheOwnerAndTheDefaultRolesOfItsTenantAndNotTheAdminOfItsOrganization(): void
     {
         [, $traceparent] = $this->traced('POST', '/v1/me/sign-up');
 
         $changes = $this->changesOf($this->subject);
-        self::assertCount(1, $changes);
+        self::assertCount(6, $changes);
+        self::assertSame([], array_filter($changes, static fn(array $change): bool => str_contains($change['payload'], 'organization:')));
         self::assertIsString($changes[0]['tenant_id']);
         $tenant = Ulid::fromString($changes[0]['tenant_id']);
         self::assertEquals((object) [

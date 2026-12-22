@@ -8,6 +8,7 @@ use GardenManager\Identity\Tenancy\Application\TenancyEvents;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
+use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 
 /**
@@ -41,6 +42,21 @@ final class RecordedTenancyEvents implements TenancyEvents
     public function organizationAdminRevoked(OrganizationAdmin $admin): void
     {
         $this->recorded[] = ['organization-admin.revoked', (string) $admin->id()];
+    }
+
+    public function roleCreated(Role $role): void
+    {
+        $this->recorded[] = ['role.created', (string) $role->id()];
+    }
+
+    public function roleChanged(Role $role): void
+    {
+        $this->recorded[] = ['role.changed', (string) $role->id()];
+    }
+
+    public function roleDeleted(Role $role): void
+    {
+        $this->recorded[] = ['role.deleted', (string) $role->id()];
     }
 
     /**

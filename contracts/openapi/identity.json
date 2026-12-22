@@ -563,6 +563,434 @@
                 ]
             }
         },
+        "/v1/tenants/{tenantId}/roles": {
+            "get": {
+                "operationId": "roles",
+                "tags": [
+                    "Roles"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Roles resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Roles"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Retrieves a Roles resource.",
+                "description": "Retrieves a Roles resource.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Roles identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "cursor",
+                        "in": "query",
+                        "description": "The next or previous cursor of a page; the first page without it.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "form",
+                        "explode": true
+                    }
+                ]
+            },
+            "post": {
+                "operationId": "create_role",
+                "tags": [
+                    "Role"
+                ],
+                "responses": {
+                    "409": {
+                        "description": "Another role of the tenant has that name."
+                    },
+                    "201": {
+                        "description": "Role resource created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Role"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "400": {
+                        "description": "Invalid input",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "422": {
+                        "description": "An error occurred",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Create a role of the tenant.",
+                "description": "The role is assigned to nobody. Its name is one that no other role of the tenant has, and its permissions are those of GET /v1/permissions.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Role identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ],
+                "requestBody": {
+                    "description": "The new Role resource",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/Role.CreateRoleInput"
+                            }
+                        }
+                    },
+                    "required": true
+                }
+            }
+        },
+        "/v1/tenants/{tenantId}/roles/{id}": {
+            "get": {
+                "operationId": "role",
+                "tags": [
+                    "Role"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Role resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Role"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Retrieves a Role resource.",
+                "description": "Retrieves a Role resource.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Role identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Role identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            },
+            "delete": {
+                "operationId": "delete_role",
+                "tags": [
+                    "Role"
+                ],
+                "responses": {
+                    "409": {
+                        "description": "The role is a default role, or it is assigned to someone and the request does not confirm its deletion."
+                    },
+                    "204": {
+                        "description": "Role resource deleted"
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Delete a role and its assignments.",
+                "description": "The users and groups that the role is assigned to lose its permissions within 10 seconds. A role that is assigned to someone is deleted only with confirm=true.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Role identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Role identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "confirm",
+                        "in": "query",
+                        "description": "Deletes the role also when it is assigned to users or groups, who lose its permissions; without it such a request is a 409 role-in-use problem.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "boolean",
+                            "default": false
+                        },
+                        "style": "form",
+                        "explode": true
+                    }
+                ]
+            },
+            "patch": {
+                "operationId": "change_role",
+                "tags": [
+                    "Role"
+                ],
+                "responses": {
+                    "409": {
+                        "description": "The role is a default role, or another role of the tenant has that name."
+                    },
+                    "200": {
+                        "description": "Role resource updated",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Role"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "400": {
+                        "description": "Invalid input",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "422": {
+                        "description": "An error occurred",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Change the name or the permissions of a role.",
+                "description": "A field that is missing or null stays; permissions are all those the role holds from now on. A permission that the role loses is lost by its assignees within 10 seconds.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Role identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Role identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ],
+                "requestBody": {
+                    "description": "The updated Role resource",
+                    "content": {
+                        "application/merge-patch+json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/Role.ChangeRoleInput.jsonMergePatch"
+                            }
+                        }
+                    },
+                    "required": true
+                }
+            }
+        },
+        "/v1/permissions": {
+            "get": {
+                "operationId": "role_permissions",
+                "tags": [
+                    "RolePermissions"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "RolePermissions resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/RolePermissions"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Retrieves a RolePermissions resource.",
+                "description": "Retrieves a RolePermissions resource.",
+                "parameters": []
+            }
+        },
         "/v1/organizations/{organizationId}/tenants": {
             "post": {
                 "operationId": "api_organizations_organizationIdtenants_post",
@@ -1001,6 +1429,199 @@
                     }
                 }
             },
+            "Role": {
+                "type": "object",
+                "description": "A role of the tenant with the permissions it holds.",
+                "required": [
+                    "id",
+                    "tenantId",
+                    "name",
+                    "defaultRole",
+                    "permissions"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "tenantId": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "description": "The name the tenant gave the role, null for a default role.",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "defaultRole": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "enum": [
+                            "administrator",
+                            "auditor",
+                            null
+                        ]
+                    },
+                    "permissions": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "can_manage_members",
+                                "can_manage_groups",
+                                "can_manage_roles",
+                                "can_view_audit_log"
+                            ]
+                        },
+                        "uniqueItems": true
+                    }
+                }
+            },
+            "Role.ChangeRoleInput.jsonMergePatch": {
+                "type": "object",
+                "description": "Changes the name or the permissions of a role of the tenant.",
+                "properties": {
+                    "name": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "permissions": {
+                        "type": [
+                            "array",
+                            "null"
+                        ],
+                        "items": {}
+                    }
+                }
+            },
+            "Role.CreateRoleInput": {
+                "type": "object",
+                "description": "Creates a role of the tenant.",
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "permissions": {
+                        "type": "array",
+                        "items": {}
+                    }
+                }
+            },
+            "RolePermissions": {
+                "type": "object",
+                "description": "The permissions that a role of a tenant may hold, in the order of the catalog, each with the translation keys of its label and its description, whose texts are the client's.",
+                "required": [
+                    "permissions"
+                ],
+                "properties": {
+                    "permissions": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "permission": {
+                                    "type": "string",
+                                    "enum": [
+                                        "can_manage_members",
+                                        "can_manage_groups",
+                                        "can_manage_roles",
+                                        "can_view_audit_log"
+                                    ]
+                                },
+                                "labelKey": {
+                                    "type": "string"
+                                },
+                                "descriptionKey": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "permission",
+                                "labelKey",
+                                "descriptionKey"
+                            ]
+                        }
+                    }
+                }
+            },
+            "Roles": {
+                "type": "object",
+                "description": "A page of the roles of the tenant in the order of their ids, the default roles first.",
+                "required": [
+                    "items",
+                    "next",
+                    "previous"
+                ],
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "type": "string"
+                                },
+                                "tenantId": {
+                                    "type": "string"
+                                },
+                                "name": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "defaultRole": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "enum": [
+                                        "administrator",
+                                        "auditor",
+                                        null
+                                    ]
+                                },
+                                "permissions": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string",
+                                        "enum": [
+                                            "can_manage_members",
+                                            "can_manage_groups",
+                                            "can_manage_roles",
+                                            "can_view_audit_log"
+                                        ]
+                                    },
+                                    "uniqueItems": true
+                                }
+                            },
+                            "required": [
+                                "id",
+                                "tenantId",
+                                "name",
+                                "defaultRole",
+                                "permissions"
+                            ]
+                        }
+                    },
+                    "next": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "previous": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
+                }
+            },
             "Tenant": {
                 "type": "object",
                 "properties": {
@@ -1079,6 +1700,18 @@
         {
             "name": "Organization",
             "description": "Resource 'Organization' operations."
+        },
+        {
+            "name": "RolePermissions",
+            "description": "Resource 'RolePermissions' operations."
+        },
+        {
+            "name": "Role",
+            "description": "Resource 'Role' operations."
+        },
+        {
+            "name": "Roles",
+            "description": "Resource 'Roles' operations."
         },
         {
             "name": "TenantDetails",

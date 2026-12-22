@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Integration\Authorization;
 
+use GardenManager\Identity\Tenancy\Application\Command\ChangeRoleCommand;
+use GardenManager\Identity\Tenancy\Application\Command\CreateRoleCommand;
 use GardenManager\Identity\Tenancy\Application\Command\CreateTenantCommand;
+use GardenManager\Identity\Tenancy\Application\Command\DeleteRoleCommand;
 use GardenManager\Identity\Tenancy\Application\Command\GrantOrganizationAdminCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RenameTenantCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RevokeOrganizationAdminCommand;
+use GardenManager\Identity\Tenancy\Application\Query\GetRoleQuery;
 use GardenManager\Identity\Tenancy\Application\Query\GetTenantQuery;
+use GardenManager\Identity\Tenancy\Application\Query\ListRolesQuery;
 use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Authorization\DeclaredPermissions;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
@@ -115,20 +120,18 @@ final class PermissionCheckTest extends WebTestCase
         self::assertIsString($organization['id'] ?? null);
         CapturedLog::clear();
 
+        $role = sprintf('/v1/tenants/%s/roles/%s', $tenant, new Ulid());
         $requests = [
+            ChangeRoleCommand::class => fn(): array => self::patch($client, $role, $token, ['name' => 'Volunteers']),
+            CreateRoleCommand::class => fn(): array => self::call($client, 'POST', sprintf('/v1/tenants/%s/roles', $tenant), $token, ['name' => 'Volunteers']),
             CreateTenantCommand::class => fn(): array => self::call($client, 'POST', sprintf('/v1/organizations/%s/tenants', $organization['id']), $token, ['name' => 'North plots']),
+            DeleteRoleCommand::class => fn(): array => self::call($client, 'DELETE', $role, $token),
             GrantOrganizationAdminCommand::class => fn(): array => self::call($client, 'PUT', self::admin($organization['id']), $token),
-            RenameTenantCommand::class => function () use ($client, $tenant, $token): array {
-                $client->request('PATCH', '/v1/tenants/' . $tenant, server: [
-                    'HTTP_ACCEPT' => 'application/json',
-                    'HTTP_AUTHORIZATION' => 'Bearer ' . $token,
-                    'CONTENT_TYPE' => 'application/merge-patch+json',
-                ], content: '{"name":"South plots"}');
-
-                return self::body($client);
-            },
+            RenameTenantCommand::class => fn(): array => self::patch($client, '/v1/tenants/' . $tenant, $token, ['name' => 'South plots']),
             RevokeOrganizationAdminCommand::class => fn(): array => self::call($client, 'DELETE', self::admin($organization['id']), $token),
+            GetRoleQuery::class => fn(): array => self::call($client, 'GET', $role, $token),
             GetTenantQuery::class => fn(): array => self::call($client, 'GET', sprintf('/v1/tenants/%s/authorization-probe/tenant', $tenant), $token),
+            ListRolesQuery::class => fn(): array => self::call($client, 'GET', sprintf('/v1/tenants/%s/roles', $tenant), $token),
         ];
         self::assertSame(DeclaredPermissions::messages(), array_keys($requests), 'Every message of identity that requires a permission is requested.');
         $requests['the probe of can_manage_members'] = fn(): array => self::call($client, 'POST', self::members($tenant), $token);

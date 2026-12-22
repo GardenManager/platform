@@ -8,7 +8,10 @@ use DateTimeImmutable;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
+use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
+use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleOfAnotherTenant;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
 use GardenManager\Platform\Authz\TupleKey;
@@ -54,19 +57,42 @@ final class TenancyTuplesTest extends TestCase
     #[TestWith(['tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'organization', true])]
     #[TestWith(['tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'owner', true])]
     #[TestWith(['tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'member', true])]
-    #[TestWith(['tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'can_view_audit_log', false])]
+    #[TestWith(['tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'can_view_audit_log', true])]
+    #[TestWith(['tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'can_manage_tenant', false])]
     #[TestWith(['organization:01KCF8Y6K2V4N9R7T5W3X1Z0AE', 'admin', true])]
     #[TestWith(['organization:01KCF8Y6K2V4N9R7T5W3X1Z0AE', 'member', true])]
-    #[TestWith(['role:01KCF8Y6K2V4N9R7T5W3X1Z0AB/01KCF8Y6K2V4N9R7T5W3X1Z0AD', 'assignee', false])]
+    #[TestWith(['role:01KCF8Y6K2V4N9R7T5W3X1Z0AB/01KCF8Y6K2V4N9R7T5W3X1Z0AD', 'assignee', true])]
+    #[TestWith(['role:01KCF8Y6K2V4N9R7T5W3X1Z0AB/01KCF8Y6K2V4N9R7T5W3X1Z0AD', 'tenant', true])]
     #[TestWith(['garden:01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'owner', false])]
     public function testIdentityOwnsTheRelationsItWrites(string $object, string $relation, bool $owned): void
     {
         self::assertSame($owned, TenancyTuples::isOwned(new TupleKey('user:' . self::USER, $relation, $object)));
     }
 
+    public function testARoleGrantsItsTenantAndItsPermissionsToItsAssignees(): void
+    {
+        $now = new DateTimeImmutable('2026-12-21 09:00:00+00:00');
+        $tenant = Tenant::provisionActive(Ulid::fromString(self::TENANT), Organization::create(Ulid::fromString(self::ORGANIZATION), 'Riverside Allotments', $now), 'North plots', $now);
+        $tuples = static fn(Role $role): array => array_map(static fn(TupleKey $tuple): string => $tuple->toString(), TenancyTuples::ofRole($role));
+        $role = 'role:01KCF8Y6K2V4N9R7T5W3X1Z0AB/01KCF8Y6K2V4N9R7T5W3X1Z0AD';
+
+        self::assertSame(
+            [
+                $role . '#tenant@tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB',
+                'tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB#can_manage_groups@' . $role . '#assignee',
+                'tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB#can_view_audit_log@' . $role . '#assignee',
+            ],
+            $tuples(Role::custom($tenant, Ulid::fromString(self::ROLE), 'Volunteers', [RolePermission::ViewAuditLog, RolePermission::ManageGroups], $now)),
+        );
+        self::assertSame(
+            [$role . '#tenant@tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB#can_view_audit_log@' . $role . '#assignee'],
+            $tuples(Role::default($tenant, Ulid::fromString(self::ROLE), DefaultRole::Auditor, $now)),
+        );
+    }
+
     public function testAPermissionOfATenantGoesToARoleOfThatTenant(): void
     {
-        $tuple = TenancyTuples::rolePermission(Ulid::fromString(self::TENANT), 'can_manage_members', Ulid::fromString(self::TENANT), Ulid::fromString(self::ROLE));
+        $tuple = TenancyTuples::rolePermission(Ulid::fromString(self::TENANT), RolePermission::ManageMembers, Ulid::fromString(self::TENANT), Ulid::fromString(self::ROLE));
 
         self::assertSame('tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB#can_manage_members@role:01KCF8Y6K2V4N9R7T5W3X1Z0AB/01KCF8Y6K2V4N9R7T5W3X1Z0AD#assignee', $tuple->toString());
     }
@@ -74,7 +100,7 @@ final class TenancyTuplesTest extends TestCase
     public function testAPermissionOfATenantForARoleOfAnotherTenantIsRefused(): void
     {
         try {
-            TenancyTuples::rolePermission(Ulid::fromString(self::TENANT), 'can_manage_members', Ulid::fromString(self::OTHER_TENANT), Ulid::fromString(self::ROLE));
+            TenancyTuples::rolePermission(Ulid::fromString(self::TENANT), RolePermission::ManageMembers, Ulid::fromString(self::OTHER_TENANT), Ulid::fromString(self::ROLE));
             self::fail('A role of another tenant got a permission of the tenant.');
         } catch (RoleOfAnotherTenant $refused) {
             self::assertSame(['role-of-another-tenant', 'Role of another tenant', 422], [$refused->type(), $refused->title(), $refused->status()]);

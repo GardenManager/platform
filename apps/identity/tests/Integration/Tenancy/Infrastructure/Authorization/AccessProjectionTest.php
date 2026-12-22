@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Authorization;
 
 use GardenManager\Identity\Tenancy\Application\Command\SyncOrganizationAccessCommandHandler;
+use GardenManager\Identity\Tenancy\Application\Command\SyncRoleAccessCommandHandler;
 use GardenManager\Identity\Tenancy\Application\Command\SyncTenantAccessCommandHandler;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\OpenFgaTenancyAccess;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\AccessProjector;
@@ -14,6 +15,9 @@ use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OrganizationAdminGra
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OrganizationAdminRevokedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OrganizationCreatedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OutboxTenancyEvents;
+use GardenManager\Identity\Tenancy\Infrastructure\Messaging\RoleChangedProjector;
+use GardenManager\Identity\Tenancy\Infrastructure\Messaging\RoleCreatedProjector;
+use GardenManager\Identity\Tenancy\Infrastructure\Messaging\RoleDeletedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\TenantCreatedProjector;
 use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Authorization\TupleReads;
@@ -51,6 +55,10 @@ use Throwable;
 #[CoversClass(MembershipCreatedProjector::class)]
 #[CoversClass(OrganizationAdminGrantedProjector::class)]
 #[CoversClass(OrganizationAdminRevokedProjector::class)]
+#[CoversClass(RoleCreatedProjector::class)]
+#[CoversClass(RoleChangedProjector::class)]
+#[CoversClass(RoleDeletedProjector::class)]
+#[CoversClass(SyncRoleAccessCommandHandler::class)]
 #[CoversClass(SyncTenantAccessCommandHandler::class)]
 #[CoversClass(SyncOrganizationAccessCommandHandler::class)]
 final class AccessProjectionTest extends WebTestCase
@@ -87,10 +95,7 @@ final class AccessProjectionTest extends WebTestCase
         self::assertResponseStatusCodeSame(201, 'The creator of the organization is its admin at once.');
         self::assertIsString($tenant['id'] ?? null);
         $tenantObject = 'tenant:' . $tenant['id'];
-        self::assertSame([
-            sprintf('%s#organization@organization:%s', $tenantObject, $organization['id']),
-            sprintf('%s#owner@%s', $tenantObject, $user),
-        ], TupleReads::of(self::getContainer(), $tenantObject));
+        self::assertSame(self::grantsOf($tenant['id'], $organization['id'], $user), TupleReads::of(self::getContainer(), $tenantObject));
         self::assertSame([sprintf('organization:%s#admin@%s', $organization['id'], $user)], TupleReads::of(self::getContainer(), 'organization:' . $organization['id']));
 
         $client->request('PATCH', '/v1/tenants/' . $tenant['id'], server: [
@@ -107,7 +112,7 @@ final class AccessProjectionTest extends WebTestCase
         self::assertSame([], CapturedLog::messages('warning'));
     }
 
-    public function testASignUpGrantsTheAdminOfThePersonalOrganizationAndTheOwnerOfItsTenant(): void
+    public function testASignUpGrantsTheAdminOfThePersonalOrganizationAndTheOwnerAndTheDefaultRolesOfItsTenant(): void
     {
         $client = self::createClient();
         [$token, $user] = self::user();
@@ -116,10 +121,10 @@ final class AccessProjectionTest extends WebTestCase
         [$organization, $tenant] = $this->signUp($client, $token);
 
         self::assertSame([sprintf('organization:%s#admin@%s', $organization, $user)], TupleReads::of(self::getContainer(), 'organization:' . $organization));
-        self::assertSame([
-            sprintf('tenant:%s#organization@organization:%s', $tenant, $organization),
-            sprintf('tenant:%s#owner@%s', $tenant, $user),
-        ], TupleReads::of(self::getContainer(), 'tenant:' . $tenant));
+        self::assertSame(self::grantsOf($tenant, $organization, $user), TupleReads::of(self::getContainer(), 'tenant:' . $tenant));
+        foreach (self::roleObjectsOf($tenant) as $role) {
+            self::assertSame([sprintf('%s#tenant@tenant:%s', $role, $tenant)], TupleReads::of(self::getContainer(), $role));
+        }
     }
 
     public function testAWriteThatFailsAfterTheCommitIsLoggedTheRequestSucceedsAndTheProjectorWritesIt(): void
@@ -143,7 +148,11 @@ final class AccessProjectionTest extends WebTestCase
 
         $outcomes = array_map($this->consume(...), self::recordsOf($principalId));
 
-        self::assertSame([ProcessOutcome::Handled, ProcessOutcome::Handled, ProcessOutcome::Handled], $outcomes);
+        self::assertSame(array_fill(0, 5, ProcessOutcome::Handled), $outcomes);
+        self::assertSame(self::grantsOf($tenant, $organization, $user), TupleReads::of(self::getContainer(), 'tenant:' . $tenant));
+        foreach (self::roleObjectsOf($tenant) as $role) {
+            self::assertSame([sprintf('%s#tenant@tenant:%s', $role, $tenant)], TupleReads::of(self::getContainer(), $role));
+        }
         self::assertTrue(TupleReads::holds(self::getContainer(), $user, 'owner', 'tenant:' . $tenant));
         self::assertTrue(TupleReads::holds(self::getContainer(), $user, 'admin', 'organization:' . $organization));
         self::assertTrue(TupleReads::holds(self::getContainer(), 'organization:' . $organization, 'organization', 'tenant:' . $tenant));
@@ -156,15 +165,12 @@ final class AccessProjectionTest extends WebTestCase
         self::startSession($client, $token);
         [$organization, $tenant] = $this->signUp($client, $token);
         $records = self::recordsOf($principalId);
-        $expected = [
-            sprintf('tenant:%s#organization@organization:%s', $tenant, $organization),
-            sprintf('tenant:%s#owner@%s', $tenant, $user),
-        ];
+        $expected = self::grantsOf($tenant, $organization, $user);
 
-        self::assertSame([ProcessOutcome::Handled, ProcessOutcome::Handled, ProcessOutcome::Handled], array_map($this->consume(...), $records));
-        self::assertSame([ProcessOutcome::HeldByInbox, ProcessOutcome::HeldByInbox, ProcessOutcome::HeldByInbox], array_map($this->consume(...), $records));
+        self::assertSame(array_fill(0, 5, ProcessOutcome::Handled), array_map($this->consume(...), $records));
+        self::assertSame(array_fill(0, 5, ProcessOutcome::HeldByInbox), array_map($this->consume(...), $records));
         TenancyRows::forgetInbox(...array_map(self::eventId(...), $records));
-        self::assertSame([ProcessOutcome::Handled, ProcessOutcome::Handled, ProcessOutcome::Handled], array_map($this->consume(...), $records));
+        self::assertSame(array_fill(0, 5, ProcessOutcome::Handled), array_map($this->consume(...), $records));
 
         self::assertSame($expected, TupleReads::of(self::getContainer(), 'tenant:' . $tenant));
         self::assertSame([sprintf('organization:%s#admin@%s', $organization, $user)], TupleReads::of(self::getContainer(), 'organization:' . $organization));
@@ -184,7 +190,7 @@ final class AccessProjectionTest extends WebTestCase
 
         self::assertSame(ProcessOutcome::Handled, $this->consume($membershipCreated[0]));
 
-        self::assertSame([sprintf('tenant:%s#organization@organization:%s', $tenant, $organization)], TupleReads::of(self::getContainer(), 'tenant:' . $tenant));
+        self::assertSame(self::grantsOf($tenant, $organization), TupleReads::of(self::getContainer(), 'tenant:' . $tenant));
         self::assertFalse(TupleReads::holds(self::getContainer(), $user, 'owner', 'tenant:' . $tenant));
         self::assertSame(
             [sprintf('The authorization tuples of tenant %s were repaired: 0 written and 1 deleted.', $tenant)],
@@ -230,6 +236,43 @@ final class AccessProjectionTest extends WebTestCase
         self::assertInstanceOf(MembershipCreatedProjector::class, $handlers->for(OutboxTenancyEvents::MEMBERSHIP_CREATED));
         self::assertInstanceOf(OrganizationAdminGrantedProjector::class, $handlers->for(OutboxTenancyEvents::ORGANIZATION_ADMIN_GRANTED));
         self::assertInstanceOf(OrganizationAdminRevokedProjector::class, $handlers->for(OutboxTenancyEvents::ORGANIZATION_ADMIN_REVOKED));
+        self::assertInstanceOf(RoleCreatedProjector::class, $handlers->for(OutboxTenancyEvents::ROLE_CREATED));
+        self::assertInstanceOf(RoleChangedProjector::class, $handlers->for(OutboxTenancyEvents::ROLE_CHANGED));
+        self::assertInstanceOf(RoleDeletedProjector::class, $handlers->for(OutboxTenancyEvents::ROLE_DELETED));
+    }
+
+    public function testTheEventsOfARoleMakeItsTuplesWhatItsRowGrants(): void
+    {
+        $client = self::createClient();
+        [$token, , $principalId] = self::user();
+        self::startSession($client, $token);
+        [, $tenant] = $this->signUp($client, $token);
+        $roles = sprintf('/v1/tenants/%s/roles', $tenant);
+        $openFga = self::getContainer()->get(OpenFgaClient::class);
+        self::assertInstanceOf(OpenFgaClient::class, $openFga);
+
+        $role = self::call($client, 'POST', $roles, $token, ['name' => 'Volunteers', 'permissions' => ['can_manage_members']]);
+        self::assertResponseStatusCodeSame(201);
+        self::assertIsString($role['id'] ?? null);
+        $object = sprintf('role:%s/%s', $tenant, $role['id']);
+        $ofTenant = new TupleKey('tenant:' . $tenant, 'tenant', $object);
+        $permission = static fn(string $relation): TupleKey => new TupleKey($object . '#assignee', $relation, 'tenant:' . $tenant);
+        $openFga->write(deletes: [$ofTenant, $permission('can_manage_members')]);
+        self::assertSame([[], []], [TupleReads::of(self::getContainer(), $object), self::grantsTo($tenant, $object)]);
+        self::assertSame(ProcessOutcome::Handled, $this->consume(self::lastRecordOf($principalId, OutboxTenancyEvents::ROLE_CREATED)));
+        self::assertSame([[$ofTenant->toString()], [$permission('can_manage_members')->toString()]], [TupleReads::of(self::getContainer(), $object), self::grantsTo($tenant, $object)], 'The projector wrote what a failed write left missing.');
+
+        self::patch($client, $roles . '/' . $role['id'], $token, ['permissions' => ['can_view_audit_log']]);
+        self::assertResponseStatusCodeSame(200);
+        $openFga->write([$permission('can_manage_members')], [$permission('can_view_audit_log')]);
+        self::assertSame(ProcessOutcome::Handled, $this->consume(self::lastRecordOf($principalId, OutboxTenancyEvents::ROLE_CHANGED)));
+        self::assertSame([$permission('can_view_audit_log')->toString()], self::grantsTo($tenant, $object));
+
+        self::call($client, 'DELETE', $roles . '/' . $role['id'], $token);
+        self::assertResponseStatusCodeSame(204);
+        $openFga->write([$ofTenant, $permission('can_view_audit_log'), new TupleKey('user:' . Uuid::v4()->toRfc4122(), 'assignee', $object)]);
+        self::assertSame(ProcessOutcome::Handled, $this->consume(self::lastRecordOf($principalId, OutboxTenancyEvents::ROLE_DELETED)));
+        self::assertSame([[], []], [TupleReads::of(self::getContainer(), $object), self::grantsTo($tenant, $object)], 'No tuple of a deleted role stays.');
     }
 
     public function testTheEventsOfAGrantedAndARevokedAdminMakeTheTuplesOfTheOrganizationWhatItsAdminsGrant(): void
@@ -309,6 +352,52 @@ final class AccessProjectionTest extends WebTestCase
         }
 
         return $records;
+    }
+
+    private static function lastRecordOf(Uuid $principalId, string $type): Record
+    {
+        $records = array_values(array_filter(self::recordsOf($principalId), static fn(Record $record): bool => str_contains((string) $record->value, sprintf('"type":"%s"', $type))));
+
+        return array_last($records) ?? self::fail(sprintf('The outbox holds no %s.', $type));
+    }
+
+    /**
+     * The tuples of a new tenant, sorted, with the owner when one is left.
+     *
+     * @return list<string>
+     */
+    private static function grantsOf(string $tenant, string $organization, ?string $owner = null): array
+    {
+        [$administrator, $auditor] = self::roleObjectsOf($tenant);
+        $grants = [
+            sprintf('tenant:%s#organization@organization:%s', $tenant, $organization),
+            ...(null === $owner ? [] : [sprintf('tenant:%s#owner@%s', $tenant, $owner)]),
+            ...array_map(static fn(string $permission): string => sprintf('tenant:%s#%s@%s#assignee', $tenant, $permission, $administrator), ['can_manage_members', 'can_manage_groups', 'can_manage_roles', 'can_view_audit_log']),
+            sprintf('tenant:%s#can_view_audit_log@%s#assignee', $tenant, $auditor),
+        ];
+        sort($grants);
+
+        return $grants;
+    }
+
+    /**
+     * @phpstan-impure
+     *
+     * @return list<string> the tuples of the tenant that name the assignees of the role
+     */
+    private static function grantsTo(string $tenant, string $role): array
+    {
+        return array_values(array_filter(TupleReads::of(self::getContainer(), 'tenant:' . $tenant), static fn(string $tuple): bool => str_ends_with($tuple, '@' . $role . '#assignee')));
+    }
+
+    /**
+     * @return array{string, string} the administrator and the auditor of the tenant, as the model names them
+     */
+    private static function roleObjectsOf(string $tenant): array
+    {
+        $roles = TenancyRows::defaultRolesOf(Ulid::fromString($tenant));
+
+        return [sprintf('role:%s/%s', $tenant, $roles['administrator']), sprintf('role:%s/%s', $tenant, $roles['auditor'])];
     }
 
     private static function eventId(Record $record): string

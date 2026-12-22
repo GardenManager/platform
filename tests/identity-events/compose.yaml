@@ -32,7 +32,7 @@ services:
       - ./contracts/events:/srv/gm/contracts/events:ro
 
   # A consumer of identity.events.v1 built on the consumer runtime: the fixture kernel of platform-messaging, whose
-  # recording handler writes a row of consumer_sample in platform_test for each event of the three identity types.
+  # recording handler writes a row of consumer_sample in platform_test for each event of the four types that a new tenant writes.
   identity-events-consumer:
     build:
       context: docker/frankenphp
@@ -56,7 +56,7 @@ services:
       KAFKA_BROKERS: kafka:9092
       CONSUMER_GROUP: ${IDENTITY_EVENTS_GROUP:-identity-events-check}
       CONSUMER_TOPICS: identity.events.v1
-      CONSUMER_RECORDED: identity.organization.created.v1,identity.tenant.created.v1,identity.membership.created.v1
+      CONSUMER_RECORDED: identity.organization.created.v1,identity.tenant.created.v1,identity.membership.created.v1,identity.role.created.v1
       LOG_LEVEL: debug
       OTEL_SERVICE_NAME: identity-events-consumer
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318

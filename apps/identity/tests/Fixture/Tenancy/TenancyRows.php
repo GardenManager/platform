@@ -7,10 +7,11 @@ namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Tools\DsnParser;
 use PHPUnit\Framework\Assert;
+use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The organizations and their admins, tenants, memberships and outbox events of identity_test as its system role reads
+ * The organizations and their admins, tenants, memberships, roles and outbox events of identity_test as its system role reads
  * them, past row-level security, for the tests that count what a request created, and the removals that the tests of
  * the authorization tuples make.
  */
@@ -49,6 +50,29 @@ final class TenancyRows
     {
         /** @var list<array{user_id: string, role: string}> */
         return self::read('SELECT user_id, role FROM membership WHERE tenant_id = ? ORDER BY id', [$tenantId]);
+    }
+
+    /**
+     * @return list<array{id: string, default_role: ?string, name: ?string, permissions: ?string, version: int}> in the order of their ids
+     */
+    public static function rolesOf(string $tenantId): array
+    {
+        /** @var list<array{id: string, default_role: ?string, name: ?string, permissions: ?string, version: int}> */
+        return self::read('SELECT id, default_role, name, permissions, version FROM role WHERE tenant_id = ? ORDER BY id', [$tenantId]);
+    }
+
+    /**
+     * The default roles of a tenant that a command created, which has no other role.
+     *
+     * @return array{administrator: string, auditor: string} their ids as canonical ULIDs
+     */
+    public static function defaultRolesOf(Ulid $tenantId): array
+    {
+        $roles = self::rolesOf($tenantId->toRfc4122());
+        Assert::assertSame([['administrator', null, null], ['auditor', null, null]], array_map(static fn(array $role): array => [$role['default_role'], $role['name'], $role['permissions']], $roles));
+        Assert::assertCount(2, $roles);
+
+        return ['administrator' => Ulid::fromString($roles[0]['id'])->toBase32(), 'auditor' => Ulid::fromString($roles[1]['id'])->toBase32()];
     }
 
     /**

@@ -7,11 +7,12 @@ namespace GardenManager\Identity\Tenancy\Application;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
+use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 
 /**
  * The facts of the Tenancy module that other services learn of, written with the state change in the transaction of
- * the command. They carry identifiers only.
+ * the command. They carry identifiers and the permissions of a role, never a name.
  */
 interface TenancyEvents
 {
@@ -28,4 +29,13 @@ interface TenancyEvents
     public function organizationAdminGranted(OrganizationAdmin $admin): void;
 
     public function organizationAdminRevoked(OrganizationAdmin $admin): void;
+
+    public function roleCreated(Role $role): void;
+
+    /**
+     * The name or the permissions of the role changed.
+     */
+    public function roleChanged(Role $role): void;
+
+    public function roleDeleted(Role $role): void;
 }

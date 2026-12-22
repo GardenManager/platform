@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Application\Command;
 
+use GardenManager\Identity\Tenancy\Application\DefaultRoles;
 use GardenManager\Identity\Tenancy\Application\PermissionAudit;
 use GardenManager\Identity\Tenancy\Application\PersonalPrincipal;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
@@ -37,12 +38,14 @@ final readonly class SignUpCommandHandler
         private TenancyEvents $events,
         private TenancyAccess $access,
         private PermissionAudit $audit,
+        private DefaultRoles $defaultRoles,
     ) {}
 
     /**
-     * Creates the personal organization with the principal as its admin, its tenant and the owner membership of the
-     * principal, whose user record has to exist, unless the principal has a personal organization; records the grant of
-     * the owner in the audit log of the tenant and grants that access once the transaction commits.
+     * Creates the personal organization with the principal as its admin, its tenant with the default roles and the owner
+     * membership of the principal, whose user record has to exist, unless the principal has a personal organization;
+     * records what the membership and the roles grant in the audit log of the tenant and grants that access once the
+     * transaction commits.
      */
     public function __invoke(SignUpCommand $command): void
     {
@@ -69,6 +72,6 @@ final readonly class SignUpCommandHandler
         $this->events->tenantCreated($tenant);
         $this->events->membershipCreated($owner);
         $this->audit->granted($owner);
-        $this->access->grantAfterCommit($admin, $tenant, $owner);
+        $this->access->grantAfterCommit($admin, $tenant, $owner, ...$this->defaultRoles->createIn($tenant, $now));
     }
 }

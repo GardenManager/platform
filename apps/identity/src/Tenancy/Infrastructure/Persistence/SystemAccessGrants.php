@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Infrastructure\Persistence;
 
+use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\MembershipRole;
+use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
 use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Persistence\System\SystemConnection;
@@ -37,6 +39,12 @@ final readonly class SystemAccessGrants
         foreach ($this->rows('membership', 'tenant_id', 'user_id', 'role') as $row) {
             $add(TenancyTuples::ofMembership(Ulid::fromString(self::text($row, 'tenant_id')), Uuid::fromString(self::text($row, 'user_id')), MembershipRole::from(self::text($row, 'role'))));
         }
+        foreach ($this->rows('role', 'tenant_id', 'id', 'default_role', 'permissions') as $row) {
+            $tenantId = Ulid::fromString(self::text($row, 'tenant_id'));
+            $roleId = Ulid::fromString(self::text($row, 'id'));
+            $add(TenancyTuples::tenantOfRole($tenantId, $roleId));
+            array_map($add, TenancyTuples::rolePermissions($tenantId, $roleId, self::permissions($row)));
+        }
         foreach ($this->rows('organization_admin', 'organization_id', 'user_id') as $row) {
             $add(TenancyTuples::ofOrganizationAdmin(Ulid::fromString(self::text($row, 'organization_id')), Uuid::fromString(self::text($row, 'user_id'))));
         }
@@ -50,6 +58,29 @@ final readonly class SystemAccessGrants
     private function rows(string $table, string ...$columns): iterable
     {
         return $this->connection->createQueryBuilder()->select(...$columns)->from($table)->executeQuery()->iterateAssociative();
+    }
+
+    /**
+     * The permissions of a row of the table role, as Role::permissions() gives them.
+     *
+     * @param array<string, mixed> $row
+     *
+     * @return list<RolePermission>
+     */
+    private static function permissions(array $row): array
+    {
+        if (null !== ($row['default_role'] ?? null)) {
+            return DefaultRole::from(self::text($row, 'default_role'))->permissions();
+        }
+        $permissions = json_decode(self::text($row, 'permissions'), true, flags: JSON_THROW_ON_ERROR);
+        if (!is_array($permissions)) {
+            throw new LogicException('The permissions of a role are no list.');
+        }
+
+        return array_map(
+            static fn(mixed $permission): RolePermission => is_string($permission) ? RolePermission::from($permission) : throw new LogicException('A permission of a role is not text.'),
+            array_values($permissions),
+        );
     }
 
     /**

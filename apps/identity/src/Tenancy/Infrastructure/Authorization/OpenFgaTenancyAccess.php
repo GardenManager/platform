@@ -9,15 +9,13 @@ use GardenManager\Identity\Tenancy\Application\AccessRepair;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
+use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Persistence\MembershipRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\OrganizationAdminRepository;
+use GardenManager\Identity\Tenancy\Domain\Persistence\RoleRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\TenantRepository;
-use GardenManager\Platform\Authz\Exception\OpenFgaException;
-use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Authz\TupleStore;
-use GardenManager\Platform\Persistence\TenantTransaction;
-use Psr\Log\LoggerInterface;
 use Symfony\Component\Uid\Ulid;
 
 /**
@@ -30,35 +28,26 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
 {
     public function __construct(
         private TupleStore $tuples,
-        private TenantTransaction $transaction,
+        private AccessTupleWriter $writer,
         private TenantRepository $tenants,
         private MembershipRepository $memberships,
+        private RoleRepository $roles,
         private OrganizationAdminRepository $organizationAdmins,
         private EntityManagerInterface $entityManager,
-        private LoggerInterface $logger,
     ) {}
 
-    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin ...$rows): void
+    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|Role ...$rows): void
     {
-        $grants = self::tuplesOf($rows);
-        if ([] === $grants) {
-            return;
+        $grants = [];
+        foreach ($rows as $row) {
+            array_push($grants, ...($row instanceof Role ? TenancyTuples::ofRole($row) : [TenancyTuples::of($row)]));
         }
-        $this->transaction->afterCommit(function () use ($grants): void {
-            try {
-                $this->tuples->write($grants);
-            } catch (OpenFgaException $exception) {
-                $this->logger->warning('The access that a command granted was not written to OpenFGA; the projector of identity writes it from the outbox.', [
-                    'tuples' => self::describe($grants),
-                    'exception' => $exception,
-                ]);
-            }
-        });
+        $this->writer->writeAfterCommit($grants);
     }
 
     public function revokeNow(Membership|OrganizationAdmin ...$rows): void
     {
-        $tuples = self::tuplesOf($rows);
+        $tuples = array_map(TenancyTuples::of(...), array_values($rows));
         $this->entityManager->flush();
         $this->tuples->write([], $tuples);
     }
@@ -74,8 +63,11 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
         foreach ($this->memberships->ofTenantForShare($tenantId) as $membership) {
             $expected[] = TenancyTuples::of($membership);
         }
+        foreach ($this->roles->ofTenantForShare($tenantId) as $role) {
+            array_push($expected, ...TenancyTuples::rolePermissions($tenantId, $role->id(), $role->permissions()));
+        }
 
-        return $this->sync($expected, $actual);
+        return $this->writer->repair($expected, $actual);
     }
 
     public function syncOrganization(Ulid $organizationId): AccessRepair
@@ -83,58 +75,6 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
         $actual = $this->tuples->ofObject(TenancyTuples::organization($organizationId));
         $expected = array_map(TenancyTuples::of(...), $this->organizationAdmins->ofOrganizationForShare($organizationId));
 
-        return $this->sync($expected, $actual);
-    }
-
-    /**
-     * @param list<TupleKey> $expected
-     * @param list<TupleKey> $actual   every tuple of the object, of the relations identity owns or not
-     */
-    private function sync(array $expected, array $actual): AccessRepair
-    {
-        $owned = [];
-        foreach ($actual as $tuple) {
-            if (TenancyTuples::isOwned($tuple)) {
-                $owned[$tuple->toString()] = $tuple;
-            }
-        }
-        $missing = [];
-        foreach ($expected as $tuple) {
-            if (!array_key_exists($tuple->toString(), $owned)) {
-                TenancyTuples::assertOneTenant($tuple);
-                $missing[$tuple->toString()] = $tuple;
-            }
-            unset($owned[$tuple->toString()]);
-        }
-        $this->tuples->write(array_values($missing), array_values($owned));
-
-        return new AccessRepair(count($missing), count($owned));
-    }
-
-    /**
-     * @param array<Tenant|Membership|OrganizationAdmin> $rows
-     *
-     * @return list<TupleKey>
-     */
-    private static function tuplesOf(array $rows): array
-    {
-        $tuples = [];
-        foreach ($rows as $row) {
-            $tuple = TenancyTuples::of($row);
-            TenancyTuples::assertOneTenant($tuple);
-            $tuples[] = $tuple;
-        }
-
-        return $tuples;
-    }
-
-    /**
-     * @param list<TupleKey> $tuples
-     *
-     * @return list<string>
-     */
-    private static function describe(array $tuples): array
-    {
-        return array_map(static fn(TupleKey $tuple): string => $tuple->toString(), $tuples);
+        return $this->writer->repair($expected, $actual);
     }
 }
