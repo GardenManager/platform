@@ -229,19 +229,6 @@
                         },
                         "style": "simple",
                         "explode": false
-                    },
-                    {
-                        "name": "Idempotency-Key",
-                        "in": "header",
-                        "description": "A key of the client for this request, such as a UUID: a repeated request with the same key gets the first answer again.",
-                        "required": false,
-                        "deprecated": false,
-                        "schema": {
-                            "type": "string",
-                            "maxLength": 255
-                        },
-                        "style": "simple",
-                        "explode": false
                     }
                 ],
                 "requestBody": {
@@ -417,19 +404,6 @@
                         },
                         "style": "simple",
                         "explode": false
-                    },
-                    {
-                        "name": "Idempotency-Key",
-                        "in": "header",
-                        "description": "A key of the client for this request, such as a UUID: a repeated request with the same key gets the first answer again.",
-                        "required": false,
-                        "deprecated": false,
-                        "schema": {
-                            "type": "string",
-                            "maxLength": 255
-                        },
-                        "style": "simple",
-                        "explode": false
                     }
                 ]
             }
@@ -511,19 +485,6 @@
                         "deprecated": false,
                         "schema": {
                             "type": "string"
-                        },
-                        "style": "simple",
-                        "explode": false
-                    },
-                    {
-                        "name": "Idempotency-Key",
-                        "in": "header",
-                        "description": "A key of the client for this request, such as a UUID: a repeated request with the same key gets the first answer again.",
-                        "required": false,
-                        "deprecated": false,
-                        "schema": {
-                            "type": "string",
-                            "maxLength": 255
                         },
                         "style": "simple",
                         "explode": false

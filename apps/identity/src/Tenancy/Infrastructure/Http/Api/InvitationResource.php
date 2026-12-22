@@ -7,7 +7,6 @@ namespace GardenManager\Identity\Tenancy\Infrastructure\Http\Api;
 use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Get;
-use ApiPlatform\Metadata\HeaderParameter;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model\Operation;
 use ApiPlatform\OpenApi\Model\RequestBody;
@@ -15,7 +14,6 @@ use ApiPlatform\OpenApi\Model\Response;
 use ArrayObject;
 use GardenManager\Identity\Tenancy\Application\Dto\CreateInvitationInput;
 use GardenManager\Identity\Tenancy\Application\View\InvitationView;
-use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
 use Symfony\Component\Routing\Requirement\Requirement;
 
 /**
@@ -36,8 +34,6 @@ use Symfony\Component\Routing\Requirement\Requirement;
             uriTemplate: '/tenants/{tenantId}/invitations',
             uriVariables: ['tenantId'],
             requirements: ['tenantId' => Requirement::ULID],
-            defaults: [IdempotencyKeys::ROUTE_DEFAULT => true],
-            parameters: [IdempotencyKeys::HEADER => new HeaderParameter(schema: self::KEY, description: self::KEY_DESCRIPTION, required: false)],
             description: 'Invites someone to the tenant by email.',
             openapi: new Operation(
                 summary: 'Invite someone to the tenant.',
@@ -63,8 +59,6 @@ use Symfony\Component\Routing\Requirement\Requirement;
             status: 200,
             uriVariables: ['tenantId', 'id'],
             requirements: ['tenantId' => Requirement::ULID, 'id' => Requirement::ULID],
-            defaults: [IdempotencyKeys::ROUTE_DEFAULT => true],
-            parameters: [IdempotencyKeys::HEADER => new HeaderParameter(schema: self::KEY, description: self::KEY_DESCRIPTION, required: false)],
             description: 'Sends an open invitation again with a new link and a new expiry, also when it expired. The earlier link no longer works.',
             openapi: new Operation(
                 summary: 'Send an invitation again.',
@@ -85,8 +79,6 @@ use Symfony\Component\Routing\Requirement\Requirement;
             status: 200,
             uriVariables: ['tenantId', 'id'],
             requirements: ['tenantId' => Requirement::ULID, 'id' => Requirement::ULID],
-            defaults: [IdempotencyKeys::ROUTE_DEFAULT => true],
-            parameters: [IdempotencyKeys::HEADER => new HeaderParameter(schema: self::KEY, description: self::KEY_DESCRIPTION, required: false)],
             description: 'Revokes an open invitation, whose link no longer works, and erases its address.',
             openapi: new Operation(
                 summary: 'Revoke an invitation.',
@@ -107,8 +99,6 @@ final readonly class InvitationResource
 {
     public const array STATUS = ['type' => 'string', 'enum' => ['pending', InvitationView::EXPIRED, 'accepted', 'revoked']];
 
-    private const array KEY = ['type' => 'string', 'maxLength' => IdempotencyKeys::MAX_KEY_LENGTH];
-    private const string KEY_DESCRIPTION = 'A key of the client for this request, such as a UUID: a repeated request with the same key gets the first answer again.';
     private const string TOO_MANY = 'The user or the tenant sent too many invitations; Retry-After gives the seconds until the next one.';
     private const string NOT_COUNTED = 'The emails cannot be counted, so none is sent.';
 

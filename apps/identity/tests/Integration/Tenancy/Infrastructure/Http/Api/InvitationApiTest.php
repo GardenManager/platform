@@ -281,19 +281,6 @@ final class InvitationApiTest extends WebTestCase
         }
     }
 
-    public function testARepeatedRequestWithItsKeyInvitesOnceAndCountsOnce(): void
-    {
-        $this->limit(perUser: 1);
-        $key = ['Idempotency-Key' => Uuid::v4()->toRfc4122()];
-        $invitation = self::call($this->client, 'POST', $this->invitations(), $this->token, ['email' => 'jo@example.com'], $key);
-        self::assertResponseStatusCodeSame(201);
-
-        self::assertSame($invitation, self::call($this->client, 'POST', $this->invitations(), $this->token, ['email' => 'jo@example.com'], $key));
-        self::assertResponseStatusCodeSame(201);
-        self::assertResponseHeaderSame('Idempotency-Replayed', 'true');
-        self::assertCount(1, InvitationEmailCommands::of($this->owner));
-    }
-
     public function testAUserOverTheLimitIsRefusedInEveryTenantWithTheTimeToWait(): void
     {
         $this->limit(perUser: 2);
@@ -329,6 +316,25 @@ final class InvitationApiTest extends WebTestCase
         self::assertCount(1, TenancyRows::invitationsOf($this->tenant));
         self::call($this->client, 'POST', sprintf('/v1/tenants/%s/invitations', $other), $this->token, ['email' => 'jo@example.com']);
         self::assertResponseStatusCodeSame(201);
+    }
+
+    public function testAnEmailThatTheTenantRefusesLeavesTheHourOfItsSenderAndNamesTheLongerWait(): void
+    {
+        $this->limit(perUser: 1, perTenant: 1);
+        $first = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122());
+        self::startSession($this->client, $first);
+        StoredTenants::addOwner(self::getContainer(), $this->tenant, AuthorizationTuples::principalOf($first));
+        self::call($this->client, 'POST', $this->invitations(), $first, ['email' => 'jo@example.com']);
+        self::assertResponseStatusCodeSame(201);
+        $other = StoredTenants::create(self::getContainer(), owner: $this->owner);
+
+        $this->invite('sam@example.com');
+        $this->assertTooMany(86400);
+
+        self::call($this->client, 'POST', sprintf('/v1/tenants/%s/invitations', $other), $this->token, ['email' => 'sam@example.com']);
+        self::assertResponseStatusCodeSame(201);
+        $this->invite('sam@example.com');
+        $this->assertTooMany(86400);
     }
 
     public function testARefusedInvitationCountsNothing(): void
@@ -387,10 +393,10 @@ final class InvitationApiTest extends WebTestCase
         $logs = RecordedLogs::start();
         try {
             $answers = [];
-            $id = $this->inviteId('jo.secret@example.com', ['Idempotency-Key' => Uuid::v4()->toRfc4122()]);
+            $id = $this->inviteId('jo.secret@example.com');
             $answers[] = (string) $this->client->getResponse();
             foreach (['/resend', '/revoke'] as $action) {
-                self::call($this->client, 'POST', $this->invitations($id, $action), $this->token, null, ['Idempotency-Key' => Uuid::v4()->toRfc4122()]);
+                self::call($this->client, 'POST', $this->invitations($id, $action), $this->token);
                 self::assertResponseStatusCodeSame(200);
                 $answers[] = (string) $this->client->getResponse();
             }
@@ -415,7 +421,9 @@ final class InvitationApiTest extends WebTestCase
         $invitations = $tables['invitation'] ?? '';
         self::assertStringContainsString(hash('sha256', $tokens[1]), $invitations);
 
-        self::assertStringNotContainsString('jo.secret@example.com', $invitations, 'A closed invitation has no address.');
+        foreach (array_diff_key($tables, ['outbox' => null]) as $table => $rows) {
+            self::assertStringNotContainsString('jo.secret@example.com', $rows, sprintf('The table %s keeps the address of a closed invitation.', $table));
+        }
         self::assertStringNotContainsString('jo.secret@example.com', $places['the spans']);
         $audited = 0;
         foreach (TenancyRows::eventsOf($this->owner) as $event) {
@@ -429,21 +437,16 @@ final class InvitationApiTest extends WebTestCase
     }
 
     /**
-     * @param array<string, string> $headers
-     *
      * @return array<array-key, mixed>
      */
-    private function invite(string $email, array $headers = []): array
+    private function invite(string $email): array
     {
-        return self::call($this->client, 'POST', $this->invitations(), $this->token, ['email' => $email], $headers);
+        return self::call($this->client, 'POST', $this->invitations(), $this->token, ['email' => $email]);
     }
 
-    /**
-     * @param array<string, string> $headers
-     */
-    private function inviteId(string $email, array $headers = []): string
+    private function inviteId(string $email): string
     {
-        $invitation = $this->invite($email, $headers);
+        $invitation = $this->invite($email);
         self::assertResponseStatusCodeSame(201);
         self::assertIsString($invitation['id'] ?? null);
 
