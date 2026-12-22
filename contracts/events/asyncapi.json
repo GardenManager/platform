@@ -2,7 +2,7 @@
     "asyncapi": "3.1.0",
     "info": {
         "title": "Garden Manager events",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "x-breaking-changes": "Below 1.0.0 a change may break the contracts when it raises this version; from 1.0.0 no change breaks them, and the version never goes down.",
         "description": "Kafka records carrying structured CloudEvents."
     },
@@ -79,7 +79,7 @@
         },
         "identity": {
             "address": "identity.events.v1",
-            "description": "The facts of identity: organizations and their admins, tenants and memberships. Each record is keyed by its aggregate, so the events of different aggregates have no order between them.",
+            "description": "The facts of identity: organizations and their admins, tenants, memberships and roles. Each record is keyed by its aggregate, so the events of different aggregates have no order between them.",
             "messages": {
                 "organizationCreated": {
                     "name": "identity.organization.created.v1",
@@ -149,6 +149,48 @@
                     "payload": {
                         "schemaFormat": "application/schema+json;version=draft-07",
                         "schema": { "$ref": "./identity/identity.organization-admin.revoked.v1.schema.json" }
+                    }
+                },
+                "roleCreated": {
+                    "name": "identity.role.created.v1",
+                    "description": "The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The role, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.role.created.v1.schema.json" }
+                    }
+                },
+                "roleChanged": {
+                    "name": "identity.role.changed.v1",
+                    "description": "The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The role, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.role.changed.v1.schema.json" }
+                    }
+                },
+                "roleDeleted": {
+                    "name": "identity.role.deleted.v1",
+                    "description": "The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The role, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.role.deleted.v1.schema.json" }
                     }
                 }
             }

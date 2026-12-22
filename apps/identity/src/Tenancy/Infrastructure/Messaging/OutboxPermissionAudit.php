@@ -6,13 +6,16 @@ namespace GardenManager\Identity\Tenancy\Infrastructure\Messaging;
 
 use GardenManager\Identity\Tenancy\Application\PermissionAudit;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
+use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
+use GardenManager\Platform\Audit\Access\Userset;
 use GardenManager\Platform\Audit\AccessAuditEmitter;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 
 /**
- * The relation of the tuple a membership grants, as audit.permission.changed.v1 of its tenant in the outbox of identity.
+ * The relation of the tuple that a membership grants, or a permission of a role, as audit.permission.changed.v1 of the
+ * tenant in the outbox of identity.
  */
 final readonly class OutboxPermissionAudit implements PermissionAudit
 {
@@ -28,9 +31,31 @@ final readonly class OutboxPermissionAudit implements PermissionAudit
         $this->audit->revoked($membership->tenantId(), Principal::user($membership->userId()), self::relationOf($membership), self::tenantOf($membership));
     }
 
+    public function grantedToRole(Role $role, array $permissions): void
+    {
+        foreach ($permissions as $permission) {
+            $this->audit->granted($role->tenantId(), self::assigneesOf($role), $permission->value, new ObjectReference('tenant', $role->tenantId()));
+        }
+    }
+
+    public function revokedFromRole(Role $role, array $permissions): void
+    {
+        foreach ($permissions as $permission) {
+            $this->audit->revoked($role->tenantId(), self::assigneesOf($role), $permission->value, new ObjectReference('tenant', $role->tenantId()));
+        }
+    }
+
     private static function relationOf(Membership $membership): string
     {
         return TenancyTuples::of($membership)->relation;
+    }
+
+    /**
+     * The subject of TenancyTuples::roleAssignees().
+     */
+    private static function assigneesOf(Role $role): Userset
+    {
+        return new Userset('role', $role->tenantId(), $role->id(), 'assignee');
     }
 
     private static function tenantOf(Membership $membership): ObjectReference

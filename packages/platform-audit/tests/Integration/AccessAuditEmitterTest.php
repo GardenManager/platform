@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Audit\Tests\Integration;
 
 use GardenManager\Platform\Audit\Access\DeniedBy;
+use GardenManager\Platform\Audit\Access\Userset;
 use GardenManager\Platform\Audit\AccessAuditEmitter;
 use GardenManager\Platform\Audit\Testing\CommandFlush;
 use GardenManager\Platform\Audit\Tests\Fixture\AuditKernel;
@@ -27,6 +28,7 @@ use Symfony\Component\Uid\Uuid;
  * they name, with the principal of their command as the actor, and none of a command that rolled back.
  */
 #[CoversClass(AccessAuditEmitter::class)]
+#[CoversClass(Userset::class)]
 final class AccessAuditEmitterTest extends KernelTestCase
 {
     private Ulid $tenantId;
@@ -66,6 +68,40 @@ final class AccessAuditEmitterTest extends KernelTestCase
             new EventContract(self::contracts(), AccessAuditEmitter::PERMISSION_CHANGED)->assertProduced($event);
         }
         self::assertNotSame($events[0]['event']->subject, $events[1]['event']->subject, 'Each audit event is an aggregate of its own.');
+    }
+
+    public function testTheUsersOfARoleGainAndLoseAPermissionAsAUsersetOfTheAuthorizationModel(): void
+    {
+        $role = new Ulid();
+        $assignees = new Userset('role', $this->tenantId, $role, 'assignee');
+        $this->inTenant(function () use ($assignees): void {
+            $this->emitter()->granted($this->tenantId, $assignees, 'can_manage_roles', new ObjectReference('tenant', $this->tenantId));
+            $this->emitter()->revoked($this->tenantId, $assignees, 'can_manage_roles', new ObjectReference('tenant', $this->tenantId));
+        });
+
+        $events = Tables::outboxEvents(AccessAuditEmitter::PERMISSION_CHANGED);
+        self::assertCount(2, $events);
+        foreach ([['grant', $events[0]], ['revoke', $events[1]]] as [$change, $row]) {
+            self::assertEquals((object) [
+                'change' => $change,
+                'subject' => sprintf('role:%s/%s#assignee', $this->tenantId->toBase32(), $role->toBase32()),
+                'relation' => 'can_manage_roles',
+                'object' => 'tenant:' . $this->tenantId->toBase32(),
+            ], $row['event']->data);
+            new EventContract(self::contracts(), AccessAuditEmitter::PERMISSION_CHANGED)->assertProduced($row['event']);
+        }
+    }
+
+    public function testAUsersetNamesATypeAndARelationOfTheModel(): void
+    {
+        foreach ([['Role', 'assignee'], ['role', 'assignee#'], ['', 'assignee'], ['role', '']] as [$type, $relation]) {
+            try {
+                new Userset($type, new Ulid(), new Ulid(), $relation);
+                self::fail(sprintf('"%s" and "%s" were taken.', $type, $relation));
+            } catch (InvalidArgumentException $refusal) {
+                self::assertStringEndsWith('is no type or relation of the authorization model.', $refusal->getMessage());
+            }
+        }
     }
 
     public function testADenialIsAnEventOfTheTenantWithItsDeniedPrincipalPermissionObjectAndRoute(): void
@@ -117,7 +153,8 @@ final class AccessAuditEmitterTest extends KernelTestCase
     {
         $tenant = new ObjectReference('tenant', $this->tenantId);
         $refusals = [
-            'a service as the subject' => [fn() => $this->emitter()->granted($this->tenantId, Principal::service('identity'), 'owner', $tenant), 'Only a user gains or loses a permission, not service:identity.'],
+            'a service as the subject' => [fn() => $this->emitter()->granted($this->tenantId, Principal::service('identity'), 'owner', $tenant), 'Only a user, or the users of a role or group, gains or loses a permission, not service:identity.'],
+            'the users of a role of another tenant' => [fn() => $this->emitter()->granted($this->tenantId, new Userset('role', new Ulid(), new Ulid(), 'assignee'), 'can_manage_roles', $tenant), 'belongs to another tenant than'],
             'a relation of another form' => [fn() => $this->emitter()->revoked($this->tenantId, $this->subject, 'Owner', $tenant), '"Owner" is no relation of the authorization model.'],
             'an object without a ULID' => [fn() => $this->emitter()->granted($this->tenantId, $this->subject, 'owner', new ObjectReference('tenant', Uuid::v4())), 'has no ULID, which an audit event of access needs.'],
             'a denial of a message without its class' => [fn() => $this->emitter()->denied($this->tenantId, 'can_manage_tenant', $tenant, DeniedBy::Permission, 'tenant_rename'), 'A denial names the class of its message exactly when the permission of a message denied it.'],

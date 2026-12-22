@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Integration\Tenancy\Domain\Entity;
 
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
+use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
@@ -24,12 +25,13 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The audit events of the tenants and memberships of identity, as the requests of the API write them to the outbox of
+ * The audit events of the tenants, memberships and roles of identity, as the requests of the API write them to the outbox of
  * identity_test: one per change, of the tenant it changed, with the actor and the trace of the request, the name of a
  * tenant masked, as a sign-up may name it after an email address, and none of an organization, which belongs to no tenant.
  */
 #[CoversClass(Tenant::class)]
 #[CoversClass(Membership::class)]
+#[CoversClass(Role::class)]
 final class AuditedTenancyTest extends WebTestCase
 {
     use ApiRequests;
@@ -37,7 +39,6 @@ final class AuditedTenancyTest extends WebTestCase
     use SelfSignUp;
 
     private const string EMAIL = 'jo@example.com';
-    private const string MERGE_PATCH = 'application/merge-patch+json';
 
     private KernelBrowser $client;
     private string $subject;
@@ -58,7 +59,7 @@ final class AuditedTenancyTest extends WebTestCase
         parent::tearDown();
     }
 
-    public function testCreatingATenantRecordsTheCreationOfTheTenantAndOfItsOwnerMembershipInThatTenant(): void
+    public function testCreatingATenantRecordsTheCreationOfTheTenantOfItsOwnerMembershipAndOfItsDefaultRolesInThatTenant(): void
     {
         $organizationId = $this->id(self::createOrganization($this->client, $this->token));
         self::assertSame([], $this->audit());
@@ -67,7 +68,7 @@ final class AuditedTenancyTest extends WebTestCase
         $tenantId = $this->id(self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', $organizationId), $this->token, ['name' => 'North plots']));
 
         $events = $this->audit();
-        self::assertCount(2, $events);
+        self::assertCount(4, $events);
         $tenant = $this->assertAudited($events[0], $tenantId);
         self::assertSame(['create', 'identity.tenant', Ulid::fromString($tenantId)->toRfc4122()], [$tenant->action, $tenant->resourceType, $tenant->resourceId]);
         self::assertEquals(new stdClass(), $tenant->before);
@@ -82,6 +83,39 @@ final class AuditedTenancyTest extends WebTestCase
         $joined = self::object($membership->after);
         self::assertSame(['userId', 'role', 'createdAt'], array_keys((array) $joined));
         self::assertSame([self::principalIdOf($this->subject)->toRfc4122(), 'owner', $created->createdAt], [$joined->userId, $joined->role, $joined->createdAt]);
+        foreach (['administrator', 'auditor'] as $index => $default) {
+            $role = $this->assertAudited($events[2 + $index], $tenantId);
+            self::assertSame(['create', 'identity.role'], [$role->action, $role->resourceType]);
+            self::assertEquals((object) ['defaultRole' => $default, 'name' => null, 'permissions' => null, 'createdAt' => $created->createdAt], $role->after);
+        }
+    }
+
+    public function testARoleRecordsItsNameAndItsPermissionsBeforeAndAfterEachChange(): void
+    {
+        $tenantId = $this->tenant();
+        $roles = sprintf('/v1/tenants/%s/roles', $tenantId);
+
+        $this->recordedSpans()->clear();
+        $roleId = $this->id(self::call($this->client, 'POST', $roles, $this->token, ['name' => 'Volunteers', 'permissions' => ['can_view_audit_log', 'can_manage_members']]));
+        $created = $this->assertAudited($this->audit()[4] ?? self::fail('The creation was not recorded.'), $tenantId);
+        $this->recordedSpans()->clear();
+        self::patch($this->client, $roles . '/' . $roleId, $this->token, ['name' => 'Helpers', 'permissions' => ['can_manage_members']]);
+        self::assertResponseStatusCodeSame(200);
+        $changed = $this->assertAudited($this->audit()[5] ?? self::fail('The change was not recorded.'), $tenantId);
+        $this->recordedSpans()->clear();
+        self::call($this->client, 'DELETE', $roles . '/' . $roleId, $this->token);
+        self::assertResponseStatusCodeSame(204);
+        $deleted = $this->assertAudited($this->audit()[6] ?? self::fail('The deletion was not recorded.'), $tenantId);
+
+        $resource = ['identity.role', Ulid::fromString($roleId)->toRfc4122()];
+        self::assertSame([['create', ...$resource], ['update', ...$resource], ['delete', ...$resource]], array_map(static fn(stdClass $data): array => [$data->action, $data->resourceType, $data->resourceId], [$created, $changed, $deleted]));
+        $after = self::object($created->after);
+        self::assertSame([null, 'Volunteers', ['can_manage_members', 'can_view_audit_log']], [$after->defaultRole, $after->name, $after->permissions]);
+        self::assertEquals((object) ['name' => 'Volunteers', 'permissions' => ['can_manage_members', 'can_view_audit_log']], $changed->before);
+        self::assertEquals((object) ['name' => 'Helpers', 'permissions' => ['can_manage_members']], $changed->after);
+        $before = self::object($deleted->before);
+        self::assertSame(['Helpers', ['can_manage_members']], [$before->name, $before->permissions]);
+        self::assertCount(7, $this->audit());
     }
 
     public function testRenamingATenantRecordsThatItsMaskedNameChangedAndNothingElse(): void
@@ -92,7 +126,7 @@ final class AuditedTenancyTest extends WebTestCase
         $this->rename($tenantId, 'South plots');
         self::assertResponseStatusCodeSame(200);
 
-        $events = array_slice($this->audit(), 2);
+        $events = array_slice($this->audit(), 4);
         self::assertCount(1, $events);
         $renamed = $this->assertAudited($events[0], $tenantId);
         self::assertEquals((object) [
@@ -105,7 +139,7 @@ final class AuditedTenancyTest extends WebTestCase
         self::assertStringNotContainsString('plots', $events[0]['payload']);
         $this->rename($tenantId, 'South plots');
         self::assertResponseStatusCodeSame(200);
-        self::assertCount(3, $this->audit());
+        self::assertCount(5, $this->audit());
     }
 
     public function testACommandThatFailsRecordsNothing(): void
@@ -120,10 +154,10 @@ final class AuditedTenancyTest extends WebTestCase
         $this->rename($tenantId, ' ');
         self::assertResponseStatusCodeSame(422);
 
-        self::assertSame(['identity.tenant', 'identity.membership'], array_map(static fn(array $event): mixed => self::object($event['event']->data ?? null)->resourceType, $this->audit()));
+        self::assertSame(['identity.tenant', 'identity.membership', 'identity.role', 'identity.role'], array_map(static fn(array $event): mixed => self::object($event['event']->data ?? null)->resourceType, $this->audit()));
     }
 
-    public function testASignUpRecordsItsTenantAndMembershipWithoutTheEmailItNamedThemAfter(): void
+    public function testASignUpRecordsItsTenantMembershipAndRolesWithoutTheEmailItNamedTheTenantAfter(): void
     {
         self::call($this->client, 'POST', '/v1/me/sign-up', $this->token);
         self::assertResponseStatusCodeSame(200);
@@ -132,7 +166,7 @@ final class AuditedTenancyTest extends WebTestCase
         self::assertSame(self::EMAIL, TenancyRows::tenantsOf($organizationId)[0]['name'] ?? null);
 
         $events = $this->audit();
-        self::assertSame(['identity.tenant', 'identity.membership'], array_map(static fn(array $event): mixed => self::object($event['event']->data ?? null)->resourceType, $events));
+        self::assertSame(['identity.tenant', 'identity.membership', 'identity.role', 'identity.role'], array_map(static fn(array $event): mixed => self::object($event['event']->data ?? null)->resourceType, $events));
         foreach ($events as $event) {
             self::assertStringNotContainsString('@', $event['payload']);
         }
@@ -197,11 +231,7 @@ final class AuditedTenancyTest extends WebTestCase
 
     private function rename(string $tenantId, string $name): void
     {
-        $this->client->request('PATCH', '/v1/tenants/' . $tenantId, server: [
-            'HTTP_ACCEPT' => 'application/json',
-            'HTTP_AUTHORIZATION' => 'Bearer ' . $this->token,
-            'CONTENT_TYPE' => self::MERGE_PATCH,
-        ], content: json_encode(['name' => $name], JSON_THROW_ON_ERROR));
+        self::patch($this->client, '/v1/tenants/' . $tenantId, $this->token, ['name' => $name]);
     }
 
     /**

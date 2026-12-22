@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Infrastructure\Messaging;
 
 use GardenManager\Identity\Tenancy\Application\Command\SyncOrganizationAccessCommand;
+use GardenManager\Identity\Tenancy\Application\Command\SyncRoleAccessCommand;
 use GardenManager\Identity\Tenancy\Application\Command\SyncTenantAccessCommand;
 use GardenManager\Platform\Authz\Exception\OpenFgaUnavailable;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
@@ -14,8 +15,8 @@ use GardenManager\Platform\Messaging\Consumer\UnprocessableEvent;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Turns a fact of the Tenancy module into the sync of the authorization tuples of its tenant or organization, as the
- * identity service. An OpenFGA that does not answer is a transient failure, which the consumer retries for as long as
+ * Turns a fact of the Tenancy module into the sync of the authorization tuples of its tenant, role or organization, as
+ * the identity service. An OpenFGA that does not answer is a transient failure, which the consumer retries for as long as
  * it takes.
  */
 final readonly class AccessProjector
@@ -28,8 +29,16 @@ final readonly class AccessProjector
 
     public function syncTenantOf(ConsumedEvent $event): void
     {
-        $tenantId = $event->tenantId ?? throw new UnprocessableEvent(sprintf('The event %s of the type "%s" names no tenant.', $event->id, $event->type));
-        $this->dispatch(new SyncTenantAccessCommand(Principal::service(self::SERVICE), $tenantId));
+        $this->dispatch(new SyncTenantAccessCommand(Principal::service(self::SERVICE), self::tenantOf($event)));
+    }
+
+    /**
+     * Syncs the role that the event is about, and its tenant, whose tuples hold the permissions of the role.
+     */
+    public function syncRoleOf(ConsumedEvent $event): void
+    {
+        $this->syncTenantOf($event);
+        $this->dispatch(new SyncRoleAccessCommand(Principal::service(self::SERVICE), self::tenantOf($event), $event->aggregateId));
     }
 
     public function syncOrganization(Ulid $organizationId): void
@@ -49,7 +58,12 @@ final readonly class AccessProjector
         $this->syncOrganization(Ulid::fromString($organizationId));
     }
 
-    private function dispatch(SyncTenantAccessCommand|SyncOrganizationAccessCommand $command): void
+    private static function tenantOf(ConsumedEvent $event): Ulid
+    {
+        return $event->tenantId ?? throw new UnprocessableEvent(sprintf('The event %s of the type "%s" names no tenant.', $event->id, $event->type));
+    }
+
+    private function dispatch(SyncTenantAccessCommand|SyncRoleAccessCommand|SyncOrganizationAccessCommand $command): void
     {
         try {
             $this->commands->dispatch($command);

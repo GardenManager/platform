@@ -82,7 +82,7 @@ Two more audit events of a tenant share `audit.events.v1`: `audit.access.denied.
 | Type | `data` |
 |---|---|
 | `audit.access.denied.v1` | `permission`, the relation the principal lacks; `object`, `<type>:<ULID>` of the authorization model; `deniedBy`, `membership-gate`, `permission` or `voter`; `route`, the name of the route; `messageClass`, the command or query, for `permission` only |
-| `audit.permission.changed.v1` | `change`, `grant` or `revoke`; `subject`, `user:<principal id>`; `relation`, such as `owner`; `object`, `<type>:<ULID>` |
+| `audit.permission.changed.v1` | `change`, `grant` or `revoke`; `subject`, `user:<principal id>` or the users of an object that its tenant scopes, `<type>:<tenant ULID>/<ULID>#<relation>`, such as the assignees of a role, `role:<tenant ULID>/<role ULID>#assignee`; `relation`, such as `owner`; `object`, `<type>:<ULID>` |
 
 ### Record a denied request
 
@@ -100,13 +100,14 @@ By the owner's decisions the audit log records up to 10 denials of a principal i
 
 ### Record a permission change
 
-A command that grants or revokes a relation of a tenant calls `granted()` or `revoked()` of `AccessAuditEmitter` in its transaction, with the tenant, the user, the relation and the object, so a command that rolls back records nothing:
+A command that grants or revokes a relation of a tenant calls `granted()` or `revoked()` of `AccessAuditEmitter` in its transaction, with the tenant, the user or a `Userset`, the relation and the object, so a command that rolls back records nothing:
 
 ```php
 $this->audit->revoked($tenantId, Principal::user($userId), 'owner', new ObjectReference('tenant', $tenantId));
+$this->audit->granted($tenantId, new Userset('role', $tenantId, $roleId, 'assignee'), 'can_manage_members', new ObjectReference('tenant', $tenantId));
 ```
 
-`identity` calls it through `PermissionAudit` of its `Tenancy` module: `CreateTenantCommand` and `SignUpCommand` record the grant of the owner membership, and `MembershipRemoval` the revocation of the membership it removes, after it deleted the tuple. A membership is also audited as data, so adding or removing one writes both events.
+`identity` calls it through `PermissionAudit` of its `Tenancy` module: `CreateTenantCommand` and `SignUpCommand` record the grant of the owner membership, and `MembershipRemoval` the revocation of the membership it removes, after it deleted the tuple. A role gains and loses permissions the same way, one event each, for its assignees: when it is created, the default roles of a new tenant included, changed or deleted. A membership and a role are also audited as data, so a change of one writes both events, and the audit log of a new tenant starts with ten entries: the creation of the tenant, of its owner membership and of its two default roles, the grant of the owner and those of the five permissions of the default roles.
 
 ## Consume audit events
 

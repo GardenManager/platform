@@ -6,10 +6,11 @@ namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 
 use GardenManager\Identity\Tenancy\Application\PermissionAudit;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
+use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
 
 /**
- * The permissions a handler recorded as granted or revoked, each as the tuple of its membership.
+ * The permissions a handler recorded as granted or revoked, each as the tuple of its membership or role.
  */
 final class RecordedPermissionAudit implements PermissionAudit
 {
@@ -24,6 +25,20 @@ final class RecordedPermissionAudit implements PermissionAudit
     public function revoked(Membership $membership): void
     {
         $this->recorded[] = ['revoke', TenancyTuples::of($membership)->toString()];
+    }
+
+    public function grantedToRole(Role $role, array $permissions): void
+    {
+        foreach (TenancyTuples::rolePermissions($role->tenantId(), $role->id(), $permissions) as $tuple) {
+            $this->recorded[] = ['grant', $tuple->toString()];
+        }
+    }
+
+    public function revokedFromRole(Role $role, array $permissions): void
+    {
+        foreach (TenancyTuples::rolePermissions($role->tenantId(), $role->id(), $permissions) as $tuple) {
+            $this->recorded[] = ['revoke', $tuple->toString()];
+        }
     }
 
     /**

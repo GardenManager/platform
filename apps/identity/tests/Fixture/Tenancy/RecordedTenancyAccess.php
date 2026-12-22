@@ -8,6 +8,7 @@ use GardenManager\Identity\Tenancy\Application\AccessRepair;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
+use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
 use LogicException;
@@ -23,10 +24,12 @@ final class RecordedTenancyAccess implements TenancyAccess
     /** @var list<string> */
     private array $revoked = [];
 
-    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin ...$rows): void
+    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|Role ...$rows): void
     {
         foreach ($rows as $row) {
-            $this->granted[] = TenancyTuples::of($row)->toString();
+            foreach ($row instanceof Role ? TenancyTuples::ofRole($row) : [TenancyTuples::of($row)] as $tuple) {
+                $this->granted[] = $tuple->toString();
+            }
         }
     }
 

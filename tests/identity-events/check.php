@@ -7,7 +7,7 @@ declare(strict_types=1);
 //   drained <seconds>      waits until the outbox of identity is empty
 //   create                 signs alice in at authentik and creates an organization and a tenant of it through the API,
 //                          each request in a trace of its own, remembering the name of the organization before its
-//                          POST and each id once it has it, and remembers the run and its three events
+//                          POST and each id once it has it, and remembers the run and its five events
 //   pending                prints the number of unpublished and of marked outbox rows of the run
 //   topic <copies>         checks the records of the run on identity.events.v1: once or twice each, valid, keyed by
 //                          their aggregate, with tenant, actor, version and the traceparent of their request, and
@@ -18,9 +18,9 @@ declare(strict_types=1);
 //   trace                  checks each consumer span of each event of the run in VictoriaTraces: a child of the
 //                          server span of identity that wrote the event
 //   remove                 deletes the organization of the run from identity with its admins, its tenants and their
-//                          memberships, also when create stopped after the organization or got no answer to its POST,
-//                          and the tuples they grant, from the store of the OPENFGA_* settings, before the deletion
-//                          commits
+//                          memberships and roles, also when create stopped after the organization or got no answer to
+//                          its POST, and the tuples they grant, from the store of the OPENFGA_* settings, before the
+//                          deletion commits
 // with the variables of tests/identity-events/compose.yaml set. tests/identity-events/check.sh runs it.
 
 use Doctrine\DBAL\Connection;
@@ -47,6 +47,9 @@ const REDIRECT_URI = 'https://app.gm.localtest.me/oidc/callback';
 const ORGANIZATION = 'identity.organization.created.v1';
 const TENANT = 'identity.tenant.created.v1';
 const MEMBERSHIP = 'identity.membership.created.v1';
+const ROLE = 'identity.role.created.v1';
+const ADMINISTRATOR = ['can_manage_members', 'can_manage_groups', 'can_manage_roles', 'can_view_audit_log'];
+const AUDITOR = ['can_view_audit_log'];
 
 function fail(string $message): never
 {
@@ -168,7 +171,7 @@ function organizationNamed(Connection $identity, string $name): ?Ulid
 
 /**
  * The tuples that identity writes for the rows of an organization: of its admins, and of each of its tenants that of
- * the organization and those of its memberships.
+ * the organization and those of its memberships and of its default roles.
  *
  * @param list<string> $tenants the tenant ids in RFC 4122 form
  *
@@ -191,6 +194,19 @@ function granted(Connection $identity, Ulid $organization, array $tenants): arra
                 default => fail(sprintf('The tenant %s has a membership of the unknown role %s.', $object, var_export($membership['role'], true))),
             };
             $tuples[] = ['user' => 'user:' . $membership['user_id'], 'relation' => $relation, 'object' => $object];
+        }
+        $roles = $identity->createQueryBuilder()->select('id', 'default_role')->from('role')->where('tenant_id = :tenant')->setParameter('tenant', $tenant)->executeQuery()->fetchAllAssociative();
+        foreach ($roles as $row) {
+            $role = sprintf('role:%s/%s', Ulid::fromString($tenant), Ulid::fromString((string) $row['id']));
+            $tuples[] = ['user' => $object, 'relation' => 'tenant', 'object' => $role];
+            $permissions = match ($row['default_role']) {
+                'administrator' => ADMINISTRATOR,
+                'auditor' => AUDITOR,
+                default => fail(sprintf('The tenant %s has the unknown role %s.', $object, var_export($row['default_role'], true))),
+            };
+            foreach ($permissions as $permission) {
+                $tuples[] = ['user' => $role . '#assignee', 'relation' => $permission, 'object' => $object];
+            }
         }
     }
 
@@ -358,14 +374,15 @@ switch ($action) {
         $memberships = $identity->createQueryBuilder()->select('id')->from('membership')->where('tenant_id = :tenant')->setParameter('tenant', Ulid::fromString($tenant)->toRfc4122())->executeQuery()->fetchFirstColumn();
         expect(1 === count($memberships), sprintf('The tenant %s has %d memberships.', $tenant, count($memberships)));
         $membership = (string) $memberships[0];
-        $aggregates = [Ulid::fromString($organization)->toRfc4122(), Ulid::fromString($tenant)->toRfc4122(), $membership];
+        $roles = $identity->createQueryBuilder()->select('id')->from('role')->where('tenant_id = :tenant')->setParameter('tenant', Ulid::fromString($tenant)->toRfc4122())->executeQuery()->fetchFirstColumn();
+        $aggregates = [Ulid::fromString($organization)->toRfc4122(), Ulid::fromString($tenant)->toRfc4122(), $membership, ...array_map(strval(...), $roles)];
         $events = [];
         foreach (outbox($identity, $aggregates) as $id => $row) {
             $events[(string) $id] = ['type' => (string) $row['type'], 'aggregate' => (string) $row['aggregateid']];
         }
         $types = array_column($events, 'type');
         sort($types);
-        expect([MEMBERSHIP, ORGANIZATION, TENANT] === $types, 'The outbox of identity does not hold the three events of the run: ' . json_encode($types));
+        expect([MEMBERSHIP, ORGANIZATION, ROLE, ROLE, TENANT] === $types, 'The outbox of identity does not hold the five events of the run: ' . json_encode($types));
         remember([
             'organization' => $organization,
             'tenant' => $tenant,
@@ -374,7 +391,7 @@ switch ($action) {
             'traces' => $traces,
             'events' => $events,
         ]);
-        printf("alice created the organization %s and the tenant %s; the outbox holds their three events.\n", $organization, $tenant);
+        printf("alice created the organization %s and the tenant %s; the outbox holds their five events.\n", $organization, $tenant);
         break;
 
     case 'pending':
@@ -435,7 +452,7 @@ switch ($action) {
         }
         $run['offsets'] = $offsets;
         remember($run);
-        printf("The topic has each of the three events of the run %s, valid, keyed by its aggregate, in the trace of its request.\n", $copies);
+        printf("The topic has each of the five events of the run %s, valid, keyed by its aggregate, in the trace of its request.\n", $copies);
         break;
 
     case 'effects':
@@ -552,6 +569,7 @@ switch ($action) {
             $tenants = array_map(strval(...), $identity->createQueryBuilder()->select('tenant_id')->from('tenant')->where('organization_id = :organization')->setParameter('organization', $id)->executeQuery()->fetchFirstColumn());
             $tuples = granted($identity, $organization, $tenants);
             if ([] !== $tenants) {
+                $identity->createQueryBuilder()->delete('role')->where('tenant_id IN (:tenants)')->setParameter('tenants', $tenants, Doctrine\DBAL\ArrayParameterType::STRING)->executeStatement();
                 $identity->createQueryBuilder()->delete('membership')->where('tenant_id IN (:tenants)')->setParameter('tenants', $tenants, Doctrine\DBAL\ArrayParameterType::STRING)->executeStatement();
             }
             $identity->createQueryBuilder()->delete('tenant')->where('organization_id = :organization')->setParameter('organization', $id)->executeStatement();

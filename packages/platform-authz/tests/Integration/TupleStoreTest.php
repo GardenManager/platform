@@ -62,6 +62,19 @@ final class TupleStoreTest extends TestCase
         self::assertSame([], $this->store->ofObject('tenant:t1'));
     }
 
+    public function testTheTuplesOfAnObjectAreReadByTheirRelationOrTheirUser(): void
+    {
+        $alice = new TupleKey('user:alice', 'member', 'tenant:t1');
+        $bob = new TupleKey('user:bob', 'member', 'tenant:t1');
+        $organization = new TupleKey('organization:o1', 'organization', 'tenant:t1');
+        $this->store->write([$alice, $bob, $organization, new TupleKey('user:alice', 'member', 'tenant:t2')]);
+
+        self::assertEqualsCanonicalizing([$alice, $bob], $this->store->ofObject('tenant:t1', 'member'));
+        self::assertEquals([$alice], $this->store->ofObject('tenant:t1', user: 'user:alice'));
+        self::assertEquals([$bob], $this->store->ofObject('tenant:t1', 'member', 'user:bob'));
+        self::assertSame([], $this->store->ofObject('tenant:t1', 'organization', 'user:bob'));
+    }
+
     public function testTheDeletesGoBeforeTheWrites(): void
     {
         $tuple = new TupleKey('user:alice', 'member', 'tenant:t1');

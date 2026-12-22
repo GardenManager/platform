@@ -1,6 +1,6 @@
 #!/bin/sh
 # make test-identity-events: starts identity with authentik, Kafka, the Collector and VictoriaTraces, then checks the
-# event backbone from the API to a consumer: alice creates an organization and a tenant, whose three events wait in the
+# event backbone from the API to a consumer: alice creates an organization and a tenant, whose five events wait in the
 # outbox of identity; a relay publishes them and is killed between the delivery reports and the mark, so nothing is
 # marked; identity-relay publishes them again; a consumer built on the consumer runtime handles each event once, in its
 # tenant or in none, in the trace of the request that wrote it. At the end, also when a step failed, starts
@@ -90,29 +90,29 @@ ok 'identity-relay published what the outbox held and stopped'
 step 'An organization and a tenant through the API'
 compose up --detach --no-deps identity-events-consumer
 check create
-[ "$(pending)" = '3 0' ] || fail "the events of the run were published without a relay: $(pending)"
-ok 'the outbox holds the three events of the run, unpublished'
+[ "$(pending)" = '5 0' ] || fail "the events of the run were published without a relay: $(pending)"
+ok 'the outbox holds the five events of the run, unpublished'
 
 step 'Kill between produce and mark'
 compose up --detach --no-deps identity-relay-faulty
 wait_for 60 'identity-relay-faulty kills itself' exited identity-relay-faulty
 [ "$(exit_code identity-relay-faulty)" = 137 ] || fail "identity-relay-faulty exited with $(exit_code identity-relay-faulty), not 137"
 compose logs --no-color --no-log-prefix identity-relay-faulty | grep -qF 'Killing the relay before it marks' || fail 'identity-relay-faulty died elsewhere'
-[ "$(pending)" = '3 0' ] || fail "the killed relay marked events: $(pending)"
+[ "$(pending)" = '5 0' ] || fail "the killed relay marked events: $(pending)"
 check topic once
-ok 'the broker holds each event once and the outbox still all three, unmarked'
+ok 'the broker holds each event once and the outbox still all five, unmarked'
 
 step 'Restart'
 compose up --detach --no-deps identity-relay
 relay_stopped=
 check drained 60
 check topic twice
-ok 'identity-relay published the three events again and cleared them'
+ok 'identity-relay published the five events again and cleared them'
 
 step 'One effect per event, in the trace of its request'
 check effects 60
 events=$(check events | tr -d '\r')
-[ "$(printf '%s\n' "$events" | grep -c .)" = 3 ] || fail "the run has no three events: $events"
+[ "$(printf '%s\n' "$events" | grep -c .)" = 5 ] || fail "the run has no five events: $events"
 for event in $events; do
     compose logs --no-color --no-log-prefix identity-events-consumer | grep -F "The inbox already holds the event $event;" >/dev/null \
         || fail "the consumer did not absorb the second copy of the event $event in its inbox"

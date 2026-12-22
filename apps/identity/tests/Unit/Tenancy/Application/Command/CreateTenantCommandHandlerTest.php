@@ -7,12 +7,16 @@ namespace GardenManager\Identity\Tests\Unit\Tenancy\Application\Command;
 use DateTimeImmutable;
 use GardenManager\Identity\Tenancy\Application\Command\CreateTenantCommand;
 use GardenManager\Identity\Tenancy\Application\Command\CreateTenantCommandHandler;
+use GardenManager\Identity\Tenancy\Application\DefaultRoles;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
+use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationNotFound;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryMembershipRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryRoleRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryTenantRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedPermissionAudit;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyAccess;
@@ -27,10 +31,12 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 use Throwable;
 
 #[CoversClass(CreateTenantCommandHandler::class)]
+#[CoversClass(DefaultRoles::class)]
 final class CreateTenantCommandHandlerTest extends TestCase
 {
     private const string NOW = '2026-12-13 09:00:00+00:00';
@@ -42,6 +48,7 @@ final class CreateTenantCommandHandlerTest extends TestCase
     private RecordedTenancyEvents $events;
     private RecordedTenancyAccess $access;
     private RecordedPermissionAudit $audit;
+    private InMemoryRoleRepository $roles;
     private Organization $organization;
     private Uuid $principalId;
 
@@ -54,6 +61,7 @@ final class CreateTenantCommandHandlerTest extends TestCase
         $this->events = new RecordedTenancyEvents();
         $this->access = new RecordedTenancyAccess();
         $this->audit = new RecordedPermissionAudit();
+        $this->roles = new InMemoryRoleRepository();
         $this->organization = Organization::create(Organization::newId(), 'Riverside Allotments', new DateTimeImmutable(self::NOW));
         $this->organizations->add($this->organization);
         $this->principalId = Uuid::v4();
@@ -72,7 +80,19 @@ final class CreateTenantCommandHandlerTest extends TestCase
         self::assertTrue($this->organization->id()->equals($tenant->organizationId()));
     }
 
-    public function testTheTenantOfItsOrganizationAndItsOwnerAreGrantedAfterTheCommit(): void
+    public function testTheTenantHasTheDefaultRolesAndNoOther(): void
+    {
+        $tenantId = Tenant::newId();
+
+        $this->handler()(new CreateTenantCommand(Principal::user($this->principalId), $this->organization->id(), $tenantId, 'North plots'));
+
+        self::assertSame(
+            [[(string) $tenantId, DefaultRole::Administrator, self::NOW], [(string) $tenantId, DefaultRole::Auditor, self::NOW]],
+            array_map(static fn(Role $role): array => [(string) $role->tenantId(), $role->defaultRole(), $role->createdAt()->format('Y-m-d H:i:sP')], $this->roles->all()),
+        );
+    }
+
+    public function testTheTenantOfItsOrganizationItsOwnerAndItsDefaultRolesAreGrantedAfterTheCommit(): void
     {
         $tenantId = Tenant::newId();
 
@@ -81,17 +101,21 @@ final class CreateTenantCommandHandlerTest extends TestCase
         self::assertSame([
             sprintf('tenant:%s#organization@organization:%s', $tenantId, $this->organization->id()),
             sprintf('tenant:%s#owner@user:%s', $tenantId, $this->principalId->toRfc4122()),
+            ...$this->grantsOfTheDefaultRoles($tenantId, withTheirTenant: true),
         ], $this->access->granted());
         self::assertSame([], $this->access->revoked());
     }
 
-    public function testTheGrantOfTheOwnerIsRecordedInTheAuditLogOfTheTenant(): void
+    public function testTheGrantsOfTheOwnerAndOfTheDefaultRolesAreRecordedInTheAuditLogOfTheTenant(): void
     {
         $tenantId = Tenant::newId();
 
         $this->handler()(new CreateTenantCommand(Principal::user($this->principalId), $this->organization->id(), $tenantId, 'North plots'));
 
-        self::assertSame([['grant', sprintf('tenant:%s#owner@user:%s', $tenantId, $this->principalId->toRfc4122())]], $this->audit->recorded());
+        self::assertSame(
+            array_map(static fn(string $tuple): array => ['grant', $tuple], [sprintf('tenant:%s#owner@user:%s', $tenantId, $this->principalId->toRfc4122()), ...$this->grantsOfTheDefaultRoles($tenantId, withTheirTenant: false)]),
+            $this->audit->recorded(),
+        );
     }
 
     public function testTheCreatorIsTheOnlyMemberAndOwnsTheTenant(): void
@@ -107,13 +131,17 @@ final class CreateTenantCommandHandlerTest extends TestCase
         self::assertEquals(new DateTimeImmutable(self::NOW), $memberships[0]->createdAt());
     }
 
-    public function testReportsTheTenantAndThenItsOwnerMembership(): void
+    public function testReportsTheTenantThenItsOwnerMembershipAndItsDefaultRoles(): void
     {
         $tenantId = Tenant::newId();
 
         $this->handler()(new CreateTenantCommand(Principal::user($this->principalId), $this->organization->id(), $tenantId, 'North plots'));
 
-        self::assertSame([['tenant.created', (string) $tenantId], ['membership.created', (string) ($this->memberships->all()[0] ?? self::fail('No membership.'))->id()]], $this->events->recorded());
+        self::assertSame([
+            ['tenant.created', (string) $tenantId],
+            ['membership.created', (string) ($this->memberships->all()[0] ?? self::fail('No membership.'))->id()],
+            ...array_map(static fn(Role $role): array => ['role.created', (string) $role->id()], $this->roles->all()),
+        ], $this->events->recorded());
     }
 
     public function testAnUnknownOrganizationGetsNoTenant(): void
@@ -159,12 +187,30 @@ final class CreateTenantCommandHandlerTest extends TestCase
             self::fail('The tenant was created.');
         } catch (Throwable $exception) {
             self::assertInstanceOf($refusal, $exception);
-            self::assertSame([[], [], [], []], [$this->tenants->all(), $this->memberships->all(), $this->events->recorded(), $this->audit->recorded()]);
+            self::assertSame([[], [], [], [], []], [$this->tenants->all(), $this->memberships->all(), $this->roles->all(), $this->events->recorded(), $this->audit->recorded()]);
         }
     }
 
     private function handler(): CreateTenantCommandHandler
     {
-        return new CreateTenantCommandHandler($this->organizations, $this->tenants, $this->memberships, UserQueries::of($this->users), new MockClock(self::NOW), $this->events, $this->access, $this->audit);
+        return new CreateTenantCommandHandler($this->organizations, $this->tenants, $this->memberships, UserQueries::of($this->users), new MockClock(self::NOW), $this->events, $this->access, $this->audit, new DefaultRoles($this->roles, $this->events, $this->audit));
+    }
+
+    /**
+     * @return list<string> the tuples of the default roles of the tenant, with those that name the tenant of each role
+     */
+    private function grantsOfTheDefaultRoles(Ulid $tenantId, bool $withTheirTenant): array
+    {
+        $grants = [];
+        foreach ($this->roles->all() as $role) {
+            if ($withTheirTenant) {
+                $grants[] = sprintf('role:%1$s/%2$s#tenant@tenant:%1$s', $tenantId, $role->id());
+            }
+            foreach (DefaultRole::Auditor === $role->defaultRole() ? ['can_view_audit_log'] : ['can_manage_members', 'can_manage_groups', 'can_manage_roles', 'can_view_audit_log'] as $permission) {
+                $grants[] = sprintf('tenant:%1$s#%2$s@role:%1$s/%3$s#assignee', $tenantId, $permission, $role->id());
+            }
+        }
+
+        return $grants;
     }
 }

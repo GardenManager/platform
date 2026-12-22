@@ -75,8 +75,9 @@ final readonly class GardenProblemTypes implements ProblemTypes
   `error`.
 - `identity` answers the admins of an organization and the removal of a member with types that no screen of `web`
   calls yet: `organization-last-admin` and `tenant-last-owner`, 409s for the last admin of an organization and the last
-  owner of a tenant, and `organization-admin-not-found` and `membership-not-found`, 404s. The module whose screen calls
-  them registers their texts.
+  owner of a tenant, and `organization-admin-not-found` and `membership-not-found`, 404s. The roles of a tenant answer
+  `role-locked` for a default role, `role-name-taken`, and `role-in-use` for the deletion of an assigned role without
+  `confirm=true`, 409s, and `role-not-found`, a 404. The module whose screen calls them registers their texts.
 
 ## Where it shows
 

@@ -135,6 +135,10 @@ check_stan() {
     expect_fail stan "$fixtures/kafka-consumer-close/fail" \
         'ClosedConsumer.php' 'NullsafeClose.php' 'ShutdownClose.php' 'DynamicClose.php' 'CallableArrayClose.php' \
         'rdkafka.consumerClose'
+    expect_pass stan "$fixtures/authorization-write/pass"
+    expect_fail stan "$fixtures/authorization-write/fail" \
+        'StoreWrite.php' 'ClientWrite.php' 'DynamicWrite.php' 'CallableWrite.php' 'CallableArrayWrite.php' 'EitherWrite.php' \
+        'authz.write'
     expect_fail stan "$fixtures/phpat-violation/apps/demo" \
         'src/Garden/Domain/Entity/Plant.php' \
         'phpat.testDomainClassesAreFinal'

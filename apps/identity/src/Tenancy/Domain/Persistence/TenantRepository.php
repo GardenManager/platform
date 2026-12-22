@@ -26,6 +26,12 @@ interface TenantRepository
     public function findForShare(Ulid $tenantId): ?Tenant;
 
     /**
+     * The tenant, its row locked for update until the transaction ends, so that its roles are named one command at a
+     * time.
+     */
+    public function findForUpdate(Ulid $tenantId): ?Tenant;
+
+    /**
      * The first $limit tenants that the user reaches, through a membership or as an admin of their organization, in
      * ascending order of their ids after $after, or from the first.
      *

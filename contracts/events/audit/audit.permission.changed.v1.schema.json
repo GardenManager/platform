@@ -19,8 +19,15 @@
                     "enum": ["grant", "revoke"]
                 },
                 "subject": {
-                    "description": "Who gained or lost the relation: user:<principal id>.",
-                    "allOf": [{ "$ref": "../envelope.schema.json#/definitions/user" }]
+                    "description": "Who gained or lost the relation: user:<principal id>, or the users of an object that its tenant scopes, <type>:<tenant id>/<id>#<relation>, such as the assignees of a role, role:01KCD8MPQJBE4YJ8JPWBRPVT1Z/01KD0T5F2H8K3M6P9R1T4V7X0Z#assignee.",
+                    "oneOf": [
+                        { "$ref": "../envelope.schema.json#/definitions/user" },
+                        {
+                            "type": "string",
+                            "maxLength": 255,
+                            "pattern": "^[a-z][a-z0-9_]*:[0-7][0-9A-HJKMNP-TV-Z]{25}/[0-7][0-9A-HJKMNP-TV-Z]{25}#[a-z][a-z0-9_]*$"
+                        }
+                    ]
                 },
                 "relation": {
                     "description": "The relation of the authorization model, or the role, the subject gained or lost, such as owner.",

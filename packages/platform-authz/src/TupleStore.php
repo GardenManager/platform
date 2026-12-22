@@ -29,14 +29,17 @@ final readonly class TupleStore
     ) {}
 
     /**
+     * @param string|null $relation only the tuples of this relation
+     * @param string|null $user     only the tuples of this user or userset, such as `role:<tenant id>/<id>#assignee`
+     *
      * @return list<TupleKey> the tuples of the object, such as `tenant:<id>`
      *
      * @throws OpenFgaException
      */
-    public function ofObject(string $object): array
+    public function ofObject(string $object, ?string $relation = null, ?string $user = null): array
     {
         $tuples = [];
-        foreach ($this->pages(new TupleFilter($object)) as $page) {
+        foreach ($this->pages(new TupleFilter($object, $relation, $user)) as $page) {
             array_push($tuples, ...$page);
         }
 

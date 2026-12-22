@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Audit;
 
 use GardenManager\Platform\Audit\Access\DeniedBy;
+use GardenManager\Platform\Audit\Access\Userset;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Authorization\PrincipalType;
@@ -60,25 +61,28 @@ final readonly class AccessAuditEmitter
     }
 
     /**
-     * @param Principal $subject the user who gained $relation on $object
+     * @param Principal|Userset $subject the user, or the users of a role or group, who gained $relation on $object
      */
-    public function granted(Ulid $tenantId, Principal $subject, string $relation, ObjectReference $object): Ulid
+    public function granted(Ulid $tenantId, Principal|Userset $subject, string $relation, ObjectReference $object): Ulid
     {
         return $this->changed($tenantId, 'grant', $subject, $relation, $object);
     }
 
     /**
-     * @param Principal $subject the user who lost $relation on $object
+     * @param Principal|Userset $subject the user, or the users of a role or group, who lost $relation on $object
      */
-    public function revoked(Ulid $tenantId, Principal $subject, string $relation, ObjectReference $object): Ulid
+    public function revoked(Ulid $tenantId, Principal|Userset $subject, string $relation, ObjectReference $object): Ulid
     {
         return $this->changed($tenantId, 'revoke', $subject, $relation, $object);
     }
 
-    private function changed(Ulid $tenantId, string $change, Principal $subject, string $relation, ObjectReference $object): Ulid
+    private function changed(Ulid $tenantId, string $change, Principal|Userset $subject, string $relation, ObjectReference $object): Ulid
     {
-        if (PrincipalType::User !== $subject->type) {
-            throw new InvalidArgumentException(sprintf('Only a user gains or loses a permission, not %s.', $subject));
+        if ($subject instanceof Principal && PrincipalType::User !== $subject->type) {
+            throw new InvalidArgumentException(sprintf('Only a user, or the users of a role or group, gains or loses a permission, not %s.', $subject));
+        }
+        if ($subject instanceof Userset && !$subject->tenantId->equals($tenantId)) {
+            throw new InvalidArgumentException(sprintf('%s belongs to another tenant than %s.', $subject, $tenantId));
         }
 
         return $this->outbox->emitIn($tenantId, self::PERMISSION_CHANGED, new Ulid(), self::VERSION, [

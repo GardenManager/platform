@@ -9,7 +9,10 @@ use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
+use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
+use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\User\Domain\Persistence\UserRepository;
@@ -129,6 +132,24 @@ final class StoredTenants
     }
 
     /**
+     * Adds a role of the tenant's own, committed as addOwner() commits a membership, without a tuple of OpenFGA.
+     *
+     * @param list<RolePermission> $permissions
+     */
+    public static function addRole(ContainerInterface $container, Ulid $tenantId, string $name, array $permissions): Ulid
+    {
+        return self::persistIn($container, $tenantId, static fn(Tenant $tenant, DateTimeImmutable $now): Role => Role::custom($tenant, Role::newId(), $name, $permissions, $now))->id();
+    }
+
+    /**
+     * Adds a default role, which a tenant that no command created lacks, without a tuple of OpenFGA.
+     */
+    public static function addDefaultRole(ContainerInterface $container, Ulid $tenantId, DefaultRole $role): Ulid
+    {
+        return self::persistIn($container, $tenantId, static fn(Tenant $tenant, DateTimeImmutable $now): Role => Role::default($tenant, Role::newId(), $role, $now))->id();
+    }
+
+    /**
      * Stores the user record of the principal, which a membership needs, unless it exists.
      */
     public static function storeUser(ContainerInterface $container, Uuid $principalId): void
@@ -159,22 +180,38 @@ final class StoredTenants
      */
     private static function addMembership(ContainerInterface $container, Ulid $tenantId, Uuid $user, callable $membership): void
     {
+        self::storeUser($container, $user);
+        self::persistIn($container, $tenantId, static fn(Tenant $tenant, DateTimeImmutable $now): Membership => $membership($tenant, Membership::newId(), $user, $now));
+    }
+
+    /**
+     * Stores the row in the tenant's own transaction with the audit events of a command of the service test.
+     *
+     * @template T of object
+     *
+     * @param callable(Tenant, DateTimeImmutable): T $row
+     *
+     * @return T
+     */
+    private static function persistIn(ContainerInterface $container, Ulid $tenantId, callable $row): object
+    {
         $context = $container->get(TenantContext::class);
         $transaction = $container->get(TenantTransaction::class);
         $entityManager = $container->get('doctrine.orm.entity_manager');
         Assert::assertInstanceOf(TenantContext::class, $context);
         Assert::assertInstanceOf(TenantTransaction::class, $transaction);
         Assert::assertInstanceOf(EntityManagerInterface::class, $entityManager);
-        self::storeUser($container, $user);
-
         $context->reset();
         $context->enter($tenantId);
         try {
-            $transaction->run(static fn() => CommandFlush::run($container, static function () use ($entityManager, $tenantId, $user, $membership): void {
+            return $transaction->run(static function () use ($container, $entityManager, $tenantId, $row): object {
                 $tenant = $entityManager->find(Tenant::class, $tenantId);
                 Assert::assertInstanceOf(Tenant::class, $tenant);
-                $entityManager->persist($membership($tenant, Membership::newId(), $user, new DateTimeImmutable()));
-            }));
+                $stored = $row($tenant, new DateTimeImmutable());
+                CommandFlush::run($container, static fn() => $entityManager->persist($stored));
+
+                return $stored;
+            });
         } finally {
             $entityManager->clear();
             $context->reset();

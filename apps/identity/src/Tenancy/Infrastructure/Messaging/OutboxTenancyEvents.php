@@ -8,13 +8,14 @@ use GardenManager\Identity\Tenancy\Application\TenancyEvents;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
+use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
 
 /**
  * The facts of the Tenancy module in the outbox of identity, on the topic identity.events.v1. An organization belongs
  * to no tenant, so its creation and the grants and revocations of its admins are facts of the cell; the creation of a
- * tenant and of its owner membership happens outside any tenant and names that tenant.
+ * tenant, of its owner membership and of its default roles happens outside any tenant and names that tenant.
  */
 final readonly class OutboxTenancyEvents implements TenancyEvents
 {
@@ -23,6 +24,9 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
     public const string MEMBERSHIP_CREATED = 'identity.membership.created.v1';
     public const string ORGANIZATION_ADMIN_GRANTED = 'identity.organization-admin.granted.v1';
     public const string ORGANIZATION_ADMIN_REVOKED = 'identity.organization-admin.revoked.v1';
+    public const string ROLE_CREATED = 'identity.role.created.v1';
+    public const string ROLE_CHANGED = 'identity.role.changed.v1';
+    public const string ROLE_DELETED = 'identity.role.deleted.v1';
 
     /**
      * The version of an aggregate its creation gives it.
@@ -67,6 +71,29 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
     public function organizationAdminRevoked(OrganizationAdmin $admin): void
     {
         $this->outbox->emitWithoutTenant(self::ORGANIZATION_ADMIN_REVOKED, $admin->id(), self::REVOKED, self::ofAdmin($admin));
+    }
+
+    public function roleCreated(Role $role): void
+    {
+        $this->outbox->emitIn($role->tenantId(), self::ROLE_CREATED, $role->id(), $role->version(), self::ofRole($role));
+    }
+
+    public function roleChanged(Role $role): void
+    {
+        $this->outbox->emitIn($role->tenantId(), self::ROLE_CHANGED, $role->id(), $role->version(), self::ofRole($role));
+    }
+
+    public function roleDeleted(Role $role): void
+    {
+        $this->outbox->emitIn($role->tenantId(), self::ROLE_DELETED, $role->id(), $role->version() + 1, self::ofRole($role));
+    }
+
+    /**
+     * @return array{permissions: list<string>}
+     */
+    private static function ofRole(Role $role): array
+    {
+        return ['permissions' => array_column($role->permissions(), 'value')];
     }
 
     /**

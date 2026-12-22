@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Http\A
 
 use GardenManager\Identity\Tenancy\Application\Query\GetMyPermissionsQueryHandler;
 use GardenManager\Identity\Tenancy\Application\TenantPermissionCatalog;
+use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\OpenFgaTenantPermissions;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\MyPermissionsProvider;
@@ -86,7 +87,7 @@ final class MyPermissionsApiTest extends WebTestCase
         $client = self::getContainer()->get(OpenFgaClient::class);
         self::assertInstanceOf(OpenFgaClient::class, $client);
         $client->write([
-            TenancyTuples::rolePermission($tenant, 'can_view_audit_log', $tenant, $role),
+            TenancyTuples::rolePermission($tenant, RolePermission::ViewAuditLog, $tenant, $role),
             new TupleKey((string) Principal::user($this->principal), 'assignee', sprintf('role:%s/%s', $tenant, $role)),
         ]);
 

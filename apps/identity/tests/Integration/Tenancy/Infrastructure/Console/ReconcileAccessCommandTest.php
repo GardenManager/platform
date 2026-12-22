@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Console;
 
+use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
+use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Infrastructure\Console\ReconcileAccessCommand;
 use GardenManager\Identity\Tenancy\Infrastructure\Observability\AccessDriftMetrics;
 use GardenManager\Identity\Tenancy\Infrastructure\Persistence\SystemAccessGrants;
@@ -76,6 +78,62 @@ final class ReconcileAccessCommandTest extends KernelTestCase
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
         self::assertSame(['missing' => 0, 'surplus' => 1], $drift);
         self::assertSame([], TupleReads::of(self::getContainer(), $stray->object));
+    }
+
+    public function testTheTuplesOfARoleAreMadeWhatItsRowGrants(): void
+    {
+        $tenant = StoredTenants::create(self::getContainer());
+        $custom = StoredTenants::addRole(self::getContainer(), $tenant, 'Volunteers', [RolePermission::ManageMembers, RolePermission::ViewAuditLog]);
+        $auditor = StoredTenants::addDefaultRole(self::getContainer(), $tenant, DefaultRole::Auditor);
+        self::assertSame(Command::SUCCESS, $this->reconcile()[0]->getStatusCode());
+        $object = static fn(Ulid $role): string => sprintf('role:%s/%s', $tenant, $role);
+        $permission = static fn(Ulid $role, string $relation): string => sprintf('tenant:%s#%s@%s#assignee', $tenant, $relation, $object($role));
+        $expected = [
+            $permission($custom, 'can_manage_members'),
+            $permission($custom, 'can_view_audit_log'),
+            $permission($auditor, 'can_view_audit_log'),
+        ];
+        $granted = static fn(): array => array_values(array_filter(TupleReads::of(self::getContainer(), 'tenant:' . $tenant), static fn(string $tuple): bool => str_contains($tuple, '#can_')));
+        self::assertEqualsCanonicalizing($expected, $granted(), 'A tenant and roles stored without their tuples get them.');
+        self::assertSame([sprintf('%s#tenant@tenant:%s', $object($custom), $tenant)], TupleReads::of(self::getContainer(), $object($custom)));
+
+        $deleted = new Ulid();
+        self::client()->write([
+            new TupleKey($object($custom) . '#assignee', 'can_manage_roles', 'tenant:' . $tenant),
+            new TupleKey($object($deleted) . '#assignee', 'can_manage_members', 'tenant:' . $tenant),
+            new TupleKey('tenant:' . $tenant, 'tenant', $object($deleted)),
+            new TupleKey('user:' . Uuid::v4()->toRfc4122(), 'assignee', $object($deleted)),
+        ], [
+            new TupleKey($object($custom) . '#assignee', 'can_view_audit_log', 'tenant:' . $tenant),
+            new TupleKey('tenant:' . $tenant, 'tenant', $object($custom)),
+        ]);
+        [$repairing, $drift] = $this->reconcile();
+
+        self::assertSame(Command::SUCCESS, $repairing->getStatusCode(), $repairing->getDisplay());
+        self::assertSame(['missing' => 2, 'surplus' => 4], $drift);
+        self::assertEqualsCanonicalizing($expected, $granted());
+        self::assertSame([sprintf('%s#tenant@tenant:%s', $object($custom), $tenant)], TupleReads::of(self::getContainer(), $object($custom)));
+        self::assertSame([], TupleReads::of(self::getContainer(), $object($deleted)));
+        self::assertSame(['missing' => 0, 'surplus' => 0], $this->reconcile()[1]);
+    }
+
+    public function testATupleOfARoleThatNamesNoTenantOrNoIdInItsCanonicalFormIsDeleted(): void
+    {
+        $this->reconcile();
+        $user = 'user:' . Uuid::v4()->toRfc4122();
+        $strays = array_map(static fn(string $id): TupleKey => new TupleKey($user, 'assignee', 'role:' . $id), [
+            (string) new Ulid(),
+            sprintf('%s/auditors', new Ulid()),
+            sprintf('%s/%s', new Ulid(), strtolower((string) new Ulid())),
+            sprintf('%s/%s/%s', new Ulid(), new Ulid(), new Ulid()),
+        ]);
+        self::client()->write($strays);
+
+        [$tester, $drift] = $this->reconcile();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame(['missing' => 0, 'surplus' => 4], $drift);
+        self::assertSame([[], [], [], []], array_map(static fn(TupleKey $stray): array => TupleReads::of(self::getContainer(), $stray->object), $strays));
     }
 
     public function testAnOpenFgaThatDoesNotAnswerFailsTheRunWithAnError(): void

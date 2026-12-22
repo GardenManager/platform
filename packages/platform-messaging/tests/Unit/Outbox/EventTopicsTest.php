@@ -23,6 +23,9 @@ final class EventTopicsTest extends TestCase
         'identity.organization-admin.granted.v1' => 'identity.events.v1',
         'identity.organization-admin.revoked.v1' => 'identity.events.v1',
         'identity.organization.created.v1' => 'identity.events.v1',
+        'identity.role.changed.v1' => 'identity.events.v1',
+        'identity.role.created.v1' => 'identity.events.v1',
+        'identity.role.deleted.v1' => 'identity.events.v1',
         'identity.tenant.created.v1' => 'identity.events.v1',
     ];
 

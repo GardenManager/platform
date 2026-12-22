@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use GardenManager\PHPStan\AuthorizationWriteArrayRule;
+use GardenManager\PHPStan\AuthorizationWriteCallableRule;
+use GardenManager\PHPStan\AuthorizationWriteRule;
 use GardenManager\PHPStan\KafkaConsumerCloseArrayRule;
 use GardenManager\PHPStan\KafkaConsumerCloseCallableRule;
 use GardenManager\PHPStan\KafkaConsumerCloseRule;
@@ -15,5 +18,17 @@ require_once __DIR__ . '/src/LocalStaticRule.php';
 require_once __DIR__ . '/src/KafkaConsumerCloseRule.php';
 require_once __DIR__ . '/src/KafkaConsumerCloseCallableRule.php';
 require_once __DIR__ . '/src/KafkaConsumerCloseArrayRule.php';
+require_once __DIR__ . '/src/AuthorizationWriteRule.php';
+require_once __DIR__ . '/src/AuthorizationWriteCallableRule.php';
+require_once __DIR__ . '/src/AuthorizationWriteArrayRule.php';
 
-return ['rules' => [WorkerStateRule::class, LocalStaticRule::class, KafkaConsumerCloseRule::class, KafkaConsumerCloseCallableRule::class, KafkaConsumerCloseArrayRule::class]];
+return ['rules' => [
+    WorkerStateRule::class,
+    LocalStaticRule::class,
+    KafkaConsumerCloseRule::class,
+    KafkaConsumerCloseCallableRule::class,
+    KafkaConsumerCloseArrayRule::class,
+    AuthorizationWriteRule::class,
+    AuthorizationWriteCallableRule::class,
+    AuthorizationWriteArrayRule::class,
+]];

@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tenancy\Application;
 
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
+use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use Symfony\Component\Uid\Ulid;
 
@@ -17,10 +18,10 @@ use Symfony\Component\Uid\Ulid;
 interface TenancyAccess
 {
     /**
-     * Writes the access of new rows once the transaction of the command commits. A write that fails is logged; the
-     * projector writes it from the event of the command.
+     * Writes the access of new rows once the transaction of the command commits, that of a role with its permissions. A
+     * write that fails is logged; the projector writes it from the event of the command.
      */
-    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin ...$rows): void;
+    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|Role ...$rows): void;
 
     /**
      * Deletes the access of rows at once, before the commit. A command calls it after it removed or changed the rows in
@@ -30,8 +31,8 @@ interface TenancyAccess
     public function revokeNow(Membership|OrganizationAdmin ...$rows): void;
 
     /**
-     * Makes the tuples of the tenant what its row and its memberships grant, those rows locked for share until the
-     * transaction ends. It runs inside the tenant.
+     * Makes the tuples of the tenant what its row, its memberships and the permissions of its roles grant, those rows
+     * locked for share until the transaction ends. It runs inside the tenant.
      */
     public function syncTenant(Ulid $tenantId): AccessRepair;
 

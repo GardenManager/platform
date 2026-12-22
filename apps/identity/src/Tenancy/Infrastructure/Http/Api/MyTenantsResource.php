@@ -37,6 +37,9 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 )]
 final readonly class MyTenantsResource
 {
+    /** The name of the list in its cursors. */
+    public const string LIST = 'tenants';
+
     /**
      * @param list<MyTenantResource> $items
      */
@@ -71,8 +74,8 @@ final readonly class MyTenantsResource
     {
         return new self(
             array_map(MyTenantResource::fromView(...), $view->items),
-            null === $view->nextAfter ? null : TenantCursor::after($view->nextAfter),
-            null === $view->previousBefore ? null : TenantCursor::before($view->previousBefore),
+            null === $view->nextAfter ? null : IdCursor::after(self::LIST, $view->nextAfter),
+            null === $view->previousBefore ? null : IdCursor::before(self::LIST, $view->previousBefore),
         );
     }
 }

@@ -1,0 +1,16 @@
+{
+    "specversion": "1.0",
+    "id": "01KCF2A7QDH7K9N1Q3S5V7X9ZD",
+    "source": "urn:gm:identity",
+    "type": "identity.role.changed.v1",
+    "subject": "019b1e25-1ee6-7a2b-9c4d-5e6f7a8b9c0d",
+    "time": "2026-12-22T12:00:00Z",
+    "datacontenttype": "application/json",
+    "tenant": "01KCF2A7Q1C5W8H2J4K6M8P0QS",
+    "actor": "user:41f00e5b-bb1e-517f-a24b-23cabd50aa4a",
+    "aggregateversion": 2,
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    "data": {
+        "permissions": ["can_manage_members", "can_view_audit_log"]
+    }
+}

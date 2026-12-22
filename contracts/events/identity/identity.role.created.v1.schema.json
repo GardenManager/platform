@@ -1,0 +1,28 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "A role of the tenant was created: one of the default roles, which every tenant gets with its creation, or a role an administrator of the tenant defined; the subject is the role. The name of a role is not in the event.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "required": ["tenant"],
+    "properties": {
+        "type": { "const": "identity.role.created.v1" },
+        "tenant": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["permissions"],
+            "properties": {
+                "permissions": {
+                    "description": "The permissions of the tenant that the role holds, by their relation in the authorization model.",
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                        "type": "string",
+                        "maxLength": 255,
+                        "pattern": "^can_[a-z][a-z0-9_]*$"
+                    }
+                }
+            }
+        }
+    }
+}

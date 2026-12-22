@@ -43,6 +43,11 @@ final class InMemoryTenantRepository implements TenantRepository
         return $this->find($tenantId);
     }
 
+    public function findForUpdate(Ulid $tenantId): ?Tenant
+    {
+        return $this->find($tenantId);
+    }
+
     public function accessibleAfter(Uuid $userId, ?Ulid $after, int $limit): array
     {
         $tenants = array_filter($this->accessible($userId), static fn(AccessibleTenant $accessible): bool => null === $after || $accessible->tenant->tenantId()->toString() > $after->toString());
