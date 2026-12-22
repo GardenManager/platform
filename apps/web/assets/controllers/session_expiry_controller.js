@@ -7,10 +7,8 @@ const MARKER = 'Login-Required';
  * Component without a login, into a login of the whole page, which returns to the page and not to the URL of the
  * request. Sits on <html>, which Turbo Drive keeps, so it sees every request of the page.
  *
- * The page signs in once and from then on holds every request of Turbo, such as the prefetch of the link under the
- * pointer: the page stays until the last redirect of the login, and an answer to a request that carries the session of
- * the login in flight deletes the session cookie that the login sets. A page that the browser shows again from its
- * back-forward cache loads again.
+ * Starts the login once, then holds every request of Turbo and turns a visit of Turbo into a full visit; a page that the
+ * back-forward cache restores loads again.
  *
  * @value loginUrl The login route, which takes the path to return to as `target`.
  */
@@ -20,10 +18,12 @@ export default class extends Controller {
     connect() {
         this.hooked = new WeakSet();
         this.leaving = false;
+        this.visitFully = this.visitFully.bind(this);
         this.holdTurboRequest = this.holdTurboRequest.bind(this);
         this.inspectTurboResponse = this.inspectTurboResponse.bind(this);
         this.hookLiveComponent = this.hookLiveComponent.bind(this);
         this.reloadRestoredPage = this.reloadRestoredPage.bind(this);
+        document.addEventListener('turbo:before-visit', this.visitFully);
         document.addEventListener('turbo:before-fetch-request', this.holdTurboRequest);
         document.addEventListener('turbo:before-fetch-response', this.inspectTurboResponse);
         document.addEventListener('live:connect', this.hookLiveComponent);
@@ -31,10 +31,18 @@ export default class extends Controller {
     }
 
     disconnect() {
+        document.removeEventListener('turbo:before-visit', this.visitFully);
         document.removeEventListener('turbo:before-fetch-request', this.holdTurboRequest);
         document.removeEventListener('turbo:before-fetch-response', this.inspectTurboResponse);
         document.removeEventListener('live:connect', this.hookLiveComponent);
         window.removeEventListener('pageshow', this.reloadRestoredPage);
+    }
+
+    visitFully(event) {
+        if (this.leaving) {
+            event.preventDefault();
+            window.location.assign(event.detail.url);
+        }
     }
 
     holdTurboRequest(event) {
