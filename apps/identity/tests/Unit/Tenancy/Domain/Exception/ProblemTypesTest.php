@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tests\Unit\Tenancy\Domain\Exception;
 
 use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\InvitationStatus;
+use GardenManager\Identity\Tenancy\Domain\Exception\AlreadyMember;
 use GardenManager\Identity\Tenancy\Domain\Exception\EmailNotVerified;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationAlreadyOpen;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationClosed;
@@ -27,6 +28,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
+#[CoversClass(AlreadyMember::class)]
 #[CoversClass(EmailNotVerified::class)]
 #[CoversClass(OrganizationCreationNotAllowed::class)]
 #[CoversClass(OrganizationNotFound::class)]
@@ -88,10 +90,10 @@ final class ProblemTypesTest extends TestCase
         $user = Uuid::fromString('cec7633c-828d-5577-8a4a-bbc0cc5aacfe');
 
         self::assertSame(
-            [['tenant-last-owner', 'Last owner of the tenant', 409], ['membership-not-found', 'Membership not found', 404]],
+            [['tenant-last-owner', 'Last owner of the tenant', 409], ['membership-not-found', 'Membership not found', 404], ['already-member', 'Already a member', 409]],
             array_map(
                 static fn($problem): array => [$problem->type(), $problem->title(), $problem->status()],
-                [TenantLastOwner::of($tenant, $tenant), MembershipNotFound::ofUser($tenant, $user)],
+                [TenantLastOwner::of($tenant, $tenant), MembershipNotFound::ofUser($tenant, $user), AlreadyMember::of($tenant, $user)],
             ),
         );
         self::assertSame(['tenant_id' => '01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'user_id' => 'cec7633c-828d-5577-8a4a-bbc0cc5aacfe'], MembershipNotFound::ofUser($tenant, $user)->context());

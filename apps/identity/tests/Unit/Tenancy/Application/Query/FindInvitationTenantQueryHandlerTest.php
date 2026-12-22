@@ -2,10 +2,11 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Identity\Tests\Unit\Tenancy\Application;
+namespace GardenManager\Identity\Tests\Unit\Tenancy\Application\Query;
 
 use DateTimeImmutable;
-use GardenManager\Identity\Tenancy\Application\InvitationLookup;
+use GardenManager\Identity\Tenancy\Application\Query\FindInvitationTenantQuery;
+use GardenManager\Identity\Tenancy\Application\Query\FindInvitationTenantQueryHandler;
 use GardenManager\Identity\Tenancy\Domain\Entity\Invitation;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
@@ -13,25 +14,29 @@ use GardenManager\Identity\Tenancy\Domain\Exception\InvitationAlreadyAccepted;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationExpired;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationRevoked;
+use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationReference;
 use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationToken;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryInvitationRepository;
 use GardenManager\Platform\Api\Exception\ProblemException;
+use GardenManager\Platform\Cqrs\Authorization\Principal;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
-#[CoversClass(InvitationLookup::class)]
+#[CoversClass(FindInvitationTenantQueryHandler::class)]
+#[CoversClass(InvitationReference::class)]
 #[CoversClass(InvitationNotFound::class)]
 #[CoversClass(InvitationExpired::class)]
 #[CoversClass(InvitationRevoked::class)]
 #[CoversClass(InvitationAlreadyAccepted::class)]
-final class InvitationLookupTest extends TestCase
+final class FindInvitationTenantQueryHandlerTest extends TestCase
 {
     private MockClock $clock;
     private InvitationToken $token;
     private Invitation $invitation;
-    private InvitationLookup $lookup;
+    private FindInvitationTenantQueryHandler $handler;
 
     protected function setUp(): void
     {
@@ -42,14 +47,14 @@ final class InvitationLookupTest extends TestCase
         $this->invitation = Invitation::create($tenant, Invitation::newId(), Uuid::v7(), 'jo@example.com', $this->token, $now);
         $invitations = new InMemoryInvitationRepository();
         $invitations->add($this->invitation);
-        $this->lookup = new InvitationLookup($invitations, $this->clock);
+        $this->handler = new FindInvitationTenantQueryHandler($invitations, $this->clock);
     }
 
-    public function testTheTokenFindsItsInvitationUntilItExpires(): void
+    public function testTheTokenFindsTheTenantOfItsInvitationUntilItExpires(): void
     {
         $this->clock->modify('+7 days -1 second');
 
-        self::assertTrue($this->invitation->id()->equals($this->lookup->acceptable($this->token)->invitationId));
+        self::assertTrue($this->invitation->tenantId()->equals($this->find($this->token)));
 
         $this->clock->modify('+1 second');
 
@@ -75,7 +80,7 @@ final class InvitationLookupTest extends TestCase
         $this->clock->modify('+30 days');
 
         self::assertSame(['invitation-revoked', 410], $this->refusal($this->token));
-        $this->lookup = new InvitationLookup($invitations, $this->clock);
+        $this->handler = new FindInvitationTenantQueryHandler($invitations, $this->clock);
         self::assertSame(['invitation-already-accepted', 410], $this->refusal($this->token));
     }
 
@@ -85,7 +90,7 @@ final class InvitationLookupTest extends TestCase
     private function refusal(InvitationToken $token): ?array
     {
         try {
-            $this->lookup->acceptable($token);
+            $this->find($token);
         } catch (ProblemException $problem) {
             self::assertStringNotContainsString($token->reveal(), $problem->getMessage() . json_encode($problem->context(), JSON_THROW_ON_ERROR));
 
@@ -93,5 +98,10 @@ final class InvitationLookupTest extends TestCase
         }
 
         return null;
+    }
+
+    private function find(InvitationToken $token): Ulid
+    {
+        return ($this->handler)(new FindInvitationTenantQuery(Principal::user(Uuid::v4()), $token->hash()));
     }
 }

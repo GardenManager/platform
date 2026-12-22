@@ -1,3 +1,7 @@
 platform_persistence:
     system_connection:
         url: '%env(DATABASE_SYSTEM_URL)%'
+    # InvitedTenant opens the transactions of these.
+    routes_without_transaction:
+        preview_invitation: 'The tenant of the invitation is known only once its token was looked up, and a transaction sees a tenant only when it begins inside it.'
+        accept_invitation: 'The tenant of the invitation is known only once its token was looked up, and a transaction sees a tenant only when it begins inside it.'

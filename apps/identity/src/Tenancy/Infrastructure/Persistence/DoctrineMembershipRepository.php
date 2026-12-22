@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tenancy\Infrastructure\Persistence;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
+use Doctrine\ORM\QueryBuilder;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Enum\MembershipRole;
 use GardenManager\Identity\Tenancy\Domain\Persistence\MembershipRepository;
@@ -58,16 +59,16 @@ final readonly class DoctrineMembershipRepository implements MembershipRepositor
             ->getResult();
     }
 
+    public function ofUser(Ulid $tenantId, Uuid $userId): ?Membership
+    {
+        /** @var Membership|null */
+        return $this->membership($tenantId, $userId)->getQuery()->getOneOrNullResult();
+    }
+
     public function ofUserForUpdate(Ulid $tenantId, Uuid $userId): ?Membership
     {
         /** @var Membership|null */
-        return $this->entityManager->createQueryBuilder()
-            ->select('m')
-            ->from(Membership::class, 'm')
-            ->where('IDENTITY(m.tenant) = :tenantId')
-            ->andWhere('m.userId = :userId')
-            ->setParameter('tenantId', $tenantId, UlidType::NAME)
-            ->setParameter('userId', $userId, UuidType::NAME)
+        return $this->membership($tenantId, $userId)
             ->getQuery()
             ->setLockMode(LockMode::PESSIMISTIC_WRITE)
             ->setHint(Query::HINT_REFRESH, true)
@@ -77,5 +78,16 @@ final readonly class DoctrineMembershipRepository implements MembershipRepositor
     public function remove(Membership $membership): void
     {
         $this->entityManager->remove($membership);
+    }
+
+    private function membership(Ulid $tenantId, Uuid $userId): QueryBuilder
+    {
+        return $this->entityManager->createQueryBuilder()
+            ->select('m')
+            ->from(Membership::class, 'm')
+            ->where('IDENTITY(m.tenant) = :tenantId')
+            ->andWhere('m.userId = :userId')
+            ->setParameter('tenantId', $tenantId, UlidType::NAME)
+            ->setParameter('userId', $userId, UuidType::NAME);
     }
 }

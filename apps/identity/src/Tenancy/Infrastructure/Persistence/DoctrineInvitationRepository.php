@@ -37,7 +37,17 @@ final readonly class DoctrineInvitationRepository implements InvitationRepositor
 
     public function findForUpdate(Ulid $tenantId, Ulid $invitationId): ?Invitation
     {
-        return $this->one($this->invitation($tenantId, $invitationId)->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->setHint(Query::HINT_REFRESH, true));
+        return $this->one(self::forUpdate($this->invitation($tenantId, $invitationId)));
+    }
+
+    public function findByToken(Ulid $tenantId, string $tokenHash): ?Invitation
+    {
+        return $this->one($this->withToken($tenantId, $tokenHash)->getQuery());
+    }
+
+    public function findByTokenForUpdate(Ulid $tenantId, string $tokenHash): ?Invitation
+    {
+        return $this->one(self::forUpdate($this->withToken($tenantId, $tokenHash)));
     }
 
     public function findOpenFor(Ulid $tenantId, string $email): ?Invitation
@@ -93,6 +103,19 @@ final readonly class DoctrineInvitationRepository implements InvitationRepositor
     private function invitation(Ulid $tenantId, Ulid $invitationId): QueryBuilder
     {
         return $this->ofTenant($tenantId)->andWhere('i.id = :invitationId')->setParameter('invitationId', $invitationId, UlidType::NAME);
+    }
+
+    private function withToken(Ulid $tenantId, string $tokenHash): QueryBuilder
+    {
+        return $this->ofTenant($tenantId)->andWhere('i.tokenHash = :tokenHash')->setParameter('tokenHash', $tokenHash);
+    }
+
+    /**
+     * @return Query<mixed, mixed>
+     */
+    private static function forUpdate(QueryBuilder $query): Query
+    {
+        return $query->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)->setHint(Query::HINT_REFRESH, true);
     }
 
     private function ofTenant(Ulid $tenantId): QueryBuilder

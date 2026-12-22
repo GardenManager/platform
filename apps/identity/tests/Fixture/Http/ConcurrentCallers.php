@@ -25,10 +25,11 @@ trait ConcurrentCallers
      * @param string|non-empty-list<string> $subject One subject for ten requests, or one per request.
      * @param list<string>                     $arguments of concurrent-request.php after the lock
      * @param callable(Connection): (int|string) $block
+     * @param string|non-empty-list<string|null>|null $body sent on the standard input: one for every request, or one per request
      *
      * @return list<array{status: int, replayed: string|null, body: array<array-key, mixed>, output: string}>
      */
-    private static function race(Connection $connection, TenantTransaction $transaction, callable $block, string $path, string|array $subject, array $arguments, ?string $body = null, string $method = 'POST'): array
+    private static function race(Connection $connection, TenantTransaction $transaction, callable $block, string $path, string|array $subject, array $arguments, string|array|null $body = null, string $method = 'POST'): array
     {
         $lock = random_int(1, 2 ** 31 - 1);
         $transaction->begin();
@@ -40,8 +41,8 @@ trait ConcurrentCallers
         $atTheDatabase = 0;
         try {
             $block($connection);
-            foreach ($subjects as $caller) {
-                $callers[] = self::start([$method, $path, $caller, (string) $lock, ...$arguments], $body);
+            foreach ($subjects as $index => $caller) {
+                $callers[] = self::start([$method, $path, $caller, (string) $lock, ...$arguments], is_array($body) ? $body[$index] ?? null : $body);
             }
             $atTheLock = self::waiting($connection, <<<'SQL'
                     SELECT count(*) FROM pg_locks
@@ -50,10 +51,7 @@ trait ConcurrentCallers
             if ($count === $atTheLock) {
                 $connection->executeQuery('SELECT pg_advisory_unlock(CAST(? AS BIGINT))', [$lock]);
                 $locked = false;
-                $atTheDatabase = self::waiting($connection, <<<'SQL'
-                        SELECT count(*) FROM pg_locks
-                        WHERE locktype IN ('transactionid', 'relation') AND NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
-                    SQL, [], $count);
+                $atTheDatabase = self::blocked($connection, $count);
             }
         } finally {
             $transaction->rollBack();
@@ -67,6 +65,17 @@ trait ConcurrentCallers
         }
 
         return $answers;
+    }
+
+    /**
+     * How many sessions wait for a lock that $connection holds, once $expected do or when the time is up.
+     */
+    private static function blocked(Connection $connection, int $expected): int
+    {
+        return self::waiting($connection, <<<'SQL'
+                SELECT count(*) FROM pg_locks
+                WHERE locktype IN ('transactionid', 'relation') AND NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+            SQL, [], $expected);
     }
 
     /**

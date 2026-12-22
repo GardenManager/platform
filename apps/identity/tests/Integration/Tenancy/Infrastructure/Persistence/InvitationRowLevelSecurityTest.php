@@ -130,13 +130,17 @@ final class InvitationRowLevelSecurityTest extends KernelTestCase
         $second = StoredTenants::addInvitation(self::getContainer(), $this->tenantA, $this->inviter, 'sam@example.com', InvitationToken::generate());
 
         self::assertSame(
-            [(string) $this->invitationA, null, (string) $this->invitationA, (string) $this->invitationA, null],
+            [(string) $this->invitationA, null, (string) $this->invitationA, (string) $this->invitationA, null, (string) $this->invitationA, null, (string) $this->invitationA, null],
             $this->inTenant($this->tenantA, fn(): array => array_map($id, [
                 $this->invitations()->find($this->tenantA, $this->invitationA),
                 $this->invitations()->find($this->tenantA, $this->invitationB),
                 $this->invitations()->findForUpdate($this->tenantA, $this->invitationA),
                 $this->invitations()->findOpenFor($this->tenantA, self::EMAIL),
                 $this->invitations()->findOpenFor($this->tenantA, 'nobody@example.com'),
+                $this->invitations()->findByToken($this->tenantA, $this->tokenA->hash()),
+                $this->invitations()->findByToken($this->tenantA, $this->tokenB->hash()),
+                $this->invitations()->findByTokenForUpdate($this->tenantA, $this->tokenA->hash()),
+                $this->invitations()->findByTokenForUpdate($this->tenantA, $this->tokenB->hash()),
             ])),
         );
         self::assertSame(

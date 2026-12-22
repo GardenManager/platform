@@ -46,4 +46,6 @@ interface TenancyEvents
     public function invitationResent(Invitation $invitation): void;
 
     public function invitationRevoked(Invitation $invitation): void;
+
+    public function invitationAccepted(Invitation $invitation, Membership $membership): void;
 }

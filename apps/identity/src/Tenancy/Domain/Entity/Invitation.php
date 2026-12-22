@@ -9,7 +9,11 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use GardenManager\Identity\Tenancy\Domain\Enum\InvitationStatus;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationAlreadyAccepted;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationClosed;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationExpired;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationRevoked;
+use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationReference;
 use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationToken;
 use GardenManager\Platform\Audit\Attribute as Audit;
 use Symfony\Component\Uid\Ulid;
@@ -101,13 +105,26 @@ final class Invitation
     }
 
     /**
-     * Uses the invitation up. Whether it expired is for the lookup of its token to tell.
+     * Uses the invitation up.
      *
-     * @throws InvitationClosed when it was accepted or revoked
+     * @throws InvitationAlreadyAccepted
+     * @throws InvitationRevoked
+     * @throws InvitationExpired
      */
     public function accept(DateTimeImmutable $now): void
     {
+        $this->assertAcceptable($now);
         $this->close(InvitationStatus::Accepted, $now);
+    }
+
+    /**
+     * @throws InvitationAlreadyAccepted
+     * @throws InvitationRevoked
+     * @throws InvitationExpired
+     */
+    public function assertAcceptable(DateTimeImmutable $now): void
+    {
+        new InvitationReference($this->tenantId(), $this->id, $this->status, $this->expiresAt)->assertAcceptable($now);
     }
 
     /**
