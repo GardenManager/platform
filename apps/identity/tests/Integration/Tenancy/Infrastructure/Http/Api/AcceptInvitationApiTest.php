@@ -172,9 +172,22 @@ final class AcceptInvitationApiTest extends WebTestCase
         $this->assertRefused($revoked, 'invitation-revoked', 410);
         $this->assertRefused($replaced, 'invitation-not-found', 404);
         $this->assertRefused(InvitationToken::generate()->reveal(), 'invitation-not-found', 404);
-        $this->assertRefused('', 'invitation-not-found', 404);
 
         self::assertCount(1, TenancyRows::membershipsOf($this->tenant->toRfc4122()));
+    }
+
+    public function testARequestWithoutATokenIsAValidationProblemThatNamesIt(): void
+    {
+        foreach ([self::PREVIEW, self::ACCEPT] as $path) {
+            foreach ([['invitationToken' => $this->invite(uniqid('jo-') . '@example.com')], ['token' => '']] as $body) {
+                $problem = self::call($this->client, 'POST', $path, $this->guestToken, $body);
+
+                self::assertResponseStatusCodeSame(422, $path);
+                self::assertSame('validation-failed', $problem['type'] ?? null);
+                self::assertIsArray($problem['violations'] ?? null);
+                self::assertSame(['token'], array_column($problem['violations'], 'propertyPath'));
+            }
+        }
     }
 
     public function testAMemberSeesThatTheyAreOneAndLeavesTheInvitationToSomeoneElse(): void
