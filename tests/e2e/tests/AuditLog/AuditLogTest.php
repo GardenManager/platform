@@ -75,9 +75,14 @@ final class AuditLogTest extends TenancyTestCase
             $this->testId($page, 'rename-form')->locator('button[type="submit"]')->click();
             $this->expect($this->testId($page, 'current-tenant'))->toHaveExactText('Quinn ' . $rename);
         }
-        $page->goto(Environment::app('/t/' . $tenant . '/audit-log'));
-        $this->entries($page, 20, static fn(PageInterface $page): bool => $page->locator('[data-test="audit-log-entries"] a[rel="next"]')->count() > 0);
+        $log = Environment::app('/t/' . $tenant . '/audit-log');
+        $expected = ['create' => 2, 'grant' => 1, 'update' => $renames];
+        foreach ($expected as $action => $count) {
+            $page->goto($log . '?action=' . $action);
+            $this->entries($page, $count);
+        }
 
+        $page->goto($log);
         $first = self::ids($page);
         $actions = self::actions($page);
         $page->locator('[data-test="audit-log-entries"] a[rel="next"]')->click();
@@ -91,27 +96,25 @@ final class AuditLogTest extends TenancyTestCase
         self::assertSame($all, array_values(array_unique($all)), 'no entry shows twice');
         $counts = array_count_values($actions);
         ksort($counts);
-        self::assertSame(['create' => 2, 'grant' => 1, 'update' => $renames], $counts);
+        self::assertSame($expected, $counts);
         $this->expect($page->locator('[data-test="audit-log-entries"] a[rel="next"]'))->toHaveCount(0);
         $page->reload();
         self::assertSame($second, self::ids($page));
     }
 
     /**
-     * Reloads $page until its table shows at least $count entries and $ready holds, within the arrival bound.
-     *
-     * @param (callable(PageInterface): bool)|null $ready
+     * Reloads $page until its table shows at least $count entries, within the arrival bound.
      */
-    private function entries(PageInterface $page, int $count, ?callable $ready = null): void
+    private function entries(PageInterface $page, int $count): void
     {
         $attempt = 0;
         Arrival::await(
-            static function () use ($page, $count, $ready, &$attempt): ?true {
+            static function () use ($page, $count, &$attempt): ?true {
                 if ($attempt++ > 0) {
                     $page->reload();
                 }
 
-                return $page->locator('[data-entry-id]')->count() >= $count && (null === $ready || $ready($page)) ? true : null;
+                return $page->locator('[data-entry-id]')->count() >= $count ? true : null;
             },
             static fn(int $seconds): string => sprintf('The audit log of %s shows %d of %d entries after %d s.', $page->url(), $page->locator('[data-entry-id]')->count(), $count, $seconds),
         );
