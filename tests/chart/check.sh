@@ -3,7 +3,8 @@
 # validates what it renders against the schemas of their kinds, and checks the contract of the chart: the topics of
 # contracts/events/topics.csv, the alerts of docker/vmalert/rules, the roles of the databases and of the replay of the
 # audit dead letters, the order of migrations, partition job, workloads and alerts, the certificate of the routes, the
-# containers' security, the start of the Collector without a deprecation and the settings it refuses to render without.
+# containers' security, the start of the Collector without a deprecation, its sums of the deltas of the request
+# workers and the settings it refuses to render without.
 # Helm, at the version Argo CD renders with, kubeconform, yq and the Collector run in containers. Run from the
 # repository root.
 set -u
@@ -208,6 +209,13 @@ else
 fi
 expect 'the Collector logs no deprecated component or setting at start' \
     '' "$(printf '%s\n' "$collector_log" | grep -i 'deprecat')"
+
+expect 'the Collector adds up the deltas of the request workers as the one of development does' \
+    "$(yq -o=json -I=0 '[.processors, .service.pipelines.metrics.processors]' docker/otel-collector/config.yaml)" \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "ConfigMap" and .metadata.name == "otel-collector") | .data["config.yaml"]' | yq -o=json -I=0 '[.processors, .service.pipelines.metrics.processors]')"
+expect 'no two Collectors run at the same time, whose sums would mix in one series' \
+    '1 Recreate' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .metadata.name == "otel-collector") | .spec.replicas + " " + .spec.strategy.type')"
 
 printf '\n== Settings\n'
 defaults=$(render --set interim.allTenantsActive=false)

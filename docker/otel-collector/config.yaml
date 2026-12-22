@@ -1,6 +1,7 @@
 # Receives OTLP over HTTP from the services and forwards each signal to its Victoria backend of the obs profile.
 # Each exporter batches in its sending queue and drops a batch it cannot deliver without retrying it, so without the
-# obs profile the queue holds no more than one flush; an export that finds the queue full is answered with 503.
+# obs profile the queue holds no more than one flush. An export of traces or logs that finds the queue full is answered
+# with 503; one of metrics waits for room in queue_batch.
 receivers:
   otlp:
     protocols:
@@ -11,6 +12,24 @@ processors:
   memory_limiter:
     check_interval: 1s
     limit_mib: 200
+  # The threads of a worker export the deltas of one series at the same time: one consumer passes them on one by one,
+  # each gets the time it passes, and delta_to_cumulative adds them up. It forgets a sum up to a minute after
+  # max_stale without a delta; the queries over these counters look back a little longer, 95m.
+  queue_batch:
+    num_consumers: 1
+    queue_size: 1000
+    batch:
+      flush_timeout: 200ms
+  transform:
+    metric_statements:
+      - context: datapoint
+        conditions:
+          - metric.aggregation_temporality == AGGREGATION_TEMPORALITY_DELTA
+        statements:
+          - set(datapoint.time, Now())
+          - set(datapoint.start_time_unix_nano, 0)
+  delta_to_cumulative:
+    max_stale: 90m
 
 exporters:
   otlp_http/victoriatraces:
@@ -46,5 +65,5 @@ service:
       exporters: [otlp_http/victorialogs]
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter]
+      processors: [memory_limiter, queue_batch, transform, delta_to_cumulative]
       exporters: [otlp_http/victoriametrics]

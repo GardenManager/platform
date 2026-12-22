@@ -225,7 +225,8 @@ services:
       AUDIT_RETENTION_MONTHS: ${AUDIT_RETENTION_MONTHS:?copy AUDIT_RETENTION_MONTHS from .env.dist to .env}
       # Without the host and process attributes every run reports to the same series of its metrics.
       OTEL_PHP_DETECTORS: none
-      # Each run is a process of its own, whose counters start from zero: sum_over_time() totals the runs.
+      # Each run is a process of its own, whose counters start from zero: it exports deltas, which the
+      # Collector adds up.
       OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE: delta
     labels:
       traefik.enable: "false"

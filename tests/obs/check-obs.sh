@@ -1,9 +1,11 @@
 #!/bin/sh
-# make test-obs: starts web and identity with the obs profile, recreating them, the Collector and Grafana, checks the
-# start log of the Collector, then runs tests/obs/check-obs.php against them: the traces and log lines of a login, the
-# standard output of both services, consecutive requests while web runs one worker thread, the time of a request on
-# that thread with and without the SDK, and thousands of requests on it while web exports to a Collector without the
-# backends of obs. Restores web as `make up` starts it. Run from the repository root.
+# make test-obs: runs the unit tests authz.yaml and deltas.yaml of docker/vmalert/tests, starts web and identity with the obs profile,
+# recreating them, the Collector and Grafana, checks the start log of the Collector, then runs tests/obs/check-obs.php
+# against them: the traces and log lines of a login, the standard output of both services, the metrics of requests to
+# several worker threads of identity, the time of a request on one worker thread of identity with and without the SDK,
+# consecutive requests while web runs one worker thread, the time of a request on that thread with and without the SDK,
+# thousands of requests on it while web exports to a Collector without the backends of obs, and the recording rules.
+# Restores web and identity as `make up` starts them. Run from the repository root.
 
 set -u
 
@@ -11,14 +13,16 @@ compose() {
     docker compose --progress quiet --file compose.yaml --file tests/obs/compose.yaml "$@"
 }
 
-# Starts web with the override files given, one worker thread unless none is given.
-start_web() {
+# Starts the service with the override files given, one worker thread unless none is given.
+start_service() {
+    service=$1
+    shift
     files=''
     for file in "$@"; do
         files="$files --file tests/obs/$file"
     done
     # shellcheck disable=SC2086
-    docker compose --progress quiet --file compose.yaml $files --profile core up --detach --wait --no-deps web
+    docker compose --progress quiet --file compose.yaml $files --profile core up --detach --wait --no-deps "$service"
 }
 
 check() {
@@ -51,9 +55,18 @@ check_collector_start() {
     echo 'ok    collector start: the Collector starts from docker/otel-collector/config.yaml without a deprecated component or setting'
 }
 
+median() {
+    printf '%s\n' "$1" | sed -n 's/.*median \([0-9.]*\) ms.*/\1/p'
+}
+p95() {
+    printf '%s\n' "$1" | sed -n 's/^measure .*p95 \([0-9.]*\) ms.*/\1/p'
+}
+
 status=0
+printf '== the recording rules of the checks and the query of the deltas\n'
+compose --profile obs run --rm --no-deps -T vmalert-tool unittest --files tests/authz.yaml --files tests/deltas.yaml || status=1
 # A running Collector keeps the configuration it started with: recreate it, and the services that export to it.
-if ! compose --profile core --profile obs up --detach --wait --force-recreate otel-collector web identity grafana \
+if ! compose --profile core --profile obs up --detach --wait --force-recreate otel-collector web identity grafana vmalert \
     || ! compose --profile core run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then
     sh docker/init-logs.sh postgres-init authentik-init otel-collector
     exit 1
@@ -69,25 +82,33 @@ for service in web identity; do
         | check stdout "$service" || status=1
 done
 
-if start_web compose.worker.yaml; then
+check metrics || status=1
+if start_service identity compose.worker.yaml compose.untraced.yaml; then
+    identity_untraced=$(check measure-identity untraced) || status=1
+    printf '%s\n' "$identity_untraced"
+else
+    status=1
+fi
+if start_service identity compose.worker.yaml; then
+    check measure-identity traced "$(p95 "${identity_untraced:-}")" || status=1
+else
+    status=1
+fi
+start_service identity || status=1
+
+if start_service web compose.worker.yaml; then
     check worker || status=1
     traced=$(check measure traced) || status=1
     printf '%s\n' "$traced"
 else
     status=1
 fi
-if start_web compose.worker.yaml compose.untraced.yaml; then
+if start_service web compose.worker.yaml compose.untraced.yaml; then
     untraced=$(check measure untraced) || status=1
     printf '%s\n' "$untraced"
 else
     status=1
 fi
-median() {
-    printf '%s\n' "$1" | sed -n 's/.*median \([0-9.]*\) ms.*/\1/p'
-}
-p95() {
-    printf '%s\n' "$1" | sed -n 's/.*p95 \([0-9.]*\) ms.*/\1/p'
-}
 
 # Thousands of requests to web on one worker thread while it exports to a Collector without the backends of obs: each
 # export answered, what the Collector cannot deliver dropped, and no request slower for it.
@@ -135,8 +156,9 @@ if [ -n "$collector" ]; then
     network=$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' "$collector")
     docker rm --force "$collector" >/dev/null
 fi
-start_web || status=1
+start_service web || status=1
 [ -z "$network" ] || docker network rm "$network" >/dev/null || status=1
+check rules || status=1
 
 if [ -n "$(median "${traced:-}")" ] && [ -n "$(median "${untraced:-}")" ]; then
     awk -v traced="$(median "$traced")" -v untraced="$(median "$untraced")" \

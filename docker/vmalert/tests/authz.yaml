@@ -1,0 +1,67 @@
+# The unit tests of rules/authz.yaml for vmalert-tool unittest, with the samples the Collector writes when a request
+# worker exports: none between two requests. Each worker process is a series of its own, named here by its host.
+rule_files:
+  - ../rules/authz.yaml
+evaluation_interval: 15s
+tests:
+  - name: two workers of a service and one of another
+    interval: 15s
+    input_series:
+      - series: 'authz.checks{service.name="identity",host.name="worker-1",source="openfga",outcome="allowed"}'
+        values: '0+3x40'
+      - series: 'authz.checks{service.name="identity",host.name="worker-1",source="memo",outcome="allowed"}'
+        values: '0+1x40'
+      - series: 'authz.checks{service.name="identity",host.name="worker-2",source="openfga",outcome="denied"}'
+        values: '0+3x40'
+      - series: 'authz.checks{service.name="identity",host.name="worker-2",source="memo",outcome="denied"}'
+        values: '0+3x40'
+      - series: 'authz.checks{service.name="audit",host.name="worker-3",source="openfga",outcome="allowed"}'
+        values: '0+2x40'
+    metricsql_expr_test:
+      # Of 10 checks every 15 s the memo answers 4, and 6 are denied.
+      - expr: service:authz_checks_memo:ratio5m{service.name="identity"}
+        eval_time: 10m
+        exp_samples:
+          - {labels: 'service:authz_checks_memo:ratio5m{service.name="identity"}', value: 0.4}
+      - expr: service:authz_checks_denied:rate5m
+        eval_time: 10m
+        exp_samples:
+          - {labels: 'service:authz_checks_denied:rate5m{service.name="audit"}', value: 0}
+          - {labels: 'service:authz_checks_denied:rate5m{service.name="identity"}', value: 0.4}
+
+  - name: a quiet worker counts only its new checks after an hour without one
+    interval: 1m
+    input_series:
+      - series: 'authz.checks{service.name="identity",source="openfga",outcome="denied"}'
+        values: '500 _x60 503 _x20'
+      - series: 'authz.checks{service.name="identity",source="memo",outcome="allowed"}'
+        values: '900 _x60 901 _x20'
+    metricsql_expr_test:
+      - expr: service:authz_checks_denied:rate5m
+        eval_time: 63m
+        exp_samples:
+          - {labels: 'service:authz_checks_denied:rate5m{service.name="identity"}', value: 0.01}
+      - expr: service:authz_checks_memo:ratio5m
+        eval_time: 63m
+        exp_samples:
+          - {labels: 'service:authz_checks_memo:ratio5m{service.name="identity"}', value: 0.25}
+      # Without a check in the window there is no ratio, and no denial.
+      - {expr: service:authz_checks_memo:ratio5m, eval_time: 80m, exp_samples: []}
+      - expr: service:authz_checks_denied:rate5m
+        eval_time: 80m
+        exp_samples:
+          - {labels: 'service:authz_checks_denied:rate5m{service.name="identity"}', value: 0}
+
+  - name: a counter that starts from zero counts its first value
+    interval: 1m
+    input_series:
+      # A new worker, and a series whose sum the Collector forgot.
+      - series: 'authz.checks{service.name="identity",host.name="new",source="openfga",outcome="denied"}'
+        values: '_x150 40 _x10'
+      - series: 'authz.checks{service.name="identity",host.name="idle",source="openfga",outcome="denied"}'
+        values: '500 _x149 20 _x10'
+    metricsql_expr_test:
+      - expr: service:authz_checks_denied:rate5m
+        eval_time: 152m
+        exp_samples:
+          - {labels: 'service:authz_checks_denied:rate5m{service.name="identity"}', value: 0.2}

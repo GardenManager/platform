@@ -143,27 +143,27 @@ tests/audit-partitions/compose.yaml' \
         '' 'cross-cutting test-isolation test-audit-partitions'
     expect 'an alert rule runs the checks that evaluate the rules and the chart, which ships them' \
         'docker/vmalert/rules/outbox.yaml' \
-        '' 'cross-cutting test-isolation test-relay test-consumer test-audit-partitions test-chart'
+        '' 'cross-cutting test-isolation test-relay test-consumer test-audit-partitions test-obs test-chart'
     expect 'a unit test of the alerts runs the checks that run the unit tests and evaluate the rules' \
         'docker/vmalert/tests/consumer.yaml' \
-        '' 'cross-cutting test-isolation test-relay test-consumer test-audit-partitions'
+        '' 'cross-cutting test-isolation test-relay test-consumer test-audit-partitions test-obs'
     expect 'the Kafka check runs itself' \
         'tests/kafka/check.sh' \
         '' 'cross-cutting test-isolation test-kafka'
     expect 'the authorization model runs the model tests, the OpenFGA check, identity and audit, whose tests read its JSON, and the checks whose flows ask it' \
         'contracts/authz/identity.fga
 contracts/authz/fga.mod' \
-        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-conformance test-e2e'
+        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
     expect 'the JSON of the model runs the model tests, which hold it against the DSL, identity and audit and the checks whose flows ask the model' \
         'contracts/authz/model.json' \
-        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-conformance test-e2e'
+        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
     expect 'a model test runs the model tests, the OpenFGA check, identity and audit and the checks whose flows ask the model' \
         'contracts/authz/audit.fga.yaml' \
-        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-conformance test-e2e'
+        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
     expect 'the fga image and its scripts run the model tests, the OpenFGA check and the checks whose flows ask the model they apply' \
         'docker/openfga/Dockerfile
 docker/openfga/mutants.jq' \
-        '' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-conformance test-e2e'
+        '' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
     expect 'the guard of the authz profile runs the checks of make doctor and make up' \
         'docker/require-authz.sh' \
         '' 'cross-cutting test-isolation test-edge test-new-service'
@@ -315,9 +315,9 @@ tests/conformance/profiles/hydra.env' \
     expect 'the telemetry check runs itself' \
         'tests/obs/check-obs.php' \
         '' 'cross-cutting test-isolation test-obs'
-    expect 'the Collector runs the telemetry check, the relay, consumer and audit partitions checks, whose metrics pass it, and the browser suite' \
+    expect 'the Collector runs the telemetry check, the relay, consumer and audit partitions checks, whose metrics pass it, the browser suite and the chart check, which compares the Collector of a cell with it' \
         'docker/otel-collector/config.yaml' \
-        '' 'cross-cutting test-isolation test-obs test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-e2e'
+        '' 'cross-cutting test-isolation test-obs test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-e2e test-chart'
     expect 'Grafana runs the telemetry check and the browser suite, which opens a trace in it' \
         'docker/grafana/provisioning/datasources/datasources.yaml' \
         '' 'cross-cutting test-isolation test-obs test-e2e'

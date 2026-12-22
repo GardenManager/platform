@@ -9,6 +9,24 @@ processors:
   memory_limiter:
     check_interval: 1s
     limit_mib: 200
+  # The threads of a worker export the deltas of one series at the same time: one consumer passes them on one by one,
+  # each gets the time it passes, and delta_to_cumulative adds them up. It forgets a sum up to a minute after
+  # max_stale without a delta; the queries over these counters look back a little longer, 95m.
+  queue_batch:
+    num_consumers: 1
+    queue_size: 1000
+    batch:
+      flush_timeout: 200ms
+  transform:
+    metric_statements:
+      - context: datapoint
+        conditions:
+          - metric.aggregation_temporality == AGGREGATION_TEMPORALITY_DELTA
+        statements:
+          - set(datapoint.time, Now())
+          - set(datapoint.start_time_unix_nano, 0)
+  delta_to_cumulative:
+    max_stale: 90m
 exporters:
   otlp_http/victoriatraces:
     traces_endpoint: http://vtsingle-traces:10428/insert/opentelemetry/v1/traces
@@ -31,7 +49,7 @@ service:
       exporters: [otlp_http/victoriatraces]
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter]
+      processors: [memory_limiter, queue_batch, transform, delta_to_cumulative]
       exporters: [otlp_http/victoriametrics]
 {{- end }}
 {{- $root := . -}}
@@ -83,7 +101,10 @@ metadata:
   annotations:
     {{- include "gm.wave" -2 | nindent 4 }}
 spec:
+  # The Collector adds up the deltas of the request workers: two of them would write two sums to one series.
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       {{- include "gm.selector" (dict "root" $root "name" "otel-collector") | nindent 6 }}

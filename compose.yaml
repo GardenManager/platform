@@ -297,7 +297,9 @@ services:
   victoria-metrics:
     image: victoriametrics/victoria-metrics:v1.158.0@sha256:ba4d76cc1259e3cd11333778b303a9ba3e0929c7d6331888596abb056b31e4af
     profiles: [obs]
-    command: ["-storageDataPath=/storage", "-retentionPeriod=7d", "-httpListenAddr=:8428"]
+    # The Collector adds several deltas of one series up within a millisecond, so of samples with one timestamp only the
+    # highest counts.
+    command: ["-storageDataPath=/storage", "-retentionPeriod=7d", "-httpListenAddr=:8428", "-dedup.minScrapeInterval=1ms"]
     volumes:
       - victoria-metrics-data:/storage
     healthcheck:
@@ -306,8 +308,8 @@ services:
       timeout: 3s
       retries: 10
 
-  # Evaluates the alert rules of docker/vmalert/rules against VictoriaMetrics and writes their state back to it as the
-  # series ALERTS; without a notifier an alert shows there and in the vmalert API only.
+  # Evaluates the rules of docker/vmalert/rules against VictoriaMetrics and writes the recorded series and, as the series
+  # ALERTS, the state of the alerts back to it; without a notifier an alert shows there and in the vmalert API only.
   vmalert:
     image: victoriametrics/vmalert:v1.158.0@sha256:1c6ba1e3f3e627f8220f5e694ee15882958c0369b14bf2affc0d5058479950f1
     profiles: [obs]
@@ -330,7 +332,8 @@ services:
       timeout: 3s
       retries: 10
 
-  # Runs the unit tests of docker/vmalert/tests for make test-relay and make test-consumer; never started by `make up`.
+  # Runs the unit tests of docker/vmalert/tests for make test-relay, make test-consumer and make test-obs; never started
+  # by `make up`.
   vmalert-tool:
     image: victoriametrics/vmalert-tool:v1.158.0@sha256:5568d0149e16a788ae007045cec145011f4ddcc885c3021b6561c006dafc40dc
     profiles: [obs]

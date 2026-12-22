@@ -1,9 +1,10 @@
-# web with one worker thread and no file watcher, so that consecutive requests reach the same worker.
+# web or identity with one worker thread and no file watcher, so that consecutive requests reach the same worker.
 services:
-  web:
+  web: &one-thread
     environment:
       FRANKENPHP_CONFIG: |
         worker {
             file ./public/index.php
             num 1
         }
+  identity: *one-thread

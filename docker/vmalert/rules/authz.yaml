@@ -1,0 +1,25 @@
+# Recording rules over authz.checks of the permission checker, by service, in the rule format of Prometheus.
+# A request worker exports only when a request recorded something, so last_over_time() bridges the time between two
+# requests, a little longer than max_stale of the Collector, after which a counter starts from zero.
+groups:
+  - name: authz
+    rules:
+      # The share of the checks of the last 5 minutes that the memo of a request answered; none without a check.
+      - record: service:authz_checks_memo:ratio5m
+        expr: >-
+          sum by (deployment.environment.name, service.namespace, service.name) (
+            increase_pure(last_over_time({__name__="authz.checks", source="memo"}[95m])[5m:15s])
+          )
+          / sum by (deployment.environment.name, service.namespace, service.name) (
+            increase_pure(last_over_time({__name__="authz.checks"}[95m])[5m:15s])
+          )
+      # The checks a second of the last 5 minutes that denied, those that the memo answered included. Most of them refuse
+      # no request: GET /v1/tenants/{tenantId}/me/permissions checks every permission and lists those that are held.
+      - record: service:authz_checks_denied:rate5m
+        expr: >-
+          sum by (deployment.environment.name, service.namespace, service.name) (
+            increase_pure(last_over_time({__name__="authz.checks", outcome="denied"}[95m])[5m:15s])
+          ) / 300
+          or 0 * sum by (deployment.environment.name, service.namespace, service.name) (
+            increase_pure(last_over_time({__name__="authz.checks"}[95m])[5m:15s])
+          )
