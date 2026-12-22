@@ -11,6 +11,24 @@ processors:
   memory_limiter:
     check_interval: 1s
     limit_mib: 200
+  # The threads of a worker export the deltas of one series at the same time: one consumer passes them on one by one,
+  # each gets the time it passes, and delta_to_cumulative adds them up. It forgets a sum up to a minute after
+  # max_stale without a delta, which has to be before the lookback of the queries over these counters, 2h.
+  queue_batch:
+    num_consumers: 1
+    queue_size: 1000
+    batch:
+      flush_timeout: 200ms
+  transform:
+    metric_statements:
+      - context: datapoint
+        conditions:
+          - metric.aggregation_temporality == AGGREGATION_TEMPORALITY_DELTA
+        statements:
+          - set(datapoint.time, Now())
+          - set(datapoint.start_time_unix_nano, 0)
+  delta_to_cumulative:
+    max_stale: 110m
 
 exporters:
   otlp_http/victoriatraces:
@@ -46,5 +64,5 @@ service:
       exporters: [otlp_http/victorialogs]
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter]
+      processors: [memory_limiter, queue_batch, transform, delta_to_cumulative]
       exporters: [otlp_http/victoriametrics]

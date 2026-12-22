@@ -297,7 +297,9 @@ services:
   victoria-metrics:
     image: victoriametrics/victoria-metrics:v1.158.0@sha256:ba4d76cc1259e3cd11333778b303a9ba3e0929c7d6331888596abb056b31e4af
     profiles: [obs]
-    command: ["-storageDataPath=/storage", "-retentionPeriod=7d", "-httpListenAddr=:8428"]
+    # The Collector adds several deltas of one series up within a millisecond, so of samples with one timestamp only the
+    # highest counts.
+    command: ["-storageDataPath=/storage", "-retentionPeriod=7d", "-httpListenAddr=:8428", "-dedup.minScrapeInterval=1ms"]
     volumes:
       - victoria-metrics-data:/storage
     healthcheck:

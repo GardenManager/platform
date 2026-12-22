@@ -720,7 +720,7 @@ switch ($action) {
         wait_until(30, static function () use ($expected, &$sums): bool {
             foreach (array_keys($expected) as $name) {
                 $sums[$name] = array_sum(array_map(static fn(array $sample): float => $sample['value'], array_filter(
-                    metric('sum_over_time({__name__="' . $name . '"}[1h])'),
+                    metric('increase_pure(last_over_time({__name__="' . $name . '"}[2h])[1h:15s])'),
                     static fn(array $sample): bool => REPLAY_GROUP === ($sample['labels']['messaging.consumer.group.name'] ?? null) && TOPIC === ($sample['labels']['messaging.destination.name'] ?? null),
                 )));
             }
