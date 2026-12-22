@@ -419,7 +419,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       # The runner of the suite is a service of tests/e2e/compose.yaml.
-      - run: make build service="frankenphp-dev qa web web-assets identity audit grafana e2e fga" cache=gha
+      - run: make build service="frankenphp-dev qa web web-assets identity audit notification grafana e2e fga" cache=gha
         env:
           COMPOSE_FILE: compose.yaml:tests/e2e/compose.yaml
       - run: make lint path=tests/e2e

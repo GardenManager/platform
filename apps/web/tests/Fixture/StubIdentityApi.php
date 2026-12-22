@@ -14,7 +14,8 @@ use Symfony\Component\HttpClient\Response\MockResponse;
  * start(), which tenants() replaces: GET /v1/me/tenants lists them in pages of TENANTS_PER_PAGE, the sign-up adds a
  * personal tenant to a user without one, a new tenant is added and a rename changes the name. In each of the tenants
  * the user holds the permissions that permissions() sets, every permission of the catalog after start(), and in any
- * other tenant the membership gate refuses. It records every request it receives.
+ * other tenant the membership gate refuses. It knows the token of one invitation, which invitation() sets: accepting it
+ * adds its tenant to the user's, once. It records every request it receives.
  */
 final class StubIdentityApi
 {
@@ -24,6 +25,8 @@ final class StubIdentityApi
     public const string MY_TENANTS = self::BASE_URI . 'v1/me/tenants';
     public const string SIGN_UP = self::BASE_URI . 'v1/me/sign-up';
     public const string ORGANIZATIONS = self::BASE_URI . 'v1/organizations';
+    public const string PREVIEW_INVITATION = self::BASE_URI . 'v1/me/preview-invitation';
+    public const string ACCEPT_INVITATION = self::BASE_URI . 'v1/me/accept-invitation';
     /** The tenant of the user after start(). */
     public const string TENANT_ID = '01JF3Q7X8Y9Z0A1B2C3D4E5F6G';
     public const string TENANT_NAME = 'North plots';
@@ -31,6 +34,9 @@ final class StubIdentityApi
     public const string SIGNED_UP_TENANT_ID = '01JF3Q7X8Y9Z0A1B2C3D4E5F7H';
     public const string ORGANIZATION_ID = '01JF3Q7X8Y9Z0A1B2C3D4E5F8J';
     public const string CREATED_TENANT_ID = '01JF3Q7X8Y9Z0A1B2C3D4E5F9K';
+    /** The tenant of the invitation. */
+    public const string INVITING_TENANT_ID = '01JF3Q7X8Y9Z0A1B2C3D4E5FAM';
+    public const string INVITING_TENANT_NAME = 'South plots';
     public const int TENANTS_PER_PAGE = 2;
     /** The catalog of GET /v1/tenants/{tenantId}/me/permissions. */
     public const array EVERY_PERMISSION = ['can_view_tenant', 'can_manage_tenant', 'can_manage_members', 'can_manage_groups', 'can_manage_roles', 'can_view_audit_log'];
@@ -44,6 +50,9 @@ final class StubIdentityApi
 
     /** @var list<string> */
     private static array $permissions = [];
+
+    private static ?string $invitationToken = null;
+    private static ?string $inviterName = null;
 
     /** @var array<string, MockResponse> by method and URL */
     private static array $answers = [];
@@ -63,6 +72,17 @@ final class StubIdentityApi
         self::$requests = [];
         self::$tenants = [['id' => self::TENANT_ID, 'name' => self::TENANT_NAME, 'status' => 'active', 'access' => 'member']];
         self::$permissions = self::EVERY_PERMISSION;
+        self::$invitationToken = null;
+        self::$inviterName = null;
+    }
+
+    /**
+     * Invites whoever presents the token to the tenant INVITING_TENANT_ID.
+     */
+    public static function invitation(string $token, ?string $inviterName = 'Sam Example'): void
+    {
+        self::$invitationToken = $token;
+        self::$inviterName = $inviterName;
     }
 
     /**
@@ -174,11 +194,14 @@ final class StubIdentityApi
         parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
         $json = json_decode(is_string($body) && '' !== $body ? $body : '{}', true);
         $name = is_array($json) && is_string($json['name'] ?? null) ? $json['name'] : '';
+        $token = is_array($json) && is_string($json['token'] ?? null) ? $json['token'] : '';
 
         return match (true) {
             'POST ' . self::SESSION === $method . ' ' . $path, 'GET ' . self::ME === $method . ' ' . $path => self::json(self::user()),
             'GET ' . self::MY_TENANTS === $method . ' ' . $path => self::page(is_string($query['cursor'] ?? null) ? $query['cursor'] : null),
             'POST ' . self::SIGN_UP === $method . ' ' . $path => self::signUp(),
+            'POST ' . self::PREVIEW_INVITATION === $method . ' ' . $path => self::presented($token, false),
+            'POST ' . self::ACCEPT_INVITATION === $method . ' ' . $path => self::presented($token, true),
             'POST ' . self::ORGANIZATIONS === $method . ' ' . $path => self::json(['id' => self::ORGANIZATION_ID, 'name' => $name, 'personal' => false, 'createdAt' => '2026-12-13T10:00:00+00:00'], 201),
             'POST' === $method && 1 === preg_match('#^' . preg_quote(self::ORGANIZATIONS, '#') . '/([0-9A-Z]{26})/tenants$#', $path, $organization) => self::createTenant($organization[1], $name),
             'PATCH' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})$#', $path, $tenant) => self::rename($tenant[1], $name),
@@ -218,6 +241,22 @@ final class StubIdentityApi
         }
 
         return self::json(['id' => self::ORGANIZATION_ID, 'name' => $name, 'personal' => true, 'createdAt' => '2026-12-13T10:00:00+00:00']);
+    }
+
+    private static function presented(string $token, bool $accept): MockResponse
+    {
+        if (null === self::$invitationToken || $token !== self::$invitationToken) {
+            return self::problem(404, ['type' => 'invitation-not-found', 'title' => 'Invitation not found', 'status' => 404]);
+        }
+        if (in_array(self::INVITING_TENANT_ID, array_column(self::$tenants, 'id'), true)) {
+            return self::problem(410, ['type' => 'invitation-already-accepted', 'title' => 'Invitation already accepted', 'status' => 410]);
+        }
+        if (!$accept) {
+            return self::json(['tenantId' => self::INVITING_TENANT_ID, 'tenantName' => self::INVITING_TENANT_NAME, 'inviterName' => self::$inviterName, 'expiresAt' => '2026-12-29T10:00:00+00:00', 'member' => false]);
+        }
+        self::$tenants[] = ['id' => self::INVITING_TENANT_ID, 'name' => self::INVITING_TENANT_NAME, 'status' => 'active', 'access' => 'member'];
+
+        return self::json(['tenantId' => self::INVITING_TENANT_ID]);
     }
 
     private static function createTenant(string $organizationId, string $name): MockResponse

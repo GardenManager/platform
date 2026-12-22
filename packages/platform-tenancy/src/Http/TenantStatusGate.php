@@ -12,6 +12,7 @@ use GardenManager\Platform\Tenancy\Status\TenantStatus;
 use GardenManager\Platform\Tenancy\Status\TenantStatuses;
 use GardenManager\Platform\Tenancy\TenantContext;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Component\Uid\Ulid;
 
 /**
  * Lets a main request into its tenant only while the tenant is active; a tenant-less request passes.
@@ -32,10 +33,21 @@ final readonly class TenantStatusGate
     public function __invoke(RequestEvent $event): void
     {
         $tenantId = $event->isMainRequest() ? $this->context->current() : null;
-        if (null === $tenantId) {
-            return;
+        if (null !== $tenantId) {
+            $this->admit($tenantId);
         }
+    }
 
+    /**
+     * For a request that enters a tenant other than by its route.
+     *
+     * @throws TenantNotFound
+     * @throws TenantProvisioning
+     * @throws TenantSuspended
+     * @throws TenantDeleting
+     */
+    public function admit(Ulid $tenantId): void
+    {
         match ($this->statuses->status($tenantId)) {
             TenantStatus::Active => null,
             TenantStatus::Provisioning => throw TenantProvisioning::tenant($tenantId),

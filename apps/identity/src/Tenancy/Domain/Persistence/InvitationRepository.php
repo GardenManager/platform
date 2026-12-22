@@ -24,6 +24,17 @@ interface InvitationRepository
     public function findForUpdate(Ulid $tenantId, Ulid $invitationId): ?Invitation;
 
     /**
+     * The invitation of the tenant whose token has exactly that hash, in whatever state.
+     */
+    public function findByToken(Ulid $tenantId, string $tokenHash): ?Invitation;
+
+    /**
+     * The invitation of the tenant whose token has exactly that hash, its row locked for update until the transaction
+     * ends; none when another token replaced it before the lock was granted.
+     */
+    public function findByTokenForUpdate(Ulid $tenantId, string $tokenHash): ?Invitation;
+
+    /**
      * The open invitation of the tenant for the address, in the form of Invitation::address().
      */
     public function findOpenFor(Ulid $tenantId, string $email): ?Invitation;

@@ -1,0 +1,28 @@
+{% trans_default_domain 'tenancy' for _self %}
+{% extends layout %}
+
+{#- An invitation that the visitor presented: the translatable `title` and `message` of its state, in the `layout` of
+    the app shell or in the minimal one. An open one has the `form` that accepts it and the `account` that joins; one of
+    a tenant the user belongs to has its `tenant_id` and `tenant_name`. -#}
+{% set breadcrumbs = [{label: t('invitation.title', domain: 'tenancy')}] %}
+
+{% block title %}{{ title|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex max-w-xl flex-col gap-4 p-6" data-test="invitation">
+        <h1 class="cn-font-heading text-2xl font-semibold" data-test="invitation-title">{{ title|trans }}</h1>
+        <p class="text-muted-foreground" data-test="invitation-message">{{ message|trans }}</p>
+        {%- if form is not null %}
+            <p class="text-muted-foreground" data-test="invitation-account">{{ 'invitation.open.account'|trans({name: account}) }}</p>
+            {{ form_start(form, {attr: {novalidate: true, class: 'flex flex-col gap-4', 'data-test': 'invitation-form'}}) }}
+                {{ form_errors(form) }}
+                {{ form_rest(form) }}
+                <twig:ui:Button type="submit" class="self-start">{{ 'invitation.accept.submit'|trans }}</twig:ui:Button>
+            {{ form_end(form) }}
+        {%- elseif tenant_id is not null %}
+            <p><twig:ui:Button as="a" href="{{ path('home_tenant', {tenant: tenant_id}) }}" data-turbo-prefetch="false" data-test="invitation-tenant">{{ 'invitation.member.open'|trans({tenant: tenant_name}) }}</twig:ui:Button></p>
+        {%- else %}
+            <p><twig:ui:Button as="a" href="{{ path('home_landing') }}" variant="outline" data-test="invitation-home">{{ 'invitation.closed.home'|trans }}</twig:ui:Button></p>
+        {%- endif %}
+    </div>
+{% endblock %}

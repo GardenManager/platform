@@ -10,6 +10,42 @@ onboarding:
 sign_up:
     submit: 'Set up my tenant'
     success: 'Your tenant is ready.'
+invitation:
+    title: Invitation
+    sign_in:
+        title: 'You have an invitation'
+        message: 'Sign in to see who invited you and to join. Any account works, whatever address the invitation was sent to.'
+        submit: 'Sign in'
+    open:
+        title: 'Join {tenant}'
+        message: 'You were invited to become a member.'
+        message_from: '{inviter} invited you to become a member.'
+        account: 'You are signed in as {name}. This account becomes the member.'
+    accept:
+        submit: Join
+        success: 'You are a member now.'
+        replaced: 'You opened another invitation meanwhile. This page shows that one now.'
+    member:
+        title: 'You already belong to {tenant}'
+        message: 'The invitation stays open, so someone else can still use the link.'
+        open: 'Open {tenant}'
+    expired:
+        title: 'This invitation expired'
+        message: 'Ask whoever invited you to send it again.'
+    used:
+        title: 'This invitation was already used'
+        message: 'An invitation admits one person. If that was you, the tenant is among yours.'
+    revoked:
+        title: 'This invitation was withdrawn'
+        message: 'Ask whoever invited you if you still need access.'
+    unknown:
+        title: 'This link does not work'
+        message: 'Open the link of the latest invitation email again. An earlier link stops working when the invitation is sent again.'
+    unavailable:
+        title: 'You cannot join this tenant'
+        message: 'The tenant of this invitation takes no new members. Ask whoever invited you.'
+    closed:
+        home: 'Go to your tenants'
 organization:
     name:
         label: 'Name of the organization'

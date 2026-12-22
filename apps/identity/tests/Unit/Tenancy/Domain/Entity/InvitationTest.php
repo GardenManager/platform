@@ -10,7 +10,9 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\InvitationStatus;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationClosed;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationExpired;
 use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationToken;
+use GardenManager\Platform\Api\Exception\ProblemException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
@@ -77,7 +79,6 @@ final class InvitationTest extends TestCase
         foreach ([
             fn() => $invitation->resend(InvitationToken::generate(), $this->now),
             fn() => $invitation->revoke($this->now),
-            fn() => $invitation->accept($this->now),
         ] as $change) {
             try {
                 $change();
@@ -86,7 +87,26 @@ final class InvitationTest extends TestCase
                 self::assertSame(['invitation-closed', 409, $status->value], [$problem->type(), $problem->status(), $problem->context()['status'] ?? null]);
             }
         }
+        try {
+            $invitation->accept($this->now);
+            self::fail('A closed invitation was accepted.');
+        } catch (ProblemException $problem) {
+            self::assertSame('accept' === $close ? 'invitation-already-accepted' : 'invitation-revoked', $problem->type());
+        }
         self::assertSame(2, $invitation->version());
+    }
+
+    public function testAnInvitationIsAcceptedUntilItExpires(): void
+    {
+        $invitation = $this->invitation();
+        $invitation->assertAcceptable($this->now->modify('+7 days -1 second'));
+
+        try {
+            $invitation->accept($this->now->modify('+7 days'));
+            self::fail('An expired invitation was accepted.');
+        } catch (InvitationExpired) {
+            self::assertSame([InvitationStatus::Pending, 'jo@example.com', 1], [$invitation->status(), $invitation->email(), $invitation->version()]);
+        }
     }
 
     private function invitation(): Invitation

@@ -78,6 +78,16 @@ final class TenantStatusGateTest extends TestCase
         }
     }
 
+    public function testATenantThatARequestEntersOtherwiseIsAdmittedByTheSameRule(): void
+    {
+        $this->statuses->set($this->tenant, TenantStatus::Active);
+        $this->gate->admit($this->tenant);
+        $this->statuses->set($this->tenant, TenantStatus::Suspended);
+
+        $this->expectException(TenantSuspended::class);
+        $this->gate->admit($this->tenant);
+    }
+
     public function testATenantLessRequestPassesWithoutAQuestion(): void
     {
         $this->context->reset();

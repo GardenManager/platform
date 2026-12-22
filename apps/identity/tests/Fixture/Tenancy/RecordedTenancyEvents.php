@@ -75,6 +75,11 @@ final class RecordedTenancyEvents implements TenancyEvents
         $this->recorded[] = ['invitation.revoked', (string) $invitation->id()];
     }
 
+    public function invitationAccepted(Invitation $invitation, Membership $membership): void
+    {
+        $this->recorded[] = ['invitation.accepted', (string) $invitation->id()];
+    }
+
     /**
      * @return list<array{string, string}>
      */

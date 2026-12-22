@@ -9,7 +9,7 @@ services:
     user: "${HOST_UID:?copy HOST_UID from .env.dist to .env}:${HOST_GID:?copy HOST_GID from .env.dist to .env}"
     init: true
     working_dir: /srv/e2e
-    # The OpenFGA settings of make fga-apply, for the tuple of a membership that a test stores.
+    # The OpenFGA settings of make fga-apply, for the tuple of an organization admin that a test stores.
     env_file:
       - path: var/openfga/${COMPOSE_PROJECT_NAME}.env
         required: false
@@ -26,7 +26,13 @@ services:
       # The Jaeger query API of VictoriaTraces through the data source proxy of Grafana, for the anonymous viewer.
       TRACES_URL: https://grafana.gm.localtest.me/api/datasources/proxy/uid/victoria-traces
       E2E_ARTIFACTS: /artifacts
-      # Stores a membership that no flow of the stack creates yet, as the app role of identity.
+      # For the calls of identity that web has no screen for, with an access token of the client web.
+      IDENTITY_API_URL: https://api.gm.localtest.me/identity
+      OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
+      OIDC_CLIENT_SECRET: ${WEB_OIDC_CLIENT_SECRET}
+      MAIL_URL: http://mailpit:8025
+      # Stores what no flow of the stack creates yet, as the app role of identity.
       IDENTITY_DATABASE_URL: pgsql:host=postgres;port=5432;dbname=identity;user=identity_app;password=${POSTGRES_PASSWORD}
     volumes:
       - ./tests/e2e:/srv/e2e:ro

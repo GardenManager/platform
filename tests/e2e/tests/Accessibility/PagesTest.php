@@ -54,6 +54,7 @@ final class PagesTest extends BrowserTestCase
         yield 'errors, dark' => ['/_components/errors?theme=dark'];
         yield 'form' => ['/_components/form'];
         yield 'turbo' => ['/_components/turbo'];
+        yield 'invitation without a token' => ['/invitation'];
         yield 'error page without login' => ['/_components/errors/api/server-error'];
     }
 

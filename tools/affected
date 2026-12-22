@@ -113,10 +113,10 @@ classify() {
         apps/notification/* | contracts/events/* | tests/notification/* | docker/kafka/* | docker/postgres/* | \
         docker/frankenphp/* | docker/otel-collector/*) turn_on test-notification ;;
     esac
-    # The browser suite runs web, identity and audit with the relays, the audit consumer, Kafka, the Collector,
-    # VictoriaTraces and Grafana.
+    # The browser suite runs web, identity and audit with the relays, the audit consumer, the consumer of notification,
+    # Kafka, the Collector, VictoriaTraces and Grafana.
     case $1 in
-        apps/audit/* | contracts/events/* | docker/kafka/* | docker/postgres/* | docker/otel-collector/* | \
+        apps/audit/* | apps/notification/* | contracts/events/* | docker/kafka/* | docker/postgres/* | docker/otel-collector/* | \
         docker/grafana/*) turn_on test-e2e ;;
     esac
     # The audit partitions check runs audit-partitions of apps/audit with PostgreSQL, the Collector, VictoriaMetrics and
@@ -353,7 +353,7 @@ EOF
                 turn_on test-audit-consumer test-audit-partitions test-conformance test-e2e
             fi
             if [ -n "$changed_packages" ] && requires_changed_package apps/notification; then
-                turn_on test-notification
+                turn_on test-notification test-e2e
             fi
             ;;
     esac

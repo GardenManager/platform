@@ -31,6 +31,8 @@ interface MembershipRepository
      */
     public function ownersOfTenantForUpdate(Ulid $tenantId): array;
 
+    public function ofUser(Ulid $tenantId, Uuid $userId): ?Membership;
+
     /**
      * The membership of the user in the tenant, its row locked for update until the transaction ends.
      */

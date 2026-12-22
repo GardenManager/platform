@@ -31,6 +31,16 @@ final class InMemoryInvitationRepository implements InvitationRepository
         return $this->find($tenantId, $invitationId);
     }
 
+    public function findByToken(Ulid $tenantId, string $tokenHash): ?Invitation
+    {
+        return array_find($this->ofTenant($tenantId), static fn(Invitation $invitation): bool => $invitation->tokenHash() === $tokenHash);
+    }
+
+    public function findByTokenForUpdate(Ulid $tenantId, string $tokenHash): ?Invitation
+    {
+        return $this->findByToken($tenantId, $tokenHash);
+    }
+
     public function findOpenFor(Ulid $tenantId, string $email): ?Invitation
     {
         return array_find($this->ofTenant($tenantId), static fn(Invitation $invitation): bool => $invitation->email() === $email);

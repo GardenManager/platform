@@ -1,7 +1,7 @@
 #!/bin/sh
-# make test-e2e: starts web, identity and audit with the OpenFGA of make fga-apply, identity-relay, Kafka and
-# audit-consumer of events and Grafana with VictoriaTraces of obs, applies the migrations of identity and audit and
-# runs the browser suite of tests/e2e in its container, or only the tests whose name matches the given filter. After
+# make test-e2e: starts web, identity and audit with the OpenFGA of make fga-apply, identity-relay, Kafka, audit-consumer
+# and notification-consumer of events and Grafana with VictoriaTraces of obs, applies the migrations of identity, audit
+# and notification and runs the browser suite of tests/e2e in its container, or only the tests whose name matches the given filter. After
 # the whole suite passed, it stops audit-consumer and requires the vertical slice test to fail naming the missing audit
 # entry, starts the consumer again and runs the slice test once more on the same stack. When a step fails, the logs of
 # every container of the run since its start go to var/e2e/logs. With E2E_CELL, the file of the runner settings of a
@@ -81,9 +81,10 @@ without_consumer() {
     suite e2e php vendor/bin/phpunit --filter "$slice"
 }
 
-if ! compose up --detach --wait web identity audit identity-relay audit-consumer grafana \
+if ! compose up --detach --wait web identity audit identity-relay audit-consumer notification-consumer grafana \
     || ! compose run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet \
-    || ! compose run --rm --no-deps audit-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then
+    || ! compose run --rm --no-deps audit-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet \
+    || ! compose run --rm --no-deps notification-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then
     sh docker/init-logs.sh postgres-init authentik-init kafka-init
     collect_logs
     exit 1

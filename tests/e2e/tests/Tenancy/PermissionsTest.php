@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace GardenManager\E2e\Tests\Tenancy;
 
 use GardenManager\E2e\Environment;
-use GardenManager\E2e\StoredMemberships;
 
 /**
  * What web shows of a tenant by the permissions of the user, which identity answers from OpenFGA; the APIs still check
@@ -18,11 +17,11 @@ final class PermissionsTest extends TenancyTestCase
         [$owner, $tenant] = $this->signUp($this->newUser('Robin Example'));
         $this->expect($this->testId($owner, 'navigation')->getByRole('link', ['name' => 'Audit log']))->toBeVisible();
         $this->expect($this->testId($owner, 'navigation')->getByRole('link', ['name' => 'Settings']))->toBeVisible();
-        $member = $this->newUser('Sasha Example');
-        [$page] = $this->signUp($member);
+        [$page] = $this->signUp($this->newUser('Sasha Example'));
 
-        StoredMemberships::member($tenant, $member);
-        $page->goto(Environment::app('/t/' . $tenant));
+        $page->goto($this->invite($owner, $tenant));
+        $this->accept($page);
+        $page->waitForURL(Environment::app('/t/' . $tenant));
 
         $this->expect($this->testId($page, 'tenant-name'))->toHaveExactText('Robin Example');
         $navigation = $this->testId($page, 'navigation');

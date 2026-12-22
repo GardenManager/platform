@@ -48,6 +48,10 @@ services:
             $key: '%env(base64:WEB_TOKEN_KEY)%'
             $lifetime: '%web.session_lifetime%'
 
+    GardenManager\Web\Tenancy\Infrastructure\Http\InvitationCookie:
+        arguments:
+            $key: '%env(base64:WEB_TOKEN_KEY)%'
+
     GardenManager\Platform\Security\PrincipalIdFactory:
         arguments: ['%env(CELL_NAMESPACE)%']
 

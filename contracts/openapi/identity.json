@@ -12,6 +12,94 @@
         }
     ],
     "paths": {
+        "/v1/me/accept-invitation": {
+            "post": {
+                "operationId": "accept_invitation",
+                "tags": [
+                    "AcceptedInvitation"
+                ],
+                "responses": {
+                    "403": {
+                        "description": "The tenant is suspended (`tenant-suspended`), or the caller is no user (`not-a-user`)."
+                    },
+                    "404": {
+                        "description": "No invitation has the token, also when a newer link replaced it (`invitation-not-found`), or the login hook has not created a user record (`user-not-found`)."
+                    },
+                    "409": {
+                        "description": "The caller is a member of the tenant already and the invitation stays open (`already-member`), or the tenant is not active yet (`tenant-provisioning`)."
+                    },
+                    "410": {
+                        "description": "The invitation expired (`invitation-expired`), was revoked (`invitation-revoked`) or was accepted already (`invitation-already-accepted`), or its tenant is being deleted (`tenant-deleting`)."
+                    },
+                    "200": {
+                        "description": "AcceptedInvitation resource created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AcceptedInvitation"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "400": {
+                        "description": "Invalid input",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "422": {
+                        "description": "An error occurred",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Accept an invitation.",
+                "description": "Makes the caller a member of the tenant of the invitation, whatever address their account has, and uses the invitation up.",
+                "parameters": [],
+                "requestBody": {
+                    "description": "The token of the link.",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "token": {
+                                        "type": "string",
+                                        "writeOnly": true
+                                    }
+                                },
+                                "required": [
+                                    "token"
+                                ]
+                            }
+                        }
+                    },
+                    "required": true
+                }
+            }
+        },
         "/v1/me/redeem-bootstrap-token": {
             "post": {
                 "operationId": "redeem_bootstrap_token",
@@ -962,6 +1050,94 @@
                 ]
             }
         },
+        "/v1/me/preview-invitation": {
+            "post": {
+                "operationId": "preview_invitation",
+                "tags": [
+                    "PresentedInvitation"
+                ],
+                "responses": {
+                    "403": {
+                        "description": "The tenant is suspended (`tenant-suspended`), or the caller is no user (`not-a-user`)."
+                    },
+                    "404": {
+                        "description": "No invitation has the token, also when a newer link replaced it (`invitation-not-found`), or the login hook has not created a user record (`user-not-found`)."
+                    },
+                    "409": {
+                        "description": "The tenant is not active yet (`tenant-provisioning`)."
+                    },
+                    "410": {
+                        "description": "The invitation expired (`invitation-expired`), was revoked (`invitation-revoked`) or was accepted already (`invitation-already-accepted`), or its tenant is being deleted (`tenant-deleting`)."
+                    },
+                    "200": {
+                        "description": "PresentedInvitation resource created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PresentedInvitation"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "400": {
+                        "description": "Invalid input",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "422": {
+                        "description": "An error occurred",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Show what an invitation invites to.",
+                "description": "What the token of an invitation invites the caller to. It is a POST so that no URL holds the token, and changes nothing.",
+                "parameters": [],
+                "requestBody": {
+                    "description": "The token of the link.",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "token": {
+                                        "type": "string",
+                                        "writeOnly": true
+                                    }
+                                },
+                                "required": [
+                                    "token"
+                                ]
+                            }
+                        }
+                    },
+                    "required": true
+                }
+            }
+        },
         "/v1/tenants/{tenantId}/roles": {
             "get": {
                 "operationId": "roles",
@@ -1631,6 +1807,18 @@
     },
     "components": {
         "schemas": {
+            "AcceptedInvitation": {
+                "type": "object",
+                "description": "Makes the caller a member of the tenant of the invitation, whatever address their account has, and uses the invitation up.",
+                "required": [
+                    "tenantId"
+                ],
+                "properties": {
+                    "tenantId": {
+                        "type": "string"
+                    }
+                }
+            },
             "Bootstrap": {
                 "type": "object",
                 "description": "Grants the authenticated user the first operator role once. Repeating the request fails even with the same idempotency key.",
@@ -1998,6 +2186,40 @@
                     }
                 }
             },
+            "PresentedInvitation": {
+                "type": "object",
+                "description": "What the token of an invitation invites the caller to. It is a POST so that no URL holds the token, and changes nothing.",
+                "required": [
+                    "tenantId",
+                    "tenantName",
+                    "inviterName",
+                    "expiresAt",
+                    "member"
+                ],
+                "properties": {
+                    "tenantId": {
+                        "type": "string"
+                    },
+                    "tenantName": {
+                        "type": "string"
+                    },
+                    "inviterName": {
+                        "description": "The display name of the user who created the invitation, null when they have none.",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "expiresAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "member": {
+                        "description": "Whether the caller is a member of the tenant already, who cannot accept the invitation.",
+                        "type": "boolean"
+                    }
+                }
+            },
             "Role": {
                 "type": "object",
                 "description": "A role of the tenant with the permissions it holds.",
@@ -2219,6 +2441,10 @@
     "security": [],
     "tags": [
         {
+            "name": "AcceptedInvitation",
+            "description": "Resource 'AcceptedInvitation' operations."
+        },
+        {
             "name": "Bootstrap",
             "description": "Resource 'Bootstrap' operations."
         },
@@ -2245,6 +2471,10 @@
         {
             "name": "Organization",
             "description": "Resource 'Organization' operations."
+        },
+        {
+            "name": "PresentedInvitation",
+            "description": "Resource 'PresentedInvitation' operations."
         },
         {
             "name": "RolePermissions",

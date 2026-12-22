@@ -25,6 +25,8 @@ security:
     access_control:
         - { path: ^/oidc/, roles: PUBLIC_ACCESS }
         - { path: ^/login(/failed)?$, roles: PUBLIC_ACCESS }
+        # Asks a visitor to sign in itself, so that the firewall keeps no URL with the token of an invitation.
+        - { path: ^/invitation$, roles: PUBLIC_ACCESS }
         # The component demo, which exists in dev and test only.
         - { path: ^/_components(/|$), roles: PUBLIC_ACCESS }
         - { path: ^/, roles: ROLE_USER }

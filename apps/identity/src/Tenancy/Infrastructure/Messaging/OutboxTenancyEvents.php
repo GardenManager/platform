@@ -31,6 +31,7 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
     public const string INVITATION_CREATED = 'identity.invitation.created.v1';
     public const string INVITATION_RESENT = 'identity.invitation.resent.v1';
     public const string INVITATION_REVOKED = 'identity.invitation.revoked.v1';
+    public const string INVITATION_ACCEPTED = 'identity.invitation.accepted.v1';
 
     /**
      * The version of an aggregate its creation gives it.
@@ -106,6 +107,14 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
     {
         $this->outbox->emitIn($invitation->tenantId(), self::INVITATION_REVOKED, $invitation->id(), $invitation->version(), [
             'inviterId' => $invitation->inviterId()->toRfc4122(),
+        ]);
+    }
+
+    public function invitationAccepted(Invitation $invitation, Membership $membership): void
+    {
+        $this->outbox->emitIn($invitation->tenantId(), self::INVITATION_ACCEPTED, $invitation->id(), $invitation->version(), [
+            'inviterId' => $invitation->inviterId()->toRfc4122(),
+            'membershipId' => $membership->id()->toBase32(),
         ]);
     }
 

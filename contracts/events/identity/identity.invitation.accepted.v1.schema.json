@@ -1,0 +1,27 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "Whoever presented the token of an open invitation accepted it and became a member of the tenant; the actor is that user, the subject the invitation.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "required": ["tenant"],
+    "properties": {
+        "type": { "const": "identity.invitation.accepted.v1" },
+        "tenant": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["inviterId", "membershipId"],
+            "properties": {
+                "inviterId": {
+                    "description": "The principal id of the user who created the invitation: UUIDv5 of the subject claim in the namespace of the cell.",
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                "membershipId": {
+                    "description": "The membership that the acceptance created, the subject of its identity.membership.created.v1.",
+                    "allOf": [{ "$ref": "../envelope.schema.json#/definitions/ulid" }]
+                }
+            }
+        }
+    }
+}
