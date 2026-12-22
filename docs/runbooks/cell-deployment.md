@@ -13,7 +13,7 @@ The GitOps repository of the cluster holds what is specific to a cell: its Argo 
 | -1 | A `KafkaTopic` for every topic of [contracts/events/topics.csv](../../contracts/events/topics.csv) |
 | 0 | The migrations of `identity` and `audit`, as Argo CD hooks of every sync, run as the `owner` role |
 | 1 | The deployments, the services, the partition job of `audit` with a run of it as a hook of every sync, the replay of the dead letters of `audit`, and the IngressRoutes |
-| 2 | The alerts: a `VMRule` for each file of [docker/vmalert/rules](../../docker/vmalert/rules), `audit`, `outbox` and `consumer`, for the vmalert of the cluster |
+| 2 | The alerts and recording rules: a `VMRule` for each file of [docker/vmalert/rules](../../docker/vmalert/rules), `audit`, `outbox`, `consumer` and `authz`, for the vmalert of the cluster |
 
 Argo CD applies a wave only once every resource of the waves before it is healthy. So the migrations finish before the new pods of a version start, and a new cell reports its partitions before its alerts read them.
 
@@ -30,6 +30,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
   - an `email` claim with `email_verified` true for the emails the cell trusts. Self sign-up refuses every other email.
 - **Store.** The client secret is where `externalSecrets.oidcClientSecret` points, and the Redis password is where `externalSecrets.redisPassword` points. The Redis password must be URL-safe.
 - **Redis.** A database index of its own.
+- **VictoriaMetrics.** A `-dedup.minScrapeInterval` of at least `1ms`, up to the 60 s of the homelab. The Collector may write several sums of one counter with the same millisecond, which count as restarts of the counter without it.
 - **Network.** Entry points of the cluster's network only, in `telemetry.traces.entryPoints`, for the Jaeger API of the traces, which has no authentication. A CNI that enforces network policies: Kafka has no authentication, and the network policy that Strimzi creates for its listener lets in only the pods of the namespace of the cell.
 - **Argo CD Application.**
   - Automated sync with prune and self-heal, and `CreateNamespace`.
@@ -79,6 +80,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
   - Turn it on only in a cell without real data.
 - **Database.** The relays hold their leader lock on the `-rw` service of the database, directly, without a pooler. With two relays of a service, the second waits for the lock. `outbox.leader` in VictoriaMetrics shows which relay holds it, and `OutboxLeaderMissing` fires when none does for a minute.
 - **Restart of a database.** A change of the resources or the image of a `Cluster` restarts its single instance. CloudNativePG first waits up to `smartShutdownTimeout`, 15 s in the chart, for the open sessions, and then cuts them: meanwhile new connections are refused and the readiness of the apps fails. The sync attempts fail while the `Cluster` is degraded, and the retry of the Application finishes the sync afterwards. The relays and the consumer reconnect by themselves.
+- **Collector.** It adds up what the threads of a request worker counted, so it runs as one replica with the strategy `Recreate`: a second one would write its own sums to the same series. When it restarts, its counters start from zero, which the queries take for the restart of a counter, and an export that comes meanwhile is lost after about 0.5 s of retries of the SDK, which hold the worker after its response.
 - **Retention.** `audit.partitions.retentionMonths` has no default. Dropping a partition is irreversible. The replay of the dead letters of `audit`, the CronJob `audit-replay`, reads the same settings, so it never sends back an event of a month past the retention. [Audit partitions](audit-partitions.md#replay-the-dead-letters-of-a-missing-month) runs it by hand.
 - **TLS.** `web.tls.secretName` names a TLS Secret of the namespace that covers `web.host` and `telemetry.traces.host`, such as a reflected wildcard. Without it, the chart issues `web-tls` from `web.tls.clusterIssuer`.
 

@@ -86,8 +86,14 @@ The dead-letter topic keeps a record for 14 days: an event that waits longer, be
 
 Each run prints what it did, such as `Replayed 2, left 0 and kept 0 waiting.`, logs each dead letter it sends back at
 `notice` and each one that waits at `warning`, and counts them in `dead_letters.replayed`, `dead_letters.left` and
-`dead_letters.waiting` of the group `audit.replay`. Each run exports only what it did, so sum the runs, such as
-`sum_over_time({__name__="dead_letters.replayed"}[1d])` for the events sent back in a day. To run it at once after the job created a month:
+`dead_letters.waiting` of the group `audit.replay`. The Collector adds the runs up, and counts from zero again after two
+hours without a dead letter, so this query gives the events sent back in a day:
+
+```
+increase_pure((last_over_time({__name__="dead_letters.replayed"}[2h]) default 0)[1d:1m])
+```
+
+To run it at once after the job created a month:
 
 ```bash
 docker compose exec audit-replay php bin/console audit:dead-letters:replay
