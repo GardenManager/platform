@@ -93,8 +93,12 @@ minutes without a dead letter, so this query gives the events sent back in a day
 increase_pure((last_over_time({__name__="dead_letters.replayed"}[95m]) default 0)[1d:1m])
 ```
 
-A Collector that restarted between two runs may hide the second one: its sum starts from zero without a gap, so only a
-smaller sum shows the restart. The lines that each run logs stay exact.
+Two cases hide a run from this query, while the lines that each run logs stay exact:
+
+- 90 to 95 minutes passed since the run before that counted something. The hourly schedule keeps clear of that; a run by
+  hand, or a schedule of 15, 30 or 45 minutes, may meet it.
+- The Collector restarted between two runs. Its sum starts from zero without a gap, so only a sum smaller by an eighth or
+  more shows the restart.
 
 To run it at once after the job created a month:
 

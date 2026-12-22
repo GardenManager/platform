@@ -1,6 +1,7 @@
 # Receives OTLP over HTTP from the services and forwards each signal to its Victoria backend of the obs profile.
 # Each exporter batches in its sending queue and drops a batch it cannot deliver without retrying it, so without the
-# obs profile the queue holds no more than one flush; an export that finds the queue full is answered with 503.
+# obs profile the queue holds no more than one flush. An export of traces or logs that finds the queue full is answered
+# with 503; one of metrics waits for room in queue_batch.
 receivers:
   otlp:
     protocols:
