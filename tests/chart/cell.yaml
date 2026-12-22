@@ -19,6 +19,9 @@ audit:
   partitions:
     retentionMonths: 12
 
+notification:
+  publicKey: t3+hjv+kzGeEFuBhsP+Q1pYIiAVhDCq3FmolMUZ91HY=
+
 mailer:
   host: smtp.cell.example.test
   from: Garden Manager <no-reply@cell.example.test>
@@ -38,6 +41,7 @@ externalSecrets:
   redisPassword: {key: redis, property: password}
   smtpUsername: {key: smtp, property: username}
   smtpPassword: {key: smtp, property: password}
+  notificationPrivateKey: {key: notification, property: private-key}
 
 redis:
   host: redis.cache.svc

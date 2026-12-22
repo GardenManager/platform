@@ -31,6 +31,14 @@ spec:
             {{- include "gm.frankenphp" $identity | nindent 12 }}
             - name: SELF_SIGNUP
               value: {{ .Values.cell.selfSignup | quote }}
+            - name: WEB_BASE_URL
+              value: https://{{ required "web.host is required" .Values.web.host }}
+            - name: NOTIFICATION_PUBLIC_KEY
+              value: {{ required "notification.publicKey is required" .Values.notification.publicKey | quote }}
+            - name: INVITATION_EMAILS_PER_USER_AND_HOUR
+              value: {{ $identity.invitationEmails.perUserAndHour | quote }}
+            - name: INVITATION_EMAILS_PER_TENANT_AND_DAY
+              value: {{ $identity.invitationEmails.perTenantAndDay | quote }}
           {{- include "gm.probes" . | nindent 10 }}
           resources:
             {{- toYaml $identity.resources | nindent 12 }}

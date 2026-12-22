@@ -4,14 +4,16 @@
 # contracts/events/topics.csv, the alerts of docker/vmalert/rules, the roles of the databases and of the replay of the
 # audit dead letters, the order of migrations, partition job, workloads and alerts, the certificate of the routes, the
 # containers' security, the start of the Collector without a deprecation, its sums of the deltas of the request
-# workers and the settings it refuses to render without.
-# Helm, at the version Argo CD renders with, kubeconform, yq and the Collector run in containers. Run from the
+# workers, the access log of Traefik for a link with a token and the settings it refuses to render without.
+# Helm, at the version Argo CD renders with, kubeconform, yq, the Collector and Traefik run in containers. Run from the
 # repository root.
 set -u
 
 HELM=alpine/helm:4.3.2@sha256:a3b9d617c0c30a6c488cebb429c4ba83995a26dc2184599af5fd408a361b2e67
 KUBECONFORM=ghcr.io/yannh/kubeconform:v0.7.0@sha256:85dbef6b4b312b99133decc9c6fc9495e9fc5f92293d4ff3b7e1b30f5611823c
 YQ=mikefarah/yq:4.50.1@sha256:4facc66fdcc785ec961ef7f2185f53f862f462eefe1d50c2eb311c2bb26823e3
+# The Traefik of the development stack.
+TRAEFIK=$(sed -n 's/^    image: \(traefik:.*\)$/\1/p' compose.yaml)
 # The JSON schemas of the custom resources, at a fixed commit of the catalog.
 CRDS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/c8d113b36f975e6aa942b34a80a2074d242dea08/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 CHART=deploy/charts/garden-manager
@@ -149,6 +151,40 @@ expect 'the user and the password of the store go into the URL escaped' \
     '{{ .username | urlquery | replace "+" "%20" }} {{ .password | urlquery | replace "+" "%20" }} smtp username,smtp password' \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "ExternalSecret" and .metadata.name == "notification-mailer") | .spec.target.template.data.username + " " + .spec.target.template.data.password + " " + ([.spec.data[] | .remoteRef.key + " " + .remoteRef.property] | join(","))')"
 
+printf '\n== Invitations\n'
+expect 'identity knows the address of web, the public key of notification and the limits of the emails' \
+    "$(printf 'INVITATION_EMAILS_PER_TENANT_AND_DAY=100\nINVITATION_EMAILS_PER_USER_AND_HOUR=20\nNOTIFICATION_PUBLIC_KEY=%s\nWEB_BASE_URL=https://app.cell.example.test' "$(yq '.notification.publicKey' "$VALUES")")" \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .metadata.name == "identity") | .spec.template.spec.containers[].env[] | select(.name | test("^(INVITATION_|NOTIFICATION_|WEB_)")) | .name + "=" + .value' | sort)"
+expect 'only the consumer of notification holds the private key' \
+    'notification-consumer' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.. | select(has("secretKeyRef")) | .secretKeyRef.name == "notification-private-key") | .metadata.name' | sort -u)"
+
+# secret_links <routers>: starts Traefik with an access log and the routers of web as a JSON object, and prints the
+# paths it logs of requests with and without a token; an empty log says that nothing was routed.
+secret_links() {
+    routers=$(mktemp)
+    chmod 644 "$routers"
+    printf '{"http":{"routers":%s,"services":{"web":{"loadBalancer":{"servers":[{"url":"http://127.0.0.1:1"}]}}}}}' "$1" > "$routers"
+    traefik=gm-chart-traefik-$$
+    docker run --detach --name "$traefik" --volume "$routers:/routers.yaml:ro" "$TRAEFIK" \
+        --providers.file.filename=/routers.yaml --entrypoints.web.address=:80 --ping --accesslog --accesslog.format=json > /dev/null
+    for _ in $(seq 1 30); do
+        docker exec "$traefik" traefik healthcheck --ping > /dev/null 2>&1 && break
+        sleep 1
+    done
+    for path in '/plain' '/invitation?token=SECRET1' '/invitation?lang=en&token=SECRET2' '/invitation?%74oken=SECRET3' '/invitation?token=&token=SECRET4' '/invitation?token='; do
+        docker exec "$traefik" wget -q -O /dev/null --header "Host: $2" "http://127.0.0.1$path" > /dev/null 2>&1
+    done
+    docker logs "$traefik" 2>&1 | grep -o '"RequestPath":"[^"]*"\|SECRET[0-9]'
+    docker rm --force "$traefik" > /dev/null 2>&1
+    rm -f "$routers"
+}
+logged=$(printf '"RequestPath":"/plain"\n"RequestPath":"/invitation?token="')
+expect 'Traefik logs no request of web with a token in a cell' "$logged" \
+    "$(secret_links "$(printf '%s\n' "$manifests" | yq -o=json -I=0 'select(.kind == "IngressRoute" and .metadata.name == "web") | .spec.routes | map({"rule": .match, "service": "web"} + ({"observability": .observability} | select(.observability != null) // {})) | to_entries | map({"key": "web" + (.key | tostring), "value": .value}) | from_entries')" app.cell.example.test)"
+expect 'nor in the development stack' "$logged" \
+    "$(secret_links "$(yq -o=json -I=0 '.services.web.labels | {"web": {"rule": .["traefik.http.routers.web.rule"], "service": "web"}, "web-secret": {"rule": .["traefik.http.routers.web-secret.rule"], "service": "web", "observability": {"accessLogs": .["traefik.http.routers.web-secret.observability.accesslogs"] == "true", "tracing": .["traefik.http.routers.web-secret.observability.tracing"] == "true"}}}' apps/web/compose.yaml)" app.gm.localtest.me)"
+
 printf '\n== Order\n'
 expect 'the migrations and a run of the partition job are hooks of every sync' \
     'audit-migrate Sync
@@ -215,7 +251,7 @@ collector_args=${collector_pod#* }
 collector_mount=${collector_args%% *}
 collector_args=${collector_args#* }
 collector=gm-chart-collector-$$
-trap 'docker rm --force "$collector" > /dev/null 2>&1; rm -f "$collector_config"' EXIT
+trap 'docker rm --force "$collector" "gm-chart-traefik-$$" > /dev/null 2>&1; rm -f "$collector_config"' EXIT
 collector_log=''
 # shellcheck disable=SC2086
 if docker run --detach --name "$collector" --volume "$collector_config:$collector_mount/config.yaml:ro" "$collector_image" $collector_args > /dev/null; then
@@ -249,7 +285,7 @@ expect 'without the interim setting, audit keeps every tenant closed' \
     "$(printf '%s\n' "$defaults" | yq -N '.. | select(has("env")) | .env[] | select(.name == "INTERIM_ALL_TENANTS_ACTIVE") | .value' | sort -u)"
 expect 'the chart closes it by default' \
     'false' "$(yq '.interim.allTenantsActive | tostring' "$CHART/values.yaml")"
-for required in images.tag web.host oidc.issuer cell.namespace audit.partitions.retentionMonths telemetry.traces.entryPoints mailer.host mailer.from externalSecrets.smtpPassword.key; do
+for required in images.tag web.host oidc.issuer cell.namespace audit.partitions.retentionMonths telemetry.traces.entryPoints mailer.host mailer.from externalSecrets.smtpPassword.key notification.publicKey externalSecrets.notificationPrivateKey.key; do
     if output=$(run "$HELM" template garden-manager "$CHART" --values "$VALUES" --set images.tag="$TAG" --set "$required=" 2>&1); then
         fail "the chart refuses to render without $required"
     elif printf '%s\n' "$output" | grep -qF "$required is required"; then

@@ -134,6 +134,17 @@ spec:
   entryPoints:
     {{- toYaml $web.entryPoints | nindent 4 }}
   routes:
+    # A link with a secret, such as that of an invitation, carries it as `token`: no access log and no trace holds it.
+    - kind: Rule
+      match: Host(`{{ $host }}`) && QueryRegexp(`token`, `.`)
+      observability:
+        accessLogs: false
+        tracing: false
+      middlewares:
+        - name: web-new-trace
+      services:
+        - name: web
+          port: http
     - kind: Rule
       match: Host(`{{ $host }}`)
       middlewares:
