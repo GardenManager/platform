@@ -70,6 +70,14 @@ final readonly class InvitationCookie
         return $expiry > time() ? substr($plaintext, self::EXPIRY_BYTES) : null;
     }
 
+    /**
+     * What tells the invitation of the token from any other without telling the token.
+     */
+    public function mark(#[SensitiveParameter] string $token): string
+    {
+        return hash_hmac('sha256', self::NAME . ':' . $token, $this->key);
+    }
+
     private static function cookie(#[SensitiveParameter] ?string $value, int $expiry): Cookie
     {
         return Cookie::create(self::NAME, $value, $expiry, self::PATH, null, true, true, false, Cookie::SAMESITE_LAX);

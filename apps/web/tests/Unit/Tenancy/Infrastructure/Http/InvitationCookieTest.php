@@ -51,6 +51,15 @@ final class InvitationCookieTest extends TestCase
         self::assertNull($this->cookie->token(new Request(cookies: [InvitationCookie::NAME => [$value]])));
     }
 
+    public function testTheMarkTellsInvitationsApartWithoutTheTokenOrItsHash(): void
+    {
+        $mark = $this->cookie->mark(self::TOKEN);
+
+        self::assertSame($mark, $this->cookie->mark(self::TOKEN));
+        self::assertNotSame($mark, $this->cookie->mark(strrev(self::TOKEN)));
+        self::assertNotContains($mark, [self::TOKEN, hash('sha256', self::TOKEN), new InvitationCookie(random_bytes(32))->mark(self::TOKEN)]);
+    }
+
     public function testForgettingClearsTheSameCookie(): void
     {
         $response = new Response();

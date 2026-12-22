@@ -41,8 +41,8 @@ invitation:
         title: 'This link does not work'
         message: 'Open the link of the latest invitation email again. An earlier link stops working when the invitation is sent again.'
     unavailable:
-        title: 'You cannot join right now'
-        message: 'The tenant of this invitation takes no new members at the moment. Try again later.'
+        title: 'You cannot join this tenant'
+        message: 'The tenant of this invitation takes no new members. Ask whoever invited you.'
     closed:
         home: 'Go to your tenants'
 organization:

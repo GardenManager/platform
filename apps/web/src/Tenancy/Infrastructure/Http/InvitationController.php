@@ -10,6 +10,7 @@ use GardenManager\Web\Identity\Application\Query\IdentityApi;
 use GardenManager\Web\Tenancy\Application\Query\InvitationApi;
 use GardenManager\Web\Tenancy\Application\View\InvitationState;
 use GardenManager\Web\Tenancy\Application\View\PresentedInvitation;
+use GardenManager\Web\Tenancy\Infrastructure\Form\AcceptInvitationType;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\Form\FormView;
@@ -66,10 +67,15 @@ final readonly class InvitationController
             return $this->page(PresentedInvitation::closed(InvitationState::Unknown));
         }
 
-        $form = $this->forms->createNamed('accept_invitation');
+        $mark = $this->cookie->mark($token);
+        $form = $this->forms->createNamed('accept_invitation', AcceptInvitationType::class, ['invitation' => $mark]);
         $tenantId = null;
-        $accept = function () use ($token, &$tenantId): void {
-            $tenantId = $this->api->accept($token);
+        // Another tab may have opened another link since: then the page shows that invitation, and nothing is accepted.
+        $accept = function (array $data) use ($token, $mark, &$tenantId): void {
+            $shown = $data['invitation'] ?? null;
+            if (is_string($shown) && hash_equals($mark, $shown)) {
+                $tenantId = $this->api->accept($token);
+            }
         };
         if ($this->submission->accepted($form, $request, $accept)) {
             return null === $tenantId ? $this->redirect('tenancy_invitation') : $this->enter((string) $tenantId, $request);

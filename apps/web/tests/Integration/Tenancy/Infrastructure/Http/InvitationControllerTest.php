@@ -152,8 +152,8 @@ final class InvitationControllerTest extends WebTestCase
     #[TestWith(['invitation-revoked', 410, 410, 'This invitation was withdrawn'])]
     #[TestWith(['invitation-already-accepted', 410, 410, 'This invitation was already used'])]
     #[TestWith(['invitation-not-found', 404, 404, 'This link does not work'])]
-    #[TestWith(['tenant-suspended', 403, 409, 'You cannot join right now'])]
-    #[TestWith(['tenant-deleting', 410, 409, 'You cannot join right now'])]
+    #[TestWith(['tenant-suspended', 403, 409, 'You cannot join this tenant'])]
+    #[TestWith(['tenant-deleting', 410, 409, 'You cannot join this tenant'])]
     public function testEachRefusalOfTheTokenHasItsOwnPage(string $type, int $answered, int $status, string $title): void
     {
         self::signIn($this->browser);
@@ -225,12 +225,47 @@ final class InvitationControllerTest extends WebTestCase
     public function testAFormOfAnotherSiteAcceptsNothing(): void
     {
         self::signIn($this->browser);
-        $this->invitation();
+        $form = $this->invitation()->filter('form[data-test="invitation-form"]')->form();
 
-        $this->browser->request('POST', self::APP . '/invitation', ['accept_invitation' => ['_token' => 'csrf-token']], server: ['HTTP_ORIGIN' => 'https://elsewhere.example']);
+        $this->browser->submit($form, serverParameters: ['HTTP_ORIGIN' => 'https://elsewhere.example', 'HTTP_REFERER' => 'https://elsewhere.example/', 'HTTP_SEC_FETCH_SITE' => 'cross-site']);
 
         self::assertResponseStatusCodeSame(422);
         self::assertNotContains(['POST', StubIdentityApi::ACCEPT_INVITATION], self::calls());
+    }
+
+    public function testAPageAcceptsOnlyTheInvitationItShowsAfterAnotherTabOpenedAnotherLink(): void
+    {
+        self::signIn($this->browser);
+        $first = $this->invitation();
+        $other = strrev(self::TOKEN);
+        StubIdentityApi::invitation($other);
+        $this->browser->request('GET', self::APP . '/invitation?token=' . $other);
+        $second = $this->browser->followRedirect();
+
+        $this->accept($first);
+        self::assertResponseRedirects('/invitation', 303);
+        self::assertNotContains(['POST', StubIdentityApi::ACCEPT_INVITATION], self::calls());
+
+        $this->accept($second);
+        self::assertResponseRedirects('/t/' . StubIdentityApi::INVITING_TENANT_ID, 303);
+        self::assertSame(json_encode(['token' => $other], JSON_THROW_ON_ERROR), array_find(StubIdentityApi::requests(), static fn(array $request): bool => StubIdentityApi::ACCEPT_INVITATION === $request['url'])['body'] ?? null);
+    }
+
+    public function testAnAccessTokenRefusedAtTheButtonMakesThePageSignInAndKeepsTheInvitation(): void
+    {
+        self::signIn($this->browser);
+        $page = $this->invitation();
+        StubIdentityApi::answer('POST', StubIdentityApi::ACCEPT_INVITATION, StubIdentityApi::problem(401, ['type' => 'unauthenticated', 'title' => 'Unauthenticated', 'status' => 401]));
+
+        $turbo = ['HTTP_ACCEPT' => 'text/vnd.turbo-stream.html, text/html, application/xhtml+xml'];
+        $this->browser->submit($page->filter('form[data-test="invitation-form"]')->form(), serverParameters: ['HTTP_ORIGIN' => self::APP] + $turbo);
+        self::assertResponseRedirects('/');
+        $this->browser->request('GET', self::APP . '/', server: $turbo);
+
+        self::assertResponseStatusCodeSame(401);
+        self::assertResponseHeaderSame('Login-Required', '1');
+        $page = $this->invitationPage();
+        self::assertCount(1, $page->filter('[data-test="invitation-sign-in"]'), 'The page that session-expiry signs in for still has its invitation.');
     }
 
     public function testARefusedAccessTokenStartsANewLoginThatKeepsTheInvitationAndTheSessionNoToken(): void
@@ -257,6 +292,11 @@ final class InvitationControllerTest extends WebTestCase
         $this->openLink();
 
         return $this->browser->followRedirect();
+    }
+
+    private function invitationPage(): Crawler
+    {
+        return $this->browser->request('GET', self::APP . '/invitation');
     }
 
     private function accept(Crawler $page): void
