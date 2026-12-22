@@ -8,6 +8,8 @@ use GardenManager\Identity\Tenancy\Application\InvitationLimits;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
+use Symfony\Component\RateLimiter\LimiterInterface;
+use Symfony\Component\RateLimiter\RateLimit;
 use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
@@ -24,22 +26,24 @@ final readonly class ValkeyInvitationLimits implements InvitationLimits
         private ClockInterface $clock,
     ) {}
 
+    /**
+     * An email that one of the limits refuses counts for neither, unless a concurrent one took the last place meanwhile.
+     */
     public function countEmail(Uuid $senderId, Ulid $tenantId): void
     {
-        // An email over the limit of its sender takes nothing from the tenant.
-        $this->count($this->senderLimiter, $senderId->toRfc4122(), 'The user sent too many invitations.');
-        $this->count($this->tenantLimiter, $tenantId->toBase32(), 'The tenant sent too many invitations.');
-    }
-
-    private function count(RateLimiterFactoryInterface $limiter, string $key, string $exceeded): void
-    {
+        $limiters = [$this->senderLimiter->create($senderId->toRfc4122()), $this->tenantLimiter->create($tenantId->toBase32())];
         try {
-            $limit = $limiter->create($key)->consume();
+            $exceeded = array_filter(array_map(static fn(LimiterInterface $limiter): RateLimit => $limiter->consume(0), $limiters), static fn(RateLimit $limit): bool => $limit->getRemainingTokens() < 1);
+            if ([] === $exceeded) {
+                $exceeded = array_filter(array_map(static fn(LimiterInterface $limiter): RateLimit => $limiter->consume(), $limiters), static fn(RateLimit $limit): bool => !$limit->isAccepted());
+            }
         } catch (Throwable $failure) {
             throw new ServiceUnavailableHttpException(null, 'The invitation limits are unavailable.', $failure);
         }
-        if (!$limit->isAccepted()) {
-            throw new TooManyRequestsHttpException(max(1, $limit->getRetryAfter()->getTimestamp() - $this->clock->now()->getTimestamp()), $exceeded);
+        if ([] !== $exceeded) {
+            $retryAt = max(array_map(static fn(RateLimit $limit): int => $limit->getRetryAfter()->getTimestamp(), $exceeded));
+
+            throw new TooManyRequestsHttpException(max(1, $retryAt - $this->clock->now()->getTimestamp()), 'The user or the tenant sent too many invitations.');
         }
     }
 }
