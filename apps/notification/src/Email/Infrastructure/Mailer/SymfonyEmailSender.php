@@ -33,6 +33,7 @@ final readonly class SymfonyEmailSender implements EmailSender
      * The command that names the recipient, in the conversation that the mailer keeps with its exception.
      */
     private const string RECIPIENT = '> RCPT TO:';
+    private const string QUOTED_REPLY = 'Expected response code ';
 
     private Address $from;
 
@@ -78,7 +79,8 @@ final readonly class SymfonyEmailSender implements EmailSender
     private static function failure(TransportExceptionInterface $exception): RuntimeException
     {
         $code = $exception->getCode();
-        if ($code < 1 && !$exception instanceof UnexpectedResponseException) {
+        // A failed sign-in quotes the replies of the server; without one, the mailer makes up its code.
+        if (!$exception instanceof UnexpectedResponseException && !str_contains($exception->getMessage(), self::QUOTED_REPLY)) {
             return new MailServerUnavailable('The mail server is unavailable: ' . $exception->getMessage());
         }
         $enhanced = preg_match('/with message "\d{3}[ -]([245]\.\d{1,3}\.\d{1,3})\b/', $exception->getMessage(), $matches) === 1 ? ' ' . $matches[1] : '';

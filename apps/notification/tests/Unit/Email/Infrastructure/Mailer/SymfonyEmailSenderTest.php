@@ -89,6 +89,7 @@ final class SymfonyEmailSenderTest extends TestCase
         yield 'a refused hello' => [['220 ready', '550 No', '550 No'], MailServerUnavailable::class, $unavailable . 'it answered with 550.'];
         yield 'no TLS at the moment' => [['220 ready', "250-mail.example.com\r\n250 STARTTLS", '454 4.7.0 TLS not available'], MailServerUnavailable::class, $unavailable . 'it answered with 454 4.7.0.'];
         yield 'a refused sign-in' => [['220 ready', "250-mail.example.com\r\n250 AUTH LOGIN", '535 5.7.8 Wrong password of cell-user', '250 reset'], MailServerUnavailable::class, $unavailable . 'it answered with 535 5.7.8.'];
+        yield 'no sign-in the mailer knows' => [['220 ready', "250-mail.example.com\r\n250 AUTH GSSAPI"], MailServerUnavailable::class, $unavailable . 'Failed to find an authenticator supported by the SMTP server, which currently supports: "gssapi".'];
         yield 'a sender without a sign-in' => [[...$hello, '530 5.7.0 Sign in first'], MailServerUnavailable::class, $unavailable . 'it answered with 530 5.7.0.'];
         yield 'a server without space' => [[...$hello, '452 4.3.1 Out of space'], MailServerUnavailable::class, $unavailable . 'it answered with 452 4.3.1.'];
         yield 'a refused recipient' => [[...$hello, '250 sender', '550 5.1.1 Unknown', '250 reset'], EmailRefused::class, 'The mail server refused the email with 550 5.1.1.'];
