@@ -6,7 +6,7 @@ namespace GardenManager\Web\Tests\Integration\Tenancy\Infrastructure\Security;
 
 use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Web\Authentication\Infrastructure\Security\SessionLoginReturn;
-use GardenManager\Web\Tenancy\Infrastructure\Http\MemberTenants;
+use GardenManager\Web\Tenancy\Infrastructure\Http\UserTenants;
 use GardenManager\Web\Tenancy\Infrastructure\Security\EnterTenantOnLogin;
 use GardenManager\Web\Tenancy\Infrastructure\Session\LastUsedTenant;
 use GardenManager\Web\Tests\Fixture\SelfSignUp;
@@ -27,7 +27,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 #[CoversClass(EnterTenantOnLogin::class)]
 #[CoversClass(SessionLoginReturn::class)]
 #[CoversClass(LastUsedTenant::class)]
-#[CoversClass(MemberTenants::class)]
+#[CoversClass(UserTenants::class)]
 final class EnterTenantOnLoginTest extends WebTestCase
 {
     use SelfSignUp;

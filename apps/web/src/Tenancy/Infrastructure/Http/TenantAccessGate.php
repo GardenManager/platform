@@ -22,8 +22,8 @@ use Symfony\Component\Translation\TranslatableMessage;
  * the page, by OpenedPages, changes neither the last-used tenant nor the flash messages. The links that enter another
  * tenant are not prefetched, so that opening one is a request of its own.
  *
- * The membership gate of each API refuses a principal that is no member of the tenant, which LeaveRevokedTenant turns
- * into the same redirect; this check is what web shows.
+ * The membership gate of each API refuses a principal that may not view the tenant, neither a member nor an admin of
+ * its organization, which LeaveRevokedTenant turns into the same redirect; this check is what web shows.
  */
 #[AsEventListener(priority: self::PRIORITY)]
 final readonly class TenantAccessGate
@@ -33,7 +33,7 @@ final readonly class TenantAccessGate
 
     public function __construct(
         private TenantContext $context,
-        private MemberTenants $tenants,
+        private UserTenants $tenants,
         private CheckedTenant $checked,
         private LastUsedTenant $lastUsed,
         private Security $security,

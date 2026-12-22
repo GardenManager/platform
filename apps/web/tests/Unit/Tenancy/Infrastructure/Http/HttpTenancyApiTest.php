@@ -8,7 +8,7 @@ use GardenManager\Platform\ApiClient\Exception\ApiTransportFailed;
 use GardenManager\Web\Tenancy\Application\View\MyTenant;
 use GardenManager\Web\Tenancy\Application\View\MyTenants;
 use GardenManager\Web\Tenancy\Infrastructure\Http\HttpTenancyApi;
-use GardenManager\Web\Tenancy\Infrastructure\Http\MemberTenants;
+use GardenManager\Web\Tenancy\Infrastructure\Http\UserTenants;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -17,7 +17,7 @@ use Symfony\Component\HttpClient\Response\JsonMockResponse;
 use Symfony\Component\Uid\Ulid;
 
 #[CoversClass(HttpTenancyApi::class)]
-#[CoversClass(MemberTenants::class)]
+#[CoversClass(UserTenants::class)]
 #[CoversClass(MyTenant::class)]
 #[CoversClass(MyTenants::class)]
 final class HttpTenancyApiTest extends TestCase
@@ -147,13 +147,13 @@ final class HttpTenancyApiTest extends TestCase
                 'previous' => null,
             ]);
         }, self::BASE_URI));
-        $tenants = new MemberTenants($api);
+        $tenants = new UserTenants($api);
 
         self::assertSame('Plot 2', $tenants->find(Ulid::fromString(self::SOUTH))?->name);
         self::assertCount(3, $pages);
         $api->reset();
         $pages->exchangeArray([]);
         self::assertNull($tenants->find(Ulid::fromString(self::NORTH)));
-        self::assertCount(MemberTenants::MAX_PAGES, $pages);
+        self::assertCount(UserTenants::MAX_PAGES, $pages);
     }
 }

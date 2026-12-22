@@ -8,7 +8,7 @@ use GardenManager\Platform\ApiClient\Attribute\HandlesApiFailures;
 use GardenManager\Platform\ApiClient\Exception\ApiException;
 use GardenManager\Web\Authentication\Application\Query\LoginReturn;
 use GardenManager\Web\Tenancy\Application\Query\TenancyApi;
-use GardenManager\Web\Tenancy\Infrastructure\Http\MemberTenants;
+use GardenManager\Web\Tenancy\Infrastructure\Http\UserTenants;
 use GardenManager\Web\Tenancy\Infrastructure\Session\LastUsedTenant;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -34,7 +34,7 @@ final readonly class EnterTenantOnLogin
     public function __construct(
         private TenancyApi $api,
         private LoginReturn $returns,
-        private MemberTenants $tenants,
+        private UserTenants $tenants,
         private LastUsedTenant $lastUsed,
         private UrlGeneratorInterface $urls,
         private LoggerInterface $logger,

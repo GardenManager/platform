@@ -12,7 +12,7 @@ use Symfony\Component\Uid\Ulid;
 /**
  * Finds a tenant among the tenants of the signed-in user, which identity lists page by page.
  */
-final readonly class MemberTenants
+final readonly class UserTenants
 {
     /** The pages read at most; a tenant after them counts as not found. */
     public const int MAX_PAGES = 20;
