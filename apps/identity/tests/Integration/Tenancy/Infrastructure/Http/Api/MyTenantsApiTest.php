@@ -159,6 +159,34 @@ final class MyTenantsApiTest extends WebTestCase
         self::assertSame($first, $back);
     }
 
+    public function testTheCursorsRunOverTheTenantsOfMembershipsAndOfAdministeredOrganizationsAlike(): void
+    {
+        $fern = Uuid::v4()->toRfc4122();
+        $principal = self::principalIdOf($fern);
+        $parks = StoredTenants::organization(self::getContainer(), $principal);
+        $stored = [];
+        foreach (range(1, ListMyTenantsQueryHandler::PAGE_SIZE + 1) as $number) {
+            $tenant = 0 === $number % 2
+                ? StoredTenants::create(self::getContainer(), owner: $principal, name: sprintf('Plot %02d', $number))
+                : StoredTenants::create(self::getContainer(), name: sprintf('Park %02d', $number), organizationId: $parks);
+            $stored[(string) $tenant] = 0 === $number % 2 ? 'member' : 'organization-admin';
+        }
+        ksort($stored);
+        $token = StubOidcProvider::accessToken($fern, []);
+
+        $first = self::page($this->client, $token);
+        self::assertIsString($first['next']);
+        $second = self::page($this->client, $token, $first['next']);
+        self::assertIsString($second['previous']);
+        $back = self::page($this->client, $token, $second['previous']);
+
+        self::assertSame(array_slice($stored, 0, ListMyTenantsQueryHandler::PAGE_SIZE), array_column($first['items'], 'access', 'id'));
+        self::assertNull($first['previous']);
+        self::assertSame(array_slice($stored, ListMyTenantsQueryHandler::PAGE_SIZE), array_column($second['items'], 'access', 'id'));
+        self::assertNull($second['next']);
+        self::assertSame($first, $back);
+    }
+
     #[TestWith(['garbage!'])]
     #[TestWith(['YTAxSkFCQw'])]
     #[TestWith(['eDAxS0NGOFk2SzJWNE45UjdUNVczWDFaMEFC'])]
