@@ -13,3 +13,4 @@ tenant_switcher:
     all: 'All tenants'
     all_more: 'See all your tenants'
     create: 'New organization'
+    organization_admin: 'Organization admin'

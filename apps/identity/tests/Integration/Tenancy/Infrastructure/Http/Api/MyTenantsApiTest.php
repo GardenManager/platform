@@ -9,6 +9,7 @@ use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\MyTenantsProvider;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\TenantCursor;
 use GardenManager\Identity\Tenancy\Infrastructure\Persistence\DoctrineTenantRepository;
+use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
@@ -24,7 +25,7 @@ use Symfony\Component\Uid\Uuid;
 
 /**
  * GET /v1/me/tenants, with access tokens of the stub provider: Alice creates two tenants of her organization, Bob
- * signs up to one of his own.
+ * signs up to one of his own. Alice's tenants are of her memberships and of the organization she administers.
  */
 #[CoversClass(MyTenantsProvider::class)]
 #[CoversClass(ListMyTenantsQueryHandler::class)]
@@ -37,14 +38,15 @@ final class MyTenantsApiTest extends WebTestCase
     use SelfSignUp;
 
     private KernelBrowser $client;
+    private string $organization;
     private string $alice;
     private string $bob;
     /**
-     * @var list<array{id: string, name: string, status: string}>
+     * @var list<array{id: string, name: string, status: string, access: string}>
      */
     private array $ofAlice = [];
     /**
-     * @var array{id: string, name: string, status: string}
+     * @var array{id: string, name: string, status: string, access: string}
      */
     private array $ofBob;
 
@@ -58,10 +60,11 @@ final class MyTenantsApiTest extends WebTestCase
 
         $organization = self::createOrganization($this->client, $this->alice);
         self::assertIsString($organization['id'] ?? null);
+        $this->organization = $organization['id'];
         foreach (['North plots', 'South plots'] as $name) {
             $tenant = self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', $organization['id']), $this->alice, ['name' => $name]);
             self::assertIsString($tenant['id'] ?? null);
-            $this->ofAlice[] = ['id' => $tenant['id'], 'name' => $name, 'status' => 'active'];
+            $this->ofAlice[] = ['id' => $tenant['id'], 'name' => $name, 'status' => 'active', 'access' => 'member'];
         }
         $personal = self::call($this->client, 'POST', '/v1/me/sign-up', $this->bob);
         self::assertSame('Bob Example', $personal['name'] ?? null);
@@ -73,8 +76,38 @@ final class MyTenantsApiTest extends WebTestCase
     public function testEachUserGetsOnlyTheirOwnTenantsWithIdNameAndStatus(): void
     {
         self::assertSame(['items' => $this->ofAlice, 'next' => null, 'previous' => null], self::page($this->client, $this->alice));
-        self::assertSame(['Bob Example', 'active'], [$this->ofBob['name'], $this->ofBob['status']]);
+        self::assertSame(['Bob Example', 'active', 'member'], [$this->ofBob['name'], $this->ofBob['status'], $this->ofBob['access']]);
         self::assertNotContains($this->ofBob['id'], array_column($this->ofAlice, 'id'));
+    }
+
+    public function testAnAdminOfAnOrganizationGetsItsTenantsWithoutAMembershipBesideTheirOwnInTheOrderOfTheirIds(): void
+    {
+        self::call($this->client, 'PUT', $this->adminOfTheOrganization($this->bob), $this->alice);
+        self::assertResponseStatusCodeSame(204);
+
+        $expected = [$this->ofBob, ...array_map(static fn(array $tenant): array => array_replace($tenant, ['access' => 'organization-admin']), $this->ofAlice)];
+        usort($expected, static fn(array $a, array $b): int => $a['id'] <=> $b['id']);
+        self::assertSame(['items' => $expected, 'next' => null, 'previous' => null], self::page($this->client, $this->bob));
+        self::assertSame($this->ofAlice, self::page($this->client, $this->alice)['items']);
+    }
+
+    public function testARevokedAdminOfAnOrganizationGetsItsTenantsNoMore(): void
+    {
+        self::call($this->client, 'PUT', $this->adminOfTheOrganization($this->bob), $this->alice);
+        self::assertResponseStatusCodeSame(204);
+        self::call($this->client, 'DELETE', $this->adminOfTheOrganization($this->bob), $this->alice);
+        self::assertResponseStatusCodeSame(204);
+
+        self::assertSame([$this->ofBob], self::page($this->client, $this->bob)['items']);
+    }
+
+    public function testAMemberOfATenantGetsOnlyTheTenantsOfTheirMemberships(): void
+    {
+        $carol = Uuid::v4()->toRfc4122();
+        $north = $this->ofAlice[0] ?? self::fail('Alice has no tenant.');
+        StoredTenants::addMember(self::getContainer(), Ulid::fromString($north['id']), self::principalIdOf($carol));
+
+        self::assertSame([$north], self::page($this->client, StubOidcProvider::accessToken($carol, []))['items']);
     }
 
     public function testTheAnswerIsPlainJson(): void
@@ -99,7 +132,7 @@ final class MyTenantsApiTest extends WebTestCase
         $suspended = StoredTenants::create(self::getContainer(), TenantStatus::Suspended, self::principalIdOf($dana), 'Closed plots');
 
         self::assertSame(
-            [['id' => (string) $suspended, 'name' => 'Closed plots', 'status' => 'suspended']],
+            [['id' => (string) $suspended, 'name' => 'Closed plots', 'status' => 'suspended', 'access' => 'member']],
             self::page($this->client, StubOidcProvider::accessToken($dana, []))['items'],
         );
     }
@@ -122,6 +155,34 @@ final class MyTenantsApiTest extends WebTestCase
         self::assertSame(array_slice($stored, 0, ListMyTenantsQueryHandler::PAGE_SIZE), array_column($first['items'], 'id'));
         self::assertNull($first['previous']);
         self::assertSame([array_last($stored)], array_column($second['items'], 'id'));
+        self::assertNull($second['next']);
+        self::assertSame($first, $back);
+    }
+
+    public function testTheCursorsRunOverTheTenantsOfMembershipsAndOfAdministeredOrganizationsAlike(): void
+    {
+        $fern = Uuid::v4()->toRfc4122();
+        $principal = self::principalIdOf($fern);
+        $parks = StoredTenants::organization(self::getContainer(), $principal);
+        $stored = [];
+        foreach (range(1, ListMyTenantsQueryHandler::PAGE_SIZE + 1) as $number) {
+            $tenant = 0 === $number % 2
+                ? StoredTenants::create(self::getContainer(), owner: $principal, name: sprintf('Plot %02d', $number))
+                : StoredTenants::create(self::getContainer(), name: sprintf('Park %02d', $number), organizationId: $parks);
+            $stored[(string) $tenant] = 0 === $number % 2 ? 'member' : 'organization-admin';
+        }
+        ksort($stored);
+        $token = StubOidcProvider::accessToken($fern, []);
+
+        $first = self::page($this->client, $token);
+        self::assertIsString($first['next']);
+        $second = self::page($this->client, $token, $first['next']);
+        self::assertIsString($second['previous']);
+        $back = self::page($this->client, $token, $second['previous']);
+
+        self::assertSame(array_slice($stored, 0, ListMyTenantsQueryHandler::PAGE_SIZE), array_column($first['items'], 'access', 'id'));
+        self::assertNull($first['previous']);
+        self::assertSame(array_slice($stored, ListMyTenantsQueryHandler::PAGE_SIZE), array_column($second['items'], 'access', 'id'));
         self::assertNull($second['next']);
         self::assertSame($first, $back);
     }
@@ -162,15 +223,20 @@ final class MyTenantsApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(401);
     }
 
+    private function adminOfTheOrganization(string $token): string
+    {
+        return sprintf('/v1/organizations/%s/admins/%s', $this->organization, AuthorizationTuples::principalOf($token)->toRfc4122());
+    }
+
     /**
-     * @return array{items: list<array{id: string, name: string, status: string}>, next: ?string, previous: ?string}
+     * @return array{items: list<array{id: string, name: string, status: string, access: string}>, next: ?string, previous: ?string}
      */
     private static function page(KernelBrowser $client, string $token, ?string $cursor = null): array
     {
         $page = self::call($client, 'GET', '/v1/me/tenants' . (null === $cursor ? '' : '?' . http_build_query(['cursor' => $cursor])), $token);
         self::assertResponseStatusCodeSame(200);
 
-        /** @var array{items: list<array{id: string, name: string, status: string}>, next: ?string, previous: ?string} */
+        /** @var array{items: list<array{id: string, name: string, status: string, access: string}>, next: ?string, previous: ?string} */
         return $page;
     }
 }

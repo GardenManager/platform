@@ -5,13 +5,14 @@ declare(strict_types=1);
 // The client side of `make test-isolation` that is no load, from a container of the dev base image:
 //   php check-isolation.php setup <file>   signs alice and bob in at authentik, stores an active tenant for each, of
 //                                          its own organization and with the owner membership of its user and its
-//                                          tuple of OpenFGA, and writes the tenants, their access tokens and principals
-//                                          to <file> for the load
+//                                          tuple of OpenFGA, and a tenant of another organization that the user
+//                                          administers without a membership, and writes the tenants, their access
+//                                          tokens and principals to <file> for the load
 //   php check-isolation.php tokens <file>  signs both in again and writes their new access tokens to <file>
 //   php check-isolation.php verify <file>  checks that each tenant's row holds only what its own requests wrote and
 //                                          that the other tenant's request wrote nothing into it
-//   php check-isolation.php remove <file>  deletes both tenants with their memberships, their tuples and their
-//                                          organizations
+//   php check-isolation.php remove <file>  deletes the tenants with their memberships, their tuples, their
+//                                          organizations and their admins
 // with AUTHENTIK_URL, DEV_USER_PASSWORD, WEB_OIDC_CLIENT_SECRET, CELL_NAMESPACE, IDENTITY_DATABASE_URL, the PDO DSN of
 // the app role of identity, and the OPENFGA_* settings of make fga-apply set. tests/isolation/check-isolation.sh runs
 // it.
@@ -149,7 +150,7 @@ function inTenant(PDO $database, string $uuid, callable $work): mixed
 }
 
 /**
- * @return array{tenants: list<array{user: string, id: string, uuid: string, organization: string, principal: string, token: string}>}
+ * @return array{tenants: list<array{user: string, id: string, uuid: string, organization: string, administered: string, administeredUuid: string, principal: string, token: string}>}
  */
 function load(string $file): array
 {
@@ -194,7 +195,18 @@ function setup(string $file): void
         [, $membershipUuid] = newUlid();
         $database->prepare('INSERT INTO app_user (principal_id, created_at, updated_at) VALUES (?, ?, ?) ON CONFLICT (principal_id) DO NOTHING')->execute([$signedIn['principal'], $now, $now]);
         $database->prepare('INSERT INTO organization (id, name, created_at) VALUES (?, ?, ?)')->execute([$organizationUuid, sprintf('Isolation of %s', $user), $now]);
-        $tenants[] = ['user' => $user, 'id' => $id, 'uuid' => $uuid, 'organization' => $organization, 'organizationUuid' => $organizationUuid];
+        [$administered, $administeredUuid] = newUlid();
+        [, $administeredOrganizationUuid] = newUlid();
+        $tenants[] = [
+            'user' => $user,
+            'id' => $id,
+            'uuid' => $uuid,
+            'organization' => $organization,
+            'organizationUuid' => $organizationUuid,
+            'administered' => $administered,
+            'administeredUuid' => $administeredUuid,
+            'administeredOrganizationUuid' => $administeredOrganizationUuid,
+        ];
         save($file, ['tenants' => $tenants]);
         inTenant($database, $uuid, static function (PDO $database) use ($uuid, $organizationUuid, $membershipUuid, $id, $signedIn, $now): void {
             $database->prepare('INSERT INTO tenant (tenant_id, organization_id, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
@@ -205,6 +217,12 @@ function setup(string $file): void
         $tenants[array_key_last($tenants)] += $signedIn;
         save($file, ['tenants' => $tenants]);
         tuples('writes', ownerTuple($tenants[array_key_last($tenants)]));
+        $database->prepare('INSERT INTO organization (id, name, created_at) VALUES (?, ?, ?)')->execute([$administeredOrganizationUuid, sprintf('Administered by %s', $user), $now]);
+        $database->prepare('INSERT INTO organization_admin (id, organization_id, user_id, created_at) VALUES (?, ?, ?, ?)')->execute([newUlid()[1], $administeredOrganizationUuid, $signedIn['principal'], $now]);
+        inTenant($database, $administeredUuid, static function (PDO $database) use ($administeredUuid, $administeredOrganizationUuid, $administered, $now): void {
+            $database->prepare('INSERT INTO tenant (tenant_id, organization_id, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+                ->execute([$administeredUuid, $administeredOrganizationUuid, sprintf('%s administered', $administered), 'active', $now, $now]);
+        });
     }
     printf("stored the tenants %s of alice and %s of bob\n", $tenants[0]['id'], $tenants[1]['id']);
 }
@@ -246,6 +264,13 @@ function remove(string $file): void
             $database->exec('DELETE FROM tenant');
         });
         $database->prepare('DELETE FROM organization WHERE id = ?')->execute([$tenant['organizationUuid'] ?? '']);
+        if (isset($tenant['administeredUuid'])) {
+            inTenant($database, $tenant['administeredUuid'], static fn(PDO $database): int|false => $database->exec('DELETE FROM tenant'));
+        }
+        if (isset($tenant['administeredOrganizationUuid'])) {
+            $database->prepare('DELETE FROM organization_admin WHERE organization_id = ?')->execute([$tenant['administeredOrganizationUuid']]);
+            $database->prepare('DELETE FROM organization WHERE id = ?')->execute([$tenant['administeredOrganizationUuid']]);
+        }
     }
 }
 

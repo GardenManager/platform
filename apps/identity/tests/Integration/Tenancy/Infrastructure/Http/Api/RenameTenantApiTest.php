@@ -71,7 +71,7 @@ final class RenameTenantApiTest extends WebTestCase
             TenancyRows::tenantsOf(Ulid::fromString($this->organizationId)->toRfc4122()),
         );
         $mine = self::call($this->client, 'GET', '/v1/me/tenants', $this->token);
-        self::assertSame([['id' => $this->tenantId, 'name' => 'South plots', 'status' => 'active']], $mine['items'] ?? null);
+        self::assertSame([['id' => $this->tenantId, 'name' => 'South plots', 'status' => 'active', 'access' => 'member']], $mine['items'] ?? null);
     }
 
     public function testANameThatIsBlankOrTooLongIsAValidationProblemAndNothingChanges(): void

@@ -12,5 +12,8 @@ tenants:
         suspended: Suspended
         deleting: 'Being deleted'
         unknown: Unknown
+    access:
+        member: Member
+        organization_admin: 'Organization admin'
 tenant:
     breadcrumb: '{name}'

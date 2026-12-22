@@ -6,7 +6,7 @@ namespace GardenManager\Web\Tests\Integration\Tenancy\Infrastructure\Security;
 
 use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Web\Authentication\Infrastructure\Security\SessionLoginReturn;
-use GardenManager\Web\Tenancy\Infrastructure\Http\MemberTenants;
+use GardenManager\Web\Tenancy\Infrastructure\Http\UserTenants;
 use GardenManager\Web\Tenancy\Infrastructure\Security\EnterTenantOnLogin;
 use GardenManager\Web\Tenancy\Infrastructure\Session\LastUsedTenant;
 use GardenManager\Web\Tests\Fixture\SelfSignUp;
@@ -27,7 +27,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 #[CoversClass(EnterTenantOnLogin::class)]
 #[CoversClass(SessionLoginReturn::class)]
 #[CoversClass(LastUsedTenant::class)]
-#[CoversClass(MemberTenants::class)]
+#[CoversClass(UserTenants::class)]
 final class EnterTenantOnLoginTest extends WebTestCase
 {
     use SelfSignUp;
@@ -69,6 +69,22 @@ final class EnterTenantOnLoginTest extends WebTestCase
             ['id' => StubIdentityApi::TENANT_ID, 'name' => 'North plots', 'status' => 'active'],
             ['id' => StubIdentityApi::CREATED_TENANT_ID, 'name' => 'South plots', 'status' => 'active'],
             ['id' => self::OTHER_TENANT, 'name' => 'East plots', 'status' => 'active'],
+        ]);
+        $this->lastUsed(self::OTHER_TENANT);
+
+        $this->startBrowser();
+
+        self::assertResponseRedirects('/t/' . self::OTHER_TENANT);
+        $this->browser->followRedirect();
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('[data-test="tenant-name"]', 'East plots');
+    }
+
+    public function testTheLoginEntersTheLastUsedTenantThatTheUserOnlyAdministers(): void
+    {
+        StubIdentityApi::tenants([
+            ['id' => StubIdentityApi::TENANT_ID, 'name' => 'North plots', 'status' => 'active'],
+            ['id' => self::OTHER_TENANT, 'name' => 'East plots', 'status' => 'active', 'access' => 'organization-admin'],
         ]);
         $this->lastUsed(self::OTHER_TENANT);
 
@@ -173,6 +189,17 @@ final class EnterTenantOnLoginTest extends WebTestCase
     public function testInASelfSignUpCellAUserWithATenantDoesNotSignUp(): void
     {
         self::selfSignUp(true);
+
+        $this->startBrowser();
+
+        self::assertResponseRedirects(self::APP . '/');
+        self::assertNotContains(['POST', StubIdentityApi::SIGN_UP], self::calls());
+    }
+
+    public function testInASelfSignUpCellAUserWhoOnlyAdministersTenantsDoesNotSignUp(): void
+    {
+        self::selfSignUp(true);
+        StubIdentityApi::tenants([['id' => self::OTHER_TENANT, 'name' => 'East plots', 'status' => 'active', 'access' => 'organization-admin']]);
 
         $this->startBrowser();
 

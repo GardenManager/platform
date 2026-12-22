@@ -23,6 +23,12 @@
                 <twig:block name="cell">
                     {%- if column.name == 'name' -%}
                         <a href="{{ path('home_tenant', {tenant: row.id}) }}" class="font-medium underline underline-offset-4" data-turbo-prefetch="false" data-test="tenant-link">{{ row.name }}</a>
+                    {%- elseif column.name == 'access' -%}
+                        {%- if row.access == 'organization-admin' -%}
+                            <twig:ui:Badge variant="secondary" data-test="tenant-access" data-access="{{ row.access }}">{{ 'tenants.access.organization_admin'|trans }}</twig:ui:Badge>
+                        {%- else -%}
+                            <span data-test="tenant-access" data-access="{{ row.access }}">{{ 'tenants.access.member'|trans }}</span>
+                        {%- endif -%}
                     {%- elseif row.status == 'active' -%}
                         {{ 'tenants.status.active'|trans }}
                     {%- elseif row.status == 'provisioning' -%}

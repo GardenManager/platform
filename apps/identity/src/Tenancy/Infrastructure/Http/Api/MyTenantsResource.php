@@ -9,12 +9,13 @@ use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\QueryParameter;
 use GardenManager\Identity\Tenancy\Application\View\MyTenantsView;
+use GardenManager\Identity\Tenancy\Domain\Enum\TenantAccess;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 
 /**
- * A page of the tenants in which the principal has a membership, with the opaque cursors of the next and the previous
- * page, null at the ends.
+ * A page of the tenants that the principal reaches, through a membership or as an admin of their organization, with the
+ * opaque cursors of the next and the previous page, null at the ends.
  */
 #[TenantLess(reason: 'The tenants of a user span tenants.')]
 #[ApiResource(
@@ -22,7 +23,7 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
     operations: [
         new Get(
             uriTemplate: '/me/tenants',
-            description: 'A page of the tenants in which the principal has a membership, in the order of their ids.',
+            description: 'A page of the tenants that the principal reaches, through a membership or as an admin of their organization, in the order of their ids.',
             provider: MyTenantsProvider::class,
             parameters: ['cursor' => new QueryParameter(
                 schema: ['type' => 'string'],
@@ -53,8 +54,12 @@ final readonly class MyTenantsResource
                         TenantStatus::Suspended->value,
                         TenantStatus::Deleting->value,
                     ]],
+                    'access' => ['type' => 'string', 'enum' => [
+                        TenantAccess::Member->value,
+                        TenantAccess::OrganizationAdmin->value,
+                    ]],
                 ],
-                'required' => ['id', 'name', 'status'],
+                'required' => ['id', 'name', 'status', 'access'],
             ],
         ])]
         public array $items,

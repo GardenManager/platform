@@ -1,9 +1,10 @@
 // The load of `make test-isolation`: alice in her tenant and bob in his hit the isolation probe of identity at once,
 // on the workers of isolation-direct, connected to PostgreSQL, and of isolation-pooled, connected through PgBouncer in
 // transaction mode. Every answer has to show the tenant of its own URL and nothing of the other tenant, a request of a
-// tenant-less route only the memberships of its own user and their tenants, and a few requests die mid-transaction
-// after writing. The thresholds fail the run on the first wrong answer, and when the workers or the
-// server connections did not switch between the tenants often enough to prove anything.
+// tenant-less route only the memberships of its own user, their tenants and the tenant of the organization its user
+// administers, and a few requests die mid-transaction after writing. The thresholds fail the run on the first wrong
+// answer, and when the workers or the server connections did not switch between the tenants often enough to prove
+// anything.
 //
 // /handover/run.json holds the tenants, their access tokens and principals, which check-isolation.php writes.
 // ITERATIONS sets the requests per target, 2000 by default.
@@ -109,6 +110,8 @@ function hit(target) {
             'outside a tenant only the memberships of the own user are visible': () => ownMemberships(answer, own, () => true),
             'outside a tenant the own tenant is visible and the other is not': () =>
                 list(answer.visible).includes(own.id) && !list(answer.visible).includes(other.id),
+            'outside a tenant the tenant the own user administers is visible and that of the other is not': () =>
+                list(answer.visible).includes(own.administered) && !list(answer.visible).includes(other.administered),
             'the entity manager holds nothing outside a tenant': () => same(answer.identityMap, {}),
             'the principal of a tenant-less request is the user of the token': () => answer.principal === own.principal,
         }, tags);

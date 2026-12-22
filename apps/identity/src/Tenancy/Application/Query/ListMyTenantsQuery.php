@@ -12,12 +12,12 @@ use InvalidArgumentException;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * A page of the tenants in which the principal has a membership, in the order of their ids: the first page, the page
- * after the tenant $after or the page before the tenant $before.
+ * A page of the tenants that the principal reaches, through a membership or as an admin of their organization, in the
+ * order of their ids: the first page, the page after the tenant $after or the page before the tenant $before.
  *
  * @implements Query<MyTenantsView>
  */
-#[NoPermissionRequired(reason: 'A principal lists only the tenants of its own memberships, which the principal of the message names.')]
+#[NoPermissionRequired(reason: 'A principal lists only the tenants of its own memberships and of the organizations it administers, which the principal of the message names.')]
 final readonly class ListMyTenantsQuery implements Query
 {
     public function __construct(

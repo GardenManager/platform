@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
+use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
@@ -21,13 +22,14 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * Stores a tenant of its own organization in the status a test asks for, with the owner membership of a user when one
- * is named, committed in the tenant's own transaction with the audit events of a command of the service test, and the
- * tuple of OpenFGA that makes that user its owner.
+ * Stores a tenant of its own organization, or of an organization that organization() stored, in the status a test asks
+ * for, with the owner membership of a user when one is named, committed in the tenant's own transaction with the audit
+ * events of a command of the service test, and the tuples of OpenFGA that make that user its owner and the organization
+ * its organization.
  */
 final class StoredTenants
 {
-    public static function create(ContainerInterface $container, TenantStatus $status = TenantStatus::Active, ?Uuid $owner = null, string $name = 'North plots'): Ulid
+    public static function create(ContainerInterface $container, TenantStatus $status = TenantStatus::Active, ?Uuid $owner = null, string $name = 'North plots', ?Ulid $organizationId = null): Ulid
     {
         $context = $container->get(TenantContext::class);
         $transaction = $container->get(TenantTransaction::class);
@@ -37,7 +39,7 @@ final class StoredTenants
         Assert::assertInstanceOf(EntityManagerInterface::class, $entityManager);
 
         $now = new DateTimeImmutable();
-        $organization = Organization::create(Organization::newId(), 'Riverside Allotments', $now);
+        $organization = null === $organizationId ? Organization::create(Organization::newId(), 'Riverside Allotments', $now) : self::organizationOf($container, $organizationId);
         $tenant = Tenant::provision(Tenant::newId(), $organization, $name, $now);
         if (TenantStatus::Active === $status || TenantStatus::Suspended === $status) {
             $tenant->activate($now);
@@ -56,8 +58,10 @@ final class StoredTenants
         $context->reset();
         $context->enter($tenant->tenantId());
         try {
-            $transaction->run(static fn() => CommandFlush::run($container, static function () use ($entityManager, $organization, $tenant, $owner, $now): void {
-                $entityManager->persist($organization);
+            $transaction->run(static fn() => CommandFlush::run($container, static function () use ($entityManager, $organization, $organizationId, $tenant, $owner, $now): void {
+                if (null === $organizationId) {
+                    $entityManager->persist($organization);
+                }
                 $entityManager->persist($tenant);
                 if (null !== $owner) {
                     $entityManager->persist(Membership::owner($tenant, Membership::newId(), $owner, $now));
@@ -70,8 +74,38 @@ final class StoredTenants
         if (null !== $owner) {
             AuthorizationTuples::owner($container, $tenant->tenantId(), $owner);
         }
+        if (null !== $organizationId) {
+            AuthorizationTuples::tenantOf($container, $tenant->tenantId(), $organizationId);
+        }
 
         return $tenant->tenantId();
+    }
+
+    /**
+     * Stores an organization without a tenant, with the user as its first admin, and the tuple of OpenFGA that makes
+     * the user its admin.
+     */
+    public static function organization(ContainerInterface $container, Uuid $admin, string $name = 'Parks Department'): Ulid
+    {
+        $transaction = $container->get(TenantTransaction::class);
+        $entityManager = $container->get('doctrine.orm.entity_manager');
+        Assert::assertInstanceOf(TenantTransaction::class, $transaction);
+        Assert::assertInstanceOf(EntityManagerInterface::class, $entityManager);
+        self::storeUser($container, $admin);
+
+        $now = new DateTimeImmutable();
+        $organization = Organization::create(Organization::newId(), $name, $now);
+        try {
+            $transaction->run(static fn() => CommandFlush::run($container, static function () use ($entityManager, $organization, $admin, $now): void {
+                $entityManager->persist($organization);
+                $entityManager->persist(OrganizationAdmin::first($organization, OrganizationAdmin::newId(), $admin, $now));
+            }));
+        } finally {
+            $entityManager->clear();
+        }
+        AuthorizationTuples::organizationAdmin($container, $organization->id(), $admin);
+
+        return $organization->id();
     }
 
     /**
@@ -105,6 +139,19 @@ final class StoredTenants
         Assert::assertInstanceOf(TenantTransaction::class, $transaction);
 
         $transaction->run(static fn(): mixed => $users->provision($principalId, null, null));
+    }
+
+    private static function organizationOf(ContainerInterface $container, Ulid $organizationId): Organization
+    {
+        $transaction = $container->get(TenantTransaction::class);
+        $entityManager = $container->get('doctrine.orm.entity_manager');
+        Assert::assertInstanceOf(TenantTransaction::class, $transaction);
+        Assert::assertInstanceOf(EntityManagerInterface::class, $entityManager);
+
+        $organization = $transaction->run(static fn(): ?Organization => $entityManager->find(Organization::class, $organizationId));
+        Assert::assertInstanceOf(Organization::class, $organization);
+
+        return $organization;
     }
 
     /**

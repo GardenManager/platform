@@ -15,7 +15,8 @@ use Symfony\Component\Translation\TranslatableMessage;
 use Symfony\Contracts\Translation\TranslatableInterface;
 
 /**
- * The tenants of the user, in the order of their ids, which is the only order GET /v1/me/tenants knows.
+ * The tenants of the user, of their memberships and of the organizations they administer, in the order of their ids,
+ * which is the only order GET /v1/me/tenants knows.
  */
 #[AsTaggedItem('tenancy.my_tenants')]
 final readonly class MyTenantsTable implements TableSource
@@ -34,6 +35,7 @@ final readonly class MyTenantsTable implements TableSource
         return [
             new Column('name', new TranslatableMessage('tenant.name.label', domain: 'tenancy')),
             new Column('status', new TranslatableMessage('tenant.status.label', domain: 'tenancy')),
+            new Column('access', new TranslatableMessage('tenant.access.label', domain: 'tenancy')),
         ];
     }
 
@@ -47,7 +49,7 @@ final readonly class MyTenantsTable implements TableSource
         $tenants = $this->api->myTenants($cursor);
 
         return new CursorPage(
-            array_map(static fn(MyTenant $tenant): array => ['id' => (string) $tenant->id, 'name' => $tenant->name, 'status' => $tenant->status], $tenants->items),
+            array_map(static fn(MyTenant $tenant): array => ['id' => (string) $tenant->id, 'name' => $tenant->name, 'status' => $tenant->status, 'access' => $tenant->access], $tenants->items),
             $tenants->next,
             $tenants->previous,
         );

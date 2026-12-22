@@ -142,11 +142,14 @@ final class TenantRowLevelSecurityTest extends KernelTestCase
         $expression = "(tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)";
 
         $outside = "(NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL)";
+        $principal = "(NULLIF(current_setting('app.principal_id'::text, true), ''::text))::uuid";
 
         self::assertSame([
             ['enabled' => true, 'forced' => true, 'policy' => 'principal_access', 'command' => 'r', 'using' => sprintf(
-                "(%s AND (EXISTS ( SELECT\n   FROM membership\n  WHERE ((membership.tenant_id = tenant.tenant_id) AND (membership.user_id = (NULLIF(current_setting('app.principal_id'::text, true), ''::text))::uuid)))))",
+                "(%s AND ((EXISTS ( SELECT\n   FROM membership\n  WHERE ((membership.tenant_id = tenant.tenant_id) AND (membership.user_id = %s)))) OR (EXISTS ( SELECT\n   FROM organization_admin\n  WHERE ((organization_admin.organization_id = tenant.organization_id) AND (organization_admin.user_id = %s))))))",
                 $outside,
+                $principal,
+                $principal,
             ), 'check' => null],
             ['enabled' => true, 'forced' => true, 'policy' => 'tenant_creation', 'command' => 'a', 'using' => null, 'check' => "(NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL)"],
             ['enabled' => true, 'forced' => true, 'policy' => 'tenant_isolation', 'command' => '*', 'using' => $expression, 'check' => $expression],

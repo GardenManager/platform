@@ -85,7 +85,7 @@ final class LandingControllerTest extends WebTestCase
     {
         StubIdentityApi::tenants([
             ['id' => StubIdentityApi::TENANT_ID, 'name' => 'North plots', 'status' => 'active'],
-            ['id' => StubIdentityApi::CREATED_TENANT_ID, 'name' => 'South plots', 'status' => 'suspended'],
+            ['id' => StubIdentityApi::CREATED_TENANT_ID, 'name' => 'South plots', 'status' => 'suspended', 'access' => 'organization-admin'],
             ['id' => StubIdentityApi::SIGNED_UP_TENANT_ID, 'name' => 'East plots', 'status' => 'provisioning'],
             ['id' => StubIdentityApi::ORGANIZATION_ID, 'name' => 'West plots', 'status' => 'archived'],
         ]);
@@ -94,12 +94,19 @@ final class LandingControllerTest extends WebTestCase
 
         $table = $page->filter('[data-test="my-tenants"] table');
         self::assertSame('Your tenants', $table->filter('caption')->text());
+        self::assertSame(['Name', 'Status', 'Access'], $table->filter('thead th')->each(static fn(Crawler $header): string => trim($header->text())));
         self::assertSame(
-            [['North plots', '/t/' . StubIdentityApi::TENANT_ID, 'Active'], ['South plots', '/t/' . StubIdentityApi::CREATED_TENANT_ID, 'Suspended']],
+            [
+                ['North plots', '/t/' . StubIdentityApi::TENANT_ID, 'Active', 'Member', 'member', 0],
+                ['South plots', '/t/' . StubIdentityApi::CREATED_TENANT_ID, 'Suspended', 'Organization admin', 'organization-admin', 1],
+            ],
             $table->filter('tbody tr')->each(static fn(Crawler $row): array => [
                 $row->filter('[data-test="tenant-link"]')->text(),
                 (string) $row->filter('[data-test="tenant-link"]')->attr('href'),
                 trim($row->filter('td')->eq(1)->text()),
+                trim($row->filter('td')->eq(2)->text()),
+                (string) $row->filter('[data-test="tenant-access"]')->attr('data-access'),
+                $row->filter('[data-slot="badge"]')->count(),
             ]),
         );
         self::assertCount(1, $page->filter('[data-test="my-tenants"] a[href*="cursor=page-1"]'), 'a link to the next page');
