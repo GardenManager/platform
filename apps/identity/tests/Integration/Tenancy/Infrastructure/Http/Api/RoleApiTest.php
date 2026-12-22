@@ -12,9 +12,12 @@ use GardenManager\Identity\Tenancy\Infrastructure\Authorization\OpenFgaRoleAcces
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\ChangeRoleProcessor;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\CreateRoleProcessor;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\DeleteRoleProcessor;
+use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\IdCursor;
+use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\MyTenantsResource;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\RolePermissionsProvider;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\RoleProvider;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\RolesProvider;
+use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\RolesResource;
 use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Authorization\TupleReads;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
@@ -115,7 +118,11 @@ final class RoleApiTest extends WebTestCase
     #[TestWith([['name' => 'Volunteers', 'permissions' => ['can_manage_tenant']], ['permissions[0]']], 'a permission of the tenant that no role may hold')]
     #[TestWith([['name' => 'Volunteers', 'permissions' => ['can_create_tenant', 1]], ['permissions[0]', 'permissions[1]']], 'a permission of an organization and no text')]
     #[TestWith([['name' => 'Volunteers', 'permissions' => ['can_manage_roles', 'can_manage_roles']], ['permissions']], 'a permission twice')]
+    #[TestWith([['name' => 'Volunteers', 'permissions' => ['can_manage_roles', null]], ['permissions[1]']], 'null in place of a permission')]
     #[TestWith([['name' => ' ', 'permissions' => []], ['name']], 'a blank name')]
+    #[TestWith([['name' => "\u{A0}\u{200B}", 'permissions' => []], ['name']], 'a name that shows nothing')]
+    #[TestWith([['name' => "Volun\0teers", 'permissions' => []], ['name']], 'a name with a NUL')]
+    #[TestWith([['name' => "Volun\nteers", 'permissions' => []], ['name']], 'a name of two lines')]
     #[TestWith([[], ['name']], 'no name')]
     public function testAPermissionOutsideTheCatalogOrABadNameIsAValidationProblemAndWritesNothing(array $role, array $violations): void
     {
@@ -131,16 +138,27 @@ final class RoleApiTest extends WebTestCase
         self::assertSame($before, TupleReads::of(self::getContainer(), 'tenant:' . $this->tenant));
     }
 
-    public function testAChangeToAPermissionOutsideTheCatalogLeavesTheRole(): void
+    /**
+     * @param array<string, mixed> $change
+     * @param list<string>         $violations
+     */
+    #[TestWith([['permissions' => ['can_manage_tenant']], ['permissions[0]']], 'a permission that no role may hold')]
+    #[TestWith([['permissions' => [null]], ['permissions[0]']], 'null in place of a permission')]
+    #[TestWith([['name' => "Volun\0teers"], ['name']], 'a name with a NUL')]
+    #[TestWith([['name' => ' ', 'permissions' => []], ['name']], 'a blank name')]
+    public function testAChangeToAPermissionOutsideTheCatalogOrABadNameLeavesTheRole(array $change, array $violations): void
     {
         $role = $this->createRole('Volunteers', ['can_manage_members']);
 
-        $problem = self::patch($this->client, $this->roles($role), $this->token, ['permissions' => ['can_manage_tenant']]);
+        $problem = self::patch($this->client, $this->roles($role), $this->token, $change);
 
         self::assertResponseStatusCodeSame(422);
         self::assertSame('validation-failed', $problem['type'] ?? null);
+        self::assertIsArray($problem['violations'] ?? null);
+        self::assertSame($violations, array_column($problem['violations'], 'propertyPath'));
         self::assertSame($this->grants($role, ['can_manage_members']), $this->grantsTo($role));
-        self::assertSame(['can_manage_members'], self::call($this->client, 'GET', $this->roles($role), $this->token)['permissions'] ?? null);
+        $unchanged = self::call($this->client, 'GET', $this->roles($role), $this->token);
+        self::assertSame(['Volunteers', ['can_manage_members']], [$unchanged['name'] ?? null, $unchanged['permissions'] ?? null]);
     }
 
     public function testChangesTheNameAndThePermissionsOfARoleAndKeepsWhatThePatchLeavesOut(): void
@@ -339,12 +357,21 @@ final class RoleApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(401);
     }
 
-    public function testACursorThatTheListDidNotGiveIsRefused(): void
+    public function testACursorThatTheListDidNotGiveIsRefusedOneOfTheListOfTenantsIncluded(): void
     {
-        $problem = self::call($this->client, 'GET', $this->roles() . '?cursor=nonsense', $this->token);
+        $auditor = Ulid::fromString(TenancyRows::defaultRolesOf($this->tenant)['auditor']);
+        self::assertSame([], self::call($this->client, 'GET', $this->roles() . '?cursor=' . IdCursor::after(RolesResource::LIST, $auditor), $this->token)['items'] ?? null);
+        self::assertResponseStatusCodeSame(200);
 
-        self::assertResponseStatusCodeSame(400);
-        self::assertSame('cursor-invalid', $problem['type'] ?? null);
+        foreach ([
+            $this->roles() . '?cursor=nonsense',
+            $this->roles() . '?cursor=' . IdCursor::after(MyTenantsResource::LIST, $auditor),
+            '/v1/me/tenants?cursor=' . IdCursor::after(RolesResource::LIST, $auditor),
+        ] as $list) {
+            $problem = self::call($this->client, 'GET', $list, $this->token);
+            self::assertResponseStatusCodeSame(400);
+            self::assertSame('cursor-invalid', $problem['type'] ?? null);
+        }
     }
 
     private function newTenant(): Ulid

@@ -38,11 +38,15 @@ use Symfony\Component\Routing\Requirement\Requirement;
 )]
 final readonly class RolesResource
 {
+    /** The name of the list in its cursors. */
+    public const string LIST = 'roles';
+
     public const array DEFAULT_ROLE = ['type' => ['string', 'null'], 'enum' => [
         DefaultRole::Administrator->value,
         DefaultRole::Auditor->value,
         null,
     ]];
+    public const array NAME = ['type' => 'string', 'minLength' => 1, 'maxLength' => 255];
     public const array PERMISSIONS = [
         'type' => 'array',
         'items' => ['type' => 'string', 'enum' => [
@@ -83,8 +87,8 @@ final readonly class RolesResource
     {
         return new self(
             array_map(RoleResource::fromView(...), $view->items),
-            null === $view->nextAfter ? null : IdCursor::after($view->nextAfter),
-            null === $view->previousBefore ? null : IdCursor::before($view->previousBefore),
+            null === $view->nextAfter ? null : IdCursor::after(self::LIST, $view->nextAfter),
+            null === $view->previousBefore ? null : IdCursor::before(self::LIST, $view->previousBefore),
         );
     }
 }

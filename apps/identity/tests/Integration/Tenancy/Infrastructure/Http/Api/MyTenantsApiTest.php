@@ -8,6 +8,7 @@ use GardenManager\Identity\Tenancy\Application\Query\ListMyTenantsQueryHandler;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\IdCursor;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\MyTenantsProvider;
+use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\MyTenantsResource;
 use GardenManager\Identity\Tenancy\Infrastructure\Persistence\DoctrineTenantRepository;
 use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
@@ -211,10 +212,10 @@ final class MyTenantsApiTest extends WebTestCase
 
     public function testACursorOfAnotherUsersTenantShowsNothingOfTheirs(): void
     {
-        $page = self::page($this->client, $this->alice, IdCursor::before(new Ulid()));
+        $page = self::page($this->client, $this->alice, IdCursor::before(MyTenantsResource::LIST, new Ulid()));
 
         self::assertSame(array_column($this->ofAlice, 'id'), array_column($page['items'], 'id'));
-        self::assertNotContains($this->ofBob['id'], array_column(self::page($this->client, $this->alice, IdCursor::after(Ulid::fromString($this->ofBob['id'])))['items'], 'id'));
+        self::assertNotContains($this->ofBob['id'], array_column(self::page($this->client, $this->alice, IdCursor::after(MyTenantsResource::LIST, Ulid::fromString($this->ofBob['id'])))['items'], 'id'));
     }
 
     public function testWithoutATokenItIsUnauthenticated(): void

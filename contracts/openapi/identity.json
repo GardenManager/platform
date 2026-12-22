@@ -696,11 +696,34 @@
                     }
                 ],
                 "requestBody": {
-                    "description": "The new Role resource",
+                    "description": "The new role.",
                     "content": {
                         "application/json": {
                             "schema": {
-                                "$ref": "#/components/schemas/Role.CreateRoleInput"
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 255
+                                    },
+                                    "permissions": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string",
+                                            "enum": [
+                                                "can_manage_members",
+                                                "can_manage_groups",
+                                                "can_manage_roles",
+                                                "can_view_audit_log"
+                                            ]
+                                        },
+                                        "uniqueItems": true
+                                    }
+                                },
+                                "required": [
+                                    "name"
+                                ]
                             }
                         }
                     },
@@ -940,11 +963,31 @@
                     }
                 ],
                 "requestBody": {
-                    "description": "The updated Role resource",
+                    "description": "What changes of the role.",
                     "content": {
                         "application/merge-patch+json": {
                             "schema": {
-                                "$ref": "#/components/schemas/Role.ChangeRoleInput.jsonMergePatch"
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 255
+                                    },
+                                    "permissions": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string",
+                                            "enum": [
+                                                "can_manage_members",
+                                                "can_manage_groups",
+                                                "can_manage_roles",
+                                                "can_view_audit_log"
+                                            ]
+                                        },
+                                        "uniqueItems": true
+                                    }
+                                }
                             }
                         }
                     },
@@ -1476,38 +1519,6 @@
                             ]
                         },
                         "uniqueItems": true
-                    }
-                }
-            },
-            "Role.ChangeRoleInput.jsonMergePatch": {
-                "type": "object",
-                "description": "Changes the name or the permissions of a role of the tenant.",
-                "properties": {
-                    "name": {
-                        "type": [
-                            "string",
-                            "null"
-                        ]
-                    },
-                    "permissions": {
-                        "type": [
-                            "array",
-                            "null"
-                        ],
-                        "items": {}
-                    }
-                }
-            },
-            "Role.CreateRoleInput": {
-                "type": "object",
-                "description": "Creates a role of the tenant.",
-                "properties": {
-                    "name": {
-                        "type": "string"
-                    },
-                    "permissions": {
-                        "type": "array",
-                        "items": {}
                     }
                 }
             },

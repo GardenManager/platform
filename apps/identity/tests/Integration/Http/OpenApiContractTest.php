@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Integration\Http;
 
 use GardenManager\Identity\Tenancy\Application\TenantPermissionCatalog;
+use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
+use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantAccess;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
@@ -87,6 +89,30 @@ final class OpenApiContractTest extends KernelTestCase
         self::assertSame(['permissions'], $this->member($answer, 'required'));
         self::assertSame('array', $permissions['type'] ?? null);
         self::assertSame(TenantPermissionCatalog::PERMISSIONS, $this->member($this->member($permissions, 'items'), 'enum'));
+    }
+
+    public function testTheDocumentDescribesTheRolesWithTheirCatalogAndTheConfirmationOfADeletion(): void
+    {
+        $paths = $this->member($this->committed(), 'paths');
+        $schemas = $this->member($this->member($this->committed(), 'components'), 'schemas');
+        $role = $this->member($this->member($schemas, 'Role'), 'properties');
+        $body = fn(array $operation, string $type): array => $this->member($this->member($this->member($this->member($operation, 'requestBody'), 'content'), $type), 'schema');
+        $item = $this->member($paths, '/v1/tenants/{tenantId}/roles/{id}');
+        $catalog = $this->member($this->member($this->member($this->member($schemas, 'RolePermissions'), 'properties'), 'permissions'), 'items');
+
+        self::assertSame([...array_column(DefaultRole::cases(), 'value'), null], $this->member($this->member($role, 'defaultRole'), 'enum'));
+        self::assertSame(array_keys($role), $this->member($this->member($this->member($this->member($this->member($schemas, 'Roles'), 'properties'), 'items'), 'items'), 'required'));
+        foreach ([
+            $role,
+            $this->member($body($this->post('/v1/tenants/{tenantId}/roles'), 'application/json'), 'properties'),
+            $this->member($body($this->member($item, 'patch'), 'application/merge-patch+json'), 'properties'),
+        ] as $properties) {
+            self::assertSame(RolePermission::values(), $this->member($this->member($this->member($properties, 'permissions'), 'items'), 'enum'));
+        }
+        self::assertSame(RolePermission::values(), $this->member($this->member($this->member($catalog, 'properties'), 'permission'), 'enum'));
+        $delete = $this->member($item, 'delete');
+        self::assertSame(['tenantId', 'id', 'confirm'], array_column($this->member($delete, 'parameters'), 'name'));
+        self::assertArrayHasKey('409', $this->member($delete, 'responses'));
     }
 
     /**

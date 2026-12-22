@@ -25,7 +25,7 @@ final readonly class MyTenantsProvider implements ProviderInterface
 
     public function provide(Operation $operation, array $uriVariables = [], array $context = []): MyTenantsResource
     {
-        $position = IdCursor::fromParameter($operation->getParameters()?->get('cursor', QueryParameter::class));
+        $position = IdCursor::fromParameter(MyTenantsResource::LIST, $operation->getParameters()?->get('cursor', QueryParameter::class));
 
         return MyTenantsResource::fromView($this->queries->ask(new ListMyTenantsQuery($this->principal->get(), $position?->after, $position?->before)));
     }

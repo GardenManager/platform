@@ -27,7 +27,7 @@ final readonly class RolesProvider implements ProviderInterface
 
     public function provide(Operation $operation, array $uriVariables = [], array $context = []): RolesResource
     {
-        $position = IdCursor::fromParameter($operation->getParameters()?->get('cursor', QueryParameter::class));
+        $position = IdCursor::fromParameter(RolesResource::LIST, $operation->getParameters()?->get('cursor', QueryParameter::class));
 
         return RolesResource::fromView($this->queries->ask(new ListRolesQuery($this->principal->get(), $this->tenant->tenantId(), $position?->after, $position?->before)));
     }

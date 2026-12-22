@@ -12,7 +12,9 @@ use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\Metadata\QueryParameter;
 use ApiPlatform\OpenApi\Model\Operation;
+use ApiPlatform\OpenApi\Model\RequestBody;
 use ApiPlatform\OpenApi\Model\Response;
+use ArrayObject;
 use GardenManager\Identity\Tenancy\Application\Dto\ChangeRoleInput;
 use GardenManager\Identity\Tenancy\Application\Dto\CreateRoleInput;
 use GardenManager\Identity\Tenancy\Application\View\RoleView;
@@ -43,6 +45,11 @@ use Symfony\Component\Validator\Constraints as Assert;
                 summary: 'Create a role of the tenant.',
                 description: 'The role is assigned to nobody. Its name is one that no other role of the tenant has, and its permissions are those of GET /v1/permissions.',
                 responses: [409 => new Response('Another role of the tenant has that name.')],
+                requestBody: new RequestBody('The new role.', new ArrayObject(['application/json' => ['schema' => [
+                    'type' => 'object',
+                    'properties' => ['name' => RolesResource::NAME, 'permissions' => RolesResource::PERMISSIONS],
+                    'required' => ['name'],
+                ]]]), true),
             ),
             input: CreateRoleInput::class,
             read: false,
@@ -58,6 +65,10 @@ use Symfony\Component\Validator\Constraints as Assert;
                 summary: 'Change the name or the permissions of a role.',
                 description: 'A field that is missing or null stays; permissions are all those the role holds from now on. A permission that the role loses is lost by its assignees within 10 seconds.',
                 responses: [409 => new Response('The role is a default role, or another role of the tenant has that name.')],
+                requestBody: new RequestBody('What changes of the role.', new ArrayObject(['application/merge-patch+json' => ['schema' => [
+                    'type' => 'object',
+                    'properties' => ['name' => RolesResource::NAME, 'permissions' => RolesResource::PERMISSIONS],
+                ]]]), true),
             ),
             input: ChangeRoleInput::class,
             read: false,
