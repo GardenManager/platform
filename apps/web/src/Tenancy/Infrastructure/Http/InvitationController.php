@@ -71,10 +71,12 @@ final readonly class InvitationController
         $form = $this->forms->createNamed('accept_invitation', AcceptInvitationType::class, ['invitation' => $mark]);
         $tenantId = null;
         // Another tab may have opened another link since: then the page shows that invitation, and nothing is accepted.
-        $accept = function (array $data) use ($token, $mark, &$tenantId): void {
+        $accept = function (array $data) use ($token, $mark, $request, &$tenantId): void {
             $shown = $data['invitation'] ?? null;
             if (is_string($shown) && hash_equals($mark, $shown)) {
                 $tenantId = $this->api->accept($token);
+            } else {
+                self::flash($request, 'info', new TranslatableMessage('invitation.accept.replaced', domain: 'tenancy'));
             }
         };
         if ($this->submission->accepted($form, $request, $accept)) {
@@ -100,14 +102,19 @@ final readonly class InvitationController
 
     private function enter(string $tenantId, Request $request): Response
     {
-        $session = $request->getSession();
-        if ($session instanceof FlashBagAwareSessionInterface) {
-            $session->getFlashBag()->add('success', new TranslatableMessage('invitation.accept.success', domain: 'tenancy'));
-        }
+        self::flash($request, 'success', new TranslatableMessage('invitation.accept.success', domain: 'tenancy'));
         $response = $this->redirect('home_tenant', ['tenant' => $tenantId]);
         $this->cookie->forget($response);
 
         return $response;
+    }
+
+    private static function flash(Request $request, string $type, TranslatableMessage $message): void
+    {
+        $session = $request->getSession();
+        if ($session instanceof FlashBagAwareSessionInterface) {
+            $session->getFlashBag()->add($type, $message);
+        }
     }
 
     private function page(PresentedInvitation $invitation, ?FormView $form = null, ?int $status = null): Response

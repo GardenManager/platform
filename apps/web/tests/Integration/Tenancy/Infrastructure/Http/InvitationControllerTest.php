@@ -244,6 +244,13 @@ final class InvitationControllerTest extends WebTestCase
 
         $this->accept($first);
         self::assertResponseRedirects('/invitation', 303);
+        self::assertSame([['info', 'You opened another invitation meanwhile. This page shows that one now.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+        $fields = $first->filter('form[data-test="invitation-form"]')->form()->getPhpValues();
+        self::assertIsArray($fields['accept_invitation'] ?? null);
+        self::assertArrayHasKey('invitation', $fields['accept_invitation']);
+        unset($fields['accept_invitation']['invitation']);
+        $this->browser->request('POST', self::APP . '/invitation', $fields, server: ['HTTP_ORIGIN' => self::APP]);
+        self::assertResponseRedirects('/invitation', 303, 'A form that names no invitation accepts none.');
         self::assertNotContains(['POST', StubIdentityApi::ACCEPT_INVITATION], self::calls());
 
         $this->accept($second);

@@ -24,6 +24,7 @@ invitation:
     accept:
         submit: Join
         success: 'You are a member now.'
+        replaced: 'You opened another invitation meanwhile. This page shows that one now.'
     member:
         title: 'You already belong to {tenant}'
         message: 'The invitation stays open, so someone else can still use the link.'
