@@ -1,0 +1,5 @@
+platform_messaging:
+    consumer:
+        brokers: '%env(KAFKA_BROKERS)%'
+        group: notification.emails
+        topics: [notification.send-email.v1]

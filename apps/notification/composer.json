@@ -1,0 +1,74 @@
+{
+    "description": "The notification service: the only one that sends email",
+    "license": "AGPL-3.0-only",
+    "type": "project",
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../../packages/*",
+            "options": {
+                "reference": "none",
+                "versions": {
+                    "garden-manager/platform-api": "dev-main",
+                    "garden-manager/platform-cqrs": "dev-main",
+                    "garden-manager/platform-messaging": "dev-main",
+                    "garden-manager/platform-observability": "dev-main",
+                    "garden-manager/platform-persistence": "dev-main",
+                    "garden-manager/platform-tenancy": "dev-main",
+                    "garden-manager/platform-translation": "dev-main"
+                }
+            }
+        }
+    ],
+    "require": {
+        "php": ">=8.6",
+        "ext-intl": "*",
+        "doctrine/doctrine-bundle": "^3.4.2",
+        "doctrine/doctrine-migrations-bundle": "^4.0.1",
+        "doctrine/orm": "^3.8",
+        "garden-manager/platform-api": "dev-main",
+        "garden-manager/platform-cqrs": "dev-main",
+        "garden-manager/platform-messaging": "dev-main",
+        "garden-manager/platform-observability": "dev-main",
+        "garden-manager/platform-persistence": "dev-main",
+        "garden-manager/platform-tenancy": "dev-main",
+        "open-telemetry/opentelemetry-auto-doctrine": "^0.5.1",
+        "symfony/clock": "^8.2",
+        "symfony/console": "^8.2.1",
+        "symfony/dotenv": "^8.2.1",
+        "symfony/framework-bundle": "^8.2.1",
+        "symfony/mailer": "^8.2.1",
+        "symfony/messenger": "^8.2.1",
+        "symfony/mime": "^8.2.1",
+        "symfony/monolog-bundle": "^4.1",
+        "symfony/runtime": "^8.2.1",
+        "symfony/translation": "^8.2.1",
+        "symfony/twig-bundle": "^8.2.1",
+        "symfony/uid": "^8.2.1",
+        "symfony/validator": "^8.2.1",
+        "symfony/yaml": "^8.2.1",
+        "twig/twig": "^3.31.1"
+    },
+    "require-dev": {
+        "garden-manager/platform-translation": "dev-main",
+        "phpunit/phpunit": "^13.5",
+        "symfony/browser-kit": "^8.2.1"
+    },
+    "autoload": {
+        "psr-4": {
+            "GardenManager\\Notification\\": "src/",
+            "GardenManager\\Notification\\Migrations\\": "migrations/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "GardenManager\\Notification\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "allow-plugins": {
+            "symfony/runtime": true
+        },
+        "sort-packages": true
+    }
+}

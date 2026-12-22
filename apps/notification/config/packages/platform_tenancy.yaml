@@ -1,0 +1,7 @@
+platform_tenancy:
+    membership_gate:
+        enabled: false
+        reason: 'notification has no tenant-scoped route, only its health endpoints.'
+    status_gate:
+        enabled: false
+        reason: 'notification has no tenant-scoped route, only its health endpoints.'

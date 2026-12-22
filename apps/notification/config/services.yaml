@@ -1,0 +1,27 @@
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    GardenManager\Notification\:
+        resource: '../src/'
+        exclude:
+            - '../src/Kernel.php'
+            - '../src/*/Application/Command/*Command.php'
+            - '../src/*/Application/Dto/'
+            - '../src/*/Domain/Exception/'
+
+    GardenManager\Notification\Email\Infrastructure\Mailer\SymfonyEmailSender:
+        arguments:
+            $from: '%env(MAILER_FROM)%'
+
+    GardenManager\Platform\Api\Health\Check\DatabaseCheck: ~
+
+    # No message of the service requires a permission.
+    GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\NoPermissions'
+
+when@test:
+    services:
+        GardenManager\Notification\Tests\Fixture\Mailer\RecordingTransportFactory:
+            autowire: true
+            tags: [mailer.transport_factory]

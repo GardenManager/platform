@@ -1,0 +1,17 @@
+# The build context is the repository root; only the service, the shared packages and the event contracts enter it.
+*
+!apps/notification/
+!packages/
+!contracts/events/
+**/vendor/
+**/var/
+**/.env.local
+**/.env.*.local
+**/*.pem
+**/*.key
+apps/notification/.env.dev
+apps/notification/.env.test
+apps/notification/config/reference.php
+apps/notification/config/schema.json
+apps/notification/tests/
+packages/*/tests/

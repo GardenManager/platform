@@ -1,0 +1,30 @@
+{% trans_default_domain 'email' for _self %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>{% block title %}{% endblock %}</title>
+</head>
+<body style="margin: 0; padding: 24px; background-color: #f4f4f5; color: #18181b; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 16px; line-height: 24px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+    <tr>
+        <td align="center">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 560px;">
+                <tr>
+                    <td style="padding: 32px; background-color: #ffffff; border-radius: 8px;">
+                        {% block content %}{% endblock %}
+                    </td>
+                </tr>
+                <tr>
+                    <td style="padding: 16px 32px; color: #52525b; font-size: 14px; line-height: 20px;">
+                        {{ 'layout.footer'|trans }}
+                    </td>
+                </tr>
+            </table>
+        </td>
+    </tr>
+</table>
+</body>
+</html>

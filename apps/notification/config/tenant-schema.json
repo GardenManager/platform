@@ -1,0 +1,8 @@
+[
+    {
+        "schema": "public",
+        "table": "inbox",
+        "rule": "nullable-tenant",
+        "reason": "A consumer records a fact of the cell, which belongs to no tenant, without one; only a transaction outside every tenant sees the row."
+    }
+]

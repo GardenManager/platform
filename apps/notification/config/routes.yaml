@@ -1,0 +1,4 @@
+# Traefik routes /notification/ on the API host here and strips the prefix; X-Forwarded-Prefix carries it.
+platform_api_health:
+    resource: .
+    type: platform_api_health

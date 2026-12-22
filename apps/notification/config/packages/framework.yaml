@@ -1,0 +1,23 @@
+framework:
+    secret: '%env(APP_SECRET)%'
+    trusted_proxies: '%env(TRUSTED_PROXIES)%'
+    trusted_headers: ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port', 'x-forwarded-prefix']
+    php_errors:
+        log: true
+    default_locale: en
+    enabled_locales: [en]
+    translator:
+        default_path: '%kernel.project_dir%/translations'
+        fallbacks: [en]
+    mailer:
+        dsn: '%env(MAILER_DSN)%'
+        # Sent in the transaction of its event, never through a message bus.
+        message_bus: false
+
+when@test:
+    framework:
+        test: true
+        translator:
+            logging: true
+        mailer:
+            dsn: 'recording://default'
