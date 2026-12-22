@@ -56,6 +56,15 @@ Fix the cause the exception names: the database, or another service the handler 
 its own and processes the later ones once it went through; a restart of the consumer is not needed. A handler that marks
 a failure transient that never passes, such as a bug, holds its partitions until a fix is deployed.
 
+### The mail server of notification
+
+`notification-consumer` holds its partitions while the mail server is away: its line `The handler of
+notification.invitation-email.send.v1 failed on attempt <n> …` has `transient` true and the exception
+`MailServerUnavailable`, whose message names the host and the reason, such as a refused connection, a failed sign-in or
+missing TLS. Fix the mail server or, in a cell, `mailer.host`, `mailer.port` or the SMTP credentials of the store. The
+waiting emails then go out on their own, up to an outage of a day: `notification.send-email.v1` keeps a command for 24
+hours, and whoever asked for an older email has to ask again.
+
 ## Dead letters
 
 The alert names the topic and the `reason` of the dead letters; the consumer logs each as `The record at <position> went
@@ -71,9 +80,24 @@ to the dead-letter topic: <reason>.` at `warning`, with the error and the attemp
 The dead-letter topic holds each record as it was, with the `dlq-` headers: `dlq-topic`, `dlq-partition` and
 `dlq-offset` of the original record, `dlq-group`, `dlq-reason`, `dlq-error`, the first line of the message in
 `dlq-message`, `dlq-attempts` and `dlq-time`. In development Kafbat UI shows them at `https://kafka.gm.localtest.me`,
-topic `<topic>.dlq`. The topic keeps a record 14 days.
+topic `<topic>.dlq`. The topic keeps a record 14 days, that of `notification.send-email.v1` one day.
 
 Fix the cause first: the producer, the contract or the handler. Then replay the record by producing its value, key and
 headers without the `dlq-` ones to the topic of `dlq-topic`; the inbox of the consumer absorbs an event it handled
 before. A replayed event arrives after the later events of its aggregate, so replay only events whose handler does not
 depend on that order. Leave a record that no consumer should handle, such as an undecodable one, where it is.
+
+### Emails that were not sent
+
+A dead letter of `notification.send-email.v1` holds the address of its recipient and a link that accepts an invitation.
+Do not copy its value into a ticket, a chat or a file: the `dlq-` headers and the log line name the cause without either.
+
+| `dlq-message` | Means |
+|---|---|
+| `The mail server refused the email with <code>.` | The mail server will not take this email, such as `550 5.1.1` for an address it does not know. The invitation needs another address. The same code for every email points at the sender or the account of the cell. |
+| `The mail server deferred the email with <code>.` | It answered with a 4xx code on five attempts within about 15 seconds, such as a full mailbox or greylisting. |
+| `The invitation expired at <time>, before its email was sent.` | The link leads nowhere any more. |
+| `The event is no valid notification.<email>.send.v1: …` | The service that asked for the email broke the contract. |
+
+Rather than replaying the record, send the invitation again: that makes a new link and a new command, while the topic
+keeps the old one for a day only.

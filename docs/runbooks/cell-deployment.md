@@ -1,6 +1,6 @@
 # Deploy a cell
 
-The thin chart of the first slice, [deploy/charts/garden-manager](../../deploy/charts/garden-manager), deploys `web`, `identity` and `audit` with their workers into one namespace. The cluster must already run Argo CD, Traefik, cert-manager, CloudNativePG, External Secrets, the VictoriaMetrics operator, the Strimzi operator and a Redis.
+The thin chart of the first slice, [deploy/charts/garden-manager](../../deploy/charts/garden-manager), deploys `web`, `identity`, `audit` and `notification` with their workers into one namespace. The cluster must already run Argo CD, Traefik, cert-manager, CloudNativePG, External Secrets, the VictoriaMetrics operator, the Strimzi operator and a Redis.
 
 The GitOps repository of the cluster holds what is specific to a cell: its Argo CD Application, its values and its OIDC client at the provider. The Application takes the chart from `main` of this repository and the values from that repository. For `homelab`, the owner's cluster, that repository is the owner's home-ops.
 
@@ -8,10 +8,10 @@ The GitOps repository of the cluster holds what is specific to a cell: its Argo 
 
 | Wave | Resources |
 |---|---|
-| -3 | The `Password` generator and the `ExternalSecret`s. The passwords of the database roles, the app secrets and the token key of `web` are generated once in the cluster. The OIDC client secret and the Redis password come from the store of the cluster |
+| -3 | The `Password` generator and the `ExternalSecret`s. The passwords of the database roles, the app secrets and the token key of `web` are generated once in the cluster. The OIDC client secret, the Redis password and the user and password of the mail server come from the store of the cluster |
 | -2 | A CloudNativePG `Cluster` per service, the `Kafka` cluster with its node pool, the `VTSingle` of the traces, the Collector, the Grafana data source, and the certificate of `web` unless `web.tls.secretName` names a Secret |
 | -1 | A `KafkaTopic` for every topic of [contracts/events/topics.csv](../../contracts/events/topics.csv) |
-| 0 | The migrations of `identity` and `audit`, as Argo CD hooks of every sync, run as the `owner` role |
+| 0 | The migrations of `identity`, `audit` and `notification`, as Argo CD hooks of every sync, run as the `owner` role |
 | 1 | The deployments, the services, the partition job of `audit` with a run of it as a hook of every sync, the replay of the dead letters of `audit`, and the IngressRoutes |
 | 2 | The alerts and recording rules: a `VMRule` for each file of [docker/vmalert/rules](../../docker/vmalert/rules), `audit`, `outbox`, `consumer` and `authz`, for the vmalert of the cluster |
 
@@ -29,9 +29,10 @@ Argo CD applies a wave only once every resource of the waves before it is health
   - short-lived access tokens;
   - an `email` claim with `email_verified` true for the emails the cell trusts. Self sign-up refuses every other email.
 - **Store.** The client secret is where `externalSecrets.oidcClientSecret` points, and the Redis password is where `externalSecrets.redisPassword` points. The Redis password must be URL-safe.
+- **Mail server.** An SMTP server that offers TLS, implicit on port 465 or STARTTLS on any other, and a sign-in. Its host and port are `mailer.host` and `mailer.port`, the sender of every email is `mailer.from`, and the user and the password are where `externalSecrets.smtpUsername` and `externalSecrets.smtpPassword` point. The server must accept `mailer.from` as the sender of that user.
 - **Redis.** A database index of its own.
 - **VictoriaMetrics.** A `-dedup.minScrapeInterval` of at least `1ms`, up to the 60 s of the homelab. The Collector may write several sums of one counter with the same millisecond, which count as restarts of the counter without it.
-- **Network.** Entry points of the cluster's network only, in `telemetry.traces.entryPoints`, for the Jaeger API of the traces, which has no authentication. A CNI that enforces network policies: Kafka has no authentication, and the network policy that Strimzi creates for its listener lets in only the pods of the namespace of the cell.
+- **Network.** Entry points of the cluster's network only, in `telemetry.traces.entryPoints`, for the Jaeger API of the traces, which has no authentication. A CNI that enforces network policies: Kafka has no authentication, and the network policy that Strimzi creates for its listener lets in only the pods of the namespace of the cell. Every one of them can read the invitation links on `notification.send-email.v1`, so a cell with real data sends no invitation until Kafka has users and access control lists.
 - **Argo CD Application.**
   - Automated sync with prune and self-heal, and `CreateNamespace`.
   - A retry with backoff. At a first sync the operators whose resources the chart creates may still be starting, and a parent Application waits for them only when Argo CD checks the health of Applications.
@@ -40,7 +41,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
 
 ## First deployment
 
-1. **Images.** CI publishes `ghcr.io/gardenmanager/{web,identity,audit}:<commit>` for every commit of `main`, and for a branch run by hand through `workflow_dispatch`. The packages must be public, or the cluster needs a pull secret.
+1. **Images.** CI publishes `ghcr.io/gardenmanager/{web,identity,audit,notification}:<commit>` for every commit of `main`, and for a branch run by hand through `workflow_dispatch`. The packages must be public, or the cluster needs a pull secret.
 2. **Cell.** Add the values of the cell, with `images.tag` set to that commit, to the GitOps repository of the cluster, together with the Application and the OIDC client.
 3. **Check.** Argo CD shows the Application Synced and Healthy. Then run the slice test against the cell, with a file of its runner settings:
 
@@ -63,7 +64,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
 ## Roll out a version
 
 - **Chart.** Argo CD rolls out every change merged to `main` under `deploy/charts` without a command.
-- **New images.** A new version of the apps is a change of `images.tag` in the values of the cell. CI publishes the images of a commit of `main` even when its `ci` check fails, so first check that `ci` passed for the commit and that the registry holds the three images:
+- **New images.** A new version of the apps is a change of `images.tag` in the values of the cell. CI publishes the images of a commit of `main` even when its `ci` check fails, so first check that `ci` passed for the commit and that the registry holds the four images:
 
   ```sh
   gh api repos/GardenManager/platform/commits/<commit>/check-runs?check_name=ci --jq '.check_runs[].conclusion'
