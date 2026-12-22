@@ -86,9 +86,10 @@ request with a marker instead, and the page signs in again as a whole.
   prefetch of the link under the pointer, which Turbo sends when a Live Component shows its content again after the
   401. The page stays until the last redirect of the login, which is quick while the provider still knows the user, and
   a request of it carries the session that `/login` started for the login: once the callback has replaced that session,
-  the answer deletes the session cookie, also after the callback has set the new one. A page that the browser shows
-  again from its back-forward cache (`pageshow` with `persisted`) loads again. The requests of Live Components are not
-  held.
+  the answer deletes the session cookie, also after the callback has set the new one. A visit of Turbo Drive becomes a
+  full visit of its URL (`turbo:before-visit`), so a page whose login the user stops still opens its links. A page that
+  the browser shows again from its back-forward cache (`pageshow` with `persisted`) loads again. The requests of Live
+  Components are not held.
 - `/login` (`authentication_login`) keeps `target` as the page to return to when it is a path of `web`: one slash
   first, no backslash, control character or fragment. Then it starts the login at the provider. A signed-in user goes
   to the target at once.
