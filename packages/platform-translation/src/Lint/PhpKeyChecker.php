@@ -27,9 +27,7 @@ use Symfony\Component\Translation\TranslatableMessage;
 
 /**
  * Checks that PHP code writes a translation key and its domain as literals: in a TranslatableMessage, in t() and in
- * a call of trans(), unless that call passes the translator, as TranslatableInterface::trans() does. It extends no
- * class of nikic/php-parser, a development dependency: the attribute route loader loads every class of src/ in
- * production too.
+ * a call of trans(), unless that call passes the translator, as TranslatableInterface::trans() does.
  */
 #[WorkerState(reason: 'TranslationLinter creates one for each run of a console command.')]
 final class PhpKeyChecker
