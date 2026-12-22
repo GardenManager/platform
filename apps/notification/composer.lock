@@ -1523,6 +1523,7 @@
                 "doctrine/dbal": "^4.6",
                 "ext-pcntl": "*",
                 "ext-rdkafka": "*",
+                "ext-sodium": "*",
                 "garden-manager/platform-api": "dev-main",
                 "garden-manager/platform-cqrs": "dev-main",
                 "garden-manager/platform-observability": "dev-main",

@@ -23,6 +23,7 @@
         "php": ">=8.6",
         "ext-pcntl": "*",
         "ext-rdkafka": "*",
+        "ext-sodium": "*",
         "doctrine/dbal": "^4.6",
         "garden-manager/platform-api": "dev-main",
         "garden-manager/platform-cqrs": "dev-main",

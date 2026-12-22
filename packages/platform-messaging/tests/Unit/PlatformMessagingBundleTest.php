@@ -21,6 +21,8 @@ use GardenManager\Platform\Messaging\PlatformMessagingBundle;
 use GardenManager\Platform\Messaging\Relay\KafkaPublisher;
 use GardenManager\Platform\Messaging\Relay\OutboxRelayCommand;
 use GardenManager\Platform\Messaging\Relay\Relay;
+use GardenManager\Platform\Messaging\Secret\SecretOpener;
+use GardenManager\Platform\Messaging\Secret\SecretSealer;
 use GardenManager\Platform\Messaging\Tests\Unit\Outbox\EventTopicsTest;
 use InvalidArgumentException;
 use LogicException;
@@ -101,6 +103,19 @@ final class PlatformMessagingBundleTest extends TestCase
         $this->expectExceptionMessageIsOrContains('/nowhere/asyncapi.json cannot be read.');
 
         $this->load(['contracts' => '%kernel.project_dir%/nowhere']);
+    }
+
+    /**
+     * @param array<string, string> $keys
+     */
+    #[TestWith([[], false, false])]
+    #[TestWith([['public_key' => 'public'], true, false])]
+    #[TestWith([['private_key' => 'private'], false, true])]
+    public function testAServiceSealsWithAPublicKeyAndOpensWithAPrivateOne(array $keys, bool $seals, bool $opens): void
+    {
+        $container = $this->load(['secrets' => $keys]);
+
+        self::assertSame([$seals, $opens], [$container->hasDefinition(SecretSealer::class), $container->hasDefinition(SecretOpener::class)]);
     }
 
     public function testWithoutTheRelayThereIsNoRelayCommand(): void
