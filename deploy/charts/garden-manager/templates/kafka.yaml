@@ -67,8 +67,8 @@ spec:
         -Xmx: 256m
 {{- /* The topics of contracts/events/topics.csv, which files/topics.csv links to. */}}
 {{- $lines := splitList "\n" (.Files.Get "files/topics.csv") }}
-{{- if ne (trim (first $lines)) "name,partitions,retention.ms,cleanup.policy" }}
-{{- fail "files/topics.csv must start with the header name,partitions,retention.ms,cleanup.policy" }}
+{{- if ne (trim (first $lines)) "name,partitions,retention.ms,segment.ms,cleanup.policy" }}
+{{- fail "files/topics.csv must start with the header name,partitions,retention.ms,segment.ms,cleanup.policy" }}
 {{- end }}
 {{- range $line := rest $lines }}
 {{- if trim $line }}
@@ -89,6 +89,7 @@ spec:
   replicas: {{ $kafka.replicas }}
   config:
     retention.ms: {{ index $topic 2 }}
-    cleanup.policy: {{ index $topic 3 }}
+    segment.ms: {{ index $topic 3 }}
+    cleanup.policy: {{ index $topic 4 }}
 {{- end }}
 {{- end }}

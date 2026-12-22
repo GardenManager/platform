@@ -39,15 +39,17 @@ fi
 # kafka-init applied the catalog before up --wait returned.
 first=$(describe)
 check_topic() {
-    printf '%s\n' "$1" | awk -v topic="$2" -v retention="$3" '
+    printf '%s\n' "$1" | awk -v topic="$2" -v retention="$3" -v segment="$4" '
         $2 == topic && /PartitionCount: 3[[:space:]]/ &&
             /[ ,]cleanup[.]policy=delete(,[a-zA-Z0-9._-]+=|$)/ &&
-            $0 ~ ("[ ,]retention[.]ms=" retention "(,|$)") { print; found=1 }
+            $0 ~ ("[ ,]retention[.]ms=" retention "(,|$)") && $0 ~ ("[ ,]segment[.]ms=" segment "(,|$)") { print; found=1 }
         END { exit !found }
     '
 }
-check_topic "$first" audit.events.v1 604800000
-check_topic "$first" audit.events.v1.dlq 1209600000
+check_topic "$first" audit.events.v1 604800000 604800000
+check_topic "$first" audit.events.v1.dlq 1209600000 604800000
+check_topic "$first" notification.send-email.v1 86400000 3600000
+check_topic "$first" notification.send-email.v1.dlq 86400000 3600000
 broker /opt/kafka/bin/kafka-configs.sh --bootstrap-server kafka:9092 --alter \
     --entity-type topics --entity-name audit.events.v1 --add-config 'cleanup.policy=[delete,compact]'
 mixed=$(describe)
@@ -63,11 +65,11 @@ echo "$again"
 [ "$again" = 'No topic changes.' ]
 [ "$(describe)" = "$first" ]
 
-sed 's/^audit\.events\.v1,3,604800000,delete$/audit.events.v1,3,86400000,delete/' contracts/events/topics.csv > "$catalog"
+sed 's/^audit\.events\.v1,3,604800000,604800000,delete$/audit.events.v1,3,86400000,3600000,delete/' contracts/events/topics.csv > "$catalog"
 make topics catalog="$catalog"
 updated=$(describe)
-check_topic "$updated" audit.events.v1 86400000
-check_topic "$updated" audit.events.v1.dlq 1209600000
+check_topic "$updated" audit.events.v1 86400000 3600000
+check_topic "$updated" audit.events.v1.dlq 1209600000 604800000
 sed 's/^audit\.events\.v1\.dlq,3,/audit.events.v1.dlq,4,/' contracts/events/topics.csv > "$catalog"
 if result=$(make topics catalog="$catalog" 2>&1); then
     echo 'Unexpectedly accepted a partition count change' >&2

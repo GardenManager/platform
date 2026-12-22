@@ -4,7 +4,7 @@
         "title": "Garden Manager events",
         "version": "0.3.0",
         "x-breaking-changes": "Below 1.0.0 a change may break the contracts when it raises this version; from 1.0.0 no change breaks them, and the version never goes down.",
-        "description": "Kafka records carrying structured CloudEvents."
+        "description": "Kafka records carrying structured CloudEvents: facts, and on the channels with x-kind command the commands of one service."
     },
     "defaultContentType": "application/cloudevents+json",
     "channels": {
@@ -198,6 +198,34 @@
         "identityDeadLetters": {
             "address": "identity.events.v1.dlq",
             "description": "The records of identity.events.v1 that a consumer could not process.",
+            "messages": {
+                "deadLetter": { "$ref": "#/components/messages/deadLetter" }
+            }
+        },
+        "sendEmail": {
+            "address": "notification.send-email.v1",
+            "x-kind": "command",
+            "description": "The emails that notification sends, one type per email. A command names the address of its recipient and may carry a secret such as an invitation link, so this topic and its dead letters keep a record for a day and only notification reads them. Each record is keyed by a ULID of its own, so they have no order between them.",
+            "messages": {
+                "invitation": {
+                    "name": "notification.invitation-email.send.v1",
+                    "description": "Send the invitation to a tenant. The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "A ULID of its own per email, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./notification/notification.invitation-email.send.v1.schema.json" }
+                    }
+                }
+            }
+        },
+        "sendEmailDeadLetters": {
+            "address": "notification.send-email.v1.dlq",
+            "description": "The records of notification.send-email.v1 that notification could not process, kept for a day because each is the unchanged command.",
             "messages": {
                 "deadLetter": { "$ref": "#/components/messages/deadLetter" }
             }

@@ -84,8 +84,8 @@ fi
 
 printf '\n== Kafka\n'
 expected=$(tail -n +2 contracts/events/topics.csv | grep -v '^$' | sort)
-actual=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "KafkaTopic") | .spec.topicName + "," + (.spec.partitions | tostring) + "," + (.spec.config["retention.ms"] | tostring) + "," + .spec.config["cleanup.policy"]' | sort)
-expect 'every topic of contracts/events/topics.csv is a KafkaTopic with its partitions, retention and cleanup policy' \
+actual=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "KafkaTopic") | .spec.topicName + "," + (.spec.partitions | tostring) + "," + (.spec.config["retention.ms"] | tostring) + "," + (.spec.config["segment.ms"] | tostring) + "," + .spec.config["cleanup.policy"]' | sort)
+expect 'every topic of contracts/events/topics.csv is a KafkaTopic with its partitions, retention, segment time and cleanup policy' \
     "$expected" "$actual"
 expect 'only the pods of the namespace of the cell reach the listener of Kafka' \
     '{"name":"plain","peers":[{"podSelector":{}}]}' \

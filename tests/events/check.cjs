@@ -6,6 +6,11 @@ const formats = require('ajv-formats');
 const { checkCompatibility, deadLetterHeaders, envelope, shared } = require('./compatibility.cjs');
 
 const deadLetter = '#/components/messages/deadLetter';
+const KIND = 'x-kind';
+const COMMAND = 'command';
+const RECIPIENT = '#/properties/data/properties/recipient';
+const HOUR = 3600000;
+const DAY = 24 * HOUR;
 const base = 'https://contracts.invalid/events/';
 const read = path => JSON.parse(fs.readFileSync(path, 'utf8'));
 
@@ -28,20 +33,29 @@ function checkRefs(file, value, pointer = '#') {
     }
 }
 
-// Events carry identifiers only: no schema declares an email address, by its format or by the name of a field.
-function checkNoEmail(file, value, pointer = '#') {
+// Events carry identifiers only: no schema declares an email address, by its format or by the name of a field. Only a
+// command may, as the format of its data field recipient.
+function checkNoEmail(file, value, command, pointer = '#') {
     if (typeof value !== 'object' || value === null) return;
     if (Array.isArray(value)) {
-        value.forEach((item, index) => checkNoEmail(file, item, pointer + '/' + index));
+        value.forEach((item, index) => checkNoEmail(file, item, command, pointer + '/' + index));
         return;
     }
-    assert(!['email', 'idn-email'].includes(value.format), file + ': an email address at ' + pointer + '; events carry identifiers only');
+    const recipient = command && pointer === RECIPIENT && value.format === 'email';
+    assert(recipient || !['email', 'idn-email'].includes(value.format), file + ': an email address at ' + pointer + '; events carry identifiers only');
     for (const name of Object.keys(value.properties ?? {})) {
         assert(!/mail/i.test(name), file + ': the field ' + name + ' at ' + pointer + '; events carry identifiers only');
     }
     for (const [key, child] of Object.entries(value)) {
-        checkNoEmail(file, child, pointer + '/' + key.replaceAll('~', '~0').replaceAll('/', '~1'));
+        checkNoEmail(file, child, command, pointer + '/' + key.replaceAll('~', '~0').replaceAll('/', '~1'));
     }
+}
+
+// The recipient of a command is an address of a domain reserved for examples (RFC 2606).
+function checkRecipientExample(file, { data: { recipient, ...data }, ...example }) {
+    assert(recipient === undefined || /^[^\s@]+@example[.](com|net|org)$/.test(recipient),
+        file + ': the recipient of an example must be an address at example.com, example.net or example.org');
+    checkExampleHasNoEmail(file, { ...example, data });
 }
 
 function checkExampleHasNoEmail(file, value) {
@@ -60,14 +74,14 @@ function checkScope(file, schema) {
         file + ': must require the tenant, or forbid it with "tenant": false for a fact of the cell');
 }
 
-function checkSchemas(root, current) {
+function checkSchemas(root, current, commands) {
     const ajv = formats(new Ajv({ strict: true, allErrors: true }));
     assert(current.has(envelope), 'Missing envelope schema');
     assert(current.has(deadLetterHeaders), 'Missing dead-letter headers schema');
     for (const [file, schema] of current) {
         assert.equal(schema.$schema, 'http://json-schema.org/draft-07/schema#', file + ': must declare JSON Schema Draft 7');
         checkRefs(file, schema);
-        checkNoEmail(file, schema);
+        checkNoEmail(file, schema, commands.has(schema.properties?.type?.const));
         try {
             ajv.addSchema(schema, base + file);
         } catch (error) {
@@ -90,7 +104,7 @@ function checkSchemas(root, current) {
         checkScope(file, schema);
         const example = read(root + '/' + file.replace('.schema.json', '.example.json'));
         assert(validate(example), file + ': invalid example: ' + ajv.errorsText(validate.errors));
-        checkExampleHasNoEmail(file.replace('.schema.json', '.example.json'), example);
+        (commands.has(type) ? checkRecipientExample : checkExampleHasNoEmail)(file.replace('.schema.json', '.example.json'), example);
         types.set(type, './' + file);
     }
     assert(types.size > 0, 'No event types found');
@@ -99,6 +113,31 @@ function checkSchemas(root, current) {
 
 function topics(root) {
     return fs.readFileSync(root + '/topics.csv', 'utf8').trim().split(/\r?\n/).slice(1).map(row => row.split(',')[0]);
+}
+
+// The types that only channels marked with x-kind command carry.
+function commandTypes(api) {
+    const channels = Object.values(api.channels ?? {});
+    for (const channel of channels) {
+        assert([undefined, COMMAND].includes(channel[KIND]), channel.address + ': ' + KIND + ' must be ' + COMMAND);
+    }
+    const names = kind => channels.filter(kind).flatMap(channel => Object.values(channel.messages ?? {}).map(message => message.name));
+    const events = new Set(names(channel => channel[KIND] !== COMMAND));
+    return new Set(names(channel => channel[KIND] === COMMAND).filter(name => !events.has(name)));
+}
+
+// A command names people and may carry secrets, so its topic and its dead letters keep a record for a day: Kafka
+// deletes closed segments only, and segment.ms bounds how long one stays open.
+function checkCommandChannel(root, channel) {
+    if (channel[KIND] !== COMMAND) return;
+    assert(!channel.address.endsWith('.dlq'), channel.address + ': a dead-letter channel has no ' + KIND);
+    const rows = fs.readFileSync(root + '/topics.csv', 'utf8').trim().split(/\r?\n/).slice(1).map(row => row.split(','));
+    for (const [topic, , retention, segment, policy] of rows) {
+        if (![channel.address, channel.address + '.dlq'].includes(topic)) continue;
+        assert(retention > 0 && retention <= DAY, topic + ': a command topic keeps a record for a day at most');
+        assert(segment > 0 && segment <= HOUR, topic + ': a command topic closes a segment after an hour at most');
+        assert.equal(policy, 'delete', topic + ': a command topic deletes its records');
+    }
 }
 
 // The dead letters of every topic are the original records with the dlq- headers of one shared message.
@@ -124,6 +163,7 @@ async function checkDocument(root, types) {
     const referenced = new Set();
     for (const channel of channels) {
         const messages = Object.values(channel.messages ?? {});
+        checkCommandChannel(root, channel);
         if (channel.address.endsWith('.dlq')) {
             assert(addresses.includes(channel.address.slice(0, -'.dlq'.length)), channel.address + ': no topic whose dead letters it holds');
             assert.deepEqual(messages, [{ $ref: deadLetter }], channel.address + ': a dead-letter channel carries only the deadLetter message');
@@ -206,7 +246,7 @@ function breaks(root, previous) {
 
 async function check(root, previous) {
     const current = schemas(root);
-    const types = checkSchemas(root, current);
+    const types = checkSchemas(root, current, commandTypes(read(root + '/asyncapi.json')));
     await checkDocument(root, types);
     if (breaks(root, previous)) {
         checkCompatibility(new Map(), current);
