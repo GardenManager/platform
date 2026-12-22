@@ -75,9 +75,10 @@ final class AuditLogTest extends TenancyTestCase
             $this->testId($page, 'rename-form')->locator('button[type="submit"]')->click();
             $this->expect($this->testId($page, 'current-tenant'))->toHaveExactText('Quinn ' . $rename);
         }
-        $page->goto(Environment::app('/t/' . $tenant . '/audit-log'));
-        $this->entries($page, 20, static fn(PageInterface $page): bool => $page->locator('[data-test="audit-log-entries"] a[rel="next"]')->count() > 0);
+        $log = Environment::app('/t/' . $tenant . '/audit-log');
+        $this->everyEntry($page, $log, 3 + $renames);
 
+        $page->goto($log);
         $first = self::ids($page);
         $actions = self::actions($page);
         $page->locator('[data-test="audit-log-entries"] a[rel="next"]')->click();
@@ -98,22 +99,45 @@ final class AuditLogTest extends TenancyTestCase
     }
 
     /**
-     * Reloads $page until its table shows at least $count entries and $ready holds, within the arrival bound.
-     *
-     * @param (callable(PageInterface): bool)|null $ready
+     * Reloads $page until its table shows at least $count entries, within the arrival bound.
      */
-    private function entries(PageInterface $page, int $count, ?callable $ready = null): void
+    private function entries(PageInterface $page, int $count): void
     {
         $attempt = 0;
         Arrival::await(
-            static function () use ($page, $count, $ready, &$attempt): ?true {
+            static function () use ($page, $count, &$attempt): ?true {
                 if ($attempt++ > 0) {
                     $page->reload();
                 }
 
-                return $page->locator('[data-entry-id]')->count() >= $count && (null === $ready || $ready($page)) ? true : null;
+                return $page->locator('[data-entry-id]')->count() >= $count ? true : null;
             },
             static fn(int $seconds): string => sprintf('The audit log of %s shows %d of %d entries after %d s.', $page->url(), $page->locator('[data-entry-id]')->count(), $count, $seconds),
+        );
+    }
+
+    /**
+     * Opens the audit log at $log and follows its next links until its pages show at least $count entries in all,
+     * from its first page again at every attempt, within the arrival bound.
+     */
+    private function everyEntry(PageInterface $page, string $log, int $count): void
+    {
+        $shown = 0;
+        Arrival::await(
+            static function () use ($page, $log, $count, &$shown): ?true {
+                $page->goto($log);
+                $shown = $page->locator('[data-entry-id]')->count();
+                $next = $page->locator('[data-test="audit-log-entries"] a[rel="next"]');
+                while ($next->count() > 0) {
+                    $href = $next->evaluate('link => link.href');
+                    self::assertIsString($href);
+                    $page->goto($href);
+                    $shown += $page->locator('[data-entry-id]')->count();
+                }
+
+                return $shown >= $count ? true : null;
+            },
+            static fn(int $seconds): string => sprintf('The pages of the audit log %s show %d of %d entries after %d s.', $log, $shown, $count, $seconds),
         );
     }
 
