@@ -418,6 +418,7 @@ The owner decided on 2026-12-22:
 - the topic keeps the name `notification.send-email.v1`, and each email is a type of its own with a closed schema, `notification.<email>.send.v<N>`; only a channel marked as one of commands may name an address, in the field `recipient`;
 - the command topic and its dead-letter topic keep a record for 24 hours, and `topics.csv` has the column `segment.ms`, an hour for the two;
 - the email is sent before the transaction commits, so a crash may repeat it and never loses it; a mail server that is away is retried in place, without retry topics; a final refusal of an email is dead-lettered at once and any other after five attempts;
+- a consumer group that only fails for 10 minutes raises an alert of its own, `ConsumerRetrying`: an attempt that waits up to 180 s for a silent mail server reports no lag, so `ConsumerStalled`, unchanged, starts its 5 minutes again after each;
 - the service keeps only what it uses of the template, and the chart and the published images include it, with its HTTP server;
 - a cell gives the host, the port and the sender in its values and the user and the password in its secret store, and TLS is required;
 - the chart creates the command topic before Kafka has users and access control lists; a cell with real data sends no invitation until then.

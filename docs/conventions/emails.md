@@ -45,7 +45,8 @@ $this->outbox->emit('notification.invitation-email.send.v1', new Ulid(), 1, [
 - **A mail server that is away.** Everything before the server knows the recipient meets every email: no connection, a
   failed TLS handshake or sign-in, and any refusal of the greeting or of the sender. These, a lost connection and the
   reply 421 at any point are transient failures: the consumer tries again for as long as it takes and holds its
-  partitions, and `ConsumerStalled` fires after 5 minutes.
+  partitions. `ConsumerStalled` fires after 5 minutes, or `ConsumerRetrying` after 10 when the server does not answer at
+  all, because an attempt that waits for it reports no lag.
 - **A slow mail server.** The `timeout` of `MAILER_DSN`, 180 s, bounds the wait for each reply. A server that takes longer
   to accept an email gets it again, at every attempt, until it answers in time or the invitation expires. The stop grace
   period of the consumer is longer than one such wait, so a rollout does not cut it off.
