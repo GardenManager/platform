@@ -24,21 +24,23 @@ plan=$(printf '%s\n' "$current" | awk '
         }
         next
     }
-    FNR == 1 && $0 == "name,partitions,retention.ms,cleanup.policy" { next }
-    FNR == 1 || NF != 4 || $1 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ || length($1) > 249 || seen[$1]++ ||
-        $2 !~ /^[1-9][0-9]*$/ || $3 !~ /^([1-9][0-9]*|-1)$/ || $4 !~ /^(delete|compact)$/ {
+    FNR == 1 && $0 == "name,partitions,retention.ms,segment.ms,cleanup.policy" { next }
+    FNR == 1 || NF != 5 || $1 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ || length($1) > 249 || seen[$1]++ ||
+        $2 !~ /^[1-9][0-9]*$/ || $3 !~ /^([1-9][0-9]*|-1)$/ ||
+        $4 !~ /^[1-9][0-9]*$/ || $5 !~ /^(delete|compact)$/ {
         print FILENAME ":" FNR ": invalid or duplicate topic definition" > "/dev/stderr"
         exit 1
     }
-    !($1 in partitions) { print "create", $1, $2, $3, $4; next }
+    !($1 in partitions) { print "create", $1, $2, $3, $4, $5; next }
     partitions[$1] != $2 {
         print $1 ": expected " $2 " partitions, found " partitions[$1] ". Refusing to repartition." > "/dev/stderr"
         exit 1
     }
     # A comma may separate values of one policy, as in cleanup.policy=delete,compact.
     configs[$1] !~ (",retention[.]ms=" $3 "(,|$)") ||
-        configs[$1] !~ (",cleanup[.]policy=" $4 "(,[a-zA-Z0-9._-]+=|$)") {
-        print "alter", $1, $2, $3, $4
+        configs[$1] !~ (",segment[.]ms=" $4 "(,|$)") ||
+        configs[$1] !~ (",cleanup[.]policy=" $5 "(,[a-zA-Z0-9._-]+=|$)") {
+        print "alter", $1, $2, $3, $4, $5
     }
     END { if (!length(seen)) { print "Expected a topic catalog with at least one topic" > "/dev/stderr"; exit 1 } }
 ' - FS=, "$1")
@@ -47,13 +49,13 @@ if [ -z "$plan" ]; then
     echo 'No topic changes.'
     exit 0
 fi
-while read -r action name partitions retention policy; do
+while read -r action name partitions retention segment policy; do
     if [ "$action" = create ]; then
         kafka topics --create --topic "$name" --partitions "$partitions" --replication-factor 1 \
-            --config "retention.ms=$retention" --config "cleanup.policy=$policy"
+            --config "retention.ms=$retention" --config "segment.ms=$segment" --config "cleanup.policy=$policy"
     else
         kafka configs --alter --entity-type topics --entity-name "$name" \
-            --add-config "retention.ms=$retention,cleanup.policy=$policy"
+            --add-config "retention.ms=$retention,segment.ms=$segment,cleanup.policy=$policy"
     fi
 done <<EOF_PLAN
 $plan

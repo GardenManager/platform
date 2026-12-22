@@ -8,7 +8,7 @@ set -eu
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
-APPS='web identity audit'
+APPS='web identity audit notification'
 
 usage() {
     echo 'usage: tools/publish-images [--cache=gha|gha-write] <registry> <tag>' >&2

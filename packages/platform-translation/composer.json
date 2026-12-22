@@ -1,0 +1,34 @@
+{
+    "name": "garden-manager/platform-translation",
+    "description": "The check of the translation conventions: catalogues, keys and the text that templates show without a translation",
+    "license": "AGPL-3.0-only",
+    "type": "symfony-bundle",
+    "require": {
+        "php": ">=8.6",
+        "nikic/php-parser": "^5.10",
+        "symfony/config": "^8.2.1",
+        "symfony/console": "^8.2.1",
+        "symfony/dependency-injection": "^8.2.1",
+        "symfony/translation": "^8.2.1",
+        "symfony/twig-bridge": "^8.2.1",
+        "symfony/yaml": "^8.2.1",
+        "twig/twig": "^3.31.1"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^13.5",
+        "symfony/ux-twig-component": "^3.9"
+    },
+    "autoload": {
+        "psr-4": {
+            "GardenManager\\Platform\\Translation\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "GardenManager\\Platform\\Translation\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

@@ -13,7 +13,8 @@
                     "garden-manager/platform-api-client": "dev-main",
                     "garden-manager/platform-observability": "dev-main",
                     "garden-manager/platform-security": "dev-main",
-                    "garden-manager/platform-tenancy": "dev-main"
+                    "garden-manager/platform-tenancy": "dev-main",
+                    "garden-manager/platform-translation": "dev-main"
                 }
             }
         }
@@ -56,7 +57,7 @@
         "web-token/jwt-library": "^4.3.1"
     },
     "require-dev": {
-        "nikic/php-parser": "^5.10",
+        "garden-manager/platform-translation": "dev-main",
         "phpunit/phpunit": "^13.5",
         "symfony/browser-kit": "^8.2.1",
         "symfony/css-selector": "^8.2.1",

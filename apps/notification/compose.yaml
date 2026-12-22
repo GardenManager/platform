@@ -1,0 +1,114 @@
+# The notification service; the root compose.yaml includes it with the root .env, not the Symfony .env here.
+services:
+  notification:
+    build:
+      context: ../..
+      dockerfile: apps/notification/Dockerfile
+      target: dev
+      additional_contexts:
+        base-dev: service:frankenphp-dev
+        base-prod: service:frankenphp-prod
+    profiles: [core]
+    user: "${HOST_UID:?copy HOST_UID from .env.dist to .env}:${HOST_GID:?copy HOST_GID from .env.dist to .env}"
+    depends_on:
+      postgres-init:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://notification_app:${POSTGRES_PASSWORD}@postgres:5432/notification?serverVersion=19.0&charset=utf8
+      # Read when the autoloader loads platform-observability, before the Symfony .env.
+      OTEL_SERVICE_NAME: notification
+      OTEL_RESOURCE_ATTRIBUTES: service.namespace=garden-manager,deployment.environment.name=development
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_TIMEOUT: "1000"
+      OTEL_PROPAGATORS: tracecontext
+      OTEL_TRACES_SAMPLER: parentbased_always_on
+      # none where a log shipper already collects the standard output.
+      OTEL_LOGS_EXPORTER: otlp
+      FRANKENPHP_CONFIG: |
+        worker {
+            file ./public/index.php
+            watch ./src/**/*.php
+            watch ./config/**/*.{php,yaml}
+            watch ../../packages/*/src/**/*.php
+        }
+    volumes:
+      - ./:/srv/gm/apps/notification
+      - ../../packages:/srv/gm/packages:ro
+      - ../../contracts/events:/srv/gm/contracts/events:ro
+      - type: bind
+        source: ../../docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.notification.rule: Host(`api.gm.localtest.me`) && PathPrefix(`/notification/`)
+      traefik.http.routers.notification.middlewares: notification-prefix
+      traefik.http.middlewares.notification-prefix.stripprefix.prefixes: /notification
+      traefik.http.services.notification.loadbalancer.server.port: "8080"
+    healthcheck:
+      # The body too: in dev, a fatal error at boot answers 200 with the error page.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/live | grep -q '\"status\":\"pass\"'"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+
+  # Runs the console with the owner role, for the migrations; `make up`, `make migrate` and `make migrate-diff` start it.
+  notification-migrate:
+    extends: notification
+    scale: 0
+    entrypoint: ["dev-entrypoint", "php", "bin/console"]
+    command: ["list"]
+    environment:
+      DATABASE_URL: postgresql://notification_owner:${POSTGRES_PASSWORD}@postgres:5432/notification?serverVersion=19.0&charset=utf8
+      OTEL_SDK_DISABLED: "true"
+      LOG_LEVEL: warning
+    labels:
+      traefik.enable: "false"
+
+  # Sends the emails of notification.send-email.v1, each event once, from when the migrations are applied; more of them
+  # share the partitions of the topic. While the mail server is away it holds its partitions and tries again.
+  notification-consumer:
+    extends: notification
+    # extends would add the profile of the service.
+    profiles: !override [events]
+    init: true
+    # Longer than the timeout of MAILER_DSN: a consumer that is killed while it waits for a reply sends the email again.
+    stop_grace_period: 200s
+    depends_on: !override
+      postgres-init:
+        condition: service_healthy
+      kafka-init:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    entrypoint:
+      - dev-entrypoint
+      - sh
+      - -ec
+      - |
+        migrated() { OTEL_SDK_DISABLED=true php bin/console doctrine:migrations:up-to-date > /tmp/up-to-date.log 2>&1; }
+        if ! migrated; then
+            echo 'The notification consumer waits until the migrations of notification are applied:' >&2
+            cat /tmp/up-to-date.log >&2
+            until migrated; do sleep 2; done
+        fi
+        exec php bin/console events:consume
+    environment:
+      # The consumer prunes the inbox of every tenant on this connection.
+      DATABASE_SYSTEM_URL: postgresql://notification_system:${POSTGRES_PASSWORD}@postgres:5432/notification?serverVersion=19.0&charset=utf8
+      KAFKA_BROKERS: kafka:9092
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      disable: true

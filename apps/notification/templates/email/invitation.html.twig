@@ -1,0 +1,17 @@
+{% trans_default_domain 'email' for _self %}
+{% extends 'email/layout.html.twig' %}
+
+{% block title %}{{ 'invitation.heading'|trans(names) }}{% endblock %}
+
+{% block content %}
+    <h1 style="margin: 0 0 16px; font-size: 24px; line-height: 32px;">{{ 'invitation.heading'|trans(names) }}</h1>
+    <p style="margin: 0 0 24px;">{{ 'invitation.intro'|trans(names) }}</p>
+    <p style="margin: 0 0 24px;">
+        <a href="{{ link }}" style="display: inline-block; padding: 12px 24px; border-radius: 6px; background-color: #166534; color: #ffffff; font-weight: 600; text-decoration: none;">{{ 'invitation.accept'|trans }}</a>
+    </p>
+    <p style="margin: 0 0 8px;">{{ 'invitation.link.help'|trans }}</p>
+    <p style="margin: 0 0 24px; word-break: break-all;"><a href="{{ link }}" style="color: #166534;">{{ link }}</a></p>
+    <p style="margin: 0 0 16px;">{{ 'invitation.validity'|trans({days: days, expires_at: expires_at}) }}</p>
+    <p style="margin: 0 0 16px;">{{ 'invitation.secrecy'|trans }}</p>
+    <p style="margin: 0;">{{ 'invitation.ignore'|trans }}</p>
+{% endblock %}

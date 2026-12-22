@@ -4,7 +4,7 @@ The consumer of a service reads its topics as a member of its group, one record 
 in place while the member pauses every partition it holds, so no later record of those partitions overtakes it: a
 transient failure, such as a database that is away, for as long as it takes, any other failure up to five attempts. A
 record that the consumer cannot handle goes to the dead-letter topic `<topic>.dlq`, and the consumer goes on. This
-runbook covers the alerts of a stalled group and of dead letters.
+runbook covers the alerts of a stalled or failing group and of dead letters.
 
 [Event contracts](../conventions/events.md#consume-events) describes the consumer.
 
@@ -26,6 +26,7 @@ each group of a service:
 | Alert | Fires when | Means |
 |---|---|---|
 | `ConsumerStalled` | members of the group have records behind and processed none in the last minute, for 5 minutes | A member retries a record and holds its partitions. The alert names the records behind those members |
+| `ConsumerRetrying` | the group failed attempts and processed no record in the last 5 minutes, for 10 minutes | Something the handler needs is away or does not answer. An attempt that waits long for an answer, such as that of a silent mail server, reports no lag meanwhile, so only this alert sees it. When the attempts fail at once, `ConsumerStalled` fires as well |
 | `ConsumerDeadLettered` | the group sent a record to a dead-letter topic in the last 15 minutes, at once, for each topic and reason | The events of those records are not handled until someone replays them |
 
 Each consumer process is a series of its own, labelled with its host and process, and VictoriaMetrics answers the last
@@ -41,7 +42,7 @@ vmalert reads 30 seconds back, so an alert follows the consumers 30 to 45 second
 the vmalert API, `docker compose exec vmalert wget -qO- http://127.0.0.1:8880/api/v1/alerts`, and in the series
 `ALERTS` of VictoriaMetrics.
 
-## A stalled group
+## A stalled or failing group
 
 The log of the consumer tells why its record waits. In development: `make logs service=<name>-consumer follow=0
 tail=50`.
@@ -55,6 +56,18 @@ tail=50`.
 Fix the cause the exception names: the database, or another service the handler calls. The member retries the record on
 its own and processes the later ones once it went through; a restart of the consumer is not needed. A handler that marks
 a failure transient that never passes, such as a bug, holds its partitions until a fix is deployed.
+
+### The mail server of notification
+
+`notification-consumer` holds its partitions while the mail server is away: its line `The handler of
+notification.invitation-email.send.v1 failed on attempt <n> …` has `transient` true and the exception
+`MailServerUnavailable`, whose message names the host and the reason, such as a refused connection or
+missing TLS or a sign-in that the server does not offer, or the code of the server: `535` for a failed sign-in, `530` or `550` for a sender it does not take. Fix the
+mail server, or the settings of the cell. A change of `mailer.host`, `mailer.port` or `mailer.from` restarts the consumer.
+A change of the user or the password in the store does not, and the consumer reads them only when it starts: wait until
+External Secrets refreshed the Secret `notification-mailer`, within an hour, then run `kubectl rollout restart
+deployment/notification-consumer`. The waiting emails then go out on their own, up to an outage of a day: `notification.send-email.v1` keeps a command for 24
+hours, and whoever asked for an older email has to ask again.
 
 ## Dead letters
 
@@ -71,9 +84,24 @@ to the dead-letter topic: <reason>.` at `warning`, with the error and the attemp
 The dead-letter topic holds each record as it was, with the `dlq-` headers: `dlq-topic`, `dlq-partition` and
 `dlq-offset` of the original record, `dlq-group`, `dlq-reason`, `dlq-error`, the first line of the message in
 `dlq-message`, `dlq-attempts` and `dlq-time`. In development Kafbat UI shows them at `https://kafka.gm.localtest.me`,
-topic `<topic>.dlq`. The topic keeps a record 14 days.
+topic `<topic>.dlq`. The topic keeps a record 14 days, that of `notification.send-email.v1` one day.
 
 Fix the cause first: the producer, the contract or the handler. Then replay the record by producing its value, key and
 headers without the `dlq-` ones to the topic of `dlq-topic`; the inbox of the consumer absorbs an event it handled
 before. A replayed event arrives after the later events of its aggregate, so replay only events whose handler does not
 depend on that order. Leave a record that no consumer should handle, such as an undecodable one, where it is.
+
+### Emails that were not sent
+
+A dead letter of `notification.send-email.v1` holds the address of its recipient and a link that accepts an invitation.
+Do not copy its value into a ticket, a chat or a file: the `dlq-` headers and the log line name the cause without either.
+
+| `dlq-message` | Means |
+|---|---|
+| `The mail server refused the email with <code>.` | The mail server will not take this email, such as `550 5.1.1` for an address it does not know. The invitation needs another address. The same code for every email points at the content or at what the account of the cell may send. |
+| `The mail server deferred the email with <code>.` | It answered with a 4xx code on five attempts within about 15 seconds, such as a full mailbox or greylisting. |
+| `The invitation expired at <time>, before its email was sent.` | The link leads nowhere any more. |
+| `The event is no valid notification.<email>.send.v1: …` | The service that asked for the email broke the contract. |
+
+Rather than replaying the record, send the invitation again: that makes a new link and a new command, while the topic
+keeps the old one for a day only.

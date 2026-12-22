@@ -27,6 +27,7 @@ final class EventTopicsTest extends TestCase
         'identity.role.created.v1' => 'identity.events.v1',
         'identity.role.deleted.v1' => 'identity.events.v1',
         'identity.tenant.created.v1' => 'identity.events.v1',
+        'notification.invitation-email.send.v1' => 'notification.send-email.v1',
     ];
 
     private string $directory;
@@ -45,7 +46,7 @@ final class EventTopicsTest extends TestCase
         rmdir($this->directory);
     }
 
-    public function testTheCatalogOfTheRepositoryPutsTheAuditEventsOnTheAuditTopicAndTheFactsOfIdentityOnItsOwn(): void
+    public function testTheCatalogOfTheRepositoryPutsTheEventsOfEachServiceAndTheCommandsOfNotificationOnTheirTopics(): void
     {
         $topics = EventTopics::read(dirname(__DIR__, 5) . '/contracts/events');
 

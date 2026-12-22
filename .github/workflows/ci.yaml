@@ -38,6 +38,7 @@ jobs:
       test-identity-events: ${{ steps.affected.outputs.test-identity-events }}
       test-audit-consumer: ${{ steps.affected.outputs.test-audit-consumer }}
       test-audit-partitions: ${{ steps.affected.outputs.test-audit-partitions }}
+      test-notification: ${{ steps.affected.outputs.test-notification }}
       test-events: ${{ steps.affected.outputs.test-events }}
       test-login: ${{ steps.affected.outputs.test-login }}
       test-obs: ${{ steps.affected.outputs.test-obs }}
@@ -252,6 +253,20 @@ jobs:
       - uses: ./.github/actions/setup
       - run: make build service="frankenphp-dev qa audit" cache=gha
       - run: make test-audit-consumer
+
+  test-notification:
+    name: test-notification
+    needs: plan
+    if: needs.plan.outputs.test-notification == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: make build service="frankenphp-dev qa notification" cache=gha
+      - run: make test-notification
 
   test-audit-partitions:
     name: test-audit-partitions
@@ -510,7 +525,7 @@ jobs:
       - run: make build service="$IMAGES" cache=gha-write
         env:
           COMPOSE_FILE: compose.yaml:tests/e2e/compose.yaml:tests/events/compose.yaml
-          IMAGES: frankenphp-dev frankenphp-prod qa web web-assets identity audit grafana fga e2e event-contracts
+          IMAGES: frankenphp-dev frankenphp-prod qa web web-assets identity audit notification grafana fga e2e event-contracts
       - if: github.event_name == 'push' && steps.setup.outputs.composer-cached != 'true'
         run: make composer-cache
 
@@ -542,7 +557,7 @@ jobs:
   # The required check. A skipped job counts as passed; a failed or cancelled one fails it.
   ci:
     name: ci
-    needs: [plan, cross-cutting, project, test-images, test-build-cache, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, fga-test, test-authz, publish-images, cache, test-ci, conventions]
+    needs: [plan, cross-cutting, project, test-images, test-build-cache, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-notification, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, fga-test, test-authz, publish-images, cache, test-ci, conventions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

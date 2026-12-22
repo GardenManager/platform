@@ -1,5 +1,7 @@
-name,partitions,retention.ms,cleanup.policy
-audit.events.v1,3,604800000,delete
-audit.events.v1.dlq,3,1209600000,delete
-identity.events.v1,3,604800000,delete
-identity.events.v1.dlq,3,1209600000,delete
+name,partitions,retention.ms,segment.ms,cleanup.policy
+audit.events.v1,3,604800000,604800000,delete
+audit.events.v1.dlq,3,1209600000,604800000,delete
+identity.events.v1,3,604800000,604800000,delete
+identity.events.v1.dlq,3,1209600000,604800000,delete
+notification.send-email.v1,3,86400000,3600000,delete
+notification.send-email.v1.dlq,3,86400000,3600000,delete

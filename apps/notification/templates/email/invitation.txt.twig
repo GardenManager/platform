@@ -1,0 +1,17 @@
+{% trans_default_domain 'email' for _self %}
+{% extends 'email/layout.txt.twig' %}
+
+{% block content %}
+{{ 'invitation.heading'|trans(names) }}
+
+{{ 'invitation.intro'|trans(names) }}
+
+{{ 'invitation.link.text'|trans }}
+{{ link }}
+
+{{ 'invitation.validity'|trans({days: days, expires_at: expires_at}) }}
+
+{{ 'invitation.secrecy'|trans }}
+
+{{ 'invitation.ignore'|trans }}
+{%- endblock %}

@@ -209,7 +209,7 @@ Lift the workaround or add the set when:
 
 ## Local Kafka
 
-For GM-53 the owner chose a single combined broker and controller without a host port, and read-only Kafbat UI through Traefik. The two initial topics are `audit.events.v1` (7 days) and `audit.events.v1.dlq` (14 days), both with three partitions, one replica locally and the `delete` policy. A partition count change can move an aggregate to a different partition, so `make topics` stops before applying the catalog on a mismatch. The identity topics belong to GM-71. The email command topic and its dead letters must wait for access controls that restrict reads to `notification`.
+For GM-53 the owner chose a single combined broker and controller without a host port, and read-only Kafbat UI through Traefik. The two initial topics are `audit.events.v1` (7 days) and `audit.events.v1.dlq` (14 days), both with three partitions, one replica locally and the `delete` policy. A partition count change can move an aggregate to a different partition, so `make topics` stops before applying the catalog on a mismatch. The identity topics belong to GM-71. The email command topic and its dead letters came with GM-24, before the access controls that will restrict reads to `notification`: [Emails](#emails).
 
 The CLI check uses `--sync` and a bounded `max.block.ms` to surface an unknown topic as a nonzero producer exit. Kafbat UI 1.5.1 answers the original messages endpoint with HTTP 400. Its [v2 endpoint](https://github.com/kafbat/kafka-ui/blob/v1.5.1/contract-typespec/api/messages.tsp) streams the record with `mode=EARLIEST`.
 
@@ -408,6 +408,30 @@ The PHP helper uses [opis/json-schema 2.6.3](https://packagist.org/packages/opis
 Ajv 8 applies the keywords next to a `$ref` even in a Draft 7 schema, while opis 2.6.3 follows Draft 7 and ignores them. A sibling `enum` would bind in CI and not in the PHP tests, so the checker refuses a `$ref` with siblings and a schema combines them through `allOf` (GM-121).
 
 For GM-71 the owner decided that a fact of the cell, which belongs to no tenant, travels without one: the envelope leaves `tenant` optional, each type schema requires it or forbids it, and the outbox and the inbox keep such a row with a null `tenant_id` under the rule `nullable-tenant` of the tenant schema guard. The creation of a tenant and of its owner membership happens outside any tenant and names the new tenant; `identity` lets those inserts in with the policy `outbox_creation`. The owner also decided that the contracts may break until the catalog reaches 1.0.0, when a change also raises `info.version` of `asyncapi.json`, 0.1.0 then and 0.2.0 since GM-78; the version never goes down, and `info.x-breaking-changes` states the rule, so that a baseline without it, the 1.0.0 of `main` before GM-71, may be relabelled to 0.x once, and that `identity` publishes on one topic, `identity.events.v1`. Ajv 8.20.0 in strict mode refuses a `required` property that no `properties` of the same schema declares, so a type schema that requires the tenant also declares it, with the envelope's ULID; a fact of the cell declares the boolean schema `"tenant": false`, which opis 2.6.3 and Ajv both apply. PostgreSQL 19 renders a `NULLS NOT DISTINCT` unique constraint as `UNIQUE NULLS NOT DISTINCT (…)` in `pg_get_constraintdef` and sets `indnullsnotdistinct` in `pg_index`, which the guard reads; the schema API of DBAL 4.6.0 cannot express it, so the migrations write the constraint as SQL.
+
+## Emails
+
+Verified on 2026-12-22 by `GM-24` with Symfony Mailer 8.2.1, Mailpit 1.34.1 and Apache Kafka 4.3.2 on PHP 8.6.0 ZTS. `make test-notification` runs `notification` and its consumer against them.
+
+The owner decided on 2026-12-22:
+
+- the topic keeps the name `notification.send-email.v1`, and each email is a type of its own with a closed schema, `notification.<email>.send.v<N>`; only a channel marked as one of commands may name an address, in the field `recipient`;
+- the command topic and its dead-letter topic keep a record for 24 hours, and `topics.csv` has the column `segment.ms`, an hour for the two;
+- the email is sent before the transaction commits, so a crash may repeat it and never loses it; a mail server that is away is retried in place, without retry topics; a final refusal of an email is dead-lettered at once and any other after five attempts;
+- a consumer group that only fails for 10 minutes raises an alert of its own, `ConsumerRetrying`: an attempt that waits up to 180 s for a silent mail server reports no lag, so `ConsumerStalled`, unchanged, starts its 5 minutes again after each;
+- the service keeps only what it uses of the template, and the chart and the published images include it, with its HTTP server;
+- a cell gives the host, the port and the sender in its values and the user and the password in its secret store, and TLS is required;
+- the chart creates the command topic before Kafka has users and access control lists; a cell with real data sends no invitation until then.
+
+### Surprises
+
+- Kafka deletes only closed segments, and an active segment as a whole once its newest record is past the retention. With a record a second, a topic with `retention.ms` of 20 s still held every record after 80 s; the same topic with `segment.ms` of 5 s had dropped the first 62 of 87. The default of `segment.ms` is 7 days.
+- With Messenger installed, Symfony Mailer dispatches its message on the default bus, which here is `command.bus` and refuses what is no `Command`; `framework.mailer.message_bus: false` sends directly.
+- `EsmtpTransport` throws the same `UnexpectedResponseException` for a refused greeting, `STARTTLS`, sender, recipient or content. Its `getDebug()` holds the commands sent on the connection since the last email, never the content, so a `RCPT TO` in it tells that the reply is about the email. A failed sign-in is a `TransportException` whose message names the user and quotes the reply.
+- An `UnexpectedResponseException` of the mailer quotes the whole reply of the server, and a server may quote the recipient or a refused link. As the cause of another exception it reaches the span of the event, whose stack trace lists the causes, and the log line of an attempt that is tried again.
+- `doctrine:schema:drop` answers "No Metadata Classes to process" for an application without an entity and leaves the tables, also with `--full-database`, so the test database of `notification` is emptied table by table.
+- In debug mode the logging middleware of DBAL writes the parameters of every statement at `debug`. The outbox of a service that asks for an email inserts the link this way, so its `LOG_LEVEL` stays at `info` in development.
+- Mailpit refuses recipients on request through its chaos API, which `MP_ENABLE_CHAOS` turns on; it keeps its messages in memory, so a restart empties it.
 
 ## Kafka client probe
 

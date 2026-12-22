@@ -27,6 +27,28 @@ groups:
             Members of the group are {{ $value }} records behind and processed none for 5 minutes. A handler that
             retries a transient failure, such as a database that is away, holds every partition of its member.
           runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/event-consumer.md
+      - alert: ConsumerRetrying
+        # A group that failed attempts and processed no record in the last 5 minutes. An attempt that waits for an answer,
+        # such as that of a silent mail server, reports no lag meanwhile, so ConsumerStalled does not see it.
+        expr: >-
+          sum by (deployment.environment.name, service.namespace, service.name, messaging.consumer.group.name) (
+            increase_pure({__name__="consumer.retried"}[5m])
+          ) > 0
+          unless
+          sum by (deployment.environment.name, service.namespace, service.name, messaging.consumer.group.name) (
+            increase_pure({__name__="consumer.processed"}[5m])
+          ) > 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            The consumer group {{ index $labels "messaging.consumer.group.name" }} of
+            {{ index $labels "service.name" }} only fails.
+          description: >-
+            The group has retried records and processed none for 10 minutes. Something its handler needs, such as a
+            database or a mail server, is away or does not answer.
+          runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/event-consumer.md
       - alert: ConsumerDeadLettered
         expr: >-
           sum by (

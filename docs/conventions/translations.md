@@ -1,16 +1,17 @@
 # Translations
 
-Every text a user reads or hears in `web` comes from a translation: the text of a page, a button, a label, a title,
-a placeholder, the accessible name of a control, a toast, a validation message. Templates and PHP code name the text
-by a key; the English text lives in a catalogue. English is the only language for now; adding one means adding
-catalogues.
+Every text a user reads or hears in `web`, or reads in an email of `notification`, comes from a translation: the text of
+a page, a button, a label, a title, a placeholder, the accessible name of a control, a toast, a validation message.
+Templates and PHP code name the text by a key; the English text lives in a catalogue. English is the only language for
+now; adding one means adding catalogues.
 
-`make lint-translations` checks this convention, and `make qa` and the CI job of `web` run it.
+`make lint-translations` checks this convention, and `make qa` and the CI jobs of `web` and `notification` run it. The
+check is `packages/platform-translation`; the examples below are of `web`, and [Emails](emails.md) has those of the emails.
 
 ## Domains and catalogues
 
 A key lives in a translation domain, and every domain has one catalogue in ICU MessageFormat:
-`apps/web/translations/<domain>+intl-icu.en.yaml`.
+`translations/<domain>+intl-icu.en.yaml` of the app. `notification` has one domain, `email`, that of its one module.
 
 | Domain | Holds |
 |---|---|
@@ -121,7 +122,7 @@ A template that receives a translatable object translates it with `|trans`: `{{ 
 
 ## Hard-coded text
 
-The check reads every template as the Twig environment of `web` parses it and fails on:
+The check reads every template as the Twig environment of its app parses it and fails on:
 
 - a text node with a letter in it, character references decoded (`&times;` and `42` pass, `&Eacute;` fails);
 - a literal with a letter in a visible attribute: `title`, `alt`, `placeholder`, `label`, `tooltip`, the
@@ -162,7 +163,7 @@ line inside the tag; to exempt it, put it on a line of its own.
 
 ## The checks
 
-`make lint-translations` runs two commands of `web` in the test environment:
+`make lint-translations` runs two commands in the test environment of each app with translations:
 
 - `lint:translations` of Symfony: every message of every catalogue is valid ICU MessageFormat.
 - `lint:translation-conventions`: the catalogues are `<domain>+intl-icu.en.yaml` files of the domains above; every key

@@ -275,6 +275,11 @@ test-audit-consumer: .env $(ROOT_CA) ## Check audit-consumer in a private stack:
 	@$(QA_RUN) tools/qa install apps/audit
 	@sh tests/audit-consumer/check.sh
 
+.PHONY: test-notification
+test-notification: .env $(ROOT_CA) ## Check notification in a private stack: one email with its link per command, none for a delivery again, dead letters of a command that fails its schema, of an expired invitation and of an email the mail server refuses, the mail server stopped, only health endpoints, and no link or address in a log, a trace or a dead-letter header
+	@$(QA_RUN) tools/qa install apps/notification
+	@sh tests/notification/check.sh
+
 .PHONY: test-audit-partitions
 test-audit-partitions: .env $(ROOT_CA) ## Check audit-partitions in a private stack: its silence alert, the wait for the migrations, the months ahead created, recorded and logged, its metrics, and the alert of a missing next month firing after a dry run and clearing after a run
 	@$(QA_RUN) tools/qa install apps/audit
@@ -386,7 +391,7 @@ test-chart: ## Lint the chart of deploy/charts with Helm of Argo CD's version an
 	@sh tests/chart/check.sh
 
 .PHONY: publish-images
-publish-images: .env ## Build the prod images of web, identity and audit and push them as <registry>/<name>:<tag>; registry= and tag= are required, the registry needs a docker login, and cache=gha or cache=gha-write works on a runner only
+publish-images: .env ## Build the prod images of web, identity, audit and notification and push them as <registry>/<name>:<tag>; registry= and tag= are required, the registry needs a docker login, and cache=gha or cache=gha-write works on a runner only
 	$(if $(registry),,$(error registry= is required, such as ghcr.io/gardenmanager))
 	$(if $(tag),,$(error tag= is required, such as the commit of main))
 	@sh tools/publish-images $(if $(cache),--cache=$(cache)) '$(registry)' '$(tag)'

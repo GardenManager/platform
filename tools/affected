@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-build-cache test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz'
+CHECKS='cross-cutting test-images test-build-cache test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-notification test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -107,6 +107,12 @@ classify() {
         apps/audit/* | contracts/events/* | tests/audit-consumer/* | docker/kafka/* | docker/postgres/* | \
         docker/frankenphp/* | docker/otel-collector/*) turn_on test-audit-consumer ;;
     esac
+    # The notification check runs notification and its consumer with kafka-init, PostgreSQL, Mailpit, the Collector,
+    # VictoriaLogs and VictoriaTraces.
+    case $1 in
+        apps/notification/* | contracts/events/* | tests/notification/* | docker/kafka/* | docker/postgres/* | \
+        docker/frankenphp/* | docker/otel-collector/*) turn_on test-notification ;;
+    esac
     # The browser suite runs web, identity and audit with the relays, the audit consumer, Kafka, the Collector,
     # VictoriaTraces and Grafana.
     case $1 in
@@ -123,8 +129,8 @@ classify() {
     # contexts their Compose files give.
     case $1 in
         tools/build | tests/build-cache/* | docker/frankenphp/* | docker/qa/* | apps/web/Dockerfile* | \
-        apps/identity/Dockerfile* | apps/audit/Dockerfile* | apps/web/compose.yaml | apps/identity/compose.yaml | \
-        apps/audit/compose.yaml) turn_on test-build-cache ;;
+        apps/identity/Dockerfile* | apps/audit/Dockerfile* | apps/notification/Dockerfile* | apps/web/compose.yaml | \
+        apps/identity/compose.yaml | apps/audit/compose.yaml | apps/notification/compose.yaml) turn_on test-build-cache ;;
     esac
     # The OpenFGA check reads the environment that the Compose files of identity and audit give.
     case $1 in
@@ -174,7 +180,8 @@ classify() {
         docker/openfga/*) turn_on fga-test test-authz ;;
         contracts/*) select_every_app ;;
         tests/kafka/* | docker/kafka/*) turn_on test-kafka ;;
-        tests/relay/* | tests/consumer/* | tests/identity-events/* | tests/audit-consumer/* | tests/audit-partitions/*) ;;
+        tests/relay/* | tests/consumer/* | tests/identity-events/* | tests/audit-consumer/* | tests/audit-partitions/* | \
+        tests/notification/*) ;;
         templates/* | tests/template/*) turn_on test-new-service ;;
         tests/rls/*) turn_on test-rls ;;
         tests/qa/*) turn_on test-qa ;;
@@ -343,6 +350,9 @@ EOF
             fi
             if [ -n "$changed_packages" ] && requires_changed_package apps/audit; then
                 turn_on test-audit-consumer test-audit-partitions test-conformance test-e2e
+            fi
+            if [ -n "$changed_packages" ] && requires_changed_package apps/notification; then
+                turn_on test-notification
             fi
             ;;
     esac

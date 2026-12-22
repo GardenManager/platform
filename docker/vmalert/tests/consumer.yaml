@@ -125,3 +125,51 @@ tests:
     alert_rule_test:
       - {eval_time: 24m55s, groupname: consumer, alertname: ConsumerDeadLettered, exp_alerts: []}
       - {eval_time: 25m15s, groupname: consumer, alertname: ConsumerDeadLettered, exp_alerts: *dead-lettered}
+
+  - name: a member whose attempts each wait 3 minutes for an answer
+    interval: 5s
+    input_series:
+      # Each attempt blocks the member for 180 s and is followed by 30 s of polling, in which it exports its metrics. The
+      # answer comes at 31m30s, after the ninth attempt.
+      - series: 'consumer.retried{service.name="notification",host.name="consumer-1",messaging.consumer.group.name="notification.emails",messaging.destination.name="notification.send-email.v1"}'
+        values: '_x36 1x5 _x36 2x5 _x36 3x5 _x36 4x5 _x36 5x5 _x36 6x5 _x36 7x5 _x36 8x5 _x36 9x5 9x120'
+      - series: 'consumer.lag{service.name="notification",host.name="consumer-1",messaging.consumer.group.name="notification.emails",messaging.destination.name="notification.send-email.v1",messaging.destination.partition.id="0"}'
+        values: '_x36 1x5 _x36 1x5 _x36 1x5 _x36 1x5 _x36 1x5 _x36 1x5 _x36 1x5 _x36 1x5 _x36 1x5 0x120'
+      - series: 'consumer.processed{service.name="notification",host.name="consumer-1",messaging.consumer.group.name="notification.emails",messaging.destination.name="notification.send-email.v1",outcome="handled"}'
+        values: '_x378 1x120'
+    alert_rule_test:
+      - {eval_time: 12m45s, groupname: consumer, alertname: ConsumerRetrying, exp_alerts: []}
+      - eval_time: 14m
+        groupname: consumer
+        alertname: ConsumerRetrying
+        exp_alerts: &retrying
+          - exp_labels: {severity: critical, service.name: notification, messaging.consumer.group.name: notification.emails}
+            exp_annotations:
+              summary: The consumer group notification.emails of notification only fails.
+              description: >-
+                The group has retried records and processed none for 10 minutes. Something its handler needs, such as a
+                database or a mail server, is away or does not answer.
+              runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/event-consumer.md
+      - {eval_time: 31m, groupname: consumer, alertname: ConsumerRetrying, exp_alerts: *retrying}
+      - {eval_time: 31m, groupname: consumer, alertname: ConsumerStalled, exp_alerts: []}
+      - {eval_time: 32m30s, groupname: consumer, alertname: ConsumerRetrying, exp_alerts: []}
+
+  - name: a record dead-lettered after its attempts, with none after it
+    interval: 5s
+    input_series:
+      - series: 'consumer.retried{service.name="notification",host.name="consumer-1",messaging.consumer.group.name="notification.emails",messaging.destination.name="notification.send-email.v1"}'
+        values: '_x12 1x1 2x1 4x240'
+    alert_rule_test:
+      - {eval_time: 5m, groupname: consumer, alertname: ConsumerRetrying, exp_alerts: []}
+      - {eval_time: 11m30s, groupname: consumer, alertname: ConsumerRetrying, exp_alerts: []}
+      - {eval_time: 15m, groupname: consumer, alertname: ConsumerRetrying, exp_alerts: []}
+
+  - name: a member that fails while another of its group processes
+    interval: 5s
+    input_series:
+      - series: 'consumer.retried{service.name="notification",host.name="consumer-1",messaging.consumer.group.name="notification.emails",messaging.destination.name="notification.send-email.v1"}'
+        values: '0+1x240'
+      - series: 'consumer.processed{service.name="notification",host.name="consumer-2",messaging.consumer.group.name="notification.emails",messaging.destination.name="notification.send-email.v1",outcome="handled"}'
+        values: '0+1x240'
+    alert_rule_test:
+      - {eval_time: 18m, groupname: consumer, alertname: ConsumerRetrying, exp_alerts: []}

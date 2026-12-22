@@ -55,6 +55,22 @@ audit:
     schedule: "47 * * * *"
   resources: *php
 
+notification:
+  replicas: 1
+  # The HTTP server answers the health endpoints only.
+  workers: 1
+  # The consumer sends the emails; more replicas share the partitions of its topic.
+  consumerReplicas: 1
+  resources: *php
+
+# The mail server of the cell, reached with TLS only: implicit on port 465, STARTTLS on any other.
+mailer:
+  # Required.
+  host: ""
+  port: 587
+  # Required: the sender of every email, such as Garden Manager <no-reply@example.com>.
+  from: ""
+
 # The annotations of the IngressRoutes of the cell, such as the target that external-dns publishes for their hosts.
 routeAnnotations: {}
 
@@ -73,6 +89,8 @@ externalSecrets:
   # The items of the store; each is a key and a property.
   oidcClientSecret: {key: "", property: ""}
   redisPassword: {key: "", property: ""}
+  smtpUsername: {key: "", property: ""}
+  smtpPassword: {key: "", property: ""}
 
 redis:
   host: ""

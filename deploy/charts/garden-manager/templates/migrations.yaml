@@ -1,5 +1,5 @@
 {{- $root := . -}}
-{{- range $index, $service := list "identity" "audit" }}
+{{- range $index, $service := list "identity" "audit" "notification" }}
 {{- if $index }}
 ---
 {{- end }}
@@ -30,7 +30,7 @@ spec:
           command: [php, bin/console, doctrine:migrations:migrate, --no-interaction, --allow-no-migration]
           {{- include "gm.containerSecurity" . | nindent 10 }}
           env:
-            {{- include "gm.serviceEnv" (dict "root" $root "service" $service "role" "owner") | nindent 12 }}
+            {{- include (ternary "gm.databaseServiceEnv" "gm.serviceEnv" (eq $service "notification")) (dict "root" $root "service" $service "role" "owner") | nindent 12 }}
             - name: OTEL_SDK_DISABLED
               value: "true"
             - name: LOG_LEVEL

@@ -1,0 +1,95 @@
+{{- $root := . -}}
+{{- $notification := .Values.notification -}}
+# The health endpoints; it sends no email and holds no credentials of the mail server.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" "notification") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" 1 | nindent 4 }}
+spec:
+  replicas: {{ $notification.replicas }}
+  selector:
+    matchLabels:
+      {{- include "gm.selector" (dict "root" $root "name" "notification") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gm.selector" (dict "root" $root "name" "notification") | nindent 8 }}
+    spec:
+      {{- include "gm.podSecurity" . | nindent 6 }}
+      containers:
+        - name: notification
+          image: {{ include "gm.image" (dict "root" $root "app" "notification") }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          ports:
+            - {name: http, containerPort: 8080}
+          {{- include "gm.containerSecurity" . | nindent 10 }}
+          env:
+            {{- include "gm.databaseServiceEnv" (dict "root" $root "service" "notification") | nindent 12 }}
+            {{- include "gm.frankenphp" $notification | nindent 12 }}
+          {{- include "gm.probes" . | nindent 10 }}
+          resources:
+            {{- toYaml $notification.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" "notification") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" 1 | nindent 4 }}
+spec:
+  selector:
+    {{- include "gm.selector" (dict "root" $root "name" "notification") | nindent 4 }}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+---
+# Sends the emails of notification.send-email.v1.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-consumer
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" "notification-consumer") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" 1 | nindent 4 }}
+spec:
+  replicas: {{ $notification.consumerReplicas }}
+  selector:
+    matchLabels:
+      {{- include "gm.selector" (dict "root" $root "name" "notification-consumer") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gm.selector" (dict "root" $root "name" "notification-consumer") | nindent 8 }}
+    spec:
+      # Longer than the timeout of MAILER_DSN: a consumer that is killed while it waits for a reply sends the email again.
+      terminationGracePeriodSeconds: 200
+      {{- include "gm.podSecurity" $root | nindent 6 }}
+      containers:
+        - name: worker
+          image: {{ include "gm.image" (dict "root" $root "app" "notification") }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [php, bin/console, events:consume]
+          {{- include "gm.containerSecurity" $root | nindent 10 }}
+          env:
+            {{- include "gm.databaseServiceEnv" (dict "root" $root "service" "notification") | nindent 12 }}
+            {{- include "gm.workerEnv" (dict "service" "notification") | nindent 12 }}
+            {{- range $variable, $key := dict "MAILER_USERNAME" "username" "MAILER_PASSWORD" "password" }}
+            - name: {{ $variable }}
+              valueFrom:
+                secretKeyRef:
+                  name: notification-mailer
+                  key: {{ $key }}
+            {{- end }}
+            - name: MAILER_DSN
+              value: smtp://$(MAILER_USERNAME):$(MAILER_PASSWORD)@{{ required "mailer.host is required" .Values.mailer.host }}:{{ .Values.mailer.port }}?require_tls=true&timeout=180
+            - name: MAILER_FROM
+              value: {{ required "mailer.from is required" .Values.mailer.from | quote }}
+          resources:
+            requests: {cpu: 20m, memory: 96Mi}
+            limits: {memory: 256Mi}

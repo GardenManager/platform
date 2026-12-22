@@ -1,0 +1,13 @@
+invitation:
+    subject: '{has_inviter, select, yes {{inviter} invited you to {tenant}} other {You are invited to {tenant}}}'
+    heading: 'You are invited to {tenant}'
+    intro: '{has_inviter, select, yes {{inviter} invited you to work together in {tenant} on Garden Manager.} other {You are invited to work together in {tenant} on Garden Manager.}}'
+    accept: Accept the invitation
+    link:
+        help: 'If the button does not work, open this address in your browser:'
+        text: 'To accept the invitation, open this address in your browser:'
+    validity: '{days, plural, =0 {The invitation is valid for less than a day} one {The invitation is valid for # more day} other {The invitation is valid for # more days}}, until {expires_at, date, long}, {expires_at, time, short} UTC.'
+    secrecy: 'The link is meant for you alone: whoever opens it can accept the invitation, so do not forward this email.'
+    ignore: 'If you did not expect this invitation, you can ignore this email.'
+layout:
+    footer: Garden Manager sends this email automatically. Replies are not read.

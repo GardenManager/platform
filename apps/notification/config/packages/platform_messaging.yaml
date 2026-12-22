@@ -1,0 +1,8 @@
+platform_messaging:
+    consumer:
+        brokers: '%env(KAFKA_BROKERS)%'
+        group: notification.emails
+        topics: [notification.send-email.v1]
+        settings:
+            # Longer than several replies of a slow mail server, each up to the timeout of MAILER_DSN.
+            max.poll.interval.ms: '900000'

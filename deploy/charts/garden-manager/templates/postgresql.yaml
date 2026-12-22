@@ -1,6 +1,6 @@
 {{- $root := . -}}
 {{- $pg := .Values.postgresql -}}
-{{- range $index, $service := list "identity" "audit" }}
+{{- range $index, $service := list "identity" "audit" "notification" }}
 {{- if $index }}
 ---
 {{- end }}

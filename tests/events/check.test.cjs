@@ -43,8 +43,8 @@ const deadLetter = { $ref: '#/components/messages/deadLetter' };
 // Adds the topic audit.extra.v1, which carries audit.sample.recorded.v2, and its dead letters unless asked otherwise.
 function addTopic(directory, { deadLetters = true } = {}) {
     addVersion(directory);
-    appendTopic(directory, 'audit.extra.v1,3,604800000,delete');
-    if (deadLetters) appendTopic(directory, 'audit.extra.v1.dlq,3,1209600000,delete');
+    appendTopic(directory, 'audit.extra.v1,3,604800000,604800000,delete');
+    if (deadLetters) appendTopic(directory, 'audit.extra.v1.dlq,3,1209600000,604800000,delete');
     edit(directory, 'asyncapi.json', api => {
         const extra = structuredClone(message(api));
         extra.name = 'audit.sample.recorded.v2';
@@ -155,7 +155,39 @@ test('a catalog from before the versioning rule may be relabelled to 0.x with a 
     await check(current, baseline);
 });
 
+const email = 'notification/notification.invitation-email.send.v1';
+const setTopic = (directory, topic, settings) => {
+    const csv = path.join(directory, 'topics.csv');
+    fs.writeFileSync(csv, fs.readFileSync(csv, 'utf8').replace(new RegExp('^' + topic.replaceAll('.', '[.]') + ',.*$', 'm'), topic + ',3,' + settings));
+};
+
 const failures = {
+    'a recipient on a channel of events': [/an email address at #\/properties\/data\/properties\/recipient; events carry identifiers only/, current => edit(current, 'asyncapi.json', api => {
+        delete api.channels.sendEmail['x-kind'];
+    })],
+    'a recipient of a type that a channel of events carries too': [/an email address at #\/properties\/data\/properties\/recipient; events carry identifiers only/, current => edit(current, 'asyncapi.json', api => {
+        api.channels.identity.messages.invitation = structuredClone(api.channels.sendEmail.messages.invitation);
+    })],
+    'an email address in another field of a command': [/an email address at #\/properties\/data\/properties\/inviterName; events carry identifiers only/, current => edit(current, email + '.schema.json', schema => {
+        schema.properties.data.properties.inviterName.format = 'email';
+    })],
+    'a field of a command named after an email address': [/the field inviterEmail at #\/properties\/data; events carry identifiers only/, current => edit(current, email + '.schema.json', schema => {
+        schema.properties.data.properties.inviterEmail = { type: 'string' };
+    })],
+    'a recipient at a real domain in an example': [/the recipient of an example must be an address at example.com/, current => edit(current, email + '.example.json', example => {
+        example.data.recipient = 'invitee@garden.test';
+    })],
+    'an email address in another field of the example of a command': [/an email address in the example/, current => edit(current, email + '.example.json', example => {
+        example.data.inviterName = 'alex@example.com';
+    })],
+    'a channel of another kind': [/notification.send-email.v1: x-kind must be command/, current => edit(current, 'asyncapi.json', api => {
+        api.channels.sendEmail['x-kind'] = 'query';
+    })],
+    'a command topic that keeps a record for longer than a day': [/notification.send-email.v1: a command topic keeps a record for a day at most/, current => setTopic(current, 'notification.send-email.v1', '86400001,3600000,delete')],
+    'dead letters of commands kept for longer than a day': [/notification.send-email.v1.dlq: a command topic keeps a record for a day at most/, current => setTopic(current, 'notification.send-email.v1.dlq', '1209600000,3600000,delete')],
+    'a command topic without a limit of its retention': [/keeps a record for a day at most/, current => setTopic(current, 'notification.send-email.v1', '-1,3600000,delete')],
+    'a command topic whose segments stay open': [/notification.send-email.v1.dlq: a command topic closes a segment after an hour at most/, current => setTopic(current, 'notification.send-email.v1.dlq', '86400000,604800000,delete')],
+    'a compacted command topic': [/notification.send-email.v1: a command topic deletes its records/, current => setTopic(current, 'notification.send-email.v1', '86400000,3600000,compact')],
     'a catalog version that is no MAJOR.MINOR.PATCH': [/info.version must be MAJOR.MINOR.PATCH/, current => setVersion(current, '0.2')],
     'a catalog without its versioning rule': [/info.x-breaking-changes must state when the contracts may break/, current => edit(current, 'asyncapi.json', api => {
         delete api.info['x-breaking-changes'];
@@ -235,17 +267,18 @@ const failures = {
     'no event type': [/No event types found/, current => {
         fs.rmSync(path.join(current, 'audit'), { recursive: true });
         fs.rmSync(path.join(current, 'identity'), { recursive: true });
+        fs.rmSync(path.join(current, 'notification'), { recursive: true });
     }],
     'an invalid AsyncAPI document': [/Invalid AsyncAPI document/, current => edit(current, 'asyncapi.json', api => {
         delete api.info.title;
     })],
-    'a topic without a channel': [/AsyncAPI must match topics.csv/, current => appendTopic(current, 'audit.other.v1.dlq,3,1209600000,delete')],
+    'a topic without a channel': [/AsyncAPI must match topics.csv/, current => appendTopic(current, 'audit.other.v1.dlq,3,1209600000,604800000,delete')],
     'a channel without messages': [/No messages on audit.events.v1/, current => edit(current, 'asyncapi.json', api => {
         delete api.channels.audit.messages;
     })],
     'a topic without dead letters': [/No dead-letter channel for audit.extra.v1/, current => addTopic(current, { deadLetters: false })],
     'dead letters of no topic': [/audit.other.v1.dlq: no topic whose dead letters it holds/, current => {
-        appendTopic(current, 'audit.other.v1.dlq,3,1209600000,delete');
+        appendTopic(current, 'audit.other.v1.dlq,3,1209600000,604800000,delete');
         edit(current, 'asyncapi.json', api => {
             api.channels.other = { address: 'audit.other.v1.dlq', messages: { deadLetter } };
         });
@@ -263,6 +296,7 @@ const failures = {
         delete api.components;
         delete api.channels.auditDeadLetters.messages;
         delete api.channels.identityDeadLetters.messages;
+        delete api.channels.sendEmailDeadLetters.messages;
     })],
     'a deadLetter message of another name': [/deadLetter: name/, current => edit(current, 'asyncapi.json', api => {
         api.components.messages.deadLetter.name = 'audit.sample.failed.v1';
@@ -309,8 +343,8 @@ const failures = {
     }],
     'an event version moved to another topic': [/audit.sample.recorded.v1 left audit.events.v1/, current => {
         addVersion(current);
-        appendTopic(current, 'audit.records.v1,3,604800000,delete');
-        appendTopic(current, 'audit.records.v1.dlq,3,1209600000,delete');
+        appendTopic(current, 'audit.records.v1,3,604800000,604800000,delete');
+        appendTopic(current, 'audit.records.v1.dlq,3,1209600000,604800000,delete');
         edit(current, 'asyncapi.json', api => {
             const moved = structuredClone(message(api));
             message(api).name = 'audit.sample.recorded.v2';
