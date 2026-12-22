@@ -31,8 +31,8 @@ final readonly class ValkeyInvitationLimits implements InvitationLimits
      */
     public function countEmail(Uuid $senderId, Ulid $tenantId): void
     {
-        $limiters = [$this->senderLimiter->create($senderId->toRfc4122()), $this->tenantLimiter->create($tenantId->toBase32())];
         try {
+            $limiters = [$this->senderLimiter->create($senderId->toRfc4122()), $this->tenantLimiter->create($tenantId->toBase32())];
             $exceeded = array_filter(array_map(static fn(LimiterInterface $limiter): RateLimit => $limiter->consume(0), $limiters), static fn(RateLimit $limit): bool => $limit->getRemainingTokens() < 1);
             if ([] === $exceeded) {
                 $exceeded = array_filter(array_map(static fn(LimiterInterface $limiter): RateLimit => $limiter->consume(), $limiters), static fn(RateLimit $limit): bool => !$limit->isAccepted());

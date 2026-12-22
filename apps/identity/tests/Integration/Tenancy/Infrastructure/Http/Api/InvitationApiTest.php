@@ -337,6 +337,16 @@ final class InvitationApiTest extends WebTestCase
         $this->assertTooMany(86400);
     }
 
+    public function testALimitOfZeroSendsNoEmail(): void
+    {
+        $this->limit(perUser: 0);
+
+        $this->invite('jo@example.com');
+
+        self::assertResponseStatusCodeSame(503);
+        self::assertSame([], InvitationEmailCommands::of($this->owner));
+    }
+
     public function testARefusedInvitationCountsNothing(): void
     {
         $this->limit(perUser: 2);
@@ -393,10 +403,12 @@ final class InvitationApiTest extends WebTestCase
         $logs = RecordedLogs::start();
         try {
             $answers = [];
-            $id = $this->inviteId('jo.secret@example.com');
+            // An answer recorded under a key would keep the address.
+            $key = static fn(): array => ['Idempotency-Key' => Uuid::v4()->toRfc4122()];
+            $id = $this->inviteId('jo.secret@example.com', $key());
             $answers[] = (string) $this->client->getResponse();
             foreach (['/resend', '/revoke'] as $action) {
-                self::call($this->client, 'POST', $this->invitations($id, $action), $this->token);
+                self::call($this->client, 'POST', $this->invitations($id, $action), $this->token, null, $key());
                 self::assertResponseStatusCodeSame(200);
                 $answers[] = (string) $this->client->getResponse();
             }
@@ -437,16 +449,21 @@ final class InvitationApiTest extends WebTestCase
     }
 
     /**
+     * @param array<string, string> $headers
+     *
      * @return array<array-key, mixed>
      */
-    private function invite(string $email): array
+    private function invite(string $email, array $headers = []): array
     {
-        return self::call($this->client, 'POST', $this->invitations(), $this->token, ['email' => $email]);
+        return self::call($this->client, 'POST', $this->invitations(), $this->token, ['email' => $email], $headers);
     }
 
-    private function inviteId(string $email): string
+    /**
+     * @param array<string, string> $headers
+     */
+    private function inviteId(string $email, array $headers = []): string
     {
-        $invitation = $this->invite($email);
+        $invitation = $this->invite($email, $headers);
         self::assertResponseStatusCodeSame(201);
         self::assertIsString($invitation['id'] ?? null);
 
