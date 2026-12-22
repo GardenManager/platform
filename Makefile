@@ -341,9 +341,9 @@ test-login: .env $(ROOT_CA) ## Start web and identity with OpenFGA, then sign in
 	exit $$status
 
 .PHONY: test-e2e
-test-e2e: .env $(ROOT_CA) ## Start web, identity and audit with OpenFGA, the relay of identity, Kafka, the audit consumer and Grafana, then run the browser end-to-end suite of tests/e2e in its container; after it passed, require the vertical slice test to fail on the missing audit entry while the audit consumer is stopped and to pass again once it is back; grep=<pattern> runs the matching tests only; failed tests leave their artifacts in var/e2e, a failed run the logs of its containers in var/e2e/logs; cell=<file> starts nothing and runs the vertical slice test against a deployed cell, with the runner settings of the file, lines such as APP_URL=<url>, and PROVIDER_API_TOKEN from the environment
+test-e2e: .env $(ROOT_CA) ## Start web, identity and audit with OpenFGA, the relay of identity, Kafka, the audit consumer, the consumer of notification and Grafana, then run the browser end-to-end suite of tests/e2e in its container; after it passed, require the vertical slice test to fail on the missing audit entry while the audit consumer is stopped and to pass again once it is back; grep=<pattern> runs the matching tests only; failed tests leave their artifacts in var/e2e, a failed run the logs of its containers in var/e2e/logs; cell=<file> starts nothing and runs the vertical slice test against a deployed cell, with the runner settings of the file, lines such as APP_URL=<url>, and PROVIDER_API_TOKEN from the environment
 	$(if $(cell),$(if $(wildcard $(cell)),,$(error No runner settings in $(cell))))
-	@$(QA_RUN) tools/qa install $(if $(cell),,apps/web apps/identity apps/audit) tests/e2e
+	@$(QA_RUN) tools/qa install $(if $(cell),,apps/web apps/identity apps/audit apps/notification) tests/e2e
 	@$(if $(cell),,$(FGA_APPLY))
 	@mkdir -p var/e2e
 	@$(if $(cell),E2E_CELL='$(cell)' )sh tests/e2e/check.sh $(if $(grep),'$(grep)')

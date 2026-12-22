@@ -6,7 +6,9 @@ namespace GardenManager\E2e\Tests\Tenancy;
 
 use GardenManager\E2e\BrowserTestCase;
 use GardenManager\E2e\Environment;
+use GardenManager\E2e\Invitations;
 use GardenManager\E2e\NewUser;
+use GardenManager\E2e\ProviderTokens;
 use Playwright\Page\PageInterface;
 
 /**
@@ -62,6 +64,30 @@ abstract class TenancyTestCase extends BrowserTestCase
         $this->expect($this->testId($page, 'tenant-name'))->toHaveExactText($tenant);
 
         return $this->tenantOf($page);
+    }
+
+    /**
+     * Invites an address of nobody to the tenant as the signed-in user of $inviter and returns the link of the email.
+     */
+    protected function invite(PageInterface $inviter, string $tenant): string
+    {
+        $email = self::address();
+        Invitations::send(ProviderTokens::accessToken($inviter), $tenant, $email);
+
+        return Invitations::linkTo($email);
+    }
+
+    /**
+     * Joins the tenant of the invitation that $page shows.
+     */
+    protected function accept(PageInterface $page): void
+    {
+        $this->testId($page, 'invitation-form')->locator('button[type="submit"]')->click();
+    }
+
+    protected static function address(): string
+    {
+        return sprintf('invited-%s@example.com', bin2hex(random_bytes(8)));
     }
 
     protected function tenantOf(PageInterface $page): string

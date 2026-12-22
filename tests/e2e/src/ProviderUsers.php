@@ -49,26 +49,11 @@ final class ProviderUsers
      */
     private static function call(string $method, string $path, ?array $json = null): array
     {
-        $curl = curl_init(Environment::provider($path));
-        if (false === $curl) {
-            throw new \RuntimeException('curl_init() failed');
-        }
-        curl_setopt_array($curl, [
-            CURLOPT_CUSTOMREQUEST => $method,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 15,
-            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . Environment::get('PROVIDER_API_TOKEN'), 'Accept: application/json', 'Content-Type: application/json'],
-        ]);
-        if (null !== $json) {
-            curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode($json, JSON_THROW_ON_ERROR));
-        }
-        $body = curl_exec($curl);
-        $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-        if (!is_string($body) || $status < 200 || $status >= 300) {
-            throw new \RuntimeException(sprintf('%s %s answered %d: %s', $method, $path, $status, is_string($body) ? $body : curl_error($curl)));
-        }
-        $data = '' === $body ? [] : json_decode($body, true, flags: JSON_THROW_ON_ERROR);
-
-        return is_array($data) ? $data : [];
+        return Http::json(
+            $method,
+            Environment::provider($path),
+            ['Authorization: Bearer ' . Environment::get('PROVIDER_API_TOKEN'), 'Content-Type: application/json'],
+            null === $json ? null : json_encode($json, JSON_THROW_ON_ERROR),
+        );
     }
 }
