@@ -78,6 +78,9 @@ final readonly class GardenProblemTypes implements ProblemTypes
   owner of a tenant, and `organization-admin-not-found` and `membership-not-found`, 404s. The roles of a tenant answer
   `role-locked` for a default role, `role-name-taken`, and `role-in-use` for the deletion of an assigned role without
   `confirm=true`, 409s, and `role-not-found`, a 404. The module whose screen calls them registers their texts.
+- The problems of a presented invitation, such as `invitation-expired`, and `already-member` are registered nowhere:
+  `InvitationState` of the `Tenancy` module turns them into the states of the page `/invitation`, which keeps its own
+  status, 410, 404 or 409.
 
 ## Where it shows
 
@@ -126,8 +129,9 @@ The same pages answer the failures of `web`:
   carries `#[HandlesApiFailures(reason: '…')]` with a constant reason. Today these are `ApiFormSubmission`, which
   presents a failure as `ApiFailures` decides, `StartSessionOnLogin` and `StoreTokensOnLogin`, which undo a login,
   `EnterTenantOnLogin`, which leaves a login on the landing page, `ErrorPageRenderer`, which falls back to a simpler
-  page, and `RequestTenantPermissions`, which takes a 5xx, a timeout or an answer it cannot read of the permissions of
-  the tenant of a page for none, with a warning, so that the page renders without what needs one.
+  page, `RequestTenantPermissions`, which takes a 5xx, a timeout or an answer it cannot read of the permissions of
+  the tenant of a page for none, with a warning, so that the page renders without what needs one, and
+  `HttpInvitationApi`, for which a token that admits the user no more is a state of the invitation page.
 - `PresentApiFailures` turns a failure that nobody caught, also one that Twig wrapped, into a `PresentedApiFailure`
   with the status and the text to show. Symfony logs it: a 4xx at `warning`, from 500 on at `critical`, with the failure
   of the call as its previous exception. `ErrorPageRenderer`, which decorates Symfony's HTML error renderer, answers it.
