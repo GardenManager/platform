@@ -109,6 +109,8 @@ final class OpenApiContractTest extends KernelTestCase
         ] as $properties) {
             self::assertSame(RolePermission::values(), $this->member($this->member($this->member($properties, 'permissions'), 'items'), 'enum'));
         }
+        $patch = $this->member($body($this->member($item, 'patch'), 'application/merge-patch+json'), 'properties');
+        self::assertSame([['string', 'null'], ['array', 'null']], [$this->member($patch, 'name')['type'] ?? null, $this->member($patch, 'permissions')['type'] ?? null], 'A field that is null stays.');
         self::assertSame(RolePermission::values(), $this->member($this->member($this->member($catalog, 'properties'), 'permission'), 'enum'));
         $delete = $this->member($item, 'delete');
         self::assertSame(['tenantId', 'id', 'confirm'], array_column($this->member($delete, 'parameters'), 'name'));

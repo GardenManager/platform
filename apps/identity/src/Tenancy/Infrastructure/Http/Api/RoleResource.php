@@ -67,7 +67,10 @@ use Symfony\Component\Validator\Constraints as Assert;
                 responses: [409 => new Response('The role is a default role, or another role of the tenant has that name.')],
                 requestBody: new RequestBody('What changes of the role.', new ArrayObject(['application/merge-patch+json' => ['schema' => [
                     'type' => 'object',
-                    'properties' => ['name' => RolesResource::NAME, 'permissions' => RolesResource::PERMISSIONS],
+                    'properties' => [
+                        'name' => ['type' => ['string', 'null']] + RolesResource::NAME,
+                        'permissions' => ['type' => ['array', 'null']] + RolesResource::PERMISSIONS,
+                    ],
                 ]]]), true),
             ),
             input: ChangeRoleInput::class,

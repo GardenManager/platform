@@ -174,8 +174,10 @@ final class RoleApiTest extends WebTestCase
         $renamed = self::patch($this->client, $this->roles($role), $this->token, ['name' => 'Helpers']);
         self::assertResponseStatusCodeSame(200);
         self::assertSame(['Helpers', ['can_manage_groups', 'can_view_audit_log']], [$renamed['name'] ?? null, $renamed['permissions'] ?? null]);
-        self::assertSame($renamed, self::patch($this->client, $this->roles($role), $this->token, []));
-        self::assertResponseStatusCodeSame(200);
+        foreach ([[], ['name' => null, 'permissions' => null]] as $nothing) {
+            self::assertSame($renamed, self::patch($this->client, $this->roles($role), $this->token, $nothing));
+            self::assertResponseStatusCodeSame(200);
+        }
         self::assertSame(3, TenancyRows::rolesOf($this->tenant->toRfc4122())[2]['version'] ?? null);
         self::assertSame([$this->ofTenant($role)], TupleReads::of(self::getContainer(), $this->object($role)));
     }
