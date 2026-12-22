@@ -17,21 +17,29 @@ use Playwright\Page\PageInterface;
  */
 final class AuditLogTest extends TenancyTestCase
 {
-    public function testTheAuditLogOfANewTenantShowsTheCreationOfTheTenantAndOfItsOwnerMembershipAndTheGrantOfItsOwner(): void
+    /** The entries that the creation of a tenant writes. */
+    private const int OF_A_NEW_TENANT = 10;
+
+    public function testTheAuditLogOfANewTenantShowsItsCreationThatOfItsOwnerMembershipAndDefaultRolesAndWhatTheyGrant(): void
     {
         [$page, $tenant] = $this->signUp($this->newUser('Avery Example'));
 
         $this->testId($page, 'navigation')->getByRole('link', ['name' => 'Audit log'])->click();
         $page->waitForURL(Environment::app('/t/' . $tenant . '/audit-log'));
-        $this->entries($page, 3);
+        $this->entries($page, self::OF_A_NEW_TENANT);
 
         self::assertSame(
-            [['You', 'Created', 'Membership'], ['You', 'Created', 'Tenant'], ['You', 'Granted', 'Tenant']],
-            self::rows($page, ['membership', 'create'], ['tenant', 'create'], ['tenant', 'grant']),
+            ['identity.membership create' => 1, 'identity.role create' => 2, 'identity.tenant create' => 1, 'identity.tenant grant' => 6],
+            self::counts($page),
+            'The owner and the five permissions of the default roles are granted on the tenant.',
+        );
+        self::assertSame(
+            [['You', 'Created', 'Membership'], ['You', 'Created', 'Tenant'], ['You', 'Created', 'Role'], ['You', 'Granted', 'Tenant']],
+            self::rows($page, ['membership', 'create'], ['tenant', 'create'], ['role', 'create'], ['tenant', 'grant']),
         );
         $created = self::row($page, 'tenant', 'create');
         $this->expect($created->locator('[data-test="entry-resource-id"]'))->toHaveExactText($tenant);
-        $this->expect(self::row($page, 'tenant', 'grant')->locator('[data-test="entry-resource-id"]'))->toHaveExactText($tenant);
+        self::assertSame(array_fill(0, 6, $tenant), self::row($page, 'tenant', 'grant')->locator('[data-test="entry-resource-id"]')->evaluateAll('ids => ids.map(id => id.textContent.trim())'));
         $changes = $created->locator('[data-test="entry-changes"]');
         $changes->locator('summary')->click();
         $this->expect($changes->locator('[data-test="entry-changes-table"]'))->toBeVisible();
@@ -44,7 +52,7 @@ final class AuditLogTest extends TenancyTestCase
     {
         [$page, $tenant] = $this->signUp($this->newUser('Morgan Example'));
         $page->goto(Environment::app('/t/' . $tenant . '/audit-log'));
-        $this->entries($page, 3);
+        $this->entries($page, self::OF_A_NEW_TENANT);
 
         $page->locator('#resourceType')->fill('identity.membership');
         $this->testId($page, 'audit-log-filter')->click();
@@ -62,21 +70,21 @@ final class AuditLogTest extends TenancyTestCase
         self::assertSame($filtered, self::ids($page));
         $this->testId($page, 'audit-log-clear')->click();
         $page->waitForURL(Environment::app('/t/' . $tenant . '/audit-log'));
-        $this->expect($page->locator('[data-entry-id]'))->toHaveCount(3);
+        $this->expect($page->locator('[data-entry-id]'))->toHaveCount(self::OF_A_NEW_TENANT);
     }
 
     public function testPagingForwardShowsEveryEntryOnce(): void
     {
         [$page, $tenant] = $this->signUp($this->newUser('Quinn Example'));
         $page->goto(Environment::app('/t/' . $tenant . '/settings'));
-        $renames = 19;
+        $renames = 12;
         for ($rename = 1; $rename <= $renames; ++$rename) {
             $page->locator('#tenant_name')->fill('Quinn ' . $rename);
             $this->testId($page, 'rename-form')->locator('button[type="submit"]')->click();
             $this->expect($this->testId($page, 'current-tenant'))->toHaveExactText('Quinn ' . $rename);
         }
         $log = Environment::app('/t/' . $tenant . '/audit-log');
-        $expected = ['create' => 2, 'grant' => 1, 'update' => $renames];
+        $expected = ['create' => 4, 'grant' => 6, 'update' => $renames];
         foreach ($expected as $action => $count) {
             $page->goto($log . '?action=' . $action);
             $this->entries($page, $count);
@@ -87,12 +95,12 @@ final class AuditLogTest extends TenancyTestCase
         $actions = self::actions($page);
         $page->locator('[data-test="audit-log-entries"] a[rel="next"]')->click();
         $page->waitForURL('**/audit-log?cursor=*');
-        $this->expect($page->locator('[data-entry-id]'))->toHaveCount(3 + $renames - 20);
+        $this->expect($page->locator('[data-entry-id]'))->toHaveCount(self::OF_A_NEW_TENANT + $renames - 20);
         $second = self::ids($page);
         $actions = [...$actions, ...self::actions($page)];
 
         $all = [...$first, ...$second];
-        self::assertCount(3 + $renames, $all);
+        self::assertCount(self::OF_A_NEW_TENANT + $renames, $all);
         self::assertSame($all, array_values(array_unique($all)), 'no entry shows twice');
         $counts = array_count_values($actions);
         ksort($counts);
@@ -134,7 +142,8 @@ final class AuditLogTest extends TenancyTestCase
     }
 
     /**
-     * The actor, the action and the resource of the rows of the entries of each resource and action, in the order given.
+     * The actor, the action and the resource of the first row of the entries of each resource and action, in the order
+     * given.
      *
      * @param array{string, string} ...$entries the resource of identity and the action of each entry
      *
@@ -144,7 +153,7 @@ final class AuditLogTest extends TenancyTestCase
     {
         $rows = [];
         foreach ($entries as [$resource, $action]) {
-            $row = self::row($page, $resource, $action);
+            $row = self::row($page, $resource, $action)->first();
             $rows[] = [
                 trim((string) $row->locator('[data-test="entry-actor"]')->textContent()),
                 trim((string) $row->locator('[data-test="entry-action"]')->textContent()),
@@ -156,11 +165,26 @@ final class AuditLogTest extends TenancyTestCase
     }
 
     /**
-     * The row of the entry of a resource of identity with the action.
+     * The rows of the entries of a resource of identity with the action.
      */
     private static function row(PageInterface $page, string $resource, string $action): LocatorInterface
     {
         return $page->locator(sprintf('tr:has([data-test="entry-resource"][data-resource-type="identity.%s"]):has([data-test="entry-action"][data-action="%s"])', $resource, $action));
+    }
+
+    /**
+     * How many entries of each resource type and action the table of $page shows, by both, sorted.
+     *
+     * @return array<string, int>
+     */
+    private static function counts(PageInterface $page): array
+    {
+        $entries = $page->locator('tr:has([data-entry-id])')->evaluateAll('rows => rows.map(row => row.querySelector(\'[data-test="entry-resource"]\').dataset.resourceType + " " + row.querySelector(\'[data-test="entry-action"]\').dataset.action)');
+        self::assertIsArray($entries);
+        $counts = array_count_values(array_map(static fn(mixed $entry): string => is_string($entry) ? $entry : '', $entries));
+        ksort($counts);
+
+        return $counts;
     }
 
     /**
