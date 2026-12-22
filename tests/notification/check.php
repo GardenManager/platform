@@ -7,7 +7,8 @@ declare(strict_types=1);
 //                                    another service does, all to partition 0, each with a link, an address and a
 //                                    trace of its own:
 //       valid                        the invitation email to send; the first batch holds one of each of two tenants
-//       schema-invalid               a command whose link is no https address
+//       schema-invalid               a command whose link is not sealed
+//       missealed                    a command with a link that was sealed for another command
 //       expired                      a command of an invitation that expired
 //       refused, deferred            a valid command that the mail server is to refuse
 //   resend <batch>                   the records of the batch again, as they were
@@ -22,6 +23,7 @@ declare(strict_types=1);
 //   hidden                           the output of the containers in output.log, the log records, the traces and the
 //                                    dlq- headers hold the trace of every command, and none of their links or addresses
 
+use GardenManager\Platform\Messaging\Secret\SecretSealer;
 use RdKafka\Conf;
 use RdKafka\KafkaConsumer;
 use RdKafka\Message;
@@ -32,6 +34,7 @@ use Symfony\Component\Uid\Ulid;
 require '/srv/gm/apps/notification/vendor/autoload.php';
 
 const EXAMPLE = '/srv/gm/contracts/events/notification/notification.invitation-email.send.v1.example.json';
+const TYPE = 'notification.invitation-email.send.v1';
 const TOPIC = 'notification.send-email.v1';
 const DEAD_LETTERS = TOPIC . '.dlq';
 const PARTITION = 0;
@@ -39,6 +42,7 @@ const PARTITIONS = 3;
 const GROUP = 'notification.emails';
 const DEAD = [
     'schema-invalid' => ['reason' => 'schema-invalid', 'attempts' => '0', 'message' => '/^The event is no valid notification\.invitation-email\.send\.v1: \{.*\}$/D'],
+    'missealed' => ['reason' => 'unprocessable', 'attempts' => '1', 'message' => '/^The field sealedLink was not sealed for this command with the public key of this service\.$/D'],
     'expired' => ['reason' => 'unprocessable', 'attempts' => '1', 'message' => '/^The invitation expired at [0-9T:+-]+, before its email was sent\.$/D'],
     'refused' => ['reason' => 'unprocessable', 'attempts' => '1', 'message' => '/^The mail server refused the email with 550( 5\.\d+\.\d+)?\.$/D'],
     'deferred' => ['reason' => 'retries-exhausted', 'attempts' => '5', 'message' => '/^The mail server deferred the email with 451( 4\.\d+\.\d+)?\.$/D'],
@@ -104,17 +108,20 @@ function command(string $kind): array
     $token = 'secret-' . bin2hex(random_bytes(20));
     $traceId = bin2hex(random_bytes(16));
     $recipient = 'invitee-' . bin2hex(random_bytes(8)) . '@example.com';
+    $link = 'https://app.example.com/invitation?token=' . $token;
+    $subject = new Ulid();
+    $sealed = new SecretSealer((string) getenv('NOTIFICATION_PUBLIC_KEY'))->seal(TYPE, 'missealed' === $kind ? new Ulid() : $subject, 'sealedLink', $link);
     $event = json_decode((string) file_get_contents(EXAMPLE), true, flags: JSON_THROW_ON_ERROR);
     $event = [
         ...$event,
         'id' => new Ulid()->toBase32(),
-        'subject' => new Ulid()->toRfc4122(),
+        'subject' => $subject->toRfc4122(),
         'tenant' => new Ulid()->toBase32(),
         'traceparent' => sprintf('00-%s-%s-01', $traceId, bin2hex(random_bytes(8))),
         'data' => [
             ...$event['data'],
             'recipient' => $recipient,
-            'link' => ('schema-invalid' === $kind ? 'http' : 'https') . '://app.example.com/invitations/' . $token,
+            'sealedLink' => 'schema-invalid' === $kind ? $link : $sealed,
             'expiresAt' => new DateTimeImmutable('expired' === $kind ? '-1 hour' : '+7 days')->format(DATE_RFC3339),
         ],
     ];
@@ -124,7 +131,7 @@ function command(string $kind): array
         'id' => $event['id'],
         'token' => $token,
         'recipient' => $recipient,
-        'link' => $event['data']['link'],
+        'link' => $link,
         'trace' => $traceId,
         'key' => $event['subject'],
         'headers' => ['traceparent' => $event['traceparent'], 'content-type' => 'application/cloudevents+json; charset=UTF-8'],

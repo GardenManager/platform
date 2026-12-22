@@ -108,6 +108,8 @@ services:
       # The consumer prunes the inbox of every tenant on this connection.
       DATABASE_SYSTEM_URL: postgresql://notification_system:${POSTGRES_PASSWORD}@postgres:5432/notification?serverVersion=19.0&charset=utf8
       KAFKA_BROKERS: kafka:9092
+      # Opens the secrets that other services sealed for notification.
+      NOTIFICATION_PRIVATE_KEY: ${NOTIFICATION_PRIVATE_KEY:?copy NOTIFICATION_PRIVATE_KEY from .env.dist to .env}
     labels:
       traefik.enable: "false"
     healthcheck:

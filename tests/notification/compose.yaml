@@ -30,6 +30,7 @@ services:
     entrypoint: ["php", "/srv/gm/tests/notification/check.php"]
     environment:
       KAFKA_BROKERS: kafka:9092
+      NOTIFICATION_PUBLIC_KEY: ${NOTIFICATION_PUBLIC_KEY:?copy NOTIFICATION_PUBLIC_KEY from .env.dist to .env}
       MAIL_URL: http://mailpit:8025
       LOGS_URL: http://victoria-logs:9428
       TRACES_URL: http://victoria-traces:10428

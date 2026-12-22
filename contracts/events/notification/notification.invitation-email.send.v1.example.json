@@ -12,7 +12,7 @@
     "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
     "data": {
         "recipient": "invitee@example.com",
-        "link": "https://app.example.com/invitations/example-token",
+        "sealedLink": "3g3Y5ZPcog1hs5NmYlCVj1S1lh8vZfTfzgFUQBJQUVabJgQ9/zTy/U2Qj9JoUMbJV2A2tYcibUsC50AFL6lMzrYqCmg5ZgbHKGdZ/smbTJYGoTIFxi6AiCXc+Khzp3mKw/TVRSzgWtyqvyL018NOoazB+toUnL4BJSAXdXqFjH2XcK37lmDDZ72UXmiB66TPp2Y/iELgsPH3jr391+VKDBEwc1dc48NQvqMyyepMEokXn14qoRmE3Gv+CiM=",
         "tenantName": "Riverside Garden",
         "inviterName": "Alex Gardener",
         "expiresAt": "2027-01-05T12:00:00Z"

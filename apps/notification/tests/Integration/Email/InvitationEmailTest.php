@@ -148,6 +148,34 @@ final class InvitationEmailTest extends KernelTestCase
         $this->assertNothingLeaks($topic);
     }
 
+    /**
+     * @return iterable<string, array{Closure(string): stdClass, string}>
+     */
+    public static function unusableLinks(): iterable
+    {
+        yield 'a link in clear' => [static fn(string $token): stdClass => InvitationCommands::command($token, ['sealedLink' => InvitationCommands::link($token)]), 'schema-invalid'];
+        yield 'a link sealed for another command' => [static function (string $token): stdClass {
+            $command = InvitationCommands::command($token);
+            $command->subject = new Ulid()->toRfc4122();
+
+            return $command;
+        }, 'unprocessable'];
+        yield 'a sealed link that is no https address' => [static fn(string $token): stdClass => InvitationCommands::command($token, link: 'http://app.example.com/' . $token), 'unprocessable'];
+    }
+
+    /**
+     * @param Closure(string): stdClass $command
+     */
+    #[DataProvider('unusableLinks')]
+    public function testACommandWithoutAUsableSealedLinkIsDeadLetteredAndItsLinkStaysHidden(Closure $command, string $reason): void
+    {
+        $topic = $this->consume([InvitationCommands::record($command($this->token))]);
+
+        self::assertSame([$reason], $topic->deadLetterHeaders('dlq-reason'));
+        self::assertSame([], RecordingTransport::accepted());
+        $this->assertNothingLeaks($topic);
+    }
+
     public function testAnInvitationThatExpiredIsDeadLettered(): void
     {
         $topic = $this->consume([InvitationCommands::record(InvitationCommands::command($this->token, ['expiresAt' => '2026-01-01T00:00:00Z']))]);

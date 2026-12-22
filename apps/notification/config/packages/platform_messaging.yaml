@@ -1,4 +1,6 @@
 platform_messaging:
+    secrets:
+        private_key: '%env(NOTIFICATION_PRIVATE_KEY)%'
     consumer:
         brokers: '%env(KAFKA_BROKERS)%'
         group: notification.emails
