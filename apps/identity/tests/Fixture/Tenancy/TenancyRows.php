@@ -11,8 +11,8 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The organizations and their admins, tenants, memberships, roles and outbox events of identity_test as its system role reads
- * them, past row-level security, for the tests that count what a request created, and the removals that the tests of
+ * The organizations and their admins, tenants, memberships, roles, invitations and outbox events of identity_test as its
+ * system role reads them, past row-level security, for the tests that count what a request created, and the removals that the tests of
  * the authorization tuples make.
  */
 final class TenancyRows
@@ -107,6 +107,39 @@ final class TenancyRows
             "SELECT tenant_id, aggregatetype, aggregateid, aggregate_version, type, topic, traceparent, payload FROM outbox WHERE payload->>'actor' = ? AND topic = coalesce(?, topic) ORDER BY position",
             ['user:' . $principalId->toRfc4122(), $topic],
         );
+    }
+
+    /**
+     * @return list<array{id: string, email: ?string, token_hash: string, status: string, version: int}> in the order of their ids
+     */
+    public static function invitationsOf(Ulid $tenantId): array
+    {
+        /** @var list<array{id: string, email: ?string, token_hash: string, status: string, version: int}> */
+        return self::read('SELECT id, email, token_hash, status, version FROM invitation WHERE tenant_id = ? ORDER BY id', [$tenantId->toRfc4122()]);
+    }
+
+    /**
+     * Moves the expiry of the invitation into the past.
+     */
+    public static function expireInvitation(string $invitationId): void
+    {
+        self::read("UPDATE invitation SET expires_at = now() - interval '1 second' WHERE id = ? RETURNING id", [Ulid::fromString($invitationId)->toRfc4122()]);
+    }
+
+    /**
+     * Every row of every table as JSON, by table.
+     *
+     * @return array<string, string>
+     */
+    public static function everything(): array
+    {
+        $tables = [];
+        foreach (self::read("SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'doctrine_migration_versions'") as $table) {
+            Assert::assertIsString($table['tablename'] ?? null);
+            $tables[$table['tablename']] = json_encode(self::read(sprintf('SELECT to_jsonb(t)::text AS row FROM %s t', $table['tablename'])), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        }
+
+        return $tables;
     }
 
     /**

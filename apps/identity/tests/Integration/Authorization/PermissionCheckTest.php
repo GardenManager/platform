@@ -5,14 +5,19 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Integration\Authorization;
 
 use GardenManager\Identity\Tenancy\Application\Command\ChangeRoleCommand;
+use GardenManager\Identity\Tenancy\Application\Command\CreateInvitationCommand;
 use GardenManager\Identity\Tenancy\Application\Command\CreateRoleCommand;
 use GardenManager\Identity\Tenancy\Application\Command\CreateTenantCommand;
 use GardenManager\Identity\Tenancy\Application\Command\DeleteRoleCommand;
 use GardenManager\Identity\Tenancy\Application\Command\GrantOrganizationAdminCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RenameTenantCommand;
+use GardenManager\Identity\Tenancy\Application\Command\ResendInvitationCommand;
+use GardenManager\Identity\Tenancy\Application\Command\RevokeInvitationCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RevokeOrganizationAdminCommand;
+use GardenManager\Identity\Tenancy\Application\Query\GetInvitationQuery;
 use GardenManager\Identity\Tenancy\Application\Query\GetRoleQuery;
 use GardenManager\Identity\Tenancy\Application\Query\GetTenantQuery;
+use GardenManager\Identity\Tenancy\Application\Query\ListInvitationsQuery;
 use GardenManager\Identity\Tenancy\Application\Query\ListRolesQuery;
 use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Authorization\DeclaredPermissions;
@@ -121,16 +126,23 @@ final class PermissionCheckTest extends WebTestCase
         CapturedLog::clear();
 
         $role = sprintf('/v1/tenants/%s/roles/%s', $tenant, new Ulid());
+        $invitations = sprintf('/v1/tenants/%s/invitations', $tenant);
+        $invitation = sprintf('%s/%s', $invitations, new Ulid());
         $requests = [
             ChangeRoleCommand::class => fn(): array => self::patch($client, $role, $token, ['name' => 'Volunteers']),
+            CreateInvitationCommand::class => fn(): array => self::call($client, 'POST', $invitations, $token, ['email' => 'sam@example.com']),
             CreateRoleCommand::class => fn(): array => self::call($client, 'POST', sprintf('/v1/tenants/%s/roles', $tenant), $token, ['name' => 'Volunteers']),
             CreateTenantCommand::class => fn(): array => self::call($client, 'POST', sprintf('/v1/organizations/%s/tenants', $organization['id']), $token, ['name' => 'North plots']),
             DeleteRoleCommand::class => fn(): array => self::call($client, 'DELETE', $role, $token),
             GrantOrganizationAdminCommand::class => fn(): array => self::call($client, 'PUT', self::admin($organization['id']), $token),
             RenameTenantCommand::class => fn(): array => self::patch($client, '/v1/tenants/' . $tenant, $token, ['name' => 'South plots']),
+            ResendInvitationCommand::class => fn(): array => self::call($client, 'POST', $invitation . '/resend', $token),
+            RevokeInvitationCommand::class => fn(): array => self::call($client, 'POST', $invitation . '/revoke', $token),
             RevokeOrganizationAdminCommand::class => fn(): array => self::call($client, 'DELETE', self::admin($organization['id']), $token),
+            GetInvitationQuery::class => fn(): array => self::call($client, 'GET', $invitation, $token),
             GetRoleQuery::class => fn(): array => self::call($client, 'GET', $role, $token),
             GetTenantQuery::class => fn(): array => self::call($client, 'GET', sprintf('/v1/tenants/%s/authorization-probe/tenant', $tenant), $token),
+            ListInvitationsQuery::class => fn(): array => self::call($client, 'GET', $invitations, $token),
             ListRolesQuery::class => fn(): array => self::call($client, 'GET', sprintf('/v1/tenants/%s/roles', $tenant), $token),
         ];
         self::assertSame(DeclaredPermissions::messages(), array_keys($requests), 'Every message of identity that requires a permission is requested.');
