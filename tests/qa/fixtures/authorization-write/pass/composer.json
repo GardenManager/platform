@@ -1,0 +1,17 @@
+{
+    "name": "fixture/demo",
+    "description": "Fixture of the QA toolchain",
+    "license": "proprietary",
+    "type": "project",
+    "require": {
+        "php": ">=8.6"
+    },
+    "autoload": {
+        "psr-4": {
+            "GardenManager\\Garden\\": "src/Garden/",
+            "GardenManager\\Garden\\Tests\\": "src/GardenTests/",
+            "GardenManager\\Identity\\": "src/Identity/",
+            "GardenManager\\Platform\\Authz\\": "authz/"
+        }
+    }
+}
