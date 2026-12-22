@@ -265,7 +265,7 @@ test-consumer: .env ## Check the event consumer in a private stack after the uni
 	@sh tests/consumer/check.sh
 
 .PHONY: test-identity-events
-test-identity-events: .env $(ROOT_CA) ## Check the events of identity from the API to a consumer, with OpenFGA: an organization and a tenant created as alice, their events published by a relay killed before it marks them and again by identity-relay, each handled once by a consumer in the trace of its request
+test-identity-events: .env $(ROOT_CA) ## Check the events of identity from the API to a consumer, with OpenFGA: an organization and a tenant created as alice, their events published by a relay killed before it marks them and again by identity-relay, each handled once by a consumer in the trace of its request, and an invitation that reaches Mailpit
 	@$(QA_RUN) tools/qa install apps/identity packages/platform-messaging
 	@$(FGA_APPLY)
 	@sh tests/identity-events/check.sh

@@ -3,12 +3,13 @@
 # event backbone from the API to a consumer: alice creates an organization and a tenant, whose five events wait in the
 # outbox of identity; a relay publishes them and is killed between the delivery reports and the mark, so nothing is
 # marked; identity-relay publishes them again; a consumer built on the consumer runtime handles each event once, in its
-# tenant or in none, in the trace of the request that wrote it. At the end, also when a step failed, starts
-# identity-relay again if the run left it stopped and waits until it has emptied the outbox, saying so with its logs
-# when it has not, then removes the organization of the run with what it holds, the tuples they grant, the consumer and
-# the killed relay, and fails when the organization or its tuples could not be removed. A further signal does not stop
-# the cleanup. Leaves identity and identity-relay running. Needs the store and model of make fga-apply. Run from the
-# repository root.
+# tenant or in none, in the trace of the request that wrote it; and an invitation of alice reaches the mail server
+# through the outbox, identity-relay and notification-consumer, with its token nowhere but in the email. At the end, also
+# when a step failed, starts identity-relay again if the run left it stopped and waits until it has emptied the outbox,
+# saying so with its logs when it has not, then removes the organization of the run with what it holds, the tuples they
+# grant, the consumer and the killed relay, and fails when the organization or its tuples could not be removed. A further
+# signal does not stop the cleanup. Leaves identity, identity-relay and notification-consumer running. Needs the store and
+# model of make fga-apply. Run from the repository root.
 set -eu
 
 IDENTITY_EVENTS_STATE=$(mktemp -d)
@@ -28,7 +29,7 @@ cleanup() {
     # A further signal does not end the cleanup.
     trap : HUP INT TERM
     if [ "$status" -ne 0 ]; then
-        compose logs --no-color identity-relay identity-relay-faulty identity-events-consumer >&2 || true
+        compose logs --no-color identity-relay identity-relay-faulty identity-events-consumer notification-consumer >&2 || true
     fi
     if [ -n "$relay_stopped" ]; then
         # The faulty relay may still hold the leader lock.
@@ -119,3 +120,14 @@ for event in $events; do
 done
 ok 'the inbox absorbed the second copy of each event'
 check trace
+
+step 'An invitation by email, from the API to the mail server'
+compose run --rm --no-deps notification-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet
+compose up --detach --wait --no-deps mailpit
+compose up --detach --no-deps notification-consumer
+check invite 120
+token=$(cat "$IDENTITY_EVENTS_STATE/token")
+if compose logs --no-color traefik identity identity-relay notification-consumer | grep -qF "$token"; then
+    fail 'the token of the invitation is in the output of a container'
+fi
+ok 'the token of the invitation is in no line of Traefik, identity, identity-relay and notification-consumer'

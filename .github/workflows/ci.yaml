@@ -237,7 +237,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: make build service="frankenphp-dev qa identity fga" cache=gha
+      - run: make build service="frankenphp-dev qa identity notification fga" cache=gha
       - run: make test-identity-events
 
   test-audit-consumer:
