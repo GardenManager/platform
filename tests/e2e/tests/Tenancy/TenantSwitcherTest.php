@@ -26,6 +26,8 @@ final class TenantSwitcherTest extends TenancyTestCase
             $page->waitForURL(Environment::app('/t/' . $tenant));
             $this->expect($this->testId($page, 'tenant-name'))->toHaveExactText($name);
             $this->expect($this->testId($page, 'current-tenant'))->toHaveExactText($name);
+            // Turbo shows the cached page first and replaces it once the page itself arrives, an open menu included.
+            $this->expect($page->locator('html[data-turbo-preview]'))->toHaveCount(0);
         }
 
         $this->testId($page, 'tenant-switcher-trigger')->click();
