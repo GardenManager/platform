@@ -1,0 +1,28 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "The name or the permissions of a role of the tenant changed; the subject is the role. The name of a role is not in the event, so an event with the permissions of the one before it tells of a new name.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "required": ["tenant"],
+    "properties": {
+        "type": { "const": "identity.role.changed.v1" },
+        "tenant": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["permissions"],
+            "properties": {
+                "permissions": {
+                    "description": "Every permission of the tenant that the role holds after the change, by its relation in the authorization model.",
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                        "type": "string",
+                        "maxLength": 255,
+                        "pattern": "^can_[a-z][a-z0-9_]*$"
+                    }
+                }
+            }
+        }
+    }
+}
