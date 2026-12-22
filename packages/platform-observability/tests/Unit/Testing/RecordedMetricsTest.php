@@ -36,6 +36,23 @@ final class RecordedMetricsTest extends TestCase
         self::assertInstanceOf(NoopMeterProvider::class, Globals::meterProvider());
     }
 
+    public function testInARequestWorkerItRecordsWhatEachFlushAdded(): void
+    {
+        $metrics = RecordedMetrics::startInRequestWorker();
+        try {
+            $counter = Globals::meterProvider()->getMeter('test')->createCounter('work.done');
+            $counter->add(3);
+            Telemetry::flush();
+            Telemetry::flush();
+            $counter->add(2);
+            Telemetry::flush();
+
+            self::assertSame([3, 2], $metrics->values('work.done'));
+        } finally {
+            $metrics->stop();
+        }
+    }
+
     public function testThePointsOfTheLastFlushCarryTheirAttributes(): void
     {
         $metrics = RecordedMetrics::start();

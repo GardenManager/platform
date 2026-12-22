@@ -17,7 +17,12 @@ use OpenTelemetry\Contrib\Otlp\LogsExporter;
 use OpenTelemetry\Contrib\Otlp\MetricExporter;
 use OpenTelemetry\SDK\Logs\Exporter\InMemoryExporter as InMemoryLogExporter;
 use OpenTelemetry\SDK\Logs\Exporter\NoopExporter;
+use OpenTelemetry\SDK\Metrics\AggregationTemporalitySelectorInterface;
+use OpenTelemetry\SDK\Metrics\Data\Temporality;
+use OpenTelemetry\SDK\Metrics\InstrumentType;
 use OpenTelemetry\SDK\Metrics\MetricExporter\NoopMetricExporter;
+use OpenTelemetry\SDK\Metrics\MetricExporterInterface;
+use OpenTelemetry\SDK\Metrics\MetricMetadataInterface;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\BatchSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
@@ -225,6 +230,48 @@ final class TelemetryTest extends TestCase
         }
     }
 
+    public function testTheEndOfARequestExportsWhatTheRequestAddedToItsMetrics(): void
+    {
+        $metrics = RecordedMetrics::startInRequestWorker();
+
+        try {
+            $counter = Globals::meterProvider()->getMeter('test')->createCounter('work.done');
+            Telemetry::startRequest();
+            $counter->add(3);
+            self::assertSame([], $metrics->values('work.done'));
+            Telemetry::endRequest();
+            self::assertSame([3], $metrics->values('work.done'));
+
+            Telemetry::startRequest();
+            Telemetry::endRequest();
+            Telemetry::startRequest();
+            $counter->add(2);
+            Telemetry::endRequest();
+
+            self::assertSame([3, 2], $metrics->values('work.done'));
+        } finally {
+            $metrics->stop();
+        }
+    }
+
+    public function testAWorkerThatServesRequestsExportsDeltasAndAConsoleCommandWhatTheEnvironmentNames(): void
+    {
+        $counter = self::createStub(MetricMetadataInterface::class);
+        $counter->method('instrumentType')->willReturn(InstrumentType::COUNTER);
+
+        self::assertSame(Temporality::DELTA, self::temporality(Telemetry::metricExporter('frankenphp'), $counter));
+        self::assertSame(Temporality::CUMULATIVE, self::temporality(Telemetry::metricExporter('cli'), $counter));
+
+        $_SERVER['OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE'] = 'cumulative';
+        try {
+            self::assertSame(Temporality::DELTA, self::temporality(Telemetry::metricExporter('frankenphp'), $counter));
+            $_SERVER['OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE'] = 'delta';
+            self::assertSame(Temporality::DELTA, self::temporality(Telemetry::metricExporter('cli'), $counter));
+        } finally {
+            unset($_SERVER['OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE']);
+        }
+    }
+
     public function testTheMetricExporterIsOtlpByDefaultAndNoneWhenSwitchedOff(): void
     {
         self::assertInstanceOf(MetricExporter::class, Telemetry::metricExporter());
@@ -248,5 +295,12 @@ final class TelemetryTest extends TestCase
         } finally {
             unset($_SERVER['OTEL_METRICS_EXPORTER']);
         }
+    }
+
+    private static function temporality(MetricExporterInterface $exporter, MetricMetadataInterface $metric): mixed
+    {
+        self::assertInstanceOf(AggregationTemporalitySelectorInterface::class, $exporter);
+
+        return $exporter->temporality($metric);
     }
 }

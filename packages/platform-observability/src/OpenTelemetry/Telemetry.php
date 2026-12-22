@@ -48,13 +48,16 @@ use function OpenTelemetry\Instrumentation\hook;
  * request, unless OTEL_SDK_DISABLED is set: the instrumentation of opentelemetry-auto-symfony then records each request
  * and the HTTP calls it makes, and the OtlpHandler of the logs emits through the logger provider. When the kernel has
  * terminated a request, which in FrankenPHP worker mode is after the response was sent, or when handling it threw, the
- * scopes the request left attached are detached and its spans and log records are exported over OTLP, so that nothing
- * reaches the next request of the worker. A long-running command exports with flush(). The SDK's own lines, such as
- * a failed export, go to SdkLog.
+ * scopes the request left attached are detached and its spans, log records and metrics are exported over OTLP, so that
+ * nothing reaches the next request of the worker. A long-running command exports with flush(). The SDK's own lines,
+ * such as a failed export, go to SdkLog.
  */
 #[WorkerState(reason: 'Kernel hooks track nesting and detach request scopes at termination or failure.')]
 final class Telemetry
 {
+    /** The SAPI of a worker that serves requests; its console commands run on cli. */
+    private const string REQUEST_SAPI = 'frankenphp';
+
     private static bool $registered = false;
     private static int $handling = 0;
     private static bool $inRequest = false;
@@ -168,7 +171,7 @@ final class Telemetry
     }
 
     /**
-     * Detaches the scopes the request left attached and exports its spans and log records.
+     * Detaches the scopes the request left attached and exports its spans, log records and metrics.
      */
     public static function endRequest(): void
     {
@@ -181,22 +184,13 @@ final class Telemetry
             self::$outerScope = null;
         }
 
-        self::exportSpansAndLogs();
+        self::flush();
     }
 
     /**
-     * Exports the spans, log records and metrics recorded so far, for a command that runs longer than a request.
+     * Exports the spans, log records and metrics recorded so far; also for a command that runs longer than a request.
      */
     public static function flush(): void
-    {
-        self::exportSpansAndLogs();
-        $meterProvider = Globals::meterProvider();
-        if ($meterProvider instanceof MeterProviderInterface) {
-            $meterProvider->forceFlush();
-        }
-    }
-
-    private static function exportSpansAndLogs(): void
     {
         $tracerProvider = Globals::tracerProvider();
         if ($tracerProvider instanceof TracerProviderInterface) {
@@ -205,6 +199,10 @@ final class Telemetry
         $loggerProvider = Globals::loggerProvider();
         if ($loggerProvider instanceof LoggerProviderInterface) {
             $loggerProvider->forceFlush();
+        }
+        $meterProvider = Globals::meterProvider();
+        if ($meterProvider instanceof MeterProviderInterface) {
+            $meterProvider->forceFlush();
         }
     }
 
@@ -232,21 +230,23 @@ final class Telemetry
     }
 
     /**
-     * The exporter of OTEL_METRICS_EXPORTER: otlp, the default, or none.
+     * The exporter of OTEL_METRICS_EXPORTER: otlp, the default, or none. A worker that serves requests exports deltas,
+     * a console command what OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE names, cumulative values by default.
      *
      * @throws InvalidArgumentException for any other value
      *
      * @phpstan-impure
      */
-    public static function metricExporter(): MetricExporterInterface
+    public static function metricExporter(string $sapi = \PHP_SAPI): MetricExporterInterface
     {
         $exporters = Configuration::getList(Variables::OTEL_METRICS_EXPORTER);
-
-        return match ($exporters) {
+        $exporter = match ($exporters) {
             ['otlp'] => new MetricExporterFactory(self::transportFactory())->create(),
             ['none'] => new NoopMetricExporter(),
             default => throw new InvalidArgumentException(sprintf('OTEL_METRICS_EXPORTER is "%s"; it must be otlp or none.', implode(',', $exporters))),
         };
+
+        return self::REQUEST_SAPI === $sapi ? new DeltaMetricExporter($exporter) : $exporter;
     }
 
     /**

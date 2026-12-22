@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Observability\Testing;
 
+use GardenManager\Platform\Observability\OpenTelemetry\DeltaMetricExporter;
 use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
 use OpenTelemetry\API\Instrumentation\Configurator;
 use OpenTelemetry\Context\ScopeInterface;
@@ -11,12 +12,14 @@ use OpenTelemetry\SDK\Metrics\Data\Gauge;
 use OpenTelemetry\SDK\Metrics\Data\Sum;
 use OpenTelemetry\SDK\Metrics\MeterProviderInterface;
 use OpenTelemetry\SDK\Metrics\MetricExporter\InMemoryExporter;
+use OpenTelemetry\SDK\Metrics\MetricExporterInterface;
 use OpenTelemetry\SDK\Metrics\TemporalityPreference;
 
 /**
  * Records metrics in memory for a test, with the meter provider of Telemetry: a metric shows up once the code under
- * test flushes, as it reaches the Collector in a long-running command. A meter provider hands out no-op meters while
- * OTEL_SDK_DISABLED is set, as in the qa container, so the recording turns the SDK on until stop().
+ * test flushes, as it reaches the Collector in a long-running command, or at the end of a request. A meter provider
+ * hands out no-op meters while OTEL_SDK_DISABLED is set, as in the qa container, so the recording turns the SDK on
+ * until stop().
  */
 final readonly class RecordedMetrics
 {
@@ -29,13 +32,31 @@ final readonly class RecordedMetrics
         private string|false $disabled,
     ) {}
 
+    /**
+     * Records cumulative sums, as a console command exports them by default.
+     */
     public static function start(): self
+    {
+        $exporter = new InMemoryExporter(temporality: TemporalityPreference::cumulative());
+
+        return self::record($exporter, $exporter);
+    }
+
+    /**
+     * Records deltas, as a worker that serves requests exports them.
+     */
+    public static function startInRequestWorker(): self
+    {
+        $exporter = new InMemoryExporter();
+
+        return self::record($exporter, new DeltaMetricExporter($exporter));
+    }
+
+    private static function record(InMemoryExporter $exporter, MetricExporterInterface $exportedTo): self
     {
         $disabled = getenv(self::DISABLED);
         putenv(self::DISABLED . '=false');
-        // Cumulative sums, as the OTLP exporter sends them by default.
-        $exporter = new InMemoryExporter(temporality: TemporalityPreference::cumulative());
-        $provider = Telemetry::meterProvider($exporter);
+        $provider = Telemetry::meterProvider($exportedTo);
         $scope = Configurator::create()->withMeterProvider($provider)->activate();
 
         return new self($exporter, $provider, $scope, $disabled);
