@@ -1,0 +1,44 @@
+# The client of make test-notification, beside notification and its consumer and the private broker, PostgreSQL, Mailpit,
+# Collector, VictoriaLogs and VictoriaTraces of tests/notification/check.sh. Paths are relative to the repository root.
+services:
+  # Private to the check, so it can run next to the development stack.
+  postgres:
+    ports: !reset []
+
+  # Refuses or defers emails on request, through its chaos API.
+  mailpit:
+    environment:
+      MP_ENABLE_CHAOS: "true"
+
+  # Everything the service can log.
+  notification:
+    environment:
+      LOG_LEVEL: debug
+
+  notification-consumer:
+    environment:
+      LOG_LEVEL: debug
+
+  # Produces commands, reads the topics, the offsets of the group, Mailpit, VictoriaLogs and VictoriaTraces.
+  notification-check:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [events]
+    user: "${HOST_UID:?copy HOST_UID from .env.dist to .env}:${HOST_GID:?copy HOST_GID from .env.dist to .env}"
+    working_dir: /srv/gm/apps/notification
+    entrypoint: ["php", "/srv/gm/tests/notification/check.php"]
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      MAIL_URL: http://mailpit:8025
+      LOGS_URL: http://victoria-logs:9428
+      TRACES_URL: http://victoria-traces:10428
+      SERVICE_URL: http://notification:8080
+      STATE_DIR: /state
+      OTEL_SDK_DISABLED: "true"
+    volumes:
+      - ./apps/notification:/srv/gm/apps/notification:ro
+      - ./packages:/srv/gm/packages:ro
+      - ./contracts/events:/srv/gm/contracts/events:ro
+      - ./tests/notification:/srv/gm/tests/notification:ro
+      - ${NOTIFICATION_STATE:-./var/notification}:/state

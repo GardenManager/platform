@@ -166,17 +166,17 @@ main() {
     run sh tools/publish-images --cache=gha registry.test/gm check
     if expect_run 'tools/publish-images hands BuildKit two definitions'; then
         expect_calls 'the first bake call builds the base images' 1 frankenphp-dev frankenphp-prod
-        expect_calls 'the second bake call builds the published images' 2 web identity audit
+        expect_calls 'the second bake call builds the published images' 2 web identity audit notification
         expect_caches 'the base image frankenphp-dev reads its own scope' frankenphp-dev cache-from gha:frankenphp-dev
         expect_caches 'the base image frankenphp-prod reads its own scope' frankenphp-prod cache-from gha:frankenphp-prod
-        for app in web identity audit; do
+        for app in web identity audit notification; do
             expect_contexts "the published image of $app takes the base images from the local image store" \
                 "$app" "base-dev=$dev,base-prod=$prod"
             expect_outputs "the published image of $app has one output, the push to the registry" "$app" registry
             expect_list "the published image of $app is tagged <registry>/$app:<tag>" \
                 "$app" tags "\"registry.test/gm/$app:check\""
             expect_caches "the published image of $app reads the scopes of the prod images" \
-                "$app" cache-from gha:web-prod,gha:identity-prod,gha:audit-prod
+                "$app" cache-from gha:web-prod,gha:identity-prod,gha:audit-prod,gha:notification-prod
         done
         expect_outputs 'the base image frankenphp-prod goes to the local image store' frankenphp-prod docker
         expect_writers 'tools/publish-images --cache=gha writes no cache' 0
@@ -184,11 +184,11 @@ main() {
 
     run sh tools/publish-images --cache=gha-write registry.test/gm check
     if expect_run 'tools/publish-images --cache=gha-write hands BuildKit two definitions'; then
-        for app in web identity audit; do
+        for app in web identity audit notification; do
             expect_caches "the published image of $app writes the scope $app-prod with mode=max" \
                 "$app" cache-to "gha:$app-prod:max"
         done
-        expect_writers 'tools/publish-images --cache=gha-write writes only the scopes of the published images' 3
+        expect_writers 'tools/publish-images --cache=gha-write writes only the scopes of the published images' 4
     fi
 
     run sh tools/build qa
@@ -226,7 +226,7 @@ main() {
     run sh tools/build --cache=gha-write
     if expect_run 'a build of every service with --cache=gha-write hands BuildKit two definitions'; then
         expect_calls 'a build of every service builds the base images in the first bake call' 1 frankenphp-dev frankenphp-prod
-        expect_calls 'a build of every service builds the services in the second bake call' 2 qa web identity audit
+        expect_calls 'a build of every service builds the services in the second bake call' 2 qa web identity audit notification
         for base in frankenphp-dev frankenphp-prod; do
             expect_caches "a build of every service writes the scope of the base image $base with mode=max" \
                 "$base" cache-to "gha:$base:max"
@@ -260,9 +260,9 @@ main() {
         fi
     done
 
-    run sh tools/build --target=prod web identity audit
+    run sh tools/build --target=prod web identity audit notification
     if expect_run 'a prod build without a registry hands BuildKit two definitions'; then
-        for app in web identity audit; do
+        for app in web identity audit notification; do
             expect_outputs "the prod image of $app has one output, the local image store" "$app" docker
             expect_contexts "the prod image of $app takes the base images from the local image store" \
                 "$app" "base-dev=$dev,base-prod=$prod"

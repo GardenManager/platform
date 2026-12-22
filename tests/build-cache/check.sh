@@ -13,7 +13,7 @@ cd "$root" || exit 1
 # The Docker Engine of the GitHub runners, as docs/versions.md lists it.
 ENGINE=docker:28.0.4-dind@sha256:4de6a5668da5d138bf9c18b29d2702e43c8773daee085087ba4fac61a6d34b7f
 DEV='frankenphp-dev frankenphp-prod qa'
-PUBLISHED='web identity audit'
+PUBLISHED='web identity audit notification'
 
 warm=''
 case ${1:-} in
