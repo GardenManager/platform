@@ -17,6 +17,11 @@ final class SessionExpiryTest extends BrowserTestCase
     private const string TABLE = '/_components/turbo/table';
     private const string SESSION_COOKIE = '__Host-gm_session';
     private const string SESSION_LINK = 'turbo-frame#design-system-turbo-session [data-test="session-load"]';
+    private const string SORT_BY_NAME = '[data-test="turbo-table"] a[data-live-column-param="name"]';
+    private const string SORT_BY_PLANTED_ON = '[data-test="turbo-table"] a[data-live-column-param="plantedOn"]';
+    private const string FORM = '/_components/form';
+    /** Dispatches the pageshow of a page that the back-forward cache restores. */
+    private const string RESTORED = '() => dispatchEvent(new PageTransitionEvent("pageshow", {persisted: true}))';
 
     public function testAnExpiredSessionInsideAFrameSignsInTheWholePageAgain(): void
     {
@@ -67,32 +72,48 @@ final class SessionExpiryTest extends BrowserTestCase
     public function testAnExpiredSessionInALiveComponentSignsInTheWholePageAgain(): void
     {
         $page = $this->newPage(TestUser::Alice);
-        $page->goto(Environment::app(self::TABLE));
+        $page->goto(Environment::app(self::TABLE . '?sort=-name'));
         $table = $this->testId($page, 'turbo-table');
-        $table->getByRole('link', ['name' => 'Name', 'exact' => true])->click();
         $this->expect($table->locator('tbody tr')->first())->toContainText('Tomato');
-        $page->waitForURL(Environment::app(self::TABLE . '?sort=-name'));
+        self::waitForLive($page);
         PageMark::set($page);
         self::recordInSession($page, 'gmE2eLiveError', 'new MutationObserver(() => document.getElementById("live-component-error") && record()).observe(document.body, {childList: true})');
-        // The table hides while Live loads, and Turbo prefetches the link under the pointer once the table shows again.
-        $table->getByRole('link', ['name' => 'Name', 'exact' => true])->hover();
         $this->expireSession($page);
+        // Turbo prefetches the link under the pointer 100 ms after the pointer enters it, and again once the table,
+        // which hides while Live loads, shows again.
+        $table->getByRole('link', ['name' => 'Name', 'exact' => true])->hover();
+        $page->waitForFunction('(url) => performance.getEntriesByType("resource").some((entry) => entry.name === url)', Environment::app(self::TABLE . '?sort=name'));
 
-        $response = $page->waitForResponse('**/_live/**', ['action' => self::click('[data-test="turbo-table"] a[data-live-column-param="plantedOn"]')]);
+        $response = $page->waitForResponse('**/_live/**', ['action' => self::click(self::SORT_BY_PLANTED_ON)]);
 
         self::assertSame(401, $response->status());
         self::assertSame('1', $response->headerValue('Login-Required'));
         PageMark::waitForFullLoad($page, self::TABLE . '?sort=-name');
         self::assertNull(self::recorded($page, 'gmE2eLiveError'), 'Live showed no error dialog before the page left');
         self::assertSame([], self::sentWhileLeaving($page, self::TABLE . '?sort=-name'), 'the page sent nothing but its login once it left for it');
-        self::assertSame(1, self::loginsReturningTo($page, self::TABLE . '?sort=-name'), 'the page signed in once');
         $table = $this->testId($page, 'turbo-table');
         $this->expect($table->locator('tbody tr')->first())->toContainText('Tomato');
         $table->getByRole('link', ['name' => 'Planted on', 'exact' => true])->click();
         $this->expect($table->locator('tbody tr')->first())->toContainText('Rhubarb');
     }
 
-    public function testAPageThatLeavesForALoginSignsInOnceAndHoldsItsOtherRequests(): void
+    public function testASecondLoginRequiredWhileThePageLeavesStartsNoSecondLogin(): void
+    {
+        $page = $this->newPage(TestUser::Alice);
+        $page->goto(Environment::app(self::TABLE));
+        self::waitForLive($page);
+        PageMark::set($page);
+        $this->expireSession($page);
+
+        // Live queues the second sort behind the first and sends it once the first answered 401.
+        $page->waitForResponse('**/_live/**', ['action' => sprintf('%s; setTimeout(() => %s, 0)', self::click(self::SORT_BY_PLANTED_ON), self::click(self::SORT_BY_NAME))]);
+
+        PageMark::waitForFullLoad($page, self::TABLE);
+        self::assertCount(2, array_filter($page->requests(), static fn($request) => str_starts_with($request->url(), Environment::app('/_live/'))), 'Live sent both sorts');
+        self::assertSame(1, self::loginsReturningTo($page, self::TABLE), 'the page signed in once');
+    }
+
+    public function testAPageThatLeavesForALoginHoldsTheRequestsOfTurbo(): void
     {
         $page = $this->newPage(TestUser::Alice);
         $page->goto(Environment::app(self::PAGE));
@@ -105,7 +126,6 @@ final class SessionExpiryTest extends BrowserTestCase
 
         PageMark::waitForFullLoad($page, self::PAGE);
         self::assertSame([], self::sentWhileLeaving($page, self::PAGE), 'the page sent nothing but its login once it left for it');
-        self::assertSame(1, self::loginsReturningTo($page, self::PAGE), 'the page signed in once');
         $frame = $page->locator('turbo-frame#design-system-turbo-session');
         $this->testId($frame, 'session-load')->click();
         $this->expect($this->testId($frame, 'session-loaded'))->toHaveExactText('Loaded for ' . TestUser::Alice->displayName());
@@ -115,16 +135,27 @@ final class SessionExpiryTest extends BrowserTestCase
     {
         $page = $this->newPage(TestUser::Alice);
         $page->goto(Environment::app(self::PAGE));
-        // An empty answer to the login keeps the page, which then stands for one that the back-forward cache restores.
-        $page->route(Environment::app('/login?*'), static fn(RouteInterface $route) => $route->fulfill(['status' => 204]));
         PageMark::set($page);
-        $this->expireSession($page);
-        $page->waitForResponse(Environment::app('/login?*'), ['action' => self::click(self::SESSION_LINK)]);
-        self::assertTrue(PageMark::isSet($page));
+        $page->evaluate(self::RESTORED);
+        $page->waitForFunction('() => new Promise((resolve) => setTimeout(() => resolve(true), 500))');
+        self::assertTrue(PageMark::isSet($page), 'a page that did not leave for a login stays when the browser shows it again');
+        $this->stayAfterLeavingForALogin($page);
 
-        $page->evaluate('() => dispatchEvent(new PageTransitionEvent("pageshow", {persisted: true}))');
+        $page->evaluate(self::RESTORED);
 
         PageMark::waitForFullLoad($page, self::PAGE);
+    }
+
+    public function testAVisitOfTurboFromAPageThatLeftForALoginIsAFullVisit(): void
+    {
+        $page = $this->newPage(TestUser::Alice);
+        $page->goto(Environment::app(self::PAGE));
+        PageMark::set($page);
+        $this->stayAfterLeavingForALogin($page);
+
+        $this->testId($page, 'drive-form')->click();
+
+        PageMark::waitForFullLoad($page, self::FORM);
     }
 
     /**
@@ -137,6 +168,18 @@ final class SessionExpiryTest extends BrowserTestCase
         $page->context()->addCookies([['name' => self::SESSION_COOKIE, 'value' => $expired, 'url' => Environment::app(), 'secure' => true, 'httpOnly' => true, 'sameSite' => 'Lax']]);
 
         return $expired;
+    }
+
+    /**
+     * Expires the session and lets the frame of the session send the page to a login whose empty answer keeps the
+     * page, as a login that the user stops does.
+     */
+    private function stayAfterLeavingForALogin(PageInterface $page): void
+    {
+        $page->route(Environment::app('/login?*'), static fn(RouteInterface $route) => $route->fulfill(['status' => 204]));
+        $this->expireSession($page);
+        $page->waitForResponse(Environment::app('/login?*'), ['action' => self::click(self::SESSION_LINK)]);
+        self::assertTrue(PageMark::isSet($page), 'the page stayed');
     }
 
     private function sessionCookie(PageInterface $page): ?string
@@ -171,7 +214,7 @@ final class SessionExpiryTest extends BrowserTestCase
             }
         }
         if (null === $first || null === $last) {
-            self::fail('The page did not leave for a login that returns to ' . $path);
+            self::fail(sprintf('The page did not leave for a login that returns to %s, or the visit of that login is not among the last 100 requests, which are all that Playwright keeps.', $path));
         }
         $sent = [];
         foreach (array_slice($requests, $first, $last - $first) as $request) {
@@ -191,6 +234,14 @@ final class SessionExpiryTest extends BrowserTestCase
         $login = Environment::app('/login?target=' . rawurlencode($path));
 
         return count(array_filter($page->requests(), static fn($request) => $login === $request->url()));
+    }
+
+    /**
+     * Waits until the Live Component of the table is connected, which a script's click needs.
+     */
+    private static function waitForLive(PageInterface $page): void
+    {
+        $page->waitForFunction('(selector) => document.querySelector(selector)?.closest("[data-controller~=live]")?.__component !== undefined', self::SORT_BY_PLANTED_ON);
     }
 
     /**
