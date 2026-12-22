@@ -234,6 +234,20 @@
                         "schemaFormat": "application/schema+json;version=draft-07",
                         "schema": { "$ref": "./identity/identity.invitation.revoked.v1.schema.json" }
                     }
+                },
+                "invitationAccepted": {
+                    "name": "identity.invitation.accepted.v1",
+                    "description": "The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The invitation, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.invitation.accepted.v1.schema.json" }
+                    }
                 }
             }
         },
