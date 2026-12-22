@@ -409,6 +409,29 @@ Ajv 8 applies the keywords next to a `$ref` even in a Draft 7 schema, while opis
 
 For GM-71 the owner decided that a fact of the cell, which belongs to no tenant, travels without one: the envelope leaves `tenant` optional, each type schema requires it or forbids it, and the outbox and the inbox keep such a row with a null `tenant_id` under the rule `nullable-tenant` of the tenant schema guard. The creation of a tenant and of its owner membership happens outside any tenant and names the new tenant; `identity` lets those inserts in with the policy `outbox_creation`. The owner also decided that the contracts may break until the catalog reaches 1.0.0, when a change also raises `info.version` of `asyncapi.json`, 0.1.0 then and 0.2.0 since GM-78; the version never goes down, and `info.x-breaking-changes` states the rule, so that a baseline without it, the 1.0.0 of `main` before GM-71, may be relabelled to 0.x once, and that `identity` publishes on one topic, `identity.events.v1`. Ajv 8.20.0 in strict mode refuses a `required` property that no `properties` of the same schema declares, so a type schema that requires the tenant also declares it, with the envelope's ULID; a fact of the cell declares the boolean schema `"tenant": false`, which opis 2.6.3 and Ajv both apply. PostgreSQL 19 renders a `NULLS NOT DISTINCT` unique constraint as `UNIQUE NULLS NOT DISTINCT (…)` in `pg_get_constraintdef` and sets `indnullsnotdistinct` in `pg_index`, which the guard reads; the schema API of DBAL 4.6.0 cannot express it, so the migrations write the constraint as SQL.
 
+### Invitations to a tenant
+
+Verified on 2026-12-22 by `GM-14` with PostgreSQL 19.0, Traefik 3.8.1, Symfony RateLimiter 8.2.1 and libsodium on PHP 8.6.0. `make test-identity-events` sends an invitation from the API to Mailpit.
+
+The owner decided on 2026-12-22 for GM-14:
+
+- the link travels sealed in the email command, so the outbox holds no plain token; the mechanism is shared in `platform-messaging`, because later links, such as one to sign in once, need the same;
+- a key pair, of which `identity` has the public key only, over one shared key, although External Secrets generates no key pair and a cell has to be given one;
+- sending again makes a new token, ends the earlier link and starts the lifetime again; an expired invitation can be sent again, an accepted or revoked one cannot;
+- the lookup function is `SECURITY DEFINER` and owned by `identity_owner`, with a policy for that role alone; a policy by a setting of the transaction, which would show the app role the whole row, and a role of its own with `BYPASSRLS` were turned down;
+- the token is a query parameter of the link, which works without JavaScript, and Traefik logs no request that carries one, over the fragment, which never reaches a server;
+- 20 emails an hour of a user in all of their tenants and 100 a day of a tenant, a cell may set others; without Valkey no email is sent;
+- a second invitation for an address with an open one is a conflict, also when that one expired;
+- a lifetime of 7 days; the list and the item are part of the story; three events on `identity.events.v1`, although nothing reads them yet; the address is erased when the invitation is accepted or revoked.
+
+The implementing session chose: the address in lowercase, so that one unique constraint on `(tenant_id, email)` serves, as closed invitations have none; `POST …/resend` and `POST …/revoke` rather than a `DELETE`, since a revoked invitation stays readable; the three commands as access changes, because an invitation leads to a membership; the user who sends an email, not the creator of the invitation, as the one the email names and the limit counts; `expired` as a status of the API that no row holds; the link in the audit log only as a masked change of the hash of its token; `ValkeyLimitStorage` for all limits of `identity` until GM-69 shares one; and the catalog at 0.4.0, since the command changed in place.
+
+- `FORCE ROW LEVEL SECURITY` binds the owner of a table inside its own `SECURITY DEFINER` function: without a policy for it the function finds no row and reports no error.
+- A sealed box of libsodium (`crypto_box_seal`) authenticates no associated data, so the type, the aggregate and the field of the command are sealed with the secret and compared when it is opened.
+- The router option `observability.accesslogs` of Traefik keeps a request out of the access log, and the rule of the option wins by its length. ``QueryRegexp(`token`, `.`)`` matches a parameter with any value, also an encoded name such as `%74oken` and a second one after an empty one, and the access log otherwise holds the whole query in `RequestPath`. The Traefik of the development stack writes no access log.
+- The audit compares times to the second, so an invitation sent again within the second of its creation changed nothing for it; the hash of the token, masked, shows that a link was replaced.
+- `filter_var()`, which the JSON Schema validator uses for the format `email`, refuses `a..b@example.com`, which the HTML5 mode of Symfony's `Email` constraint takes, and takes `a@[192.0.2.1]`, which that refuses; the API asks both.
+
 ## Emails
 
 Verified on 2026-12-22 by `GM-24` with Symfony Mailer 8.2.1, Mailpit 1.34.1 and Apache Kafka 4.3.2 on PHP 8.6.0 ZTS. `make test-notification` runs `notification` and its consumer against them.
@@ -430,7 +453,7 @@ The owner decided on 2026-12-22:
 - `EsmtpTransport` throws the same `UnexpectedResponseException` for a refused greeting, `STARTTLS`, sender, recipient or content. Its `getDebug()` holds the commands sent on the connection since the last email, never the content, so a `RCPT TO` in it tells that the reply is about the email. A failed sign-in is a `TransportException` whose message names the user and quotes the reply.
 - An `UnexpectedResponseException` of the mailer quotes the whole reply of the server, and a server may quote the recipient or a refused link. As the cause of another exception it reaches the span of the event, whose stack trace lists the causes, and the log line of an attempt that is tried again.
 - `doctrine:schema:drop` answers "No Metadata Classes to process" for an application without an entity and leaves the tables, also with `--full-database`, so the test database of `notification` is emptied table by table.
-- In debug mode the logging middleware of DBAL writes the parameters of every statement at `debug`. The outbox of a service that asks for an email inserts the link this way, so its `LOG_LEVEL` stays at `info` in development.
+- In debug mode the logging middleware of DBAL writes the parameters of every statement at `debug`. The outbox of a service that asks for an email inserts the address this way, and inserted the link until `GM-14` sealed it, so its `LOG_LEVEL` stays at `info` in development.
 - Mailpit refuses recipients on request through its chaos API, which `MP_ENABLE_CHAOS` turns on; it keeps its messages in memory, so a restart empties it.
 
 ## Kafka client probe

@@ -17,7 +17,7 @@ The audit sample exists only for contract tests. No application publishes it. `a
 A channel marked `"x-kind": "command"` carries commands that one service carries out, not facts. The only one is `notification.send-email.v1`, whose types `notification.<email>.send.v<N>` ask `notification` for an email. A command goes through the same envelope, outbox, relay, inbox and dead letters as an event, with two differences that `make test-events` enforces:
 
 - Its data field `recipient` may hold an email address, with the format `email`. Its example uses an address at `example.com`, `example.net` or `example.org`. Every other field, and every type that a channel of events carries too, follows the rule of the identifiers.
-- Its topic and its dead-letter topic keep a record for at most a day (`retention.ms`), close a segment after at most an hour (`segment.ms`) and have the policy `delete`, because a command may carry a secret such as an invitation link. A dead letter is the unchanged command, so it is a secret too.
+- Its topic and its dead-letter topic keep a record for at most a day (`retention.ms`), close a segment after at most an hour (`segment.ms`) and have the policy `delete`, because a command names a person. A dead letter is the unchanged command, so it does too. A secret, such as an invitation link, is sealed with the public key of the service that carries the command out, as [emails](emails.md#commands) describe.
 
 [Emails](emails.md) describes how to ask for an email and how to add one.
 
@@ -117,7 +117,7 @@ librdkafka queues the lines, and the `poll()`, `consume()` and `flush()` of the 
 
 ## Structured JSON
 
-The Kafka value is one [CloudEvents 1.0 JSON object](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/formats/json-format.md). Use identifiers only. Keep personal details, credentials, invitation links and tokens out of every event, including examples; only a [command](#commands) names its recipient and carries its link.
+The Kafka value is one [CloudEvents 1.0 JSON object](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/formats/json-format.md). Use identifiers only. Keep personal details, credentials, invitation links and tokens out of every event, including examples; only a [command](#commands) names its recipient and carries its link, sealed.
 
 | Attribute | Value |
 |---|---|

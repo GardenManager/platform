@@ -69,6 +69,9 @@ External Secrets refreshed the Secret `notification-mailer`, within an hour, the
 deployment/notification-consumer`. The waiting emails then go out on their own, up to an outage of a day: `notification.send-email.v1` keeps a command for 24
 hours, and whoever asked for an older email has to ask again.
 
+The exception `PrivateKeyNotConfigured` holds the partitions the same way: the Secret `notification-private-key` holds no
+X25519 key of 32 bytes in base64. Correct it in the store and restart the consumer.
+
 ## Dead letters
 
 The alert names the topic and the `reason` of the dead letters; the consumer logs each as `The record at <position> went
@@ -93,14 +96,15 @@ depend on that order. Leave a record that no consumer should handle, such as an 
 
 ### Emails that were not sent
 
-A dead letter of `notification.send-email.v1` holds the address of its recipient and a link that accepts an invitation.
-Do not copy its value into a ticket, a chat or a file: the `dlq-` headers and the log line name the cause without either.
+A dead letter of `notification.send-email.v1` holds the address of its recipient; the link in it is sealed. Do not copy
+its value into a ticket, a chat or a file: the `dlq-` headers and the log line name the cause without the address.
 
 | `dlq-message` | Means |
 |---|---|
 | `The mail server refused the email with <code>.` | The mail server will not take this email, such as `550 5.1.1` for an address it does not know. The invitation needs another address. The same code for every email points at the content or at what the account of the cell may send. |
 | `The mail server deferred the email with <code>.` | It answered with a 4xx code on five attempts within about 15 seconds, such as a full mailbox or greylisting. |
 | `The invitation expired at <time>, before its email was sent.` | The link leads nowhere any more. |
+| `The field sealedLink was not sealed for this command with the public key of this service.` | `notification.publicKey` and the private key of the cell are no pair, or were changed while the command was on its way. |
 | `The event is no valid notification.<email>.send.v1: …` | The service that asked for the email broke the contract. |
 
 Rather than replaying the record, send the invitation again: that makes a new link and a new command, while the topic
