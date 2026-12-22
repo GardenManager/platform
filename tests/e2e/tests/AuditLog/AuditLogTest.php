@@ -76,7 +76,11 @@ final class AuditLogTest extends TenancyTestCase
             $this->expect($this->testId($page, 'current-tenant'))->toHaveExactText('Quinn ' . $rename);
         }
         $log = Environment::app('/t/' . $tenant . '/audit-log');
-        $this->everyEntry($page, $log, 3 + $renames);
+        $expected = ['create' => 2, 'grant' => 1, 'update' => $renames];
+        foreach ($expected as $action => $count) {
+            $page->goto($log . '?action=' . $action);
+            $this->entries($page, $count);
+        }
 
         $page->goto($log);
         $first = self::ids($page);
@@ -92,7 +96,7 @@ final class AuditLogTest extends TenancyTestCase
         self::assertSame($all, array_values(array_unique($all)), 'no entry shows twice');
         $counts = array_count_values($actions);
         ksort($counts);
-        self::assertSame(['create' => 2, 'grant' => 1, 'update' => $renames], $counts);
+        self::assertSame($expected, $counts);
         $this->expect($page->locator('[data-test="audit-log-entries"] a[rel="next"]'))->toHaveCount(0);
         $page->reload();
         self::assertSame($second, self::ids($page));
@@ -113,31 +117,6 @@ final class AuditLogTest extends TenancyTestCase
                 return $page->locator('[data-entry-id]')->count() >= $count ? true : null;
             },
             static fn(int $seconds): string => sprintf('The audit log of %s shows %d of %d entries after %d s.', $page->url(), $page->locator('[data-entry-id]')->count(), $count, $seconds),
-        );
-    }
-
-    /**
-     * Opens the audit log at $log and follows its next links until its pages show at least $count entries in all,
-     * from its first page again at every attempt, within the arrival bound.
-     */
-    private function everyEntry(PageInterface $page, string $log, int $count): void
-    {
-        $shown = 0;
-        Arrival::await(
-            static function () use ($page, $log, $count, &$shown): ?true {
-                $page->goto($log);
-                $shown = $page->locator('[data-entry-id]')->count();
-                $next = $page->locator('[data-test="audit-log-entries"] a[rel="next"]');
-                while ($next->count() > 0) {
-                    $href = $next->evaluate('link => link.href');
-                    self::assertIsString($href);
-                    $page->goto($href);
-                    $shown += $page->locator('[data-entry-id]')->count();
-                }
-
-                return $shown >= $count ? true : null;
-            },
-            static fn(int $seconds): string => sprintf('The pages of the audit log %s show %d of %d entries after %d s.', $log, $shown, $count, $seconds),
         );
     }
 
