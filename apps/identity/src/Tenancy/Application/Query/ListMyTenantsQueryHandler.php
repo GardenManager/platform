@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Application\Query;
 
+use GardenManager\Identity\Tenancy\Application\IdPage;
 use GardenManager\Identity\Tenancy\Application\PersonalPrincipal;
 use GardenManager\Identity\Tenancy\Application\View\MyTenantsView;
 use GardenManager\Identity\Tenancy\Application\View\MyTenantView;
 use GardenManager\Identity\Tenancy\Domain\Persistence\TenantRepository;
+use GardenManager\Identity\Tenancy\Domain\ValueObject\AccessibleTenant;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
+use Symfony\Component\Uid\Ulid;
 
 #[AsMessageHandler(bus: 'query.bus')]
 final readonly class ListMyTenantsQueryHandler
@@ -23,25 +26,15 @@ final readonly class ListMyTenantsQueryHandler
     public function __invoke(ListMyTenantsQuery $query): MyTenantsView
     {
         $userId = PersonalPrincipal::idOf($query->principal);
-
-        if (null !== $query->before) {
-            $tenants = $this->tenants->accessibleBefore($userId, $query->before, $this->pageSize + 1);
-            $page = array_reverse(array_slice($tenants, 0, $this->pageSize));
-            $last = [] === $page ? null : $page[count($page) - 1];
-            $hasPrevious = count($tenants) > $this->pageSize;
-            $hasNext = null !== $last && [] !== $this->tenants->accessibleAfter($userId, $last->tenant->tenantId(), 1);
-        } else {
-            $tenants = $this->tenants->accessibleAfter($userId, $query->after, $this->pageSize + 1);
-            $page = array_slice($tenants, 0, $this->pageSize);
-            $last = [] === $page ? null : $page[count($page) - 1];
-            $hasNext = count($tenants) > $this->pageSize;
-            $hasPrevious = null !== $query->after && [] !== $page && [] !== $this->tenants->accessibleBefore($userId, $page[0]->tenant->tenantId(), 1);
-        }
-
-        return new MyTenantsView(
-            array_map(MyTenantView::of(...), $page),
-            $hasNext ? $last?->tenant->tenantId() : null,
-            $hasPrevious ? ($page[0] ?? null)?->tenant->tenantId() : null,
+        $page = IdPage::read(
+            $query->after,
+            $query->before,
+            $this->pageSize,
+            fn(?Ulid $after, int $limit): array => $this->tenants->accessibleAfter($userId, $after, $limit),
+            fn(Ulid $before, int $limit): array => $this->tenants->accessibleBefore($userId, $before, $limit),
+            static fn(AccessibleTenant $tenant): Ulid => $tenant->tenant->tenantId(),
         );
+
+        return new MyTenantsView(array_map(MyTenantView::of(...), $page->items), $page->nextAfter, $page->previousBefore);
     }
 }

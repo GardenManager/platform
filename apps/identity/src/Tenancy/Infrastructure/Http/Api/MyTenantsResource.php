@@ -71,8 +71,8 @@ final readonly class MyTenantsResource
     {
         return new self(
             array_map(MyTenantResource::fromView(...), $view->items),
-            null === $view->nextAfter ? null : TenantCursor::after($view->nextAfter),
-            null === $view->previousBefore ? null : TenantCursor::before($view->previousBefore),
+            null === $view->nextAfter ? null : IdCursor::after($view->nextAfter),
+            null === $view->previousBefore ? null : IdCursor::before($view->previousBefore),
         );
     }
 }
