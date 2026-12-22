@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Web\Tests\Unit\Translation\Infrastructure\Lint;
+namespace GardenManager\Platform\Translation\Tests\Unit\Lint;
 
-use GardenManager\Web\Translation\Infrastructure\Lint\KeyScheme;
+use GardenManager\Platform\Translation\Lint\KeyScheme;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Web\Tests\Integration\Translation\Infrastructure\Lint;
+namespace GardenManager\Web\Tests\Integration\Translation;
 
-use GardenManager\Web\Translation\Infrastructure\Lint\KeyUse;
-use GardenManager\Web\Translation\Infrastructure\Lint\Markup;
-use GardenManager\Web\Translation\Infrastructure\Lint\TemplateChecker;
+use GardenManager\Platform\Translation\Lint\KeyUse;
+use GardenManager\Platform\Translation\Lint\Markup;
+use GardenManager\Platform\Translation\Lint\TemplateChecker;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Filesystem\Filesystem;

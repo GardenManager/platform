@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Web\Translation\Infrastructure\Lint;
+namespace GardenManager\Platform\Translation\Lint;
 
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;

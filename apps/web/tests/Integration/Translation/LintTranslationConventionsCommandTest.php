@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Web\Tests\Integration\Translation\Infrastructure\Console;
+namespace GardenManager\Web\Tests\Integration\Translation;
 
-use GardenManager\Web\Translation\Infrastructure\Console\LintTranslationConventionsCommand;
+use GardenManager\Platform\Translation\Console\LintTranslationConventionsCommand;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;

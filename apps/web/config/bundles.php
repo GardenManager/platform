@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use GardenManager\Platform\Observability\PlatformObservabilityBundle;
 use GardenManager\Platform\Tenancy\PlatformTenancyBundle;
+use GardenManager\Platform\Translation\PlatformTranslationBundle;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\MonologBundle\MonologBundle;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
@@ -34,4 +35,5 @@ return [
     UXToolkitBundle::class => ['dev' => true],
     PlatformObservabilityBundle::class => ['all' => true],
     PlatformTenancyBundle::class => ['all' => true],
+    PlatformTranslationBundle::class => ['dev' => true, 'test' => true],
 ];

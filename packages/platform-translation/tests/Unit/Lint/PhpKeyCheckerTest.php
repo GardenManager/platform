@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Web\Tests\Unit\Translation\Infrastructure\Lint;
+namespace GardenManager\Platform\Translation\Tests\Unit\Lint;
 
-use GardenManager\Web\Translation\Infrastructure\Lint\Finding;
-use GardenManager\Web\Translation\Infrastructure\Lint\PhpKeyChecker;
+use GardenManager\Platform\Translation\Lint\Finding;
+use GardenManager\Platform\Translation\Lint\PhpKeyChecker;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Web\Translation\Infrastructure\Lint;
+namespace GardenManager\Platform\Translation\Lint;
 
 /**
  * The translation domains of the app, common, ui and one per module, and the shape of a key inside a domain:

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Web\Translation\Infrastructure\Lint;
+namespace GardenManager\Platform\Translation\Lint;
 
 /**
  * What a template knows of a value it builds: a string, a list or hash of values, or anything else, which includes a

@@ -2,13 +2,16 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Web\Translation\Infrastructure\Lint;
+namespace GardenManager\Platform\Translation\Lint;
+
+use GardenManager\PHPStan\WorkerState;
 
 /**
  * Reads the HTML of a template piece by piece, the Twig code between the pieces as holes, and finds the text a user
  * reads in it: text nodes, the values of the attributes of VISIBLE_ATTRIBUTES and the value of an input that shows
  * it. The content of script and style elements and of HTML comments is no such text.
  */
+#[WorkerState(reason: 'TranslationLinter creates one for each run of a console command.')]
 final class Markup
 {
     /**

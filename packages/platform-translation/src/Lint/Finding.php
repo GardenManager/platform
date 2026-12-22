@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Web\Translation\Infrastructure\Lint;
+namespace GardenManager\Platform\Translation\Lint;
 
 /**
  * A breach of the translation conventions in a file of the project, at a line when one is known.

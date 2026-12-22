@@ -2,8 +2,9 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Web\Translation\Infrastructure\Lint;
+namespace GardenManager\Platform\Translation\Lint;
 
+use GardenManager\PHPStan\WorkerState;
 use PhpParser\Error;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
@@ -30,6 +31,7 @@ use Symfony\Component\Translation\TranslatableMessage;
  * class of nikic/php-parser, a development dependency: the attribute route loader loads every class of src/ in
  * production too.
  */
+#[WorkerState(reason: 'TranslationLinter creates one for each run of a console command.')]
 final class PhpKeyChecker
 {
     private const string T_FUNCTION = 'Symfony\Component\Translation\t';

@@ -2,32 +2,26 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Web\Translation\Infrastructure\Console;
+namespace GardenManager\Platform\Translation\Console;
 
-use GardenManager\Web\Translation\Infrastructure\Lint\TranslationLinter;
+use GardenManager\Platform\Translation\Lint\TranslationLinter;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
-use Symfony\Component\DependencyInjection\Attribute\When;
 use Symfony\Component\Translation\Extractor\ExtractorInterface;
 use Twig\Environment;
 
-#[AsCommand(
-    name: 'lint:translation-conventions',
-    description: 'Checks the catalogues, the translation keys of the templates and the PHP code, and the text the templates show without a translation',
-)]
-#[When(env: 'dev')]
-#[When(env: 'test')]
+#[AsCommand(name: self::NAME, description: self::DESCRIPTION)]
 final class LintTranslationConventionsCommand extends Command
 {
+    public const string NAME = 'lint:translation-conventions';
+    public const string DESCRIPTION = 'Checks the catalogues, the translation keys of the templates and the PHP code, and the text the templates show without a translation';
+
     public function __construct(
         private readonly Environment $twig,
-        #[Autowire(service: 'translation.extractor')]
         private readonly ExtractorInterface $extractor,
-        #[Autowire(param: 'kernel.project_dir')]
         private readonly string $projectDirectory,
     ) {
         parent::__construct();

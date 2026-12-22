@@ -2,8 +2,9 @@
 
 declare(strict_types=1);
 
-namespace GardenManager\Web\Translation\Infrastructure\Lint;
+namespace GardenManager\Platform\Translation\Lint;
 
+use GardenManager\PHPStan\WorkerState;
 use Symfony\Bridge\Twig\Node\TransNode;
 use Symfony\UX\TwigComponent\Twig\ComponentNode;
 use Symfony\UX\TwigComponent\Twig\PropsNode;
@@ -50,6 +51,7 @@ use Twig\TwigFilter;
  * a text, and anywhere in Twig code a literal that reads like text (see readsLikeText()). Collects the literal keys
  * with the domain Twig gives them.
  */
+#[WorkerState(reason: 'TranslationLinter creates one for each run of a console command.')]
 final class TemplateChecker
 {
     /** Names of variables, props and hash keys that hold a text a user reads. */

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b220fee204f6f67181f7146c01f156d5",
+    "content-hash": "3652ddf01ce088ed432e6127d4ca17db",
     "packages": [
         {
             "name": "brick/math",
@@ -8494,6 +8494,47 @@
     ],
     "packages-dev": [
         {
+            "name": "garden-manager/platform-translation",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../../packages/platform-translation"
+            },
+            "require": {
+                "nikic/php-parser": "^5.10",
+                "php": ">=8.6",
+                "symfony/config": "^8.2.1",
+                "symfony/console": "^8.2.1",
+                "symfony/dependency-injection": "^8.2.1",
+                "symfony/translation": "^8.2.1",
+                "symfony/twig-bridge": "^8.2.1",
+                "symfony/yaml": "^8.2.1",
+                "twig/twig": "^3.31.1"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^13.5",
+                "symfony/ux-twig-component": "^3.9"
+            },
+            "type": "symfony-bundle",
+            "autoload": {
+                "psr-4": {
+                    "GardenManager\\Platform\\Translation\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "GardenManager\\Platform\\Translation\\Tests\\": "tests/"
+                }
+            },
+            "license": [
+                "AGPL-3.0-only"
+            ],
+            "description": "The check of the translation conventions: catalogues, keys and the text that templates show without a translation",
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
             "name": "myclabs/deep-copy",
             "version": "1.14.0",
             "source": {
@@ -10841,7 +10882,8 @@
         "garden-manager/platform-api-client": 20,
         "garden-manager/platform-observability": 20,
         "garden-manager/platform-security": 20,
-        "garden-manager/platform-tenancy": 20
+        "garden-manager/platform-tenancy": 20,
+        "garden-manager/platform-translation": 20
     },
     "prefer-stable": false,
     "prefer-lowest": false,
