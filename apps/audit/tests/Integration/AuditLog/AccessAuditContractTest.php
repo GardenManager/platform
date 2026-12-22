@@ -66,6 +66,13 @@ final class AccessAuditContractTest extends KernelTestCase
             ['permission' => 'can_view_tenant', 'deniedBy' => 'membership-gate', 'route' => 'tenant_show'],
         ];
         yield 'the example of a grant' => [$changed, 'grant', null, $relation];
+        $assignees = sprintf('role:%s/%s#assignee', self::text($changed, 'tenant'), new Ulid());
+        yield 'a permission of a role' => [
+            [...$changed, 'id' => new Ulid()->toBase32(), 'data' => [...$changedData, 'subject' => $assignees, 'relation' => 'can_manage_roles']],
+            'grant',
+            null,
+            ['subject' => $assignees, 'relation' => 'can_manage_roles'],
+        ];
         yield 'a revocation' => [[...$changed, 'id' => new Ulid()->toBase32(), 'data' => [...$changedData, 'change' => 'revoke']], 'revoke', $relation, null];
     }
 
