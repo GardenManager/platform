@@ -1,0 +1,31 @@
+# The query of CLAUDE.md and docs/runbooks/audit-partitions.md for a counter whose deltas the Collector adds up, for
+# vmalert-tool unittest, with the samples the Collector writes: it goes on with a sum for max_stale, 90 minutes, after
+# its last delta, and then starts from zero. The gaps are those of a job that runs every hour.
+# vmalert-tool runs no test without a rule group.
+rule_files:
+  - ../rules/authz.yaml
+evaluation_interval: 1m
+tests:
+  - name: the dead letters a day of replays sent back
+    interval: 1m
+    input_series:
+      # 1, none in the next run, 1.
+      - series: 'dead_letters.replayed{run="same"}'
+        values: '1 _x119 1 _x60'
+      # 2, none in the next run, 5; the runs drift by a minute.
+      - series: 'dead_letters.replayed{run="higher"}'
+        values: '2 _x120 5 _x60'
+      # 5, none in the next two runs, 2.
+      - series: 'dead_letters.replayed{run="lower"}'
+        values: '5 _x179 2 _x60'
+      # 2, 3 and 4 in three runs in a row.
+      - series: 'dead_letters.replayed{run="in a row"}'
+        values: '2 _x59 5 _x59 9 _x60'
+    metricsql_expr_test:
+      - expr: increase_pure((last_over_time({__name__="dead_letters.replayed"}[95m]) default 0)[1d:1m])
+        eval_time: 200m
+        exp_samples:
+          - {labels: '{run="same"}', value: 2}
+          - {labels: '{run="higher"}', value: 7}
+          - {labels: '{run="lower"}', value: 7}
+          - {labels: '{run="in a row"}', value: 9}

@@ -86,12 +86,15 @@ The dead-letter topic keeps a record for 14 days: an event that waits longer, be
 
 Each run prints what it did, such as `Replayed 2, left 0 and kept 0 waiting.`, logs each dead letter it sends back at
 `notice` and each one that waits at `warning`, and counts them in `dead_letters.replayed`, `dead_letters.left` and
-`dead_letters.waiting` of the group `audit.replay`. The Collector adds the runs up, and counts from zero again after two
-hours without a dead letter, so this query gives the events sent back in a day:
+`dead_letters.waiting` of the group `audit.replay`. The Collector adds the runs up, and counts from zero again after 90
+minutes without a dead letter, so this query gives the events sent back in a day:
 
 ```
-increase_pure((last_over_time({__name__="dead_letters.replayed"}[2h]) default 0)[1d:1m])
+increase_pure((last_over_time({__name__="dead_letters.replayed"}[95m]) default 0)[1d:1m])
 ```
+
+A Collector that restarted between two runs may hide the second one: its sum starts from zero without a gap, so only a
+smaller sum shows the restart. The lines that each run logs stay exact.
 
 To run it at once after the job created a month:
 

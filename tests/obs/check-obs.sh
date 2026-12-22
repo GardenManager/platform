@@ -1,5 +1,5 @@
 #!/bin/sh
-# make test-obs: runs the unit tests of docker/vmalert/tests/authz.yaml, starts web and identity with the obs profile,
+# make test-obs: runs the unit tests authz.yaml and deltas.yaml of docker/vmalert/tests, starts web and identity with the obs profile,
 # recreating them, the Collector and Grafana, checks the start log of the Collector, then runs tests/obs/check-obs.php
 # against them: the traces and log lines of a login, the standard output of both services, the metrics of requests to
 # several worker threads of identity, the time of a request on one worker thread of identity with and without the SDK,
@@ -63,8 +63,8 @@ p95() {
 }
 
 status=0
-printf '== the recording rules of the checks\n'
-compose --profile obs run --rm --no-deps -T vmalert-tool unittest --files tests/authz.yaml || status=1
+printf '== the recording rules of the checks and the query of the deltas\n'
+compose --profile obs run --rm --no-deps -T vmalert-tool unittest --files tests/authz.yaml --files tests/deltas.yaml || status=1
 # A running Collector keeps the configuration it started with: recreate it, and the services that export to it.
 if ! compose --profile core --profile obs up --detach --wait --force-recreate otel-collector web identity grafana vmalert \
     || ! compose --profile core run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then

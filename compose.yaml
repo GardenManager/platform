@@ -308,8 +308,8 @@ services:
       timeout: 3s
       retries: 10
 
-  # Evaluates the alert rules of docker/vmalert/rules against VictoriaMetrics and writes their state back to it as the
-  # series ALERTS; without a notifier an alert shows there and in the vmalert API only.
+  # Evaluates the rules of docker/vmalert/rules against VictoriaMetrics and writes the recorded series and, as the series
+  # ALERTS, the state of the alerts back to it; without a notifier an alert shows there and in the vmalert API only.
   vmalert:
     image: victoriametrics/vmalert:v1.158.0@sha256:1c6ba1e3f3e627f8220f5e694ee15882958c0369b14bf2affc0d5058479950f1
     profiles: [obs]
