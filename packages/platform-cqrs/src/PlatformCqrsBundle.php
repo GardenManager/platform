@@ -8,6 +8,7 @@ use GardenManager\Platform\Cqrs\Authorization\AuthenticatedPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\NoAuthentication;
+use GardenManager\Platform\Cqrs\Authorization\NoPermissions;
 use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\PermissionVoter;
 use GardenManager\Platform\Cqrs\Authorization\StubPermissionChecker;
@@ -80,6 +81,7 @@ final class PlatformCqrsBundle extends AbstractBundle
         $services->set(PermissionMiddleware::class)
             ->args([service(PermissionChecker::class), service(PermissionDeclarations::class)]);
         $services->set(NoAuthentication::class);
+        $services->set(NoPermissions::class);
         $bundles = $builder->getParameter('kernel.bundles');
         if (is_array($bundles) && in_array(SecurityBundle::class, $bundles, true)) {
             $services->set(AuthenticatedPrincipal::class)->args([service('security.token_storage')]);
