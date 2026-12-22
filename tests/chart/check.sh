@@ -127,17 +127,27 @@ expect 'the replay of the audit dead letters connects as the app role, reaches K
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "CronJob" and .metadata.name == "audit-replay") | .spec.jobTemplate.spec.template.spec.containers[].env[] | select(.name == "DATABASE_URL_PASSWORD" or .name == "KAFKA_BROKERS" or .name == "AUDIT_RETENTION_MONTHS" or .name == "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE") | .name + "=" + (.value // .valueFrom.secretKeyRef.name)' | sort)"
 
 printf '\n== Email\n'
-expect 'the consumer of notification connects as the app role, reaches Kafka and takes the mail server from its secret' \
-    "$(printf 'DATABASE_SYSTEM_URL_PASSWORD=notification-db-system\nDATABASE_URL_PASSWORD=notification-db-app\nKAFKA_BROKERS=kafka-kafka-bootstrap:9092\nMAILER_DSN=notification-mailer\nMAILER_FROM=Garden Manager <no-reply@cell.example.test>')" \
-    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .metadata.name == "notification-consumer") | .spec.template.spec.containers[].env[] | select(.name == "DATABASE_URL_PASSWORD" or .name == "DATABASE_SYSTEM_URL_PASSWORD" or .name == "KAFKA_BROKERS" or .name == "MAILER_DSN" or .name == "MAILER_FROM") | .name + "=" + (.value // .valueFrom.secretKeyRef.name)' | sort)"
+expect 'the consumer of notification connects as the app role, reaches Kafka and takes the credentials of the mail server from their secret' \
+    "$(printf 'DATABASE_SYSTEM_URL_PASSWORD=notification-db-system\nDATABASE_URL_PASSWORD=notification-db-app\nKAFKA_BROKERS=kafka-kafka-bootstrap:9092\nMAILER_FROM=Garden Manager <no-reply@cell.example.test>\nMAILER_PASSWORD=notification-mailer\nMAILER_USERNAME=notification-mailer')" \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .metadata.name == "notification-consumer") | .spec.template.spec.containers[].env[] | select(.name == "DATABASE_URL_PASSWORD" or .name == "DATABASE_SYSTEM_URL_PASSWORD" or .name == "KAFKA_BROKERS" or .name == "MAILER_USERNAME" or .name == "MAILER_PASSWORD" or .name == "MAILER_FROM") | .name + "=" + (.value // .valueFrom.secretKeyRef.name)' | sort)"
 expect 'only the consumer of notification holds the credentials of the mail server' \
     'notification-consumer' \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.. | select(has("secretKeyRef")) | .secretKeyRef.name == "notification-mailer") | .metadata.name' | sort -u)"
+mailer_dsn() { yq -N 'select(.kind == "Deployment" and .metadata.name == "notification-consumer") | .spec.template.spec.containers[].env[] | select(.name == "MAILER_DSN") | .value'; }
 # shellcheck disable=SC2016
-expect 'the mail server is reached with TLS only, with the user and the password of the store' \
-    'smtp://{{ .username | urlquery | replace "+" "%20" }}:{{ .password | urlquery | replace "+" "%20" }}@smtp.cell.example.test:587?require_tls=true&timeout=60
-smtp username,smtp password' \
-    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "ExternalSecret" and .metadata.name == "notification-mailer") | .spec.target.template.data.dsn + "\n" + ([.spec.data[] | .remoteRef.key + " " + .remoteRef.property] | join(","))')"
+expect 'the mail server is reached with TLS only' \
+    'smtp://$(MAILER_USERNAME):$(MAILER_PASSWORD)@smtp.cell.example.test:587?require_tls=true&timeout=180' \
+    "$(printf '%s\n' "$manifests" | mailer_dsn)"
+# shellcheck disable=SC2016
+expect 'another mail server changes the pod of the consumer, which restarts it' \
+    'smtp://$(MAILER_USERNAME):$(MAILER_PASSWORD)@other.cell.example.test:465?require_tls=true&timeout=180' \
+    "$(render --set mailer.host=other.cell.example.test --set mailer.port=465 | mailer_dsn)"
+expect 'the variables of the URL come before it, as Kubernetes expands only those' \
+    'MAILER_PASSWORD MAILER_USERNAME MAILER_DSN ' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .metadata.name == "notification-consumer") | .spec.template.spec.containers[].env[] | select(.name == "MAILER_USERNAME" or .name == "MAILER_PASSWORD" or .name == "MAILER_DSN") | .name' | tr '\n' ' ')"
+expect 'the user and the password of the store go into the URL escaped' \
+    '{{ .username | urlquery | replace "+" "%20" }} {{ .password | urlquery | replace "+" "%20" }} smtp username,smtp password' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "ExternalSecret" and .metadata.name == "notification-mailer") | .spec.target.template.data.username + " " + .spec.target.template.data.password + " " + ([.spec.data[] | .remoteRef.key + " " + .remoteRef.property] | join(","))')"
 
 printf '\n== Order\n'
 expect 'the migrations and a run of the partition job are hooks of every sync' \

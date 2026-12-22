@@ -67,7 +67,8 @@ spec:
       labels:
         {{- include "gm.selector" (dict "root" $root "name" "notification-consumer") | nindent 8 }}
     spec:
-      terminationGracePeriodSeconds: 30
+      # Longer than the timeout of MAILER_DSN: a consumer that is killed while it waits for a reply sends the email again.
+      terminationGracePeriodSeconds: 200
       {{- include "gm.podSecurity" $root | nindent 6 }}
       containers:
         - name: worker
@@ -78,11 +79,15 @@ spec:
           env:
             {{- include "gm.databaseServiceEnv" (dict "root" $root "service" "notification") | nindent 12 }}
             {{- include "gm.workerEnv" (dict "service" "notification") | nindent 12 }}
-            - name: MAILER_DSN
+            {{- range $variable, $key := dict "MAILER_USERNAME" "username" "MAILER_PASSWORD" "password" }}
+            - name: {{ $variable }}
               valueFrom:
                 secretKeyRef:
                   name: notification-mailer
-                  key: dsn
+                  key: {{ $key }}
+            {{- end }}
+            - name: MAILER_DSN
+              value: smtp://$(MAILER_USERNAME):$(MAILER_PASSWORD)@{{ required "mailer.host is required" .Values.mailer.host }}:{{ .Values.mailer.port }}?require_tls=true&timeout=180
             - name: MAILER_FROM
               value: {{ required "mailer.from is required" .Values.mailer.from | quote }}
           resources:
