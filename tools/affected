@@ -132,11 +132,13 @@ classify() {
     esac
     # The checks whose flows ask OpenFGA for a permission run on the model that make fga-apply writes.
     case $1 in
-        contracts/authz/* | docker/openfga/*) turn_on test-identity-events test-conformance test-e2e ;;
+        contracts/authz/* | docker/openfga/*) turn_on test-identity-events test-obs test-conformance test-e2e ;;
     esac
-    # The chart renders its topics from the Kafka catalog and its alerts from the rules of vmalert.
+    # The chart renders its topics from the Kafka catalog and its rules from those of vmalert, and its Collector adds up
+    # metrics as the one of development does.
     case $1 in
-        deploy/* | tests/chart/* | contracts/events/topics.csv | docker/vmalert/rules/*) turn_on test-chart ;;
+        deploy/* | tests/chart/* | contracts/events/topics.csv | docker/vmalert/rules/* | docker/otel-collector/*) \
+            turn_on test-chart ;;
     esac
     # The outbox tests of the generated service validate against the event contracts.
     case $1 in
@@ -172,8 +174,7 @@ classify() {
         docker/openfga/*) turn_on fga-test test-authz ;;
         contracts/*) select_every_app ;;
         tests/kafka/* | docker/kafka/*) turn_on test-kafka ;;
-        tests/relay/* | tests/consumer/* | tests/identity-events/* | tests/audit-consumer/* | tests/audit-partitions/* | \
-        docker/vmalert/*) ;;
+        tests/relay/* | tests/consumer/* | tests/identity-events/* | tests/audit-consumer/* | tests/audit-partitions/*) ;;
         templates/* | tests/template/*) turn_on test-new-service ;;
         tests/rls/*) turn_on test-rls ;;
         tests/qa/*) turn_on test-qa ;;
@@ -181,7 +182,7 @@ classify() {
         tests/login/*) turn_on test-login test-conformance ;;
         tests/conformance/*) turn_on test-conformance ;;
         tests/authz/*) turn_on test-authz ;;
-        tests/obs/* | docker/otel-collector/* | docker/grafana/*) turn_on test-obs ;;
+        tests/obs/* | docker/otel-collector/* | docker/vmalert/* | docker/grafana/*) turn_on test-obs ;;
         tests/assets/*) turn_on test-assets ;;
         tests/e2e/*) turn_on test-e2e ;;
         tests/isolation/* | tests/ci/* | tests/kafka-client/* | tests/authz-bench/* | tests/events/* | tests/chart/* | \

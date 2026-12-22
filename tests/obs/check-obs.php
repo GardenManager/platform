@@ -11,11 +11,17 @@ declare(strict_types=1);
 //                                       trace, span, tenant and principal of each
 //   php check-obs.php worker            consecutive requests to web while it runs one worker thread, of one user
 //                                       and then of another
+//   php check-obs.php metrics           the checks of a request of identity and of requests to several of its worker
+//                                       threads at once, each counted once in VictoriaMetrics
 //   php check-obs.php measure <label>   the time a request to web takes on that thread
+//   php check-obs.php measure-identity <label> [<p95>]
+//                                       the time a request to identity that checks permissions takes on its one worker
+//                                       thread, against the p95 without the SDK when it is given
+//   php check-obs.php rules             the recording rules of the checks, which vmalert wrote to VictoriaMetrics
 //   php check-obs.php without-obs <p95> the time a request to web takes on that thread after thousands of requests,
 //                                       against the p95 without the SDK, while web exports to a Collector without the
 //                                       backends of obs
-// with APP_URL, WEB_URL, GRAFANA_URL, TRACES_URL, LOGS_URL, METRICS_URL, COLLECTOR_URL, AUTHENTIK_URL,
+// with APP_URL, WEB_URL, API_URL, IDENTITY_URL, GRAFANA_URL, TRACES_URL, LOGS_URL, METRICS_URL, COLLECTOR_URL, AUTHENTIK_URL,
 // DEV_USER_PASSWORD, VALKEY_HOST and WEB_TOKEN_KEY set. tests/obs/check-obs.sh runs it for `make test-obs`.
 
 require '/docker/authentik/api.php';
@@ -34,8 +40,13 @@ const WHOLE_AFTER = 2.0;
 const MEASURED_REQUESTS = 200;
 /** Requests to web before the measurement without obs: three times the exports a sending queue of the Collector holds. */
 const WITHOUT_OBS_REQUESTS = 3000;
-/** Milliseconds the p95 of a request without obs may exceed the p95 without the SDK. */
-const WITHOUT_OBS_MARGIN = 25;
+/** Milliseconds the p95 of a request may exceed the p95 without the SDK. */
+const SDK_MARGIN = 25;
+/** Requests to identity at once, and in all, whose checks have to add up in one series. */
+const CONCURRENT_REQUESTS = 8;
+const COUNTED_REQUESTS = 1000;
+/** Seconds until a sample shows in a recording rule: the delay of vmalert, its interval and the export. */
+const RULE_ARRIVAL = 75.0;
 
 /**
  * Requests with their own cookies and no redirects followed; every request names itself in its User-Agent, by
@@ -393,6 +404,150 @@ function export(string $signal, array $body): void
 }
 
 /**
+ * Signs alice in to web and gives the access token that web stored for her.
+ */
+function accessToken(string $agent): string
+{
+    // Traefik routes to a recreated container a moment after it is healthy, and the login calls identity through it.
+    eventually(static fn(): ?bool => new Http()->get(env('API_URL') . '/identity/health/live', $agent)['status'] === 200 ? true : null, 'Traefik does not route to identity');
+    $valkey = new Redis();
+    $valkey->connect(env('VALKEY_HOST'));
+    $session = signInToWeb(USER, $agent)['session'];
+    $token = storedTokens($valkey, $session)[0];
+    $valkey->del(SESSION_PREFIX . $session, TOKEN_PREFIX . $session);
+
+    return $token;
+}
+
+/**
+ * An active tenant that alice is a member of; she signs up when she has none.
+ */
+function tenantOfAlice(string $accessToken): string
+{
+    $http = new Http();
+    $find = static function () use ($http, $accessToken): ?string {
+        $answer = $http->get(env('IDENTITY_URL') . '/v1/me/tenants', 'check-obs', 'Authorization: Bearer ' . $accessToken);
+        expect($answer['status'] === 200, sprintf('GET /v1/me/tenants answered %d: %s', $answer['status'], substr($answer['body'], 0, 200)));
+        foreach (json($answer['body'], 'GET /v1/me/tenants')['items'] ?? [] as $tenant) {
+            if (is_array($tenant) && ($tenant['status'] ?? null) === 'active' && ($tenant['access'] ?? null) === 'member') {
+                return (string) ($tenant['id'] ?? '');
+            }
+        }
+
+        return null;
+    };
+    $tenant = $find();
+    if ($tenant === null) {
+        $answer = $http->request('POST', env('IDENTITY_URL') . '/v1/me/sign-up', 'check-obs', ['Authorization: Bearer ' . $accessToken]);
+        expect($answer['status'] === 200, sprintf('POST /v1/me/sign-up answered %d: %s', $answer['status'], substr($answer['body'], 0, 200)));
+        $tenant = $find();
+    }
+    expect($tenant !== null, 'alice has no active tenant after her sign-up');
+
+    return $tenant;
+}
+
+/**
+ * The answer of VictoriaMetrics to an instant query, the samples of the last 30 s included.
+ *
+ * @return list<array{labels: array<string, string>, value: float}>
+ */
+function metric(string $query): array
+{
+    $answer = new Http()->get(env('METRICS_URL') . '/api/v1/query?' . http_build_query(['query' => $query, 'latency_offset' => '1ms', 'nocache' => '1']), 'check-obs');
+    expect($answer['status'] === 200, sprintf('VictoriaMetrics answered %d: %s', $answer['status'], substr($answer['body'], 0, 200)));
+    $samples = [];
+    foreach (json($answer['body'], 'VictoriaMetrics')['data']['result'] ?? [] as $result) {
+        $samples[] = ['labels' => $result['metric'], 'value' => (float) $result['value'][1]];
+    }
+
+    return $samples;
+}
+
+/**
+ * The checks of identity so far, by their source, and the calls of OpenFGA whose duration it recorded.
+ *
+ * @return array{memo: int, openfga: int, durations: int}
+ */
+function checksOfIdentity(): array
+{
+    $counts = ['memo' => 0, 'openfga' => 0, 'durations' => 0];
+    foreach (metric('sum by (source) (last_over_time({__name__="authz.checks", service.name="identity"}[2h]))') as $sample) {
+        $counts[$sample['labels']['source'] ?? ''] = (int) $sample['value'];
+    }
+    foreach (metric('sum(last_over_time({__name__="authz.check.duration_count", service.name="identity"}[2h]))') as $sample) {
+        $counts['durations'] = (int) $sample['value'];
+    }
+
+    return $counts;
+}
+
+/**
+ * Waits until identity counted exactly the checks $expected more than $before, and then that it counts no more.
+ *
+ * @param array{memo: int, openfga: int, durations: int} $before
+ * @param array{memo: int, openfga: int, durations: int} $expected
+ */
+function expectChecks(array $before, array $expected): void
+{
+    $added = [];
+    $read = static function () use ($before, &$added): array {
+        foreach (checksOfIdentity() as $kind => $count) {
+            $added[$kind] = $count - $before[$kind];
+        }
+
+        return $added;
+    };
+    try {
+        eventually(static fn(): ?bool => $read() === $expected ? true : null, '');
+        sleep(2);
+        $settled = $read() === $expected;
+    } catch (RuntimeException $exception) {
+        $settled = false;
+        expect($exception->getMessage() === '', $exception->getMessage());
+    }
+    expect($settled, sprintf('VictoriaMetrics counts %s more checks of identity, expected %s', json_encode($added, JSON_THROW_ON_ERROR), json_encode($expected, JSON_THROW_ON_ERROR)));
+}
+
+/**
+ * Sends $count GET requests, CONCURRENT_REQUESTS at a time, and gives their bodies; each has to answer 200.
+ *
+ * @return list<string>
+ */
+function concurrently(string $url, string $authorization, int $count): array
+{
+    $multi = curl_multi_init();
+    $bodies = [];
+    $sent = 0;
+    $add = static function () use ($multi, $url, $authorization, &$sent): void {
+        $curl = curl_init($url);
+        expect($curl !== false, 'curl_init() failed');
+        curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30, CURLOPT_USERAGENT => 'check-obs', CURLOPT_HTTPHEADER => [$authorization]]);
+        curl_multi_add_handle($multi, $curl);
+        ++$sent;
+    };
+    while ($sent < min($count, CONCURRENT_REQUESTS)) {
+        $add();
+    }
+    while (count($bodies) < $count) {
+        curl_multi_exec($multi, $running);
+        while (($done = curl_multi_info_read($multi)) !== false) {
+            $status = curl_getinfo($done['handle'], CURLINFO_RESPONSE_CODE);
+            $body = (string) curl_multi_getcontent($done['handle']);
+            expect($status === 200, sprintf('%s answered %d: %s', $url, $status, substr($body, 0, 200)));
+            $bodies[] = $body;
+            curl_multi_remove_handle($multi, $done['handle']);
+            if ($sent < $count) {
+                $add();
+            }
+        }
+        curl_multi_select($multi, 0.1);
+    }
+
+    return $bodies;
+}
+
+/**
  * Polls until $find returns something other than null.
  *
  * @template T
@@ -401,9 +556,9 @@ function export(string $signal, array $body): void
  *
  * @return T
  */
-function eventually(callable $find, string $failure): mixed
+function eventually(callable $find, string $failure, float $timeout = ARRIVAL): mixed
 {
-    $deadline = microtime(true) + ARRIVAL;
+    $deadline = microtime(true) + $timeout;
     do {
         $found = $find();
         if ($found !== null) {
@@ -727,6 +882,79 @@ if ($mode === 'traces') {
     }
     printf("measure %s: median %.2f ms, p95 %.2f ms over %d sequential requests to /login/failed\n", $label, percentile($times, 0.5), percentile($times, 0.95), MEASURED_REQUESTS);
     $failures = 0;
+} elseif ($mode === 'metrics') {
+    $token = accessToken($run);
+    $tenant = tenantOfAlice($token);
+    $authorization = 'Authorization: Bearer ' . $token;
+    // The checks of the requests before, such as those of the login, arrive before the first count.
+    sleep(3);
+    $failures = run([
+        'metrics of a request' => static function () use ($tenant, $authorization): string {
+            $before = checksOfIdentity();
+            $answer = new Http()->get(env('IDENTITY_URL') . '/v1/tenants/' . $tenant . '/me/permissions', 'check-obs', $authorization);
+            expect($answer['status'] === 200, sprintf('GET /v1/tenants/%s/me/permissions answered %d: %s', $tenant, $answer['status'], substr($answer['body'], 0, 200)));
+            $held = count((array) (json($answer['body'], 'identity')['permissions'] ?? []));
+            expect($held > 1, sprintf('alice holds %d permissions of her tenant', $held));
+            // The gate asks can_view_tenant, which the memo then answers, and one BatchCheck the other permissions.
+            expectChecks($before, ['memo' => 1, 'openfga' => $held, 'durations' => $held]);
+
+            return sprintf('GET /v1/tenants/{tenantId}/me/permissions of identity adds its %d checks of OpenFGA and the one of its memo to authz.checks and %d durations to authz.check.duration in VictoriaMetrics', $held, $held);
+        },
+        'worker threads' => static function () use ($tenant, $authorization): string {
+            $before = checksOfIdentity();
+            $url = env('IDENTITY_URL') . '/v1/tenants/' . $tenant . '/isolation-probe?other=' . $tenant;
+            $threads = [];
+            foreach (concurrently($url, $authorization, COUNTED_REQUESTS) as $body) {
+                $thread = (string) (json($body, 'the isolation probe')['worker'] ?? '');
+                $threads[$thread] = ($threads[$thread] ?? 0) + 1;
+            }
+            expect(count($threads) > 1, 'one worker thread of identity served every request');
+            expectChecks($before, ['memo' => 0, 'openfga' => COUNTED_REQUESTS, 'durations' => COUNTED_REQUESTS]);
+            $series = metric('count by (host.name) (last_over_time({__name__="authz.checks", service.name="identity", source="openfga", outcome="allowed", consistency="minimize_latency"}[1m]))');
+            expect($series !== [] && max(array_column($series, 'value')) === 1.0, sprintf('the threads of identity write to several series: %s', json_encode($series, JSON_THROW_ON_ERROR)));
+
+            return sprintf('%d requests to identity, %d at a time, on %d worker threads add exactly their %d checks to one series of authz.checks', COUNTED_REQUESTS, CONCURRENT_REQUESTS, count($threads), COUNTED_REQUESTS);
+        },
+    ]);
+} elseif ($mode === 'measure-identity') {
+    $label = $argv[2] ?? 'identity';
+    $untraced = $argv[3] ?? null;
+    $token = accessToken($run);
+    $url = env('IDENTITY_URL') . '/v1/tenants/' . tenantOfAlice($token) . '/me/permissions';
+    $http = new Http();
+    $times = [];
+    foreach (range(1, 20 + MEASURED_REQUESTS) as $number) {
+        $answer = $http->get($url, $run . '/measure', 'Authorization: Bearer ' . $token);
+        expect($answer['status'] === 200, sprintf('request %d answered %d', $number, $answer['status']));
+        if ($number > 20) {
+            $times[] = $answer['seconds'] * 1000;
+        }
+    }
+    $p95 = percentile($times, 0.95);
+    printf("measure identity %s: median %.2f ms, p95 %.2f ms over %d sequential requests to /v1/tenants/{tenantId}/me/permissions\n", $label, percentile($times, 0.5), $p95, MEASURED_REQUESTS);
+    $failures = $untraced === null ? 0 : run([
+        'request that exports metrics' => static function () use ($untraced, $p95): string {
+            expect(is_numeric($untraced), sprintf('no p95 without the SDK to compare the %.2f ms with', $p95));
+            expect($p95 <= (float) $untraced + SDK_MARGIN, sprintf('a request took %.2f ms at p95, more than %d ms above the %.2f ms without the SDK', $p95, SDK_MARGIN, (float) $untraced));
+
+            return sprintf('a request of identity that checks permissions takes %.2f ms at p95 with its spans, logs and metrics exported, against %.2f ms without the SDK', $p95, (float) $untraced);
+        },
+    ]);
+} elseif ($mode === 'rules') {
+    $failures = run([
+        'recording rules' => static function (): string {
+            $values = [];
+            foreach (['service:authz_checks_memo:ratio5m', 'service:authz_checks_denied:rate5m'] as $rule) {
+                $values[] = eventually(static function () use ($rule): ?string {
+                    $samples = metric('last_over_time({__name__="' . $rule . '", service.name="identity"}[15m])');
+
+                    return $samples === [] ? null : sprintf('%s %.3f', $rule, $samples[0]['value']);
+                }, sprintf('vmalert wrote no %s of identity to VictoriaMetrics', $rule), RULE_ARRIVAL);
+            }
+
+            return 'vmalert writes the rules of docker/vmalert/rules/authz.yaml for identity: ' . implode(', ', $values);
+        },
+    ]);
 } elseif ($mode === 'without-obs') {
     $untraced = $argv[2] ?? '';
     $failures = run([
@@ -747,13 +975,13 @@ if ($mode === 'traces') {
             }
             $p95 = percentile($times, 0.95);
             expect(is_numeric($untraced), sprintf('no p95 without the SDK to compare the %.2f ms after %d requests with', $p95, WITHOUT_OBS_REQUESTS));
-            expect($p95 <= (float) $untraced + WITHOUT_OBS_MARGIN, sprintf('after %d requests a request took %.2f ms at p95, more than %d ms above the %.2f ms without the SDK', WITHOUT_OBS_REQUESTS, $p95, WITHOUT_OBS_MARGIN, (float) $untraced));
+            expect($p95 <= (float) $untraced + SDK_MARGIN, sprintf('after %d requests a request took %.2f ms at p95, more than %d ms above the %.2f ms without the SDK', WITHOUT_OBS_REQUESTS, $p95, SDK_MARGIN, (float) $untraced));
 
             return sprintf('after %d requests in %.1f s, %d sequential requests to /login/failed took %.2f ms at the median and %.2f ms at p95, against %.2f ms at p95 without the SDK', WITHOUT_OBS_REQUESTS, $loaded, MEASURED_REQUESTS, percentile($times, 0.5), $p95, (float) $untraced);
         },
     ]);
 } else {
-    fwrite(STDERR, "usage: php check-obs.php traces|stdout <service>|worker|measure <label>|without-obs <p95 without the SDK>\n");
+    fwrite(STDERR, "usage: php check-obs.php traces|stdout <service>|metrics|worker|measure <label>|measure-identity <label> [<p95 without the SDK>]|rules|without-obs <p95 without the SDK>\n");
     exit(2);
 }
 

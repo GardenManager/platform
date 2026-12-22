@@ -1,5 +1,7 @@
-# web without the OpenTelemetry SDK, the baseline of the measurement; the hooks of the instrumentation still run.
+# web or identity without the OpenTelemetry SDK, the baseline of the measurements; the hooks of the instrumentation
+# still run.
 services:
-  web:
+  web: &untraced
     environment:
       OTEL_SDK_DISABLED: "true"
+  identity: *untraced

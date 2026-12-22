@@ -332,7 +332,8 @@ services:
       timeout: 3s
       retries: 10
 
-  # Runs the unit tests of docker/vmalert/tests for make test-relay and make test-consumer; never started by `make up`.
+  # Runs the unit tests of docker/vmalert/tests for make test-relay, make test-consumer and make test-obs; never started
+  # by `make up`.
   vmalert-tool:
     image: victoriametrics/vmalert-tool:v1.158.0@sha256:5568d0149e16a788ae007045cec145011f4ddcc885c3021b6561c006dafc40dc
     profiles: [obs]

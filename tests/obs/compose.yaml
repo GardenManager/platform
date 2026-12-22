@@ -9,6 +9,8 @@ services:
     environment:
       APP_URL: https://app.gm.localtest.me
       WEB_URL: http://web:8080
+      API_URL: https://api.gm.localtest.me
+      IDENTITY_URL: http://identity:8080
       GRAFANA_URL: https://grafana.gm.localtest.me
       TRACES_URL: http://victoria-traces:10428
       LOGS_URL: http://victoria-logs:9428
