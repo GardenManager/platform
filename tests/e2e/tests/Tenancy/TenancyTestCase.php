@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\E2e\Tests\Tenancy;
 
+use GardenManager\E2e\Arrival;
 use GardenManager\E2e\BrowserTestCase;
 use GardenManager\E2e\Environment;
 use GardenManager\E2e\Invitations;
@@ -83,6 +84,24 @@ abstract class TenancyTestCase extends BrowserTestCase
     protected function accept(PageInterface $page): void
     {
         $this->testId($page, 'invitation-form')->locator('button[type="submit"]')->click();
+    }
+
+    /**
+     * Reloads $page until the table of the audit log shows at least $count entries, within the arrival bound.
+     */
+    protected function entries(PageInterface $page, int $count): void
+    {
+        $attempt = 0;
+        Arrival::await(
+            static function () use ($page, $count, &$attempt): ?true {
+                if ($attempt++ > 0) {
+                    $page->reload();
+                }
+
+                return $page->locator('[data-entry-id]')->count() >= $count ? true : null;
+            },
+            static fn(int $seconds): string => sprintf('The audit log of %s shows %d of %d entries after %d s.', $page->url(), $page->locator('[data-entry-id]')->count(), $count, $seconds),
+        );
     }
 
     protected static function address(): string
