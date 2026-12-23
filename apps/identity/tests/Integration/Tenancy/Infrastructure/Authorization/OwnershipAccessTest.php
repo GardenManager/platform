@@ -10,6 +10,7 @@ use Doctrine\DBAL\Tools\DsnParser;
 use GardenManager\Identity\Tenancy\Application\Command\DemoteOwnerCommand;
 use GardenManager\Identity\Tenancy\Application\Command\PromoteMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RemoveMemberCommand;
+use GardenManager\Identity\Tenancy\Application\Command\SyncTenantAccessCommand;
 use GardenManager\Identity\Tenancy\Application\Command\TransferOwnershipCommand;
 use GardenManager\Identity\Tenancy\Application\OwnershipChange;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\AccessTupleWriter;
@@ -143,10 +144,51 @@ final class OwnershipAccessTest extends KernelTestCase
         self::assertNull($this->dispatch($this->promotion(), beforeWrite: static fn(): never => throw new TransportException('No answer.')));
 
         self::assertSame(['owner', [$this->tuple('member')]], [$this->role(), $this->tuples()]);
-        self::assertSame(['The access that a command granted was not written to OpenFGA; the projector of identity writes it from the outbox.'], CapturedLog::messages('warning'));
+        self::assertSame(['The access that a command granted was not fully written to OpenFGA; the projector of identity writes it from the outbox.'], CapturedLog::messages('warning'));
 
         self::assertNull($this->dispatch(new RemoveMemberCommand(Principal::user($this->owner), $this->tenant, $this->user)));
         self::assertSame([null, []], [$this->role(), $this->tuples()]);
+    }
+
+    public function testADemotionWhoseSecondWriteFailedKeepsTheOwnerAndARemovalThenLeavesNoAccess(): void
+    {
+        StoredTenants::addOwner(self::getContainer(), $this->tenant, $this->user);
+
+        self::assertInstanceOf(OpenFgaUnavailable::class, $this->dispatch($this->demotion(), beforeWrite: self::noDeletion()));
+
+        self::assertSame(['owner', [$this->tuple('member'), $this->tuple('owner')]], [$this->role(), $this->tuples()]);
+        self::assertNull($this->dispatch(new RemoveMemberCommand(Principal::user($this->owner), $this->tenant, $this->user)));
+        self::assertSame([null, []], [$this->role(), $this->tuples()]);
+    }
+
+    public function testAPromotionWhoseSecondWriteFailedMakesTheOwnerAndTheReconcileDeletesTheRest(): void
+    {
+        StoredTenants::addMember(self::getContainer(), $this->tenant, $this->user);
+
+        self::assertNull($this->dispatch($this->promotion(), beforeWrite: self::noDeletion()));
+
+        self::assertSame(['owner', [$this->tuple('member'), $this->tuple('owner')]], [$this->role(), $this->tuples()]);
+        self::assertCount(1, CapturedLog::messages('warning'));
+        $this->reconcile();
+        self::assertSame([$this->tuple('owner')], $this->tuples());
+    }
+
+    public function testATransferWhoseGrantFailedTakesTheOwnershipAndLeavesTheNewOwnerAMemberUntilTheSyncWhichKeepsTheirTenant(): void
+    {
+        StoredTenants::addMember(self::getContainer(), $this->tenant, $this->user);
+        $user = 'user:' . $this->user->toRfc4122();
+        $noGrant = static fn(array $json): mixed => str_contains(json_encode($json['writes'] ?? null, JSON_THROW_ON_ERROR), $user) ? throw new TransportException('No answer.') : null;
+
+        self::assertNull($this->dispatch(new TransferOwnershipCommand(Principal::user($this->owner), $this->tenant, $this->owner, $this->user), beforeWrite: $noGrant));
+
+        self::assertSame(['owner', [$this->tuple('member')]], [$this->role(), $this->tuples()]);
+        self::assertFalse(TupleReads::holds(self::getContainer(), 'user:' . $this->owner->toRfc4122(), 'can_manage_tenant', 'tenant:' . $this->tenant));
+
+        $kept = [];
+        self::assertNull($this->dispatch(new SyncTenantAccessCommand(Principal::service('identity'), $this->tenant), beforeWrite: function () use (&$kept): void {
+            $kept[] = $this->holds('can_view_tenant');
+        }));
+        self::assertSame([[true, true], [$this->tuple('owner')]], [$kept, $this->tuples()]);
     }
 
     public function testAPromotionThatADemotionOvertookGrantsNothing(): void
@@ -168,6 +210,14 @@ final class OwnershipAccessTest extends KernelTestCase
         self::assertFalse($this->holds('can_manage_tenant'));
         $this->reconcile();
         self::assertTrue(TupleReads::holds(self::getContainer(), 'user:' . $this->owner->toRfc4122(), 'can_manage_tenant', 'tenant:' . $this->tenant));
+    }
+
+    /**
+     * @return callable(array<array-key, mixed>): mixed
+     */
+    private static function noDeletion(): callable
+    {
+        return static fn(array $json): mixed => isset($json['deletes']) ? throw new TransportException('No answer.') : null;
     }
 
     private function demotion(): DemoteOwnerCommand

@@ -155,7 +155,7 @@ final class AccessProjectionTest extends WebTestCase
         [$organization, $tenant] = $this->signUp($client, $token);
 
         self::assertSame(
-            ['The access that a command granted was not written to OpenFGA; the projector of identity writes it from the outbox.'],
+            ['The access that a command granted was not fully written to OpenFGA; the projector of identity writes it from the outbox.'],
             CapturedLog::messages('warning'),
         );
         $this->reachOpenFga();

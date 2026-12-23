@@ -160,7 +160,7 @@ final class RoleAssignmentAccessTest extends KernelTestCase
             $access->assignAfterCommit($this->owner, $assignment);
         }));
 
-        self::assertContains('The access that a command granted was not written to OpenFGA; the projector of identity writes it from the outbox.', CapturedLog::messages());
+        self::assertContains('The access that a command granted was not fully written to OpenFGA; the projector of identity writes it from the outbox.', CapturedLog::messages());
         $this->reachOpenFga();
         self::ensureKernelShutdown();
         self::assertSame([[$this->member->toRfc4122()], $before], [TenancyRows::assigneesOf($this->role), $this->tuples()]);

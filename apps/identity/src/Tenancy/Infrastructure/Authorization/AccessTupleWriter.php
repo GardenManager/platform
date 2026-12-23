@@ -60,7 +60,7 @@ final readonly class AccessTupleWriter
                     $this->tuples->write([], [] === $granted ? [] : $replaced);
                 }) : $this->tuples->write($grants);
             } catch (OpenFgaException $exception) {
-                $this->logger->warning('The access that a command granted was not written to OpenFGA; the projector of identity writes it from the outbox.', [
+                $this->logger->warning('The access that a command granted was not fully written to OpenFGA; the projector of identity writes it from the outbox.', [
                     'tuples' => array_map(static fn(TupleKey $tuple): string => $tuple->toString(), $grants),
                     'exception' => $exception,
                 ]);
@@ -74,7 +74,8 @@ final readonly class AccessTupleWriter
 
     /**
      * Writes the expected tuples that an object misses and deletes those of the relations identity owns that are not
-     * expected.
+     * expected, one that another tuple of the same user replaces only after that was written, so that a member whose role
+     * changed keeps the tenant.
      *
      * @param list<TupleKey> $expected
      * @param list<TupleKey> $actual   every tuple of the object, of the relations identity owns or not
@@ -95,7 +96,9 @@ final readonly class AccessTupleWriter
             }
             unset($owned[$tuple->toString()]);
         }
-        $this->tuples->write(array_values($missing), array_values($owned));
+        $replaced = array_filter($owned, static fn(TupleKey $tuple): bool => str_starts_with($tuple->user, 'user:') && array_any($missing, static fn(TupleKey $new): bool => $new->user === $tuple->user && $new->object === $tuple->object));
+        $this->tuples->write(array_values($missing), array_values(array_diff_key($owned, $replaced)));
+        $this->tuples->write([], array_values($replaced));
 
         return new AccessRepair(count($missing), count($owned));
     }
