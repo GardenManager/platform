@@ -192,6 +192,7 @@ final class PermissionCheckTest extends WebTestCase
         foreach ($requests as $message => $request) {
             $problem = $request();
 
+            self::assertIsArray($problem);
             self::assertSame(503, $client->getResponse()->getStatusCode(), $message);
             self::assertSame('service-unavailable', $problem['type'] ?? null, $message);
         }
