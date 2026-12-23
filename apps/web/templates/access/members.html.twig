@@ -1,0 +1,25 @@
+{% trans_default_domain 'access' for _self %}
+{% extends 'tenancy/layout.html.twig' %}
+
+{% block title %}{{ 'tenant_member.list.title'|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex flex-col gap-6 p-6">
+        {{ include('access/_tabs.html.twig', {current: 'access_members', tenant: tenant}, with_context: false) }}
+        <header class="flex flex-col gap-2">
+            <h1 class="cn-font-heading text-2xl font-semibold">{{ 'tenant_member.list.title'|trans }}</h1>
+            <p class="text-muted-foreground">{{ 'tenant_member.list.intro'|trans }}</p>
+        </header>
+        <twig:DesignSystem:DataTable source="access.members" :parameters="{tenant: tenant.id ~ ''}" data-test="members">
+            <twig:block name="cell">
+                {%- if column.name == 'name' -%}
+                    <a href="{{ row.url }}" class="font-medium underline underline-offset-4" data-test="member-link">{{ row.name }}</a>
+                {%- elseif column.name == 'email' -%}
+                    {{ row.email }}
+                {%- else -%}
+                    {{ row.membership|trans }}
+                {%- endif -%}
+            </twig:block>
+        </twig:DesignSystem:DataTable>
+    </div>
+{% endblock %}

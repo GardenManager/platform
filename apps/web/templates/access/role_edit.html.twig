@@ -1,0 +1,11 @@
+{% trans_default_domain 'access' for _self %}
+{% extends 'tenancy/layout.html.twig' %}
+
+{% block title %}{{ 'role.edit.title'|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex max-w-xl flex-col gap-6 p-6">
+        <h1 class="cn-font-heading text-2xl font-semibold">{{ 'role.edit.title'|trans }}</h1>
+        {{ include('access/_role_form.html.twig', {form: form, submit: 'role.edit.submit'|trans, cancel: 'role.edit.cancel'|trans, cancel_url: role_url}, with_context: false) }}
+    </div>
+{% endblock %}

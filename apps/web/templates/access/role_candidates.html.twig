@@ -1,0 +1,39 @@
+{% trans_default_domain 'access' for _self %}
+{% extends 'tenancy/layout.html.twig' %}
+
+{% block title %}{{ 'assignment.role.title'|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex flex-col gap-6 p-6">
+        <header class="flex flex-wrap items-start justify-between gap-4">
+            <div class="flex min-w-0 flex-col gap-2">
+                <h1 class="cn-font-heading text-2xl font-semibold">{{ 'assignment.role.title'|trans }}</h1>
+                <p class="break-words text-muted-foreground">{{ 'assignment.role.intro'|trans({name: assignee}) }}</p>
+            </div>
+            <twig:ui:Button as="a" href="{{ done_url }}" variant="outline" data-test="done">{{ done|trans }}</twig:ui:Button>
+        </header>
+        <twig:DesignSystem:DataTable source="access.role_candidates" :parameters="parameters" data-test="candidates">
+            <twig:block name="cell">
+                {%- if column.name == 'name' -%}
+                    <span class="font-medium">{{ row.name|trans }}</span>
+                {%- else -%}
+                    <span class="flex flex-wrap gap-1">
+                        {%- for permission in row.permissions %}<twig:ui:Badge variant="secondary">{{ permission|trans }}</twig:ui:Badge>{% endfor -%}
+                    </span>
+                {%- endif -%}
+            </twig:block>
+            <twig:block name="row_actions">
+                <form method="post" action="{{ row.actionUrl }}" data-test="assign-role" data-id="{{ row.id }}">
+                    <input type="hidden" name="role_assignment[_token]" value="{{ csrf_token('submit') }}">
+                    <twig:ui:Button type="submit" size="xs" variant="outline">
+                        {{- 'assignment.assign.submit'|trans -}}
+                        <span class="sr-only">{{ ' ' }}{{ row.name|trans }}</span>
+                    </twig:ui:Button>
+                </form>
+            </twig:block>
+            <twig:block name="empty">
+                <twig:DesignSystem:EmptyState :title="'assignment.role.empty'|trans" icon="lucide:users" />
+            </twig:block>
+        </twig:DesignSystem:DataTable>
+    </div>
+{% endblock %}

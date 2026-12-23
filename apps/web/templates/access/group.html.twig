@@ -21,6 +21,10 @@
                             <twig:ui:Dialog:Title>{{ 'group.delete.title'|trans({name: group.name}) }}</twig:ui:Dialog:Title>
                             <twig:ui:Dialog:Description>{{ 'group.delete.description'|trans({count: group.memberCount}) }}</twig:ui:Dialog:Description>
                         </twig:ui:Dialog:Header>
+                        {%- if roles is not empty -%}
+                            <p class="text-sm">{{ 'group.delete.roles'|trans }}</p>
+                            {{ include('access/_goes_along.html.twig', {names: roles|slice(0, 10)|map(role => role|role_name|trans), total: roles|length}, with_context: false) }}
+                        {%- endif -%}
                         <twig:ui:Dialog:Footer>
                             <twig:ui:Dialog:Close>
                                 <twig:ui:Button variant="outline" {{ ...dialog_close_attrs }}>{{ 'group.delete.cancel'|trans }}</twig:ui:Button>
@@ -34,6 +38,14 @@
                 </twig:ui:Dialog>
             </div>
         </header>
+        {{ include('access/_held_roles.html.twig', {
+            held: roles|map(role => {role: role, group: null}),
+            tenant: tenant.id,
+            route: 'access_role_group_unassign',
+            parameters: {group: group.id},
+            assign_url: path('access_group_role_candidates', {tenant: tenant.id, group: group.id}),
+            empty: 'assignment.none.group'|trans,
+        }, with_context: false) }}
         <section class="flex flex-col gap-3" aria-labelledby="access-members-heading">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-baseline gap-2">

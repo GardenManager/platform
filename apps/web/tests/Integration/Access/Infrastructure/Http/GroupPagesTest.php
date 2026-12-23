@@ -6,13 +6,13 @@ namespace GardenManager\Web\Tests\Integration\Access\Infrastructure\Http;
 
 use GardenManager\Platform\ApiClient\Problem\ConstraintCode;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
-use GardenManager\Web\Access\Infrastructure\Form\DeleteGroupType;
+use GardenManager\Web\Access\Infrastructure\Form\ConfirmedDeletionType;
 use GardenManager\Web\Access\Infrastructure\Form\GroupType;
+use GardenManager\Web\Access\Infrastructure\Http\AccessAction;
 use GardenManager\Web\Access\Infrastructure\Http\AddGroupMemberController;
 use GardenManager\Web\Access\Infrastructure\Http\CreateGroupController;
 use GardenManager\Web\Access\Infrastructure\Http\DeleteGroupController;
 use GardenManager\Web\Access\Infrastructure\Http\EditGroupController;
-use GardenManager\Web\Access\Infrastructure\Http\GroupAction;
 use GardenManager\Web\Access\Infrastructure\Http\GroupCandidatesController;
 use GardenManager\Web\Access\Infrastructure\Http\GroupController;
 use GardenManager\Web\Access\Infrastructure\Http\GroupPages;
@@ -28,6 +28,7 @@ use GardenManager\Web\Tests\Fixture\SignsIn;
 use GardenManager\Web\Tests\Fixture\StubGroupApi;
 use GardenManager\Web\Tests\Fixture\StubIdentityApi;
 use GardenManager\Web\Tests\Fixture\StubOidcProvider;
+use GardenManager\Web\Tests\Fixture\StubRoleApi;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -48,9 +49,9 @@ use Symfony\Component\HttpFoundation\Response;
 #[CoversClass(AddGroupMemberController::class)]
 #[CoversClass(RemoveGroupMemberController::class)]
 #[CoversClass(GroupPages::class)]
-#[CoversClass(GroupAction::class)]
+#[CoversClass(AccessAction::class)]
 #[CoversClass(GroupType::class)]
-#[CoversClass(DeleteGroupType::class)]
+#[CoversClass(ConfirmedDeletionType::class)]
 #[CoversClass(AccessNavigation::class)]
 #[CoversClass(AccessProblemTypes::class)]
 #[CoversClass(GroupsTable::class)]
@@ -60,7 +61,8 @@ final class GroupPagesTest extends WebTestCase
 {
     use SignsIn;
 
-    private const string GROUPS = '/t/' . StubIdentityApi::TENANT_ID . '/groups';
+    private const string TENANT = '/t/' . StubIdentityApi::TENANT_ID;
+    private const string GROUPS = self::TENANT . '/groups';
     private const string GROUP = self::GROUPS . '/' . StubGroupApi::GROUP_ID;
     private const string CANDIDATES = self::GROUP . '/members/add';
 
@@ -93,7 +95,8 @@ final class GroupPagesTest extends WebTestCase
         self::assertSame(['2', '0'], $page->filter('[data-test="group-member-count"]')->each(static fn(Crawler $count): string => $count->text()));
         self::assertSame(['Prune the orchard. In winter.', ''], $page->filter('[data-test="group-description"]')->each(static fn(Crawler $text): string => $text->text()));
         self::assertSame([['North plots', '/t/' . StubIdentityApi::TENANT_ID], ['Groups', null]], self::breadcrumbs($page));
-        self::assertSame('page', $page->filter(sprintf('[data-test="navigation"] a[href="%s"]', self::GROUPS))->attr('aria-current'));
+        self::assertSame(['Access'], $page->filter('[data-test="navigation"] a[aria-current="true"]')->each(static fn(Crawler $link): string => $link->text()));
+        self::assertSame([['Members', self::TENANT . '/members', null], ['Groups', self::GROUPS, 'page'], ['Roles', self::TENANT . '/roles', null]], $page->filter('[data-test="access-tabs"] a')->each(static fn(Crawler $tab): array => [$tab->text(), $tab->attr('href'), $tab->attr('aria-current')]));
         self::assertCount(1, $page->filter(sprintf('a[data-test="create-group"][href="%s/new"]', self::GROUPS)));
     }
 
@@ -112,7 +115,7 @@ final class GroupPagesTest extends WebTestCase
         $page = $this->get(self::GROUPS . '/new');
         self::assertResponseIsSuccessful();
         self::assertSame([['North plots', '/t/' . StubIdentityApi::TENANT_ID], ['Groups', self::GROUPS], ['New group', null]], self::breadcrumbs($page));
-        self::assertSame('true', $page->filter(sprintf('[data-test="navigation"] a[href="%s"]', self::GROUPS))->attr('aria-current'));
+        self::assertSame(['Access'], $page->filter('[data-test="navigation"] a[aria-current="true"]')->each(static fn(Crawler $link): string => $link->text()));
 
         $this->browser->submit($page->filter('form[data-test="group-form"]')->form(), ['group[name]' => 'Waterers', 'group[description]' => 'In summer.']);
 
@@ -302,8 +305,57 @@ final class GroupPagesTest extends WebTestCase
         $this->submitDeletion($page);
 
         self::assertResponseRedirects(self::GROUPS, Response::HTTP_SEE_OTHER);
-        self::assertStringEndsWith('?confirm=true', StubIdentityApi::lastRequest()['url']);
+        self::assertCount(1, array_filter(StubIdentityApi::requests(), static fn(array $request): bool => str_ends_with($request['url'], '?confirm=true')));
         self::assertSame([], StubGroupApi::groups());
+    }
+
+    public function testTheDialogNamesTheRolesOfAGroupWithoutMembersAndDeletesItWithThem(): void
+    {
+        StubRoleApi::assign(StubRoleApi::ROLE_ID, StubGroupApi::GROUP_ID);
+        StubRoleApi::assign(StubRoleApi::AUDITOR, StubGroupApi::GROUP_ID);
+        $page = $this->get(self::GROUP);
+        self::assertSame(['Auditor', 'Greeters'], $page->filter('dialog[data-test="delete-dialog"] [data-test="goes-along"] li')->each(static fn(Crawler $role): string => $role->text()));
+
+        $this->submitDeletion($page);
+
+        self::assertResponseRedirects(self::GROUPS, Response::HTTP_SEE_OTHER);
+        self::assertSame([[], []], [StubGroupApi::groups(), StubRoleApi::assigneesOf()]);
+    }
+
+    public function testARoleIsAssignedToTheGroupAndTakenBackOnItsPage(): void
+    {
+        self::assertStringContainsString('No role is assigned to this group.', $this->get(self::GROUP)->filter('[data-test="held-roles"]')->text());
+        $page = $this->get(self::GROUP . '/roles/assign?cursor=page-1');
+        self::assertStringContainsString('These roles are not assigned to Pruners yet.', $page->filter('main')->text());
+
+        $this->browser->submit($page->filter(sprintf('form[data-id="%s"]', StubRoleApi::ROLE_ID))->form());
+        self::assertResponseRedirects(self::GROUP . '/roles/assign?cursor=page-1', Response::HTTP_SEE_OTHER);
+        self::assertSame([StubGroupApi::GROUP_ID], StubRoleApi::assigneesOf());
+        $this->browser->followRedirect();
+        self::assertResponseRedirects(self::GROUP . '/roles/assign', Response::HTTP_SEE_OTHER, 'The later page is empty now.');
+        self::assertSame([['success', 'The role is assigned.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+
+        $page = $this->get(self::GROUP);
+        self::assertSame(['Greeters'], $page->filter('[data-test="held-role"] a')->each(static fn(Crawler $role): string => $role->text()));
+        $this->browser->submit($page->filter('form[data-test="unassign-role"]')->form());
+        self::assertResponseRedirects(self::GROUP, Response::HTTP_SEE_OTHER);
+        self::assertSame([], StubRoleApi::assigneesOf());
+        self::assertSame([['success', 'The role is no longer assigned.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+    }
+
+    public function testWhoManagesTheGroupsAndNotTheRolesSeesTheRolesOfAGroupWithoutTheirActions(): void
+    {
+        StubIdentityApi::permissions(['can_view_tenant', 'can_view_members', 'can_manage_groups']);
+        StubRoleApi::assign(StubRoleApi::ROLE_ID, StubGroupApi::GROUP_ID);
+
+        $page = $this->get(self::GROUP);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(['Greeters'], $page->filter('[data-test="held-role"]')->each(static fn(Crawler $role): string => $role->text()));
+        self::assertCount(0, $page->filter('[data-test="assign-roles"], [data-test="unassign-role"], [data-test="held-role"] a'));
+        self::assertSame(['Members', 'Groups'], $this->get(self::GROUPS)->filter('[data-test="access-tabs"] a')->each(static fn(Crawler $tab): string => $tab->text()));
+        $this->get(self::GROUP . '/roles/assign');
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
     }
 
     public function testAMemberWhoJoinedSinceTheDialogWasShownKeepsTheGroup(): void
@@ -316,7 +368,7 @@ final class GroupPagesTest extends WebTestCase
 
         self::assertResponseRedirects(self::GROUP, Response::HTTP_SEE_OTHER);
         $page = $this->browser->followRedirect();
-        self::assertSame([['error', 'The group has members now. Check them, then delete the group again.']], FlashToasts::typesAndTitles($page));
+        self::assertSame([['error', 'The group has members or roles now. Check them, then delete the group again.']], FlashToasts::typesAndTitles($page));
         self::assertCount(1, StubGroupApi::groups());
         $this->submitDeletion($page);
         self::assertSame([], StubGroupApi::groups());
@@ -355,7 +407,9 @@ final class GroupPagesTest extends WebTestCase
     {
         StubIdentityApi::permissions(['can_view_tenant', 'can_view_members', 'can_manage_members', 'can_manage_roles', 'can_manage_tenant', 'can_view_audit_log']);
 
-        self::assertCount(0, $this->get('/t/' . StubIdentityApi::TENANT_ID)->filter(sprintf('a[href="%s"]', self::GROUPS)));
+        foreach ([self::TENANT, self::TENANT . '/members'] as $url) {
+            self::assertCount(0, $this->get($url)->filter(sprintf('a[href="%s"]', self::GROUPS)));
+        }
         foreach ([self::GROUPS, self::GROUPS . '/new', self::GROUP, self::GROUP . '/edit', self::CANDIDATES] as $url) {
             $page = $this->get($url);
             self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN, $url);

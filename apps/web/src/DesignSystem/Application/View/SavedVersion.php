@@ -15,7 +15,8 @@ final readonly class SavedVersion
     public const string FIELD = 'version';
 
     /**
-     * @param array<string, string> $values the saved values by the name of their field
+     * @param array<string, string|bool> $values the saved values by the name of their field, of a checkbox whether it is
+     *                                           checked
      */
     public function __construct(
         public string $etag,

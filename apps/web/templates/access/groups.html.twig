@@ -5,6 +5,7 @@
 
 {% block main %}
     <div class="flex flex-col gap-6 p-6">
+        {{ include('access/_tabs.html.twig', {current: 'access_groups', tenant: tenant}, with_context: false) }}
         <header class="flex flex-wrap items-start justify-between gap-4">
             <div class="flex flex-col gap-2">
                 <h1 class="cn-font-heading text-2xl font-semibold">{{ 'group.list.title'|trans }}</h1>

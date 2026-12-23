@@ -1,0 +1,8 @@
+{% trans_default_domain 'access' for _self %}
+{#- The first `names` of what a deletion takes along, and how many of the `total` are left out. -#}
+{%- if names is not empty -%}
+    <ul class="ms-4 list-disc text-sm" data-test="goes-along">
+        {%- for name in names %}<li class="break-words">{{ name }}</li>{% endfor -%}
+        {%- if total > names|length %}<li>{{ 'deletion.more.count'|trans({count: total - names|length}) }}</li>{% endif -%}
+    </ul>
+{%- endif -%}

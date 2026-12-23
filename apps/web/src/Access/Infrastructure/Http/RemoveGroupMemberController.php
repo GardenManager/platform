@@ -12,7 +12,6 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 use Symfony\Component\Routing\Attribute\Route;
-use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Routing\Requirement\Requirement;
 use Symfony\Component\Translation\TranslatableMessage;
 use Symfony\Component\Uid\Ulid;
@@ -27,11 +26,10 @@ final readonly class RemoveGroupMemberController
 {
     public function __construct(
         private FormFactoryInterface $forms,
-        private GroupAction $action,
+        private AccessAction $action,
         private GroupApi $api,
         private CurrentTenant $tenant,
-        private GroupPages $pages,
-        private UrlGeneratorInterface $urls,
+        private AccessPages $access,
     ) {}
 
     public function __invoke(Request $request, string $group, string $user): Response
@@ -42,9 +40,9 @@ final readonly class RemoveGroupMemberController
         };
         $done = $this->action->done($this->forms->createNamed(GroupMemberType::NAME, GroupMemberType::class), $request, $remove);
 
-        return $this->pages->redirect(
+        return $this->access->redirect(
             $request,
-            $this->urls->generate('access_group', ['tenant' => (string) $tenant, 'group' => $group]),
+            $this->access->stillAllowed('can_manage_groups', $this->access->url('access_group', ['group' => $group])),
             $done ? new TranslatableMessage('member.remove.success', domain: 'access') : null,
         );
     }

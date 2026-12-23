@@ -165,6 +165,8 @@ form:
     saved:
         value: 'Saved value: {value}'
         empty: 'The saved value is empty.'
+        checked: Selected
+        unchecked: 'Not selected'
     loading: 'Loading the form'
 table:
     loading: 'Loading the rows'
@@ -198,6 +200,11 @@ patterns:
     table:
         title: 'Table with cursor pagination'
         states: 'Sortable columns, the previous and the next page and an action per row. The table while it loads and without rows has an entry of its own; a failing table is on the error demo.'
+    tab_nav:
+        title: 'Tab navigation'
+        states: 'The page itself, and a page beside it.'
+        plants: Plants
+        harvests: Harvests
     empty:
         title: 'Empty state'
         heading: 'No harvest recorded'

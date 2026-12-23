@@ -34,6 +34,7 @@ final readonly class EditGroupController
         private GroupApi $api,
         private CurrentTenant $tenant,
         private GroupPages $pages,
+        private AccessPages $access,
     ) {}
 
     public function __invoke(Request $request, string $group): Response
@@ -45,7 +46,7 @@ final readonly class EditGroupController
             $this->api->change($tenant, $shown->id, GroupType::text($data, SavedVersion::FIELD), GroupType::text($data, 'name'), GroupType::text($data, 'description'));
         };
         if ($this->submission->accepted($form, $request, $change)) {
-            return $this->pages->redirect($request, $this->pages->group($shown), new TranslatableMessage('group.edit.success', domain: 'access'));
+            return $this->access->redirect($request, $this->pages->group($shown), new TranslatableMessage('group.edit.success', domain: 'access'));
         }
 
         $saved = function () use ($tenant, $shown): SavedVersion {

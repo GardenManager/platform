@@ -9,11 +9,11 @@ use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\FormBuilderInterface;
 
 /**
- * Deletes a group: a button, and whether the dialog told the user that the group has members.
+ * Deletes a group or a role: a button, and whether the dialog told the user what goes along.
  *
  * @extends AbstractType<array<string, mixed>>
  */
-final class DeleteGroupType extends AbstractType
+final class ConfirmedDeletionType extends AbstractType
 {
     public const string CONFIRMED = 'yes';
 

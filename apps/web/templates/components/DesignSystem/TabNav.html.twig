@@ -1,0 +1,21 @@
+{%- props
+    ## string The translated name of the navigation.
+    label,
+    ## list<array{label: string, url: string, current: bool}> The pages beside each other, each with its translated label; one of them is the page itself.
+    items
+-%}
+{#- Links between pages that stand beside each other, drawn as tabs. They are links and no ARIA tabs, as each is a page of
+    its own. -#}
+<nav aria-label="{{ label }}" {{ attributes.defaults({class: 'border-b', 'data-slot': 'tab-nav'}) }}>
+    <ul class="-mb-px flex flex-wrap gap-1">
+        {%- for item in items -%}
+            <li>
+                <a
+                    href="{{ item.url }}"
+                    {% if item.current %}aria-current="page"{% endif %}
+                    class="inline-flex min-h-9 items-center rounded-t-md border-b-2 border-transparent px-3 py-1.5 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=page]:border-primary aria-[current=page]:text-foreground"
+                >{{ item.label }}</a>
+            </li>
+        {%- endfor -%}
+    </ul>
+</nav>

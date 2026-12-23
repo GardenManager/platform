@@ -1,0 +1,52 @@
+{% trans_default_domain 'access' for _self %}
+{% extends 'tenancy/layout.html.twig' %}
+
+{% block title %}{{ member.member.person.name }}{% endblock %}
+
+{% block main %}
+    {%- set person = member.member.person -%}
+    <div class="flex flex-col gap-8 p-6">
+        <header class="flex min-w-0 flex-col gap-2">
+            <h1 class="cn-font-heading text-2xl font-semibold break-words">{{ person.name }}</h1>
+            <div class="flex flex-wrap items-center gap-2 text-muted-foreground">
+                {%- if person.email and person.email != person.name %}<span class="break-all" data-test="member-email">{{ person.email }}</span>{% endif -%}
+                <twig:ui:Badge variant="outline" data-test="membership">{{ member.member|membership_name|trans }}</twig:ui:Badge>
+            </div>
+        </header>
+        {{ include('access/_held_roles.html.twig', {
+            held: member.roles,
+            tenant: tenant.id,
+            route: 'access_role_member_unassign',
+            parameters: {user: person.userId.toRfc4122},
+            assign_url: path('access_member_role_candidates', {tenant: tenant.id, user: person.userId.toRfc4122}),
+            empty: 'assignment.none.member'|trans,
+        }, with_context: false) }}
+        <section class="flex flex-col gap-3" aria-labelledby="access-permissions-heading" data-test="permissions">
+            <div class="flex flex-col gap-1">
+                <h2 id="access-permissions-heading" class="text-lg font-semibold">{{ 'permission.list.title'|trans }}</h2>
+                <p class="text-muted-foreground">{{ 'permission.list.intro'|trans({name: person.name}) }}</p>
+            </div>
+            <twig:ui:Table>
+                <twig:ui:Table:Caption class="sr-only">{{ 'permission.list.title'|trans }}</twig:ui:Table:Caption>
+                <twig:ui:Table:Header>
+                    <twig:ui:Table:Row>
+                        <twig:ui:Table:Head scope="col">{{ 'permission.name.label'|trans }}</twig:ui:Table:Head>
+                        <twig:ui:Table:Head scope="col">{{ 'permission.sources.label'|trans }}</twig:ui:Table:Head>
+                    </twig:ui:Table:Row>
+                </twig:ui:Table:Header>
+                <twig:ui:Table:Body>
+                    {%- for held in member.permissions -%}
+                        <twig:ui:Table:Row data-test="permission" data-permission="{{ held.permission }}">
+                            <twig:ui:Table:Cell class="font-medium whitespace-normal">{{ held.permission|permission_name|trans }}</twig:ui:Table:Cell>
+                            <twig:ui:Table:Cell class="whitespace-normal">
+                                <ul class="flex flex-col gap-1">
+                                    {%- for source in held.sources %}<li data-test="permission-source">{{ source|permission_source|trans }}</li>{% endfor -%}
+                                </ul>
+                            </twig:ui:Table:Cell>
+                        </twig:ui:Table:Row>
+                    {%- endfor -%}
+                </twig:ui:Table:Body>
+            </twig:ui:Table>
+        </section>
+    </div>
+{% endblock %}

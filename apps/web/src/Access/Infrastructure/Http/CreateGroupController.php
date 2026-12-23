@@ -36,6 +36,7 @@ final readonly class CreateGroupController
         private GroupApi $api,
         private CurrentTenant $tenant,
         private GroupPages $pages,
+        private AccessPages $access,
         private UrlGeneratorInterface $urls,
         private TenantPermissions $permissions,
     ) {}
@@ -49,7 +50,7 @@ final readonly class CreateGroupController
             return $created = $this->api->create($tenant, GroupType::text($data, 'name'), GroupType::text($data, 'description'), GroupType::text($data, GroupType::KEY));
         };
         if ($this->submission->accepted($form, $request, $create) && $created instanceof Ulid) {
-            return $this->pages->redirect(
+            return $this->access->redirect(
                 $request,
                 $this->urls->generate('access_group', ['tenant' => (string) $tenant, 'group' => (string) $created]),
                 new TranslatableMessage('group.create.success', domain: 'access'),

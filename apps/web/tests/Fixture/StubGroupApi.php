@@ -172,10 +172,11 @@ final class StubGroupApi
 
     private static function delete(string $group, bool $confirmed): MockResponse
     {
-        if (!$confirmed && [] !== (self::$members[$group] ?? [])) {
+        if (!$confirmed && ([] !== (self::$members[$group] ?? []) || [] !== StubRoleApi::rolesOf($group))) {
             return self::problem(409, 'group-in-use');
         }
         unset(self::$groups[$group], self::$members[$group]);
+        StubRoleApi::forget($group);
 
         return new MockResponse('', ['http_code' => 204]);
     }
@@ -205,7 +206,7 @@ final class StubGroupApi
     /**
      * @return array<string, mixed>
      */
-    private static function group(string $id): array
+    public static function group(string $id): array
     {
         return [...self::$groups[$id] ?? [], 'memberCount' => count(self::$members[$id] ?? [])];
     }
@@ -215,17 +216,26 @@ final class StubGroupApi
      *
      * @return list<array<string, mixed>>
      */
-    private static function people(array $users): array
+    public static function people(array $users): array
     {
-        return array_map(static fn(string $user): array => ['userId' => $user, ...self::$people[$user] ?? ['displayName' => null, 'email' => null]], $users);
+        return array_map(static fn(string $user): array => ['userId' => $user, ...self::$people[$user] ?? ['displayName' => null, 'email' => null], 'role' => 'member'], $users);
+    }
+
+    /**
+     * @return list<string> the user ids of the members of the tenant
+     */
+    public static function tenantMembers(): array
+    {
+        return array_keys(self::$people);
     }
 
     /**
      * The page of the cursor "page-<n>", or the first; a page past the end is empty.
      *
      * @param list<array<string, mixed>> $items
+     * @param array<string, mixed>       $also  what the answer holds besides the page
      */
-    private static function page(array $items, ?string $cursor): MockResponse
+    public static function page(array $items, ?string $cursor, array $also = []): MockResponse
     {
         $index = null !== $cursor && 1 === preg_match('/^page-(\d+)$/D', $cursor, $match) ? (int) $match[1] : 0;
         $page = array_slice($items, $index * self::PER_PAGE, self::PER_PAGE);
@@ -234,10 +244,11 @@ final class StubGroupApi
             'items' => $page,
             'next' => count($items) > ($index + 1) * self::PER_PAGE ? 'page-' . ($index + 1) : null,
             'previous' => $index > 0 && [] !== $page ? 'page-' . ($index - 1) : null,
+            ...$also,
         ]);
     }
 
-    private static function problem(int $status, string $type): MockResponse
+    public static function problem(int $status, string $type): MockResponse
     {
         return StubIdentityApi::problem($status, ['type' => $type, 'title' => $type, 'status' => $status, 'detail' => 'The detail of the API.']);
     }
@@ -245,7 +256,7 @@ final class StubGroupApi
     /**
      * @param array<string, mixed> $members
      */
-    private static function json(array $members, int $status = 200): MockResponse
+    public static function json(array $members, int $status = 200): MockResponse
     {
         return new MockResponse(json_encode($members, JSON_THROW_ON_ERROR), ['http_code' => $status, 'response_headers' => ['Content-Type' => 'application/json']]);
     }

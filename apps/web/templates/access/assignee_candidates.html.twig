@@ -1,0 +1,30 @@
+{% trans_default_domain 'access' for _self %}
+{% extends 'tenancy/layout.html.twig' %}
+
+{% block title %}{{ title|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex flex-col gap-6 p-6">
+        <header class="flex flex-wrap items-start justify-between gap-4">
+            <div class="flex min-w-0 flex-col gap-2">
+                <h1 class="cn-font-heading text-2xl font-semibold">{{ title|trans }}</h1>
+                <p class="break-words text-muted-foreground">{{ 'assignment.assignee.intro'|trans({name: role.named|role_name|trans}) }}</p>
+            </div>
+            <twig:ui:Button as="a" href="{{ done_url }}" variant="outline" data-test="done">{{ 'assignment.done.role'|trans }}</twig:ui:Button>
+        </header>
+        <twig:DesignSystem:DataTable :source="source" :parameters="parameters" data-test="candidates">
+            <twig:block name="row_actions">
+                <form method="post" action="{{ row.actionUrl }}" data-test="assign-role" data-id="{{ row.id }}">
+                    <input type="hidden" name="role_assignment[_token]" value="{{ csrf_token('submit') }}">
+                    <twig:ui:Button type="submit" size="xs" variant="outline">
+                        {{- 'assignment.assign.submit'|trans -}}
+                        <span class="sr-only">{{ ' ' }}{{ row.name }}</span>
+                    </twig:ui:Button>
+                </form>
+            </twig:block>
+            <twig:block name="empty">
+                <twig:DesignSystem:EmptyState :title="empty|trans" icon="lucide:users" />
+            </twig:block>
+        </twig:DesignSystem:DataTable>
+    </div>
+{% endblock %}

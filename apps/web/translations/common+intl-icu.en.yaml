@@ -16,3 +16,22 @@ validation:
     invalid: 'This value is not valid.'
     refused: 'The service refused these values.'
     csrf: 'The form could not be verified. Reload the page and submit it again.'
+permission:
+    view_tenant:
+        label: 'Open the tenant'
+    view_members:
+        label: 'See the members'
+    manage_tenant:
+        label: 'Change the settings of the tenant'
+    manage_members:
+        label: 'Manage members'
+        description: 'Invite people to the tenant.'
+    manage_groups:
+        label: 'Manage groups'
+        description: 'Create groups and choose their members. Whoever may do this can give themselves what any group allows.'
+    manage_roles:
+        label: 'Manage roles'
+        description: 'Create roles and assign them. Whoever may do this can give themselves every permission a role can hold.'
+    view_audit_log:
+        label: 'See the audit log'
+        description: 'See who changed what in the tenant.'

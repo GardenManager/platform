@@ -1,0 +1,88 @@
+{% trans_default_domain 'access' for _self %}
+{% extends 'tenancy/layout.html.twig' %}
+
+{% block title %}{{ role.named|role_name|trans }}{% endblock %}
+
+{% block main %}
+    {%- set role_name = role.named|role_name|trans -%}
+    {%- set role_path = {tenant: tenant.id, role: role.named.id} -%}
+    <div class="flex flex-col gap-8 p-6">
+        <header class="flex flex-wrap items-start justify-between gap-4">
+            <div class="flex min-w-0 flex-col gap-2">
+                <h1 class="cn-font-heading text-2xl font-semibold break-words">{{ role_name }}</h1>
+                {%- if role.locked %}<p class="text-muted-foreground" data-test="role-locked">{{ 'role.default.help'|trans }}</p>{% endif -%}
+            </div>
+            {%- if not role.locked -%}
+                <div class="flex flex-wrap gap-2">
+                    <twig:ui:Button as="a" href="{{ path('access_role_edit', role_path) }}" variant="outline" data-test="edit-role">{{ 'role.edit.open'|trans }}</twig:ui:Button>
+                    <twig:ui:Dialog id="delete-role">
+                        <twig:ui:Dialog:Trigger>
+                            <twig:ui:Button variant="destructive" {{ ...dialog_trigger_attrs }} data-test="delete-role">{{ 'role.delete.open'|trans }}</twig:ui:Button>
+                        </twig:ui:Dialog:Trigger>
+                        <twig:ui:Dialog:Content data-test="delete-dialog">
+                            <twig:ui:Dialog:Header>
+                                <twig:ui:Dialog:Title>{{ 'role.delete.title'|trans({name: role_name}) }}</twig:ui:Dialog:Title>
+                                <twig:ui:Dialog:Description>{{ 'role.delete.description'|trans({count: assignees.total}) }}</twig:ui:Dialog:Description>
+                            </twig:ui:Dialog:Header>
+                            {{ include('access/_goes_along.html.twig', {names: assignees.items|slice(0, 10)|map(one => one.userId is defined ? one.name : 'assignment.kind.named_group'|trans({name: one.name})), total: assignees.total}, with_context: false) }}
+                            <twig:ui:Dialog:Footer>
+                                <twig:ui:Dialog:Close>
+                                    <twig:ui:Button variant="outline" {{ ...dialog_close_attrs }}>{{ 'role.delete.cancel'|trans }}</twig:ui:Button>
+                                </twig:ui:Dialog:Close>
+                                {{ form_start(delete_form, {action: path('access_role_delete', role_path), attr: {'data-test': 'delete-form'}}) }}
+                                    {{ form_rest(delete_form) }}
+                                    <twig:ui:Button type="submit" variant="destructive" data-test="delete-confirm">{{ 'role.delete.submit'|trans }}</twig:ui:Button>
+                                {{ form_end(delete_form) }}
+                            </twig:ui:Dialog:Footer>
+                        </twig:ui:Dialog:Content>
+                    </twig:ui:Dialog>
+                </div>
+            {%- endif -%}
+        </header>
+        <section class="flex flex-col gap-3" aria-labelledby="access-role-permissions-heading">
+            <h2 id="access-role-permissions-heading" class="text-lg font-semibold">{{ 'role.permissions.label'|trans }}</h2>
+            {%- if role.permissions is empty -%}
+                <p class="text-muted-foreground" data-test="no-permissions">{{ 'role.permissions.none'|trans }}</p>
+            {%- else -%}
+                <ul class="flex flex-wrap gap-2">
+                    {%- for permission in role.permissions %}<li><twig:ui:Badge variant="secondary" data-test="role-permission">{{ permission|permission_name|trans }}</twig:ui:Badge></li>{% endfor -%}
+                </ul>
+            {%- endif -%}
+        </section>
+        <section class="flex flex-col gap-3" aria-labelledby="access-assignees-heading">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-baseline gap-2">
+                    <h2 id="access-assignees-heading" class="text-lg font-semibold">{{ 'role.assignees.title'|trans }}</h2>
+                    <span class="text-sm text-muted-foreground" data-test="assignee-count">{{ 'role.assignees.count'|trans({members: assignees.memberCount, groups: assignees.groupCount}) }}</span>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <twig:ui:Button as="a" href="{{ path('access_role_member_candidates', role_path) }}" data-test="assign-members">
+                        <twig:ux:icon name="lucide:plus" aria-hidden="true" />
+                        {{ 'assignment.member.title'|trans }}
+                    </twig:ui:Button>
+                    <twig:ui:Button as="a" href="{{ path('access_role_group_candidates', role_path) }}" variant="outline" data-test="assign-groups">
+                        <twig:ux:icon name="lucide:plus" aria-hidden="true" />
+                        {{ 'assignment.group.title'|trans }}
+                    </twig:ui:Button>
+                </div>
+            </div>
+            <twig:DesignSystem:DataTable source="access.role_assignees" :parameters="{tenant: tenant.id ~ '', role: role.named.id ~ ''}" data-test="assignees">
+                <twig:block name="cell">
+                    {%- if column.name == 'kind' -%}{{ row.kind|trans }}{%- else -%}{{ row[column.name] }}{%- endif -%}
+                </twig:block>
+                <twig:block name="row_actions">
+                    <form method="post" action="{{ row.actionUrl }}" data-test="unassign-role" data-id="{{ row.id }}">
+                        <input type="hidden" name="role_assignment[_token]" value="{{ csrf_token('submit') }}">
+                        <twig:ui:Button type="submit" size="xs" variant="ghost">
+                            {{- 'assignment.unassign.submit'|trans -}}
+                            <span class="sr-only">{{ ' ' ~ row.name }}</span>
+                        </twig:ui:Button>
+                    </form>
+                </twig:block>
+                <twig:block name="empty">
+                    <twig:DesignSystem:EmptyState :title="'role.assignees.empty'|trans" :text="'role.assignees.empty_text'|trans" icon="lucide:users" />
+                </twig:block>
+            </twig:DesignSystem:DataTable>
+        </section>
+    </div>
+{% endblock %}
