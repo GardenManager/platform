@@ -30,6 +30,10 @@ final readonly class AccessProblemTypes implements ProblemTypes
         yield new ProblemType('membership-not-found', new TranslatableMessage('problem.membership_not_found', domain: 'access'), Presentation::Toast);
         yield new ProblemType('tenant-last-owner', new TranslatableMessage('problem.last_owner', domain: 'access'), Presentation::Toast);
         yield new ProblemType('owner-removal-not-allowed', new TranslatableMessage('problem.owner_removal', domain: 'access'), Presentation::Toast);
+        yield new ProblemType('ownership-change-not-allowed', new TranslatableMessage('problem.ownership_change', domain: 'access'), Presentation::Toast);
+        yield new ProblemType('tenant-owner-not-found', new TranslatableMessage('problem.owner_not_found', domain: 'access'), Presentation::Toast);
+        yield new ProblemType('already-owner', new TranslatableMessage('problem.already_owner', domain: 'access'), Presentation::Toast);
+        yield new ProblemType('tenant-owners-full', new TranslatableMessage('problem.owners_full', domain: 'access'), Presentation::Toast);
         yield new ProblemType('group-member-not-found', new TranslatableMessage('problem.member_not_found', domain: 'access'), Presentation::Toast);
     }
 }

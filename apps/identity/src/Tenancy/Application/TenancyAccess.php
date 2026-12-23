@@ -30,9 +30,23 @@ interface TenancyAccess
     /**
      * Deletes the access of rows at once, before the commit. A command calls it after it removed or changed the rows in
      * the entity manager: it writes those changes first, so that the transaction holds the locks of the rows until the
-     * commit. If the commit fails, the access stays removed until the reconcile writes it again.
+     * commit. If the commit fails, the access stays removed until the reconcile writes it again. A membership loses the
+     * access of every role, since a failed change of its role may have left that of the other one.
      */
     public function revokeNow(Membership|OrganizationAdmin|GroupMember|RoleAssignment ...$rows): void;
+
+    /**
+     * Writes the access of an owner once the transaction of the command commits, as grantAfterCommit() does, and then
+     * deletes that of a member, which the owner has anyway.
+     */
+    public function promoteAfterCommit(Membership $owner): void;
+
+    /**
+     * Writes the access of a member and then deletes that of an owner at once, before the commit, as revokeNow() does. An
+     * owner is a member too, so the first write grants nothing that the rows do not, and the user keeps the tenant
+     * throughout.
+     */
+    public function demoteNow(Membership $member): void;
 
     /**
      * Makes the tuples of the tenant what its row, its memberships and the permissions of its roles grant, those rows

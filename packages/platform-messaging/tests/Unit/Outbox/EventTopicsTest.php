@@ -28,6 +28,7 @@ final class EventTopicsTest extends TestCase
         'identity.invitation.created.v1' => 'identity.events.v1',
         'identity.invitation.resent.v1' => 'identity.events.v1',
         'identity.invitation.revoked.v1' => 'identity.events.v1',
+        'identity.membership.changed.v1' => 'identity.events.v1',
         'identity.membership.created.v1' => 'identity.events.v1',
         'identity.membership.revoked.v1' => 'identity.events.v1',
         'identity.organization-admin.granted.v1' => 'identity.events.v1',

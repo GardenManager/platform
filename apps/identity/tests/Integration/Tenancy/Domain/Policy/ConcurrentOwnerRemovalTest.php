@@ -6,7 +6,7 @@ namespace GardenManager\Identity\Tests\Integration\Tenancy\Domain\Policy;
 
 use Doctrine\DBAL\Connection;
 use GardenManager\Identity\Tenancy\Domain\Policy\LastOwnerPolicy;
-use GardenManager\Identity\Tenancy\Domain\Policy\OwnerRemovalPolicy;
+use GardenManager\Identity\Tenancy\Domain\Policy\OwnershipPolicy;
 use GardenManager\Identity\Tests\Fixture\Authorization\TupleReads;
 use GardenManager\Identity\Tests\Fixture\Http\ConcurrentCallers;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
@@ -23,7 +23,7 @@ use Symfony\Component\Uid\Uuid;
  * them.
  */
 #[CoversClass(LastOwnerPolicy::class)]
-#[CoversClass(OwnerRemovalPolicy::class)]
+#[CoversClass(OwnershipPolicy::class)]
 final class ConcurrentOwnerRemovalTest extends KernelTestCase
 {
     use ConcurrentCallers;

@@ -8,6 +8,7 @@ use GardenManager\Web\Access\Application\Query\MemberApi;
 use GardenManager\Web\Access\Application\View\AssignedGroup;
 use GardenManager\Web\Access\Application\View\HeldPermission;
 use GardenManager\Web\Access\Application\View\HeldRole;
+use GardenManager\Web\Access\Application\View\Member;
 use GardenManager\Web\Access\Application\View\MemberAccess;
 use GardenManager\Web\Access\Application\View\PermissionSource;
 use GardenManager\Web\Access\Application\View\TenantMembers;
@@ -53,6 +54,28 @@ final readonly class HttpMemberApi implements MemberApi, ResetInterface
     public function remove(Ulid $tenantId, Uuid $userId): void
     {
         $this->api->changing()->request('DELETE', sprintf('v1/tenants/%s/members/%s', $tenantId, $userId->toRfc4122()));
+    }
+
+    public function owners(Ulid $tenantId): array
+    {
+        $path = sprintf('v1/tenants/%s/owners', $tenantId);
+
+        return array_map(static fn(array $owner): Member => AccessAnswers::person($path, $owner), AccessAnswers::objects($path, $this->api->read($path)['owners'] ?? null));
+    }
+
+    public function promote(Ulid $tenantId, Uuid $userId): void
+    {
+        $this->api->changing()->request('PUT', sprintf('v1/tenants/%s/owners/%s', $tenantId, $userId->toRfc4122()));
+    }
+
+    public function demote(Ulid $tenantId, Uuid $userId): void
+    {
+        $this->api->changing()->request('DELETE', sprintf('v1/tenants/%s/owners/%s', $tenantId, $userId->toRfc4122()));
+    }
+
+    public function transfer(Ulid $tenantId, ?Uuid $from, Uuid $to, string $idempotencyKey): void
+    {
+        $this->api->changing()->create(sprintf('v1/tenants/%s/transfer-ownership', $tenantId), $idempotencyKey, ['fromUserId' => $from?->toRfc4122() ?? '', 'toUserId' => $to->toRfc4122()]);
     }
 
     public function reset(): void

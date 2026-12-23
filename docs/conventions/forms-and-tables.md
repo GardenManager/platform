@@ -22,7 +22,9 @@ and submitted through `FormSubmission` of `DesignSystem/Application/Query`.
   and a string when it is data of the API, such as the name of a zone, which is shown as it is; so is the label of an
   option of an expanded choice.
 - The form validates nothing itself: `web` has no Symfony Validator, and the API is the only place a rule lives. A field
-  may carry the hints of the browser, `required` and attributes such as `maxlength`.
+  may carry the hints of the browser, `required` and attributes such as `maxlength`. The one exception is a field that is
+  no data of the API: `ConfirmedNameType` of the `Access` module takes only the name of the member, typed to confirm an
+  action that is hard to undo.
 - A date is a `DateType` with the native date input (the default widget, `single_text`). A choice of one option is a
   native select, with the preferred choices first; `ChoiceType` with `multiple` or `expanded` falls back to the plain layout of Symfony, and a multiple
   choice reports an unknown value in the domain `validators`, which `web` does not have.

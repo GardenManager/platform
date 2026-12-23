@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tests\Unit\Tenancy\Domain\Exception;
 use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\InvitationStatus;
 use GardenManager\Identity\Tenancy\Domain\Exception\AlreadyMember;
+use GardenManager\Identity\Tenancy\Domain\Exception\AlreadyOwner;
 use GardenManager\Identity\Tenancy\Domain\Exception\EmailNotVerified;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupFull;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupInUse;
@@ -22,6 +23,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationCreationNotAllow
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationLastAdmin;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\OwnerRemovalNotAllowed;
+use GardenManager\Identity\Tenancy\Domain\Exception\OwnershipChangeNotAllowed;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleAssignmentNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleFull;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleInUse;
@@ -30,6 +32,8 @@ use GardenManager\Identity\Tenancy\Domain\Exception\RoleNameTaken;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\SelfSignUpDisabled;
 use GardenManager\Identity\Tenancy\Domain\Exception\TenantLastOwner;
+use GardenManager\Identity\Tenancy\Domain\Exception\TenantOwnerNotFound;
+use GardenManager\Identity\Tenancy\Domain\Exception\TenantOwnersFull;
 use GardenManager\Identity\Tenancy\Domain\ValueObject\RoleAssignees;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -48,6 +52,10 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(SelfSignUpDisabled::class)]
 #[CoversClass(TenantLastOwner::class)]
 #[CoversClass(OwnerRemovalNotAllowed::class)]
+#[CoversClass(AlreadyOwner::class)]
+#[CoversClass(OwnershipChangeNotAllowed::class)]
+#[CoversClass(TenantOwnerNotFound::class)]
+#[CoversClass(TenantOwnersFull::class)]
 #[CoversClass(MembershipNotFound::class)]
 #[CoversClass(OrganizationLastAdmin::class)]
 #[CoversClass(OrganizationAdminNotFound::class)]
@@ -106,10 +114,10 @@ final class ProblemTypesTest extends TestCase
         $user = Uuid::fromString('cec7633c-828d-5577-8a4a-bbc0cc5aacfe');
 
         self::assertSame(
-            [['tenant-last-owner', 'Last owner of the tenant', 409], ['membership-not-found', 'Membership not found', 404], ['already-member', 'Already a member', 409], ['owner-removal-not-allowed', 'Owner removal not allowed', 403]],
+            [['tenant-last-owner', 'Last owner of the tenant', 409], ['membership-not-found', 'Membership not found', 404], ['already-member', 'Already a member', 409], ['owner-removal-not-allowed', 'Owner removal not allowed', 403], ['ownership-change-not-allowed', 'Ownership change not allowed', 403], ['tenant-owner-not-found', 'Tenant owner not found', 404], ['already-owner', 'Already an owner', 409], ['tenant-owners-full', 'Tenant owners full', 409]],
             array_map(
                 static fn($problem): array => [$problem->type(), $problem->title(), $problem->status()],
-                [TenantLastOwner::of($tenant, $tenant), MembershipNotFound::ofUser($tenant, $user), AlreadyMember::of($tenant, $user), OwnerRemovalNotAllowed::by($user, $tenant, $user)],
+                [TenantLastOwner::of($tenant, $tenant), MembershipNotFound::ofUser($tenant, $user), AlreadyMember::of($tenant, $user), OwnerRemovalNotAllowed::by($user, $tenant, $user), OwnershipChangeNotAllowed::by($user, $tenant), TenantOwnerNotFound::of($tenant, $user), AlreadyOwner::of($tenant, $user), TenantOwnersFull::of($tenant)],
             ),
         );
         self::assertSame(['tenant_id' => '01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'user_id' => 'cec7633c-828d-5577-8a4a-bbc0cc5aacfe'], MembershipNotFound::ofUser($tenant, $user)->context());

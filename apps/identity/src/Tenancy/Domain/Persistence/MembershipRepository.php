@@ -32,6 +32,13 @@ interface MembershipRepository
      */
     public function ownersOfTenantForUpdate(Ulid $tenantId): array;
 
+    /**
+     * The owner memberships of the tenant in the order of their ids.
+     *
+     * @return list<Membership>
+     */
+    public function ownersOfTenant(Ulid $tenantId): array;
+
     public function ofUser(Ulid $tenantId, Uuid $userId): ?Membership;
 
     /**

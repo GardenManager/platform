@@ -106,7 +106,7 @@ final class RoleAccessTest extends KernelTestCase
         self::assertInstanceOf(OpenFgaUnavailable::class, $access(static fn(OpenFgaRoleAccess $roles, Role $role, Principal $actor) => $roles->removeNow($actor, $role)));
         self::assertSame([], CapturedLog::messages('warning'));
         self::assertNull($access(static fn(OpenFgaRoleAccess $roles, Role $role, Principal $actor) => $roles->grantAfterCommit($actor, $role, [RolePermission::ManageMembers])));
-        self::assertSame(['The access that a command granted was not written to OpenFGA; the projector of identity writes it from the outbox.'], CapturedLog::messages('warning'));
+        self::assertSame(['The access that a command granted was not fully written to OpenFGA; the projector of identity writes it from the outbox.'], CapturedLog::messages('warning'));
 
         $this->reachOpenFga();
         self::ensureKernelShutdown();

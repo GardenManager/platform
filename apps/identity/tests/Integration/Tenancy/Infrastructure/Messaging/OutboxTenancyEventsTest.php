@@ -258,6 +258,36 @@ final class OutboxTenancyEventsTest extends WebTestCase
         self::assertEquals((object) ['userId' => $member->toRfc4122(), 'role' => 'member'], $this->assertEvent($events[1], OutboxTenancyEvents::MEMBERSHIP_REVOKED, $tenant, $membership, $traceparent, 2)->data);
     }
 
+    public function testEachChangeOfTheRoleOfAMembershipAndItsRemovalWriteTheNextVersionOfIt(): void
+    {
+        $tenant = $this->id(self::createTenant($this->client, $this->token, $this->organization()));
+        [$member, $other] = [self::principalIdOf(Uuid::v4()->toRfc4122()), self::principalIdOf(Uuid::v4()->toRfc4122())];
+        foreach ([$member, $other] as $user) {
+            StoredTenants::addMember(self::getContainer(), Ulid::fromString($tenant), $user);
+        }
+        $owner = sprintf('/v1/tenants/%s/owners/%s', $tenant, $member->toRfc4122());
+        $transfer = sprintf('/v1/tenants/%s/transfer-ownership', $tenant);
+        $written = function (string $method, string $uri, ?array $json = null) use ($tenant): array {
+            $before = count($this->events());
+            [, $traceparent] = $this->traced($method, $uri, $json);
+
+            return array_map(function (array $row) use ($tenant, $traceparent): array {
+                $data = $this->assertEvent($row, $row['type'], $tenant, Ulid::fromString($row['aggregateid'])->toBase32(), $traceparent, $row['aggregate_version'])->data ?? null;
+
+                return [$row['type'], $row['aggregate_version'], (array) $data];
+            }, array_slice($this->events(), $before));
+        };
+        $of = static fn(Uuid $user, string $role): array => ['userId' => $user->toRfc4122(), 'role' => $role];
+
+        self::assertSame([[OutboxTenancyEvents::MEMBERSHIP_CHANGED, 2, $of($member, 'owner')]], $written('PUT', $owner));
+        self::assertSame([], $written('PUT', $owner), 'A repeated promotion.');
+        self::assertSame(
+            [[OutboxTenancyEvents::MEMBERSHIP_CHANGED, 2, $of($other, 'owner')], [OutboxTenancyEvents::MEMBERSHIP_CHANGED, 3, $of($member, 'member')]],
+            $written('POST', $transfer, ['fromUserId' => $member->toRfc4122(), 'toUserId' => $other->toRfc4122()]),
+        );
+        self::assertSame([[OutboxTenancyEvents::MEMBERSHIP_REVOKED, 4, $of($member, 'member')]], $written('DELETE', sprintf('/v1/tenants/%s/members/%s', $tenant, $member->toRfc4122())));
+    }
+
     public function testACommandThatFailsWritesNothing(): void
     {
         $organizationId = $this->organization();

@@ -15,13 +15,16 @@ use GardenManager\Identity\Tenancy\Application\Command\CreateRoleCommand;
 use GardenManager\Identity\Tenancy\Application\Command\CreateTenantCommand;
 use GardenManager\Identity\Tenancy\Application\Command\DeleteGroupCommand;
 use GardenManager\Identity\Tenancy\Application\Command\DeleteRoleCommand;
+use GardenManager\Identity\Tenancy\Application\Command\DemoteOwnerCommand;
 use GardenManager\Identity\Tenancy\Application\Command\GrantOrganizationAdminCommand;
+use GardenManager\Identity\Tenancy\Application\Command\PromoteMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RemoveGroupMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RemoveMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RenameTenantCommand;
 use GardenManager\Identity\Tenancy\Application\Command\ResendInvitationCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RevokeInvitationCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RevokeOrganizationAdminCommand;
+use GardenManager\Identity\Tenancy\Application\Command\TransferOwnershipCommand;
 use GardenManager\Identity\Tenancy\Application\Command\UnassignRoleFromGroupCommand;
 use GardenManager\Identity\Tenancy\Application\Command\UnassignRoleFromMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Query\GetGroupQuery;
@@ -39,6 +42,7 @@ use GardenManager\Identity\Tenancy\Application\Query\ListRoleGroupCandidatesQuer
 use GardenManager\Identity\Tenancy\Application\Query\ListRoleMemberCandidatesQuery;
 use GardenManager\Identity\Tenancy\Application\Query\ListRolesQuery;
 use GardenManager\Identity\Tenancy\Application\Query\ListTenantMembersQuery;
+use GardenManager\Identity\Tenancy\Application\Query\ListTenantOwnersQuery;
 use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Authorization\DeclaredPermissions;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
@@ -150,6 +154,7 @@ final class PermissionCheckTest extends WebTestCase
         $group = $groups . '/' . new Ulid();
         $member = sprintf('%s/members/%s', $group, Uuid::v4()->toRfc4122());
         $tenantMembers = sprintf('/v1/tenants/%s/members', $tenant);
+        $owner = sprintf('/v1/tenants/%s/owners/%s', $tenant, Uuid::v4()->toRfc4122());
         $invitations = sprintf('/v1/tenants/%s/invitations', $tenant);
         $invitation = sprintf('%s/%s', $invitations, new Ulid());
         $requests = [
@@ -164,13 +169,16 @@ final class PermissionCheckTest extends WebTestCase
             CreateTenantCommand::class => fn(): array => self::call($client, 'POST', sprintf('/v1/organizations/%s/tenants', $organization['id']), $token, ['name' => 'North plots']),
             DeleteGroupCommand::class => fn(): array => self::call($client, 'DELETE', $group, $token),
             DeleteRoleCommand::class => fn(): array => self::call($client, 'DELETE', $role, $token),
+            DemoteOwnerCommand::class => fn(): array => self::call($client, 'DELETE', $owner, $token),
             GrantOrganizationAdminCommand::class => fn(): array => self::call($client, 'PUT', self::admin($organization['id']), $token),
+            PromoteMemberCommand::class => fn(): array => self::call($client, 'PUT', $owner, $token),
             RemoveGroupMemberCommand::class => fn(): array => self::call($client, 'DELETE', $member, $token),
             RemoveMemberCommand::class => fn(): array => self::call($client, 'DELETE', $tenantMembers . '/' . Uuid::v4()->toRfc4122(), $token),
             RenameTenantCommand::class => fn(): array => self::patch($client, '/v1/tenants/' . $tenant, $token, ['name' => 'South plots']),
             ResendInvitationCommand::class => fn(): array => self::call($client, 'POST', $invitation . '/resend', $token),
             RevokeInvitationCommand::class => fn(): array => self::call($client, 'POST', $invitation . '/revoke', $token),
             RevokeOrganizationAdminCommand::class => fn(): array => self::call($client, 'DELETE', self::admin($organization['id']), $token),
+            TransferOwnershipCommand::class => fn(): array => self::call($client, 'POST', sprintf('/v1/tenants/%s/transfer-ownership', $tenant), $token, ['fromUserId' => Uuid::v4()->toRfc4122(), 'toUserId' => Uuid::v4()->toRfc4122()]),
             UnassignRoleFromGroupCommand::class => fn(): array => self::call($client, 'DELETE', $role . '/groups/' . new Ulid(), $token),
             UnassignRoleFromMemberCommand::class => fn(): array => self::call($client, 'DELETE', $role . '/members/' . Uuid::v4()->toRfc4122(), $token),
             GetGroupQuery::class => fn(): array => self::call($client, 'GET', $group, $token),
@@ -188,6 +196,7 @@ final class PermissionCheckTest extends WebTestCase
             ListRoleMemberCandidatesQuery::class => fn(): array => self::call($client, 'GET', $tenantMembers . '?withoutRole=' . new Ulid(), $token),
             ListRolesQuery::class => fn(): array => self::call($client, 'GET', sprintf('/v1/tenants/%s/roles', $tenant), $token),
             ListTenantMembersQuery::class => fn(): array => self::call($client, 'GET', $tenantMembers, $token),
+            ListTenantOwnersQuery::class => fn(): array => self::call($client, 'GET', sprintf('/v1/tenants/%s/owners', $tenant), $token),
         ];
         self::assertSame(DeclaredPermissions::messages(), array_keys($requests), 'Every message of identity that requires a permission is requested.');
         $requests['the probe of can_manage_members'] = fn(): array => self::call($client, 'POST', self::members($tenant), $token);

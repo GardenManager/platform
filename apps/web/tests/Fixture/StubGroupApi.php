@@ -10,7 +10,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
  * The groups of the tenant StubIdentityApi::TENANT_ID and the members of that tenant, which StubIdentityApi answers in
  * the kernel tests as identity does, two items a page: a user without can_manage_groups is refused, a name is given
  * once, a group takes in members of the tenant only, one with members is deleted only with confirm=true, and a change
- * names the version of the group that it was made on. lastOwner() makes a member the last owner.
+ * names the version of the group that it was made on. lastOwner() makes a member the last owner, own() several of them owners.
  */
 final class StubGroupApi
 {
@@ -36,7 +36,8 @@ final class StubGroupApi
     /** @var list<string> the user ids of the members whom the group claim put into a group */
     private static array $claimed = [];
 
-    private static ?string $lastOwner = null;
+    /** @var list<string> the user ids of the owners of the tenant */
+    private static array $owners = [];
 
     /**
      * One group without members, in a tenant of three members, one of whom has neither a name nor an email.
@@ -47,7 +48,7 @@ final class StubGroupApi
         self::$versions = [];
         self::$members = [];
         self::$claimed = [];
-        self::$lastOwner = null;
+        self::$owners = [];
         self::add(self::GROUP_ID, 'Pruners', "Prune the orchard.\nIn winter.");
         self::$people = [
             self::SAM => ['displayName' => 'Sam Moss', 'email' => 'sam@example.com'],
@@ -86,14 +87,65 @@ final class StubGroupApi
         self::$members = array_map(static fn(array $members): array => array_values(array_diff($members, [$user])), self::$members);
     }
 
-    public static function joinTenant(string $user, string $name): void
+    public static function joinTenant(string $user, string $name, ?string $email = null): void
     {
-        self::$people[$user] = ['displayName' => $name, 'email' => null];
+        self::$people[$user] = ['displayName' => $name, 'email' => $email];
     }
 
     public static function lastOwner(string $user): void
     {
-        self::$lastOwner = $user;
+        self::$owners = [$user];
+    }
+
+    public static function own(string ...$users): void
+    {
+        self::$owners = array_values($users);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function owners(): array
+    {
+        return self::$owners;
+    }
+
+    /**
+     * The answer to a request of the owners of the tenant, or null for any other request.
+     *
+     * @param array<array-key, mixed> $json
+     */
+    public static function ownership(string $method, string $path, array $json, bool $permitted): ?MockResponse
+    {
+        if (1 !== preg_match(sprintf('#^%sv1/tenants/%s/(?:owners(?:/([0-9a-f-]{36}))?|transfer-ownership)$#D', preg_quote(StubIdentityApi::BASE_URI, '#'), StubIdentityApi::TENANT_ID), $path, $parts)) {
+            return null;
+        }
+        if (!$permitted) {
+            return self::problem(403, 'permission-denied');
+        }
+        [$from, $to] = 'POST' === $method ? [$json['fromUserId'] ?? null, $json['toUserId'] ?? null] : [$parts[1] ?? null, $parts[1] ?? null];
+        if ('GET' === $method) {
+            return self::json(['owners' => array_map(static fn(array $person): array => array_diff_key($person, ['role' => true]), self::people(self::$owners))]);
+        }
+        if ('' === $from) {
+            return StubIdentityApi::problem(422, ['type' => 'validation-failed', 'title' => 'Validation failed', 'status' => 422, 'violations' => [['propertyPath' => 'fromUserId', 'code' => 'c1051bb4-d103-4f74-8988-acbcafc7fdc3', 'message' => 'This value should not be blank.']]]);
+        }
+        if (!is_string($from) || !is_string($to) || !isset(self::$people[$to])) {
+            return self::problem(404, 'membership-not-found');
+        }
+        if ('PUT' !== $method && !in_array($from, self::$owners, true)) {
+            return self::problem(404, 'tenant-owner-not-found');
+        }
+        if ('DELETE' === $method && 1 === count(self::$owners)) {
+            return self::problem(409, 'tenant-last-owner');
+        }
+        $left = 'PUT' === $method ? self::$owners : array_values(array_diff(self::$owners, [$from]));
+        if ('PUT' !== $method && $from === (StubIdentityApi::user()['principalId'] ?? null)) {
+            StubIdentityApi::permissions(['can_view_tenant']);
+        }
+        self::$owners = 'DELETE' === $method ? $left : array_values(array_unique([...$left, $to]));
+
+        return new MockResponse('', ['http_code' => 204]);
     }
 
     public static function removeFromTenant(string $user): MockResponse
@@ -101,7 +153,7 @@ final class StubGroupApi
         if (!isset(self::$people[$user])) {
             return self::problem(404, 'membership-not-found');
         }
-        if ($user === self::$lastOwner) {
+        if ([$user] === self::$owners) {
             return self::problem(409, 'tenant-last-owner');
         }
         self::leaveTenant($user);
@@ -271,7 +323,7 @@ final class StubGroupApi
      */
     public static function people(array $users): array
     {
-        return array_map(static fn(string $user): array => ['userId' => $user, ...self::$people[$user] ?? ['displayName' => null, 'email' => null], 'role' => $user === self::$lastOwner ? 'owner' : 'member'], $users);
+        return array_map(static fn(string $user): array => ['userId' => $user, ...self::$people[$user] ?? ['displayName' => null, 'email' => null], 'role' => in_array($user, self::$owners, true) ? 'owner' : 'member'], $users);
     }
 
     /**

@@ -33,13 +33,15 @@ final readonly class AccessTupleWriter
      * tenant it writes only what $standing still grants, in a second transaction that holds the locks of its rows until
      * the tuples are written: a command that revokes them meanwhile waits and deletes the tuples, and what one revoked
      * before is not written. The second transaction waits for a lock as long as the lock_timeout of the first one allows.
-     * Outside every tenant a command only grants the access of rows that it creates itself.
+     * Once it wrote a grant, it deletes $replaced. Outside every tenant a command only grants the access of rows that it
+     * creates itself, which replaces nothing.
      *
      * @param list<TupleKey>            $grants
      * @param Closure(): list<TupleKey> $standing what the rows of the grants grant now, the rows locked for share
      * @param (Closure(): void)|null    $afterwards
+     * @param list<TupleKey>            $replaced
      */
-    public function writeAfterCommit(array $grants, Closure $standing, ?Closure $afterwards = null): void
+    public function writeAfterCommit(array $grants, Closure $standing, ?Closure $afterwards = null, array $replaced = []): void
     {
         if ([] === $grants) {
             return;
@@ -49,14 +51,16 @@ final readonly class AccessTupleWriter
         }
         $inTenant = null !== $this->context->current();
         $lockTimeout = $inTenant ? $this->connection->createQueryBuilder()->select("current_setting('lock_timeout')")->fetchOne() : null;
-        $this->transaction->afterCommit(function () use ($grants, $standing, $afterwards, $inTenant, $lockTimeout): void {
+        $this->transaction->afterCommit(function () use ($grants, $standing, $afterwards, $replaced, $inTenant, $lockTimeout): void {
             try {
-                $inTenant ? $this->transaction->run(function () use ($grants, $standing, $lockTimeout): void {
+                $inTenant ? $this->transaction->run(function () use ($grants, $standing, $replaced, $lockTimeout): void {
                     $this->connection->createQueryBuilder()->select("set_config('lock_timeout', :timeout, true)")->setParameter('timeout', $lockTimeout)->executeQuery()->free();
-                    $this->tuples->write(self::common($grants, $standing()));
+                    $granted = self::common($grants, $standing());
+                    $this->tuples->write($granted);
+                    $this->tuples->write([], [] === $granted ? [] : $replaced);
                 }) : $this->tuples->write($grants);
             } catch (OpenFgaException $exception) {
-                $this->logger->warning('The access that a command granted was not written to OpenFGA; the projector of identity writes it from the outbox.', [
+                $this->logger->warning('The access that a command granted was not fully written to OpenFGA; the projector of identity writes it from the outbox.', [
                     'tuples' => array_map(static fn(TupleKey $tuple): string => $tuple->toString(), $grants),
                     'exception' => $exception,
                 ]);
@@ -70,7 +74,8 @@ final readonly class AccessTupleWriter
 
     /**
      * Writes the expected tuples that an object misses and deletes those of the relations identity owns that are not
-     * expected.
+     * expected, one that another tuple of the same user replaces only after that was written, so that a member whose role
+     * changed keeps the tenant.
      *
      * @param list<TupleKey> $expected
      * @param list<TupleKey> $actual   every tuple of the object, of the relations identity owns or not
@@ -91,7 +96,9 @@ final readonly class AccessTupleWriter
             }
             unset($owned[$tuple->toString()]);
         }
-        $this->tuples->write(array_values($missing), array_values($owned));
+        $replaced = array_filter($owned, static fn(TupleKey $tuple): bool => str_starts_with($tuple->user, 'user:') && array_any($missing, static fn(TupleKey $new): bool => $new->user === $tuple->user && $new->object === $tuple->object));
+        $this->tuples->write(array_values($missing), array_values(array_diff_key($owned, $replaced)));
+        $this->tuples->write([], array_values($replaced));
 
         return new AccessRepair(count($missing), count($owned));
     }

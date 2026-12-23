@@ -1,0 +1,54 @@
+{% trans_default_domain 'access' for _self %}
+{#- The buttons that make the `member` an owner of the `tenant`, alone or in place of another owner, or the owner a member,
+    with their dialogs; a form that is null shows none. `self` is the signed-in user, `open` the name of the form that
+    shows again. -#}
+{%- set name = member.member.person.name -%}
+{%- set parameters = {tenant: tenant.id, user: member.member.person.userId.toRfc4122} -%}
+{%- if promote_form -%}
+    {{ include('access/_owner_dialog.html.twig', {
+        id: 'promote-member',
+        form: promote_form,
+        action: path('access_member_promote', parameters),
+        open: open == 'promote_member',
+        texts: {
+            open: 'owner.promote.open'|trans,
+            title: 'owner.promote.title'|trans({name: name, tenant: tenant.name}),
+            description: 'owner.promote.description'|trans({name: name, self: signed_in_owns ? 'yes' : 'no'}),
+            submit: 'owner.promote.submit'|trans,
+        },
+    }, with_context: false) }}
+{%- endif -%}
+{%- if transfer_form -%}
+    {{ include('access/_owner_dialog.html.twig', {
+        id: 'transfer-ownership',
+        form: transfer_form,
+        action: path('access_member_transfer', parameters),
+        open: open == 'transfer_ownership',
+        texts: {
+            open: 'owner.transfer.open'|trans,
+            title: 'owner.transfer.title'|trans({name: name, tenant: tenant.name}),
+            description: 'owner.transfer.description'|trans({name: name}),
+            submit: 'owner.transfer.submit'|trans,
+        },
+    }, with_context: false) }}
+{%- endif -%}
+{%- if demote_form -%}
+    {%- set admin = member.administersTheOrganization -%}
+    {{ include('access/_owner_dialog.html.twig', {
+        id: 'demote-owner',
+        form: demote_form,
+        action: path('access_member_demote', parameters),
+        open: false,
+        texts: self ? {
+            open: 'owner.step_down.open'|trans,
+            title: 'owner.step_down.title'|trans({tenant: tenant.name}),
+            description: admin ? 'owner.step_down.description_admin'|trans : 'owner.step_down.description'|trans,
+            submit: 'owner.step_down.submit'|trans,
+        } : {
+            open: 'owner.demote.open'|trans,
+            title: 'owner.demote.title'|trans({name: name, tenant: tenant.name}),
+            description: admin ? 'owner.demote.description_admin'|trans({name: name}) : 'owner.demote.description'|trans({name: name}),
+            submit: 'owner.demote.submit'|trans,
+        },
+    }, with_context: false) }}
+{%- endif -%}

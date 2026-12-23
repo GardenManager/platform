@@ -28,6 +28,11 @@ interface TenancyEvents
     public function membershipCreated(Membership $membership): void;
 
     /**
+     * The role of the membership changed: a member became an owner, or an owner a member.
+     */
+    public function membershipChanged(Membership $membership): void;
+
+    /**
      * The user is no member of the tenant any more; their groups and role assignments went with facts of their own.
      */
     public function membershipRevoked(Membership $membership): void;

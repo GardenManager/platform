@@ -103,6 +103,40 @@ tenant_member:
     goes_along:
         roles: 'These roles go with the membership:'
         groups: 'These groups lose the member:'
+owner:
+    promote:
+        open: 'Make owner'
+        title: 'Make {name} an owner of {tenant}?'
+        description: '{name} gets every permission in the tenant at once. An owner can demote and remove every other owner{self, select, yes {, you included} other {}}.'
+        submit: 'Make owner'
+        success: 'The member is an owner now.'
+    transfer:
+        open: 'Transfer ownership'
+        title: 'Transfer the ownership of {tenant} to {name}?'
+        description: '{name} gets every permission in the tenant at once. The replaced owner stays a member with their groups and roles and loses the permissions of an owner, unless they are an admin of the organization. Only an owner or an admin of the organization can undo it.'
+        submit: 'Transfer ownership'
+        success: 'The ownership was transferred.'
+    demote:
+        open: 'Make member'
+        title: 'Take the ownership of {tenant} from {name}?'
+        description: '{name} stays a member with their groups and roles and loses the permissions of an owner at once.'
+        description_admin: '{name} stays a member with their groups and roles, but is an admin of the organization and can still manage the tenant.'
+        submit: 'Make member'
+        success: 'The owner is a member now.'
+    step_down:
+        open: 'Give up ownership'
+        title: 'Give up the ownership of {tenant}?'
+        description: 'You stay a member with your groups and roles and lose the permissions of an owner at once. You cannot undo it yourself: another owner has to make you an owner again.'
+        description_admin: 'You stay a member with your groups and roles, but you are an admin of the organization and can still manage the tenant.'
+        submit: 'Give up ownership'
+        success: 'You are a member of {tenant} now.'
+    replaced:
+        label: 'Owner to replace'
+        placeholder: 'Choose an owner'
+    confirm:
+        label: 'Type {name} to confirm'
+        mismatch: 'This is not the name of the member. Type it as it is shown.'
+        cancel: Cancel
 membership:
     role:
         label: Membership
@@ -209,8 +243,12 @@ problem:
     group_in_use: 'The group has members or roles now. Check them, then delete the group again.'
     group_full: 'The group has as many members as a group can have.'
     membership_not_found: 'This user is no longer a member of the tenant.'
-    last_owner: 'This is the last owner of the tenant. The tenant needs another owner before this one can go.'
+    last_owner: 'This is the last owner of the tenant. Make someone else an owner first.'
     owner_removal: 'Only another owner or an admin of the organization can remove an owner.'
+    ownership_change: 'Only an owner or an admin of the organization can change who owns the tenant.'
+    owner_not_found: 'This user is no longer an owner of the tenant.'
+    already_owner: 'This member is an owner already.'
+    owners_full: 'The tenant has as many owners as a tenant can have. Transfer the ownership of one of them instead.'
     member_not_found: 'This member is no longer in the group.'
     role_not_found: 'This role does not exist or was deleted.'
     role_name_taken: 'Another role already has this name.'
