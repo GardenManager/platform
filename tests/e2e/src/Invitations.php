@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\E2e;
 
 /**
- * Invitations to a tenant through the API of identity, which web has no screen for, and their links from Mailpit. It
- * needs identity-relay, Kafka and notification-consumer of the local stack.
+ * Invitations to a tenant through the API of identity, for the tests that are not about the screens of web, and their
+ * emails in Mailpit. It needs identity-relay, Kafka and notification-consumer of the local stack.
  */
 final class Invitations
 {
@@ -38,22 +38,30 @@ final class Invitations
     }
 
     /**
-     * Waits for the email to the address and returns its link.
+     * Waits for the email to the address, or for that many of them, and returns the link of the latest.
      */
-    public static function linkTo(string $email): string
+    public static function linkTo(string $email, int $emails = 1): string
     {
-        $id = Arrival::await(static function () use ($email): ?string {
-            $messages = self::mail('/api/v1/search?' . http_build_query(['query' => sprintf('to:"%s"', $email)]))['messages'] ?? null;
-            $message = is_array($messages) ? $messages[0] ?? null : null;
-
-            return is_array($message) && is_string($message['ID'] ?? null) ? $message['ID'] : null;
-        }, static fn(int $seconds): string => sprintf('No email to %s reached Mailpit within %d s.', $email, $seconds));
+        $id = Arrival::await(
+            static fn(): ?string => ($messages = self::emailsTo($email)) !== [] && count($messages) >= $emails ? $messages[0] : null,
+            static fn(int $seconds): string => sprintf('Fewer than %d emails to %s reached Mailpit within %d s.', $emails, $email, $seconds),
+        );
         $text = self::mail('/api/v1/message/' . $id)['Text'] ?? null;
         if (!is_string($text) || 1 !== preg_match('#^' . preg_quote(Environment::app('/invitation?token='), '#') . '[A-Za-z0-9_-]{43}(?=\r?$)#m', $text, $link)) {
             throw new \RuntimeException(sprintf('the email to %s has no link of an invitation', $email));
         }
 
         return $link[0];
+    }
+
+    /**
+     * @return list<string> the ids of the emails to the address in Mailpit, the latest first
+     */
+    public static function emailsTo(string $email): array
+    {
+        $messages = self::mail('/api/v1/search?' . http_build_query(['query' => sprintf('to:"%s"', $email)]))['messages'] ?? null;
+
+        return array_values(array_filter(array_map(static fn(mixed $message): mixed => is_array($message) ? $message['ID'] ?? null : null, is_array($messages) ? $messages : []), is_string(...)));
     }
 
     /**
