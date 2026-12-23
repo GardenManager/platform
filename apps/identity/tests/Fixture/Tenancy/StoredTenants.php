@@ -16,6 +16,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
+use GardenManager\Identity\Tenancy\Domain\Enum\GroupMemberOrigin;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationToken;
@@ -168,7 +169,7 @@ final class StoredTenants
             foreach ($members as $userId) {
                 $membership = $entityManager->getRepository(Membership::class)->findOneBy(['tenant' => $tenant, 'userId' => $userId]);
                 Assert::assertInstanceOf(Membership::class, $membership);
-                $entityManager->persist($group->admit(GroupMember::newId(), $membership, $now));
+                $entityManager->persist($group->admit(GroupMember::newId(), $membership, GroupMemberOrigin::Manual, $now));
             }
 
             return $group;

@@ -137,6 +137,21 @@ final readonly class DoctrineMembershipRepository implements MembershipRepositor
         return $this->withIds($tenantId, $query->fetchFirstColumn(), SortDirection::Descending);
     }
 
+    public function tenantIdsOf(Uuid $userId): array
+    {
+        /** @var list<string> $ids */
+        $ids = $this->entityManager->createQueryBuilder()
+            ->select('IDENTITY(m.tenant)')
+            ->from(Membership::class, 'm')
+            ->where('m.userId = :userId')
+            ->setParameter('userId', $userId, UuidType::NAME)
+            ->orderBy('m.tenant')
+            ->getQuery()
+            ->getSingleColumnResult();
+
+        return array_map(Ulid::fromString(...), $ids);
+    }
+
     public function remove(Membership $membership): void
     {
         $this->entityManager->remove($membership);

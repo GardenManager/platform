@@ -7,16 +7,19 @@ namespace GardenManager\Identity\User\Infrastructure\Http\Api;
 use ApiPlatform\Metadata\Operation;
 use ApiPlatform\State\ProcessorInterface;
 use GardenManager\Identity\User\Application\Command\ProvisionUserCommand;
+use GardenManager\Identity\User\Application\Dto\UserSignedIn;
 use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Cqrs\Messenger\QueryBus;
 use GardenManager\Platform\Security\AccessToken\ApiUser;
 use LogicException;
+use Psr\EventDispatcher\EventDispatcherInterface;
 use Symfony\Bundle\SecurityBundle\Security;
 
 /**
- * POST /v1/me/session, the login hook: provisions the user record from the claims of the access token and answers it.
+ * POST /v1/me/session, the login hook: provisions the user record from the claims of the access token and answers it,
+ * after it told the other modules with UserSignedIn.
  * The display name is "name", else "preferred_username", cut to the length of its column; without either it is null,
  * as is an email that is missing or longer than an address can be.
  *
@@ -33,6 +36,7 @@ final readonly class StartSessionProcessor implements ProcessorInterface
         private QueryBus $queries,
         private CurrentPrincipal $principal,
         private Security $security,
+        private EventDispatcherInterface $dispatcher,
     ) {}
 
     public function process(mixed $data, Operation $operation, array $uriVariables = [], array $context = []): MeResource
@@ -53,6 +57,7 @@ final readonly class StartSessionProcessor implements ProcessorInterface
             null === $displayName ? null : mb_substr($displayName, 0, self::DISPLAY_NAME_LENGTH),
             null !== $email && mb_strlen($email) <= self::EMAIL_LENGTH ? $email : null,
         ));
+        $this->dispatcher->dispatch(new UserSignedIn($principal));
 
         return MeResource::fromView($this->queries->ask(new GetCurrentUserQuery($principal)));
     }

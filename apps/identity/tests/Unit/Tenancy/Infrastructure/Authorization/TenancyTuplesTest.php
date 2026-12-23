@@ -14,6 +14,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
+use GardenManager\Identity\Tenancy\Domain\Enum\GroupMemberOrigin;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleOfAnotherTenant;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
@@ -57,7 +58,7 @@ final class TenancyTuplesTest extends TestCase
                 Membership::member($tenant, Membership::newId(), $user, $now),
                 OrganizationAdmin::first($organization, OrganizationAdmin::newId(), $user, $now),
                 $group,
-                $group->admit(GroupMember::newId(), Membership::member($tenant, Membership::newId(), $user, $now), $now),
+                $group->admit(GroupMember::newId(), Membership::member($tenant, Membership::newId(), $user, $now), GroupMemberOrigin::Manual, $now),
             ]),
         );
     }

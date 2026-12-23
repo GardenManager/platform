@@ -35,7 +35,7 @@ final class ServiceConventionsTest extends WebTestCase
 
         $client->request('GET', '/health/ready');
         self::assertResponseIsSuccessful();
-        self::assertSame(['status' => 'pass', 'checks' => ['database' => 'pass', 'redis' => 'pass']], $this->json($client));
+        self::assertSame(['status' => 'pass', 'checks' => ['group_claim' => 'pass', 'database' => 'pass', 'redis' => 'pass']], $this->json($client));
     }
 
     public function testTheForwardedPrefixOfTheProxyIsTrusted(): void

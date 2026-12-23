@@ -34,6 +34,9 @@ services:
       OIDC_ACCESS_TOKEN_HANDLER: ${OIDC_ACCESS_TOKEN_HANDLER:?copy OIDC_ACCESS_TOKEN_HANDLER from .env.dist to .env}
       CELL_NAMESPACE: ${CELL_NAMESPACE:?copy CELL_NAMESPACE from .env.dist to .env}
       SELF_SIGNUP: ${SELF_SIGNUP:?copy SELF_SIGNUP from .env.dist to .env}
+      GROUP_CLAIM_ENABLED: ${GROUP_CLAIM_ENABLED:?copy GROUP_CLAIM_ENABLED from .env.dist to .env}
+      GROUP_CLAIM_NAME: ${GROUP_CLAIM_NAME:?copy GROUP_CLAIM_NAME from .env.dist to .env}
+      GROUP_CLAIM_MAPPINGS: ${GROUP_CLAIM_MAPPINGS:?copy GROUP_CLAIM_MAPPINGS from .env.dist to .env}
       WEB_BASE_URL: https://app.gm.localtest.me
       NOTIFICATION_PUBLIC_KEY: ${NOTIFICATION_PUBLIC_KEY:?copy NOTIFICATION_PUBLIC_KEY from .env.dist to .env}
       # Read when the autoloader loads platform-observability, before the Symfony .env.

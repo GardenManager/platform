@@ -29,7 +29,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             description: 'Puts a member of the tenant into the group.',
             openapi: new Operation(
                 summary: 'Put a member of the tenant into the group.',
-                description: 'The user, by the principal id, gains what the group gives its members; a user who is in the group already changes nothing.',
+                description: 'The user, by the principal id, gains what the group gives its members; a user who is in the group already stays in it as one added by hand.',
                 responses: [
                     204 => new Response('The user is in the group.'),
                 ],

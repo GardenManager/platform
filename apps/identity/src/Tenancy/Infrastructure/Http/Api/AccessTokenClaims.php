@@ -9,7 +9,7 @@ use LogicException;
 use Symfony\Bundle\SecurityBundle\Security;
 
 /**
- * The claims of the access token of the request that sign-up reads.
+ * The claims of the access token of the request that the Tenancy module reads.
  */
 final readonly class AccessTokenClaims
 {
@@ -45,6 +45,14 @@ final readonly class AccessTokenClaims
         }
 
         return '';
+    }
+
+    /**
+     * @return list<string>|null the texts of a claim that is a text or a list, or null when the token does not tell them
+     */
+    public function values(string $claim): ?array
+    {
+        return $this->user()->listClaim($claim);
     }
 
     private function user(): ApiUser

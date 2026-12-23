@@ -80,6 +80,23 @@ final class TenancyRows
     }
 
     /**
+     * @return array<string, string> `manual` or `claim` by the principal id of each user in the group, in the order they joined it
+     */
+    public static function originsOf(Ulid $groupId): array
+    {
+        /** @var array<string, string> */
+        return array_column(self::read('SELECT m.user_id, g.origin FROM group_member g JOIN membership m ON m.tenant_id = g.tenant_id AND m.id = g.membership_id WHERE g.group_id = ? ORDER BY g.id', [$groupId->toRfc4122()]), 'origin', 'user_id');
+    }
+
+    /**
+     * Lets the group count as many members as a group may have.
+     */
+    public static function fill(Ulid $groupId): void
+    {
+        self::read('UPDATE tenant_group SET member_count = 1000 WHERE id = ? RETURNING id', [$groupId->toRfc4122()]);
+    }
+
+    /**
      * @return list<string> the principal ids of the members and the ids of the groups, as canonical ULIDs, that the role is
      *                      assigned to, in the order of the assignments
      */
@@ -172,6 +189,17 @@ final class TenancyRows
             "SELECT tenant_id, aggregatetype, aggregateid, aggregate_version, type, topic, traceparent, payload FROM outbox WHERE payload->>'actor' = ? AND topic = coalesce(?, topic) ORDER BY position",
             ['user:' . $principalId->toRfc4122(), $topic],
         );
+    }
+
+    /**
+     * The outbox events of the tenant whose actor is the service, in the order they were written.
+     *
+     * @return list<array{type: string, payload: string}>
+     */
+    public static function eventsOfService(string $service, Ulid $tenantId): array
+    {
+        /** @var list<array{type: string, payload: string}> */
+        return self::read("SELECT type, payload FROM outbox WHERE payload->>'actor' = ? AND tenant_id = ? ORDER BY position", ['service:' . $service, $tenantId->toRfc4122()]);
     }
 
     /**

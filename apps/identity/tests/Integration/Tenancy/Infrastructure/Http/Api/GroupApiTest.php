@@ -210,9 +210,9 @@ final class GroupApiTest extends WebTestCase
         self::assertTrue(TupleReads::holds(self::getContainer(), 'user:' . $sam->toRfc4122(), 'member', $this->object($group)));
         self::assertSame(3, self::call($this->client, 'GET', $this->groupsUri($group), $this->token)['memberCount'] ?? null);
         self::assertSame(['items' => [
-            ['userId' => $sam->toRfc4122(), 'displayName' => 'Sam Moss', 'email' => 'sam@example.com'],
-            ['userId' => $kim->toRfc4122(), 'displayName' => null, 'email' => null],
-            ['userId' => $owner->toRfc4122(), 'displayName' => 'Jo Fields', 'email' => 'jo@example.com'],
+            ['userId' => $sam->toRfc4122(), 'displayName' => 'Sam Moss', 'email' => 'sam@example.com', 'origin' => 'manual'],
+            ['userId' => $kim->toRfc4122(), 'displayName' => null, 'email' => null, 'origin' => 'manual'],
+            ['userId' => $owner->toRfc4122(), 'displayName' => 'Jo Fields', 'email' => 'jo@example.com', 'origin' => 'manual'],
         ], 'next' => null, 'previous' => null], self::call($this->client, 'GET', $this->members($group), $this->token));
 
         self::call($this->client, 'DELETE', $this->members($group, $sam), $this->token);

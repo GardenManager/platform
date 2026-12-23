@@ -45,7 +45,7 @@ final readonly class GroupMembersResource
     public const string LIST = 'group-members';
 
     /**
-     * @param list<array{userId: string, displayName: string|null, email: string|null}> $items
+     * @param list<array{userId: string, displayName: string|null, email: string|null, origin: string}> $items
      */
     public function __construct(
         #[ApiProperty(required: true, schema: [
@@ -56,8 +56,9 @@ final readonly class GroupMembersResource
                     'userId' => ['type' => 'string', 'format' => 'uuid', 'description' => 'The principal id of the user.'],
                     'displayName' => ['type' => ['string', 'null'], 'description' => 'The name the provider last asserted.'],
                     'email' => ['type' => ['string', 'null'], 'description' => 'The email the provider last asserted.'],
+                    'origin' => ['type' => 'string', 'enum' => ['manual', 'claim'], 'description' => 'manual for a member added by hand, claim for one that the group claim of their access token put into the group, who leaves it at the first login without the value.'],
                 ],
-                'required' => ['userId', 'displayName', 'email'],
+                'required' => ['userId', 'displayName', 'email', 'origin'],
             ],
         ])]
         public array $items,
@@ -70,7 +71,7 @@ final readonly class GroupMembersResource
     public static function fromView(GroupMembersView $view): self
     {
         return new self(
-            array_map(static fn(GroupMemberView $member): array => ['userId' => $member->userId->toRfc4122(), 'displayName' => $member->displayName, 'email' => $member->email], $view->items),
+            array_map(static fn(GroupMemberView $member): array => ['userId' => $member->userId->toRfc4122(), 'displayName' => $member->displayName, 'email' => $member->email, 'origin' => $member->origin->value], $view->items),
             null === $view->nextAfter ? null : IdCursor::after(self::LIST, $view->nextAfter),
             null === $view->previousBefore ? null : IdCursor::before(self::LIST, $view->previousBefore),
         );
