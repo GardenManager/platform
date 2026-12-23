@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\User\Infrastructure\Persistence;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
@@ -49,6 +50,19 @@ final readonly class DoctrineUserRepository implements UserRepository
     public function get(Uuid $principalId): User
     {
         return $this->entityManager->find(User::class, $principalId) ?? throw UserNotFound::withPrincipalId($principalId);
+    }
+
+    public function ofIds(array $principalIds): array
+    {
+        /** @var list<User> */
+        return $this->entityManager->createQueryBuilder()
+            ->select('u')
+            ->from(User::class, 'u')
+            ->where('u.principalId IN (:principalIds)')
+            ->setParameter('principalIds', array_map(static fn(Uuid $id): string => $id->toRfc4122(), $principalIds), ArrayParameterType::STRING)
+            ->orderBy('u.principalId')
+            ->getQuery()
+            ->getResult();
     }
 
     /**

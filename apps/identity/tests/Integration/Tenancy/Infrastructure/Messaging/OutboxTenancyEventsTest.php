@@ -95,6 +95,43 @@ final class OutboxTenancyEventsTest extends WebTestCase
         }
     }
 
+    public function testAGroupWritesItsCreationItsChangesItsMembersAndItsDeletionWithoutItsNameAndDescription(): void
+    {
+        $tenant = $this->id(self::createTenant($this->client, $this->token, $this->organization()));
+        $groups = sprintf('/v1/tenants/%s/groups', $tenant);
+        $user = self::principalIdOf($this->subject)->toRfc4122();
+
+        [$group, $created] = $this->traced('POST', $groups, ['name' => 'Pruners', 'description' => 'In winter.']);
+        $id = $this->id($group);
+        foreach (['Orchard', 'Orchard'] as $name) {
+            self::patch($this->client, $groups . '/' . $id, $this->token, ['name' => $name]);
+            self::assertResponseStatusCodeSame(200);
+        }
+        foreach (['PUT', 'PUT', 'DELETE', 'PUT'] as $method) {
+            self::call($this->client, $method, sprintf('%s/%s/members/%s', $groups, $id, $user), $this->token);
+            self::assertResponseStatusCodeSame(204);
+        }
+        [, $deleted] = $this->traced('DELETE', $groups . '/' . $id . '?confirm=true');
+
+        $events = array_slice($this->events(), 5);
+        $member = (object) ['userId' => $user];
+        $expected = [
+            [OutboxTenancyEvents::GROUP_CREATED, new stdClass()],
+            [OutboxTenancyEvents::GROUP_CHANGED, new stdClass()],
+            [OutboxTenancyEvents::GROUP_MEMBER_ADDED, $member],
+            [OutboxTenancyEvents::GROUP_MEMBER_REMOVED, $member],
+            [OutboxTenancyEvents::GROUP_MEMBER_ADDED, $member],
+            [OutboxTenancyEvents::GROUP_DELETED, new stdClass()],
+        ];
+        self::assertCount(count($expected), $events, 'What changed nothing wrote nothing.');
+        self::assertSame([$created, $deleted], [$events[0]['traceparent'], $events[5]['traceparent']]);
+        foreach ($expected as $index => [$type, $data]) {
+            self::assertEquals($data, $this->assertEvent($events[$index], $type, $tenant, $id, $events[$index]['traceparent'], $index + 1)->data);
+            self::assertStringNotContainsString('Pruners', $events[$index]['payload']);
+            self::assertStringNotContainsString('winter', $events[$index]['payload']);
+        }
+    }
+
     public function testARoleWritesItsCreationItsChangesAndItsDeletionWithItsPermissionsAndWithoutItsName(): void
     {
         $tenant = $this->id(self::createTenant($this->client, $this->token, $this->organization()));

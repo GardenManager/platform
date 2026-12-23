@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Infrastructure\Messaging;
 
 use GardenManager\Identity\Tenancy\Application\PermissionAudit;
+use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
+use GardenManager\Platform\Audit\Access\TenantObject;
 use GardenManager\Platform\Audit\Access\Userset;
 use GardenManager\Platform\Audit\AccessAuditEmitter;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
@@ -45,6 +47,16 @@ final readonly class OutboxPermissionAudit implements PermissionAudit
         }
     }
 
+    public function joinedGroup(GroupMember $member): void
+    {
+        $this->audit->granted($member->tenantId(), Principal::user($member->userId()), TenancyTuples::of($member)->relation, self::groupOf($member));
+    }
+
+    public function leftGroup(GroupMember $member): void
+    {
+        $this->audit->revoked($member->tenantId(), Principal::user($member->userId()), TenancyTuples::of($member)->relation, self::groupOf($member));
+    }
+
     private static function relationOf(Membership $membership): string
     {
         return TenancyTuples::of($membership)->relation;
@@ -56,6 +68,14 @@ final readonly class OutboxPermissionAudit implements PermissionAudit
     private static function assigneesOf(Role $role): Userset
     {
         return new Userset('role', $role->tenantId(), $role->id(), 'assignee');
+    }
+
+    /**
+     * The object of TenancyTuples::ofGroupMember().
+     */
+    private static function groupOf(GroupMember $member): TenantObject
+    {
+        return new TenantObject('group', $member->tenantId(), $member->group()->id());
     }
 
     private static function tenantOf(Membership $membership): ObjectReference

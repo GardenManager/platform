@@ -50,6 +50,16 @@ final class AuthorizationTuples
     }
 
     /**
+     * Deletes the tuple of a member of a group, as a write that failed leaves it missing.
+     */
+    public static function removeGroupMember(ContainerInterface $container, Ulid $tenantId, Ulid $groupId, Uuid $principalId): void
+    {
+        $client = $container->get(OpenFgaClient::class);
+        Assert::assertInstanceOf(OpenFgaClient::class, $client);
+        $client->write(deletes: [new TupleKey((string) Principal::user($principalId), 'member', sprintf('group:%s/%s', $tenantId, $groupId))]);
+    }
+
+    /**
      * The principal id of the subject of an access token of the stub provider.
      */
     public static function principalOf(string $accessToken): Uuid

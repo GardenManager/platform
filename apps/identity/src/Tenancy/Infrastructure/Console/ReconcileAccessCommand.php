@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tenancy\Infrastructure\Console;
 
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\Tenancy\Application\AccessRepair;
+use GardenManager\Identity\Tenancy\Application\GroupAccess;
 use GardenManager\Identity\Tenancy\Application\RoleAccess;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
@@ -29,7 +30,7 @@ use Throwable;
 /**
  * Compares the tuples of the relations identity owns in OpenFGA with what the rows of every tenant and organization
  * grant, read on the system connection, and syncs each object that differs, inside its tenant or outside every tenant.
- * A tuple of an object whose id is no ULID in canonical form, or for a role no pair of them, which no row can grant, is
+ * A tuple of an object whose id is no ULID in canonical form, or for a role or a group no pair of them, which no row can grant, is
  * deleted directly. Records the tuples it wrote and deleted as the drift, also when nothing differs.
  */
 #[AsCommand(name: 'identity:authz:reconcile', description: 'Repair the authorization tuples of identity in OpenFGA that its rows do not grant or that are missing.')]
@@ -40,6 +41,7 @@ final readonly class ReconcileAccessCommand
         private SystemAccessGrants $grants,
         private TenancyAccess $access,
         private RoleAccess $roles,
+        private GroupAccess $groups,
         private TenantTransaction $transaction,
         private TenantContext $context,
         private EntityManagerInterface $entityManager,
@@ -134,7 +136,11 @@ final readonly class ReconcileAccessCommand
             }
             $this->context->enter($first);
 
-            return $this->transaction->run(fn(): AccessRepair => null === $second ? $this->access->syncTenant($first) : $this->roles->syncRole($first, $second));
+            return $this->transaction->run(fn(): AccessRepair => match (true) {
+                null === $second => $this->access->syncTenant($first),
+                'group' === $type => $this->groups->syncGroup($first, $second),
+                default => $this->roles->syncRole($first, $second),
+            });
         } finally {
             $this->context->reset();
             $this->entityManager->clear();
@@ -142,21 +148,22 @@ final readonly class ReconcileAccessCommand
     }
 
     /**
-     * The ids in the id of an object: its own, and for a role that of its tenant and then its own.
+     * The ids in the id of an object: its own, and for a role or a group that of its tenant and then its own.
      *
      * @return array{Ulid, Ulid|null}|null null when one is no ULID in canonical form
      */
     private static function ids(string $type, string $id): ?array
     {
+        $scoped = in_array($type, ['role', 'group'], true);
         $ids = [];
-        foreach ('role' === $type ? explode('/', $id, 2) : [$id] as $part) {
+        foreach ($scoped ? explode('/', $id, 2) : [$id] as $part) {
             if (!Ulid::isValid($part, \Symfony\Component\Uid\Ulid::FORMAT_BASE_32) || Ulid::fromString($part)->toBase32() !== $part) {
                 return null;
             }
             $ids[] = Ulid::fromString($part);
         }
 
-        return ('role' === $type) === (2 === count($ids)) ? [$ids[0], $ids[1] ?? null] : null;
+        return $scoped === (2 === count($ids)) ? [$ids[0], $ids[1] ?? null] : null;
     }
 
     /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Application;
 
+use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
@@ -28,4 +29,11 @@ interface PermissionAudit
      * @param list<RolePermission> $permissions each recorded as a revocation of its own
      */
     public function revokedFromRole(Role $role, array $permissions): void;
+
+    /**
+     * The user of the member gained the member relation of its group, and with it what the group may do.
+     */
+    public function joinedGroup(GroupMember $member): void;
+
+    public function leftGroup(GroupMember $member): void;
 }

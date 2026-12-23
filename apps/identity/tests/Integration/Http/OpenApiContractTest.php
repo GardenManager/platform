@@ -117,6 +117,26 @@ final class OpenApiContractTest extends KernelTestCase
         self::assertArrayHasKey('409', $this->member($delete, 'responses'));
     }
 
+    public function testTheDocumentDescribesTheGroupsTheirMembersAndTheMembersOfTheTenant(): void
+    {
+        $paths = $this->member($this->committed(), 'paths');
+        $schemas = $this->member($this->member($this->committed(), 'components'), 'schemas');
+        $item = fn(string $schema): array => $this->member($this->member($this->member($this->member($schemas, $schema), 'properties'), 'items'), 'items');
+        $group = $this->member($paths, '/v1/tenants/{tenantId}/groups/{id}');
+        $member = $this->member($paths, '/v1/tenants/{tenantId}/groups/{groupId}/members/{userId}');
+
+        self::assertSame(array_keys($this->member($this->member($schemas, 'Group'), 'properties')), $item('Groups')['required'] ?? null);
+        self::assertSame(['userId', 'displayName', 'email'], $item('GroupMembers')['required'] ?? null);
+        self::assertSame(['userId', 'displayName', 'email', 'role'], $item('Members')['required'] ?? null);
+        self::assertSame(['tenantId', 'id', 'confirm'], array_column($this->member($this->member($group, 'delete'), 'parameters'), 'name'));
+        self::assertSame(['tenantId', 'cursor', 'notInGroup'], array_column($this->member($this->member($this->member($paths, '/v1/tenants/{tenantId}/members'), 'get'), 'parameters'), 'name'));
+        foreach (['put' => '409', 'delete' => '404'] as $method => $status) {
+            $responses = $this->member($this->member($member, $method), 'responses');
+            self::assertArrayHasKey('204', $responses);
+            self::assertArrayHasKey($status, $responses);
+        }
+    }
+
     /**
      * @return array<array-key, mixed>
      */

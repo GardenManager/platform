@@ -1,0 +1,76 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tenancy\Infrastructure\Http\Api;
+
+use ApiPlatform\Metadata\ApiProperty;
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Get;
+use ApiPlatform\Metadata\QueryParameter;
+use GardenManager\Identity\Tenancy\Application\View\GroupMembersView;
+use GardenManager\Identity\Tenancy\Application\View\GroupMemberView;
+use Symfony\Component\Routing\Requirement\Requirement;
+
+/**
+ * A page of the members of a group of the tenant of the URL, with the opaque cursors of the next and the previous page,
+ * null at the ends.
+ */
+#[ApiResource(
+    shortName: 'GroupMembers',
+    operations: [
+        new Get(
+            uriTemplate: '/tenants/{tenantId}/groups/{groupId}/members',
+            uriVariables: ['tenantId', 'groupId'],
+            requirements: ['tenantId' => Requirement::ULID, 'groupId' => Requirement::ULID],
+            description: 'A page of the members of a group in the order they joined it.',
+            provider: GroupMembersProvider::class,
+            parameters: [
+                'cursor' => new QueryParameter(
+                    schema: ['type' => 'string'],
+                    description: 'The next or previous cursor of a page; the first page without it.',
+                    required: false,
+                ),
+            ],
+            name: 'group_members',
+        ),
+    ],
+    normalizationContext: ['skip_null_values' => false],
+)]
+final readonly class GroupMembersResource
+{
+    /** The name of the list in its cursors. */
+    public const string LIST = 'group-members';
+
+    /**
+     * @param list<array{userId: string, displayName: string|null, email: string|null}> $items
+     */
+    public function __construct(
+        #[ApiProperty(required: true, schema: [
+            'type' => 'array',
+            'items' => [
+                'type' => 'object',
+                'properties' => [
+                    'userId' => ['type' => 'string', 'format' => 'uuid', 'description' => 'The principal id of the user.'],
+                    'displayName' => ['type' => ['string', 'null'], 'description' => 'The name the provider last asserted.'],
+                    'email' => ['type' => ['string', 'null'], 'description' => 'The email the provider last asserted.'],
+                ],
+                'required' => ['userId', 'displayName', 'email'],
+            ],
+        ])]
+        public array $items,
+        #[ApiProperty(required: true)]
+        public ?string $next,
+        #[ApiProperty(required: true)]
+        public ?string $previous,
+    ) {}
+
+    public static function fromView(GroupMembersView $view): self
+    {
+        return new self(
+            array_map(static fn(GroupMemberView $member): array => ['userId' => $member->userId->toRfc4122(), 'displayName' => $member->displayName, 'email' => $member->email], $view->items),
+            null === $view->nextAfter ? null : IdCursor::after(self::LIST, $view->nextAfter),
+            null === $view->previousBefore ? null : IdCursor::before(self::LIST, $view->previousBefore),
+        );
+    }
+}

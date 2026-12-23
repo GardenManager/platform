@@ -120,6 +120,39 @@ final class OutboxPermissionAuditTest extends WebTestCase
         ]), $data);
     }
 
+    public function testEachMemberOfAGroupIsAGrantOfTheGroupAndARevocationWhenTheyLeaveOrTheGroupIsDeleted(): void
+    {
+        $organization = self::createOrganization($this->client, $this->token);
+        self::assertIsString($organization['id'] ?? null);
+        $tenant = self::createTenant($this->client, $this->token, $organization['id']);
+        self::assertIsString($tenant['id'] ?? null);
+        $groups = sprintf('/v1/tenants/%s/groups', $tenant['id']);
+        $group = self::call($this->client, 'POST', $groups, $this->token, ['name' => 'Pruners']);
+        self::assertIsString($group['id'] ?? null);
+        $jo = self::principalIdOf($this->subject);
+        $sam = self::principalIdOf(Uuid::v4()->toRfc4122());
+        StoredTenants::addMember(self::getContainer(), Ulid::fromString($tenant['id']), $sam);
+        $change = function (string $method, string $path) use ($groups, $group): void {
+            self::call($this->client, $method, $groups . '/' . $group['id'] . $path, $this->token);
+            self::assertResponseStatusCodeSame(204);
+        };
+
+        $change('PUT', '/members/' . $sam->toRfc4122());
+        $change('PUT', '/members/' . $jo->toRfc4122());
+        $change('PUT', '/members/' . $jo->toRfc4122());
+        $change('DELETE', '/members/' . $sam->toRfc4122());
+        $change('PUT', '/members/' . $sam->toRfc4122());
+        $change('DELETE', '?confirm=true');
+
+        $data = array_map(fn(array $change): mixed => $this->assertChange($change, Ulid::fromString($tenant['id']), $this->subject, $change['traceparent'])->data, array_slice($this->changesOf($this->subject), 6));
+        self::assertEquals(array_map(static fn(array $change): stdClass => (object) [
+            'change' => $change[0],
+            'subject' => 'user:' . $change[1]->toRfc4122(),
+            'relation' => 'member',
+            'object' => sprintf('group:%s/%s', $tenant['id'], $group['id']),
+        ], [['grant', $sam], ['grant', $jo], ['revoke', $sam], ['grant', $sam], ['revoke', $jo], ['revoke', $sam]]), $data);
+    }
+
     public function testASignUpRecordsTheGrantOfTheOwnerAndTheDefaultRolesOfItsTenantAndNotTheAdminOfItsOrganization(): void
     {
         [, $traceparent] = $this->traced('POST', '/v1/me/sign-up');

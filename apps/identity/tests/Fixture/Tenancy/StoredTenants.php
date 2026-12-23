@@ -6,6 +6,8 @@ namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
+use GardenManager\Identity\Tenancy\Domain\Entity\Group;
+use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Invitation;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
@@ -149,6 +151,27 @@ final class StoredTenants
     public static function addDefaultRole(ContainerInterface $container, Ulid $tenantId, DefaultRole $role): Ulid
     {
         return self::persistIn($container, $tenantId, static fn(Tenant $tenant, DateTimeImmutable $now): Role => Role::default($tenant, Role::newId(), $role, $now))->id();
+    }
+
+    /**
+     * Adds a group with the members of the tenant $members, committed as addOwner() commits a membership, without a tuple
+     * of OpenFGA.
+     */
+    public static function addGroup(ContainerInterface $container, Ulid $tenantId, string $name, Uuid ...$members): Ulid
+    {
+        $entityManager = $container->get('doctrine.orm.entity_manager');
+        Assert::assertInstanceOf(EntityManagerInterface::class, $entityManager);
+
+        return self::persistIn($container, $tenantId, static function (Tenant $tenant, DateTimeImmutable $now) use ($entityManager, $members, $name): Group {
+            $group = Group::create($tenant, Group::newId(), $name, '', $now);
+            foreach ($members as $userId) {
+                $membership = $entityManager->getRepository(Membership::class)->findOneBy(['tenant' => $tenant, 'userId' => $userId]);
+                Assert::assertInstanceOf(Membership::class, $membership);
+                $entityManager->persist($group->admit(GroupMember::newId(), $membership, $now));
+            }
+
+            return $group;
+        })->id();
     }
 
     /**

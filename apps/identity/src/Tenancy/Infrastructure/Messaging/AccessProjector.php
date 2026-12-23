@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Infrastructure\Messaging;
 
+use GardenManager\Identity\Tenancy\Application\Command\SyncGroupAccessCommand;
 use GardenManager\Identity\Tenancy\Application\Command\SyncOrganizationAccessCommand;
 use GardenManager\Identity\Tenancy\Application\Command\SyncRoleAccessCommand;
 use GardenManager\Identity\Tenancy\Application\Command\SyncTenantAccessCommand;
@@ -15,7 +16,7 @@ use GardenManager\Platform\Messaging\Consumer\UnprocessableEvent;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Turns a fact of the Tenancy module into the sync of the authorization tuples of its tenant, role or organization, as
+ * Turns a fact of the Tenancy module into the sync of the authorization tuples of its tenant, role, group or organization, as
  * the identity service. An OpenFGA that does not answer is a transient failure, which the consumer retries for as long as
  * it takes.
  */
@@ -41,6 +42,11 @@ final readonly class AccessProjector
         $this->dispatch(new SyncRoleAccessCommand(Principal::service(self::SERVICE), self::tenantOf($event), $event->aggregateId));
     }
 
+    public function syncGroupOf(ConsumedEvent $event): void
+    {
+        $this->dispatch(new SyncGroupAccessCommand(Principal::service(self::SERVICE), self::tenantOf($event), $event->aggregateId));
+    }
+
     public function syncOrganization(Ulid $organizationId): void
     {
         $this->dispatch(new SyncOrganizationAccessCommand(Principal::service(self::SERVICE), $organizationId));
@@ -63,7 +69,7 @@ final readonly class AccessProjector
         return $event->tenantId ?? throw new UnprocessableEvent(sprintf('The event %s of the type "%s" names no tenant.', $event->id, $event->type));
     }
 
-    private function dispatch(SyncTenantAccessCommand|SyncRoleAccessCommand|SyncOrganizationAccessCommand $command): void
+    private function dispatch(SyncTenantAccessCommand|SyncRoleAccessCommand|SyncGroupAccessCommand|SyncOrganizationAccessCommand $command): void
     {
         try {
             $this->commands->dispatch($command);

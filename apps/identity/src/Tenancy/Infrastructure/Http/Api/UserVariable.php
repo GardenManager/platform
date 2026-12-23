@@ -9,14 +9,14 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The principal id of the user in the URL of an organization admin.
+ * The principal id of the user in the URL of an organization admin or of a member of a group.
  */
-final class OrganizationAdminUser
+final class UserVariable
 {
     /**
      * @param array<string, mixed> $uriVariables
      *
-     * @throws NotFoundHttpException when the variable is not a UUID, so that no admin can have it
+     * @throws NotFoundHttpException when the variable is not a UUID, so that no user can have it
      */
     public static function of(array $uriVariables): Uuid
     {

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Application;
 
+use GardenManager\Identity\Tenancy\Domain\Entity\Group;
+use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Invitation;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
@@ -40,6 +42,22 @@ interface TenancyEvents
     public function roleChanged(Role $role): void;
 
     public function roleDeleted(Role $role): void;
+
+    public function groupCreated(Group $group): void;
+
+    /**
+     * The name or the description of the group changed.
+     */
+    public function groupChanged(Group $group): void;
+
+    /**
+     * The group is gone, and its members with it.
+     */
+    public function groupDeleted(Group $group): void;
+
+    public function groupMemberAdded(GroupMember $member): void;
+
+    public function groupMemberRemoved(GroupMember $member): void;
 
     public function invitationCreated(Invitation $invitation): void;
 

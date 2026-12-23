@@ -7,6 +7,8 @@ namespace GardenManager\Identity\Tenancy\Infrastructure\Authorization;
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\Tenancy\Application\AccessRepair;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
+use GardenManager\Identity\Tenancy\Domain\Entity\Group;
+use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
@@ -36,7 +38,7 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
         private EntityManagerInterface $entityManager,
     ) {}
 
-    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|Role ...$rows): void
+    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|Role|Group|GroupMember ...$rows): void
     {
         $grants = [];
         foreach ($rows as $row) {
@@ -45,7 +47,7 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
         $this->writer->writeAfterCommit($grants);
     }
 
-    public function revokeNow(Membership|OrganizationAdmin ...$rows): void
+    public function revokeNow(Membership|OrganizationAdmin|GroupMember ...$rows): void
     {
         $tuples = array_map(TenancyTuples::of(...), array_values($rows));
         $this->entityManager->flush();

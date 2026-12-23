@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Infrastructure\Messaging;
 
 use GardenManager\Identity\Tenancy\Application\TenancyEvents;
+use GardenManager\Identity\Tenancy\Domain\Entity\Group;
+use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Invitation;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
@@ -28,6 +30,11 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
     public const string ROLE_CREATED = 'identity.role.created.v1';
     public const string ROLE_CHANGED = 'identity.role.changed.v1';
     public const string ROLE_DELETED = 'identity.role.deleted.v1';
+    public const string GROUP_CREATED = 'identity.group.created.v1';
+    public const string GROUP_CHANGED = 'identity.group.changed.v1';
+    public const string GROUP_DELETED = 'identity.group.deleted.v1';
+    public const string GROUP_MEMBER_ADDED = 'identity.group.member-added.v1';
+    public const string GROUP_MEMBER_REMOVED = 'identity.group.member-removed.v1';
     public const string INVITATION_CREATED = 'identity.invitation.created.v1';
     public const string INVITATION_RESENT = 'identity.invitation.resent.v1';
     public const string INVITATION_REVOKED = 'identity.invitation.revoked.v1';
@@ -93,6 +100,31 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
         $this->outbox->emitIn($role->tenantId(), self::ROLE_DELETED, $role->id(), $role->version() + 1, self::ofRole($role));
     }
 
+    public function groupCreated(Group $group): void
+    {
+        $this->outbox->emitIn($group->tenantId(), self::GROUP_CREATED, $group->id(), $group->version(), []);
+    }
+
+    public function groupChanged(Group $group): void
+    {
+        $this->outbox->emitIn($group->tenantId(), self::GROUP_CHANGED, $group->id(), $group->version(), []);
+    }
+
+    public function groupDeleted(Group $group): void
+    {
+        $this->outbox->emitIn($group->tenantId(), self::GROUP_DELETED, $group->id(), $group->version() + 1, []);
+    }
+
+    public function groupMemberAdded(GroupMember $member): void
+    {
+        $this->outbox->emitIn($member->tenantId(), self::GROUP_MEMBER_ADDED, $member->group()->id(), $member->group()->version(), self::ofGroupMember($member));
+    }
+
+    public function groupMemberRemoved(GroupMember $member): void
+    {
+        $this->outbox->emitIn($member->tenantId(), self::GROUP_MEMBER_REMOVED, $member->group()->id(), $member->group()->version(), self::ofGroupMember($member));
+    }
+
     public function invitationCreated(Invitation $invitation): void
     {
         $this->outbox->emitIn($invitation->tenantId(), self::INVITATION_CREATED, $invitation->id(), $invitation->version(), self::ofOpen($invitation));
@@ -127,6 +159,14 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
             'inviterId' => $invitation->inviterId()->toRfc4122(),
             'expiresAt' => $invitation->expiresAt()->format(DATE_RFC3339),
         ];
+    }
+
+    /**
+     * @return array{userId: string}
+     */
+    private static function ofGroupMember(GroupMember $member): array
+    {
+        return ['userId' => $member->userId()->toRfc4122()];
     }
 
     /**

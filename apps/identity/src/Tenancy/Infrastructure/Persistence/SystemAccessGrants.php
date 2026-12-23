@@ -45,6 +45,16 @@ final readonly class SystemAccessGrants
             $add(TenancyTuples::tenantOfRole($tenantId, $roleId));
             array_map($add, TenancyTuples::rolePermissions($tenantId, $roleId, self::permissions($row)));
         }
+        foreach ($this->rows('tenant_group', 'tenant_id', 'id') as $row) {
+            $add(TenancyTuples::tenantOfGroup(Ulid::fromString(self::text($row, 'tenant_id')), Ulid::fromString(self::text($row, 'id'))));
+        }
+        $members = $this->connection->createQueryBuilder()
+            ->select('g.tenant_id', 'g.group_id', 'm.user_id')
+            ->from('group_member', 'g')
+            ->join('g', 'membership', 'm', 'm.tenant_id = g.tenant_id AND m.id = g.membership_id');
+        foreach ($members->executeQuery()->iterateAssociative() as $row) {
+            $add(TenancyTuples::ofGroupMember(Ulid::fromString(self::text($row, 'tenant_id')), Ulid::fromString(self::text($row, 'group_id')), Uuid::fromString(self::text($row, 'user_id'))));
+        }
         foreach ($this->rows('organization_admin', 'organization_id', 'user_id') as $row) {
             $add(TenancyTuples::ofOrganizationAdmin(Ulid::fromString(self::text($row, 'organization_id')), Uuid::fromString(self::text($row, 'user_id'))));
         }
