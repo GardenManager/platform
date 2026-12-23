@@ -1212,6 +1212,7 @@ The implementing session chose: both guards on every route without a declaration
 
 ### Surprises
 
+- Caddy appends the encoding to the `ETag` of an answer it compresses, from 512 bytes on with `encode` of the base image: `"1"` becomes `"1-gzip"`, `"1-br"` or `"1-zstd"`. A kernel test never sees it; `ConcurrentEditTest` of `tests/e2e` edits a group whose answer is compressed.
 - API Platform sets an `ETag` of its own on every GET, a hash of the body, unless `defaults.cache_headers.etag` is `false`. It would never match a version.
 - A private property of a resource whose class has a method of the same name is in the schema of the OpenAPI document, though not in the answer, until `#[ApiProperty(readable: false, writable: false)]` hides it.
 - `ContainerBuilder::hasExtension()` is false for every other bundle inside `loadExtension()`, which gets a container of its own; it answers in `prependExtension()` only.

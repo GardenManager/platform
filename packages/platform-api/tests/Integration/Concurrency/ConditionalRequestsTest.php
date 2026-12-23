@@ -36,9 +36,13 @@ final class ConditionalRequestsTest extends TestCase
         $this->kernel->shutdown();
     }
 
-    public function testAPatchWithTheTagOfTheCurrentVersionPasses(): void
+    #[TestWith(['"3"'])]
+    #[TestWith(['"3-gzip"'])]
+    #[TestWith(['"3-br"'])]
+    #[TestWith(['"3-zstd"'])]
+    public function testAPatchWithTheTagOfTheCurrentVersionPassesAlsoOfACompressedAnswer(string $tag): void
     {
-        self::assertSame(204, $this->patch('/plants', '"3"')->getStatusCode());
+        self::assertSame(204, $this->patch('/plants', $tag)->getStatusCode());
     }
 
     #[TestWith([null])]
@@ -54,6 +58,8 @@ final class ConditionalRequestsTest extends TestCase
 
     #[TestWith(['"2"'])]
     #[TestWith(['"4"'])]
+    #[TestWith(['"2-gzip"'])]
+    #[TestWith(['"3-other"'])]
     #[TestWith(['W/"3"'])]
     #[TestWith(['3'])]
     #[TestWith(['"3", "4"'])]

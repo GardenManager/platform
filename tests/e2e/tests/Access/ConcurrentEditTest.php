@@ -18,6 +18,8 @@ final class ConcurrentEditTest extends TenancyTestCase
         [$first, $tenant] = $this->signUp($this->newUser('Robin Example'));
         $first->goto(Environment::app('/t/' . $tenant . '/groups/new'));
         $first->locator('#group_name')->fill('Pruners');
+        // Long enough for the HTTP server to compress the answer, which changes its ETag.
+        $first->locator('#group_description')->fill(str_repeat('Prune in winter. ', 50));
         $this->testId($first, 'group-submit')->click();
         $this->expect($this->testId($first, 'member-count'))->toHaveExactText('No members');
         $group = $first->url();

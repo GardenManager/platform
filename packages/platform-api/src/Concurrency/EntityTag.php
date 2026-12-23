@@ -20,8 +20,11 @@ final class EntityTag
         return sprintf('"%d"', $version);
     }
 
+    /**
+     * The version of a tag, also of one whose answer the HTTP server compressed: Caddy appends the encoding to it.
+     */
     public static function version(string $tag): int
     {
-        return 1 === preg_match('/^"([1-9][0-9]{0,17})"$/D', trim($tag), $match) ? (int) $match[1] : self::NO_VERSION;
+        return 1 === preg_match('/^"([1-9][0-9]{0,17})(?:-(?:gzip|br|zstd))?"$/D', trim($tag), $match) ? (int) $match[1] : self::NO_VERSION;
     }
 }

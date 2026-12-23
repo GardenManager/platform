@@ -54,8 +54,10 @@ The fingerprint of a request is the SHA-256 of its method, path, query and body,
 
 - An answer with a resource that implements `Versioned` carries its version as a strong `ETag`, such as `"3"`. The
   client sends it back as `If-Match`.
+- The HTTP server compresses an answer from 512 bytes on and then appends the encoding to the tag, `"3-gzip"`. A client
+  sends back what it got; the service reads the version of both.
 - The version counts the changes of what the `PATCH` can change and nothing else, so that a change elsewhere does not
-  refuse it: a member who joins a group leaves the `ETag` of the group.
+  refuse it: a member who joins a group leaves the `ETag` of the group, and a suspension that of the tenant.
 - The `ETag` guards a change. It validates no cache, and no service answers 304.
 
 To add a `PATCH`:
