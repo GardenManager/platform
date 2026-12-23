@@ -79,6 +79,12 @@ final class AccessAuditContractTest extends KernelTestCase
             null,
             ['subject' => $changedData['subject'] ?? null, 'relation' => 'member'],
         ];
+        yield 'a member whom the service identity took out of a group' => [
+            [...$changed, 'id' => new Ulid()->toBase32(), 'actor' => 'service:identity', 'data' => [...$changedData, 'change' => 'revoke', 'relation' => 'member', 'object' => sprintf('group:%s/%s', self::text($changed, 'tenant'), new Ulid())]],
+            'revoke',
+            ['subject' => $changedData['subject'] ?? null, 'relation' => 'member'],
+            null,
+        ];
         yield 'a revocation' => [[...$changed, 'id' => new Ulid()->toBase32(), 'data' => [...$changedData, 'change' => 'revoke']], 'revoke', $relation, null];
     }
 

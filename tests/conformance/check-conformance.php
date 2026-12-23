@@ -7,6 +7,8 @@ declare(strict_types=1);
 // identity and the audit log of one of her tenants at audit with her access token and with the tokens of the negative
 // cases, and the audit log of a tenant that is not hers, which OpenFGA denies her, checks the tokens other profiles left
 // in /handover, and leaves her access token and tenant there;
+// `php check-conformance.php --map-groups` creates two groups in the tenant left there and leaves the mappings of the group
+// claim to them for identity, which `php check-conformance.php --group-claim <profile>` then checks and deletes;
 // `php check-conformance.php --other-providers` only checks those tokens. The settings come from the OIDC_* variables
 // of the profile; `make test-conformance` runs it.
 
@@ -16,6 +18,7 @@ require '/tests/conformance/providers.php';
 
 const HANDOVER = '/handover';
 const ROUTE_TIMEOUT = 30;
+const MAPPINGS = HANDOVER . '/group-claim-mappings';
 // A tenant of nobody, which the stub tenant statuses of development take for active.
 const FOREIGN_TENANT = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
@@ -167,6 +170,89 @@ function checkOtherProviders(): string
 }
 
 /**
+ * A request to identity with a JSON body and an access token.
+ *
+ * @param array<mixed>|null $body
+ *
+ * @return array<mixed> the JSON of the answer
+ */
+function change(string $method, string $path, string $accessToken, int $status, ?array $body = null): array
+{
+    $answer = jsonRequest($method, env('API_URL') . '/identity' . $path, $body, ['Authorization: Bearer ' . $accessToken, 'Idempotency-Key: ' . bin2hex(random_bytes(16))]);
+    expect($answer['status'] === $status, sprintf('%s %s answered %d: %s', $method, $path, $answer['status'], json_encode($answer['body'])));
+
+    return $answer['body'];
+}
+
+/**
+ * Creates two groups in the tenant of alice with the access token the profile left, and leaves the mappings of
+ * GROUP_VALUE to both.
+ */
+function mapGroups(string $profile): string
+{
+    $left = json_decode((string) file_get_contents(sprintf('%s/%s.json', HANDOVER, $profile)), true);
+    expect(is_array($left), 'the profile left no access token and tenant');
+    [$tenant, $accessToken] = [text($left, 'tenant'), text($left, 'access_token')];
+    $mappings = [];
+    foreach (['by claim', 'by hand'] as $name) {
+        $group = change('POST', sprintf('/v1/tenants/%s/groups', $tenant), $accessToken, 201, ['name' => sprintf('Conformance %s %s', bin2hex(random_bytes(4)), $name), 'description' => '']);
+        $mappings[] = ['value' => GROUP_VALUE, 'tenant' => $tenant, 'group' => text($group, 'id')];
+    }
+    expect(file_put_contents(MAPPINGS, json_encode($mappings, JSON_THROW_ON_ERROR)) !== false, 'the mappings could not be left for identity');
+
+    return sprintf('alice created two groups in her tenant %s, to which identity maps %s', $tenant, GROUP_VALUE);
+}
+
+/**
+ * The origin of the one member of a group, or null for a group without members.
+ */
+function originOf(string $tenant, string $group, string $principalId, string $accessToken): ?string
+{
+    $members = change('GET', sprintf('/v1/tenants/%s/groups/%s/members', $tenant, $group), $accessToken, 200)['items'] ?? null;
+    expect(is_array($members), 'the members of the group are no list');
+    if ($members === []) {
+        return null;
+    }
+    $member = $members[0] ?? null;
+    expect(count($members) === 1 && is_array($member) && ($member['userId'] ?? null) === $principalId, sprintf('the group has other members than alice: %s', json_encode($members)));
+
+    return text($member, 'origin');
+}
+
+/**
+ * Logs alice in through web with and without GROUP_VALUE in her claim and checks her two groups after each login.
+ */
+function checkGroupClaim(Provider $provider, Redis $valkey): string
+{
+    $mappings = json_decode((string) file_get_contents(MAPPINGS), true);
+    expect(is_array($mappings) && is_array($mappings[0] ?? null) && is_array($mappings[1] ?? null), 'no mappings were left');
+    [$tenant, $byClaim, $byHand] = [text($mappings[0], 'tenant'), text($mappings[0], 'group'), text($mappings[1], 'group')];
+    $origins = [];
+    $accessToken = null;
+    try {
+        foreach ([true, false] as $held) {
+            $provider->claimGroup($held);
+            $login = loginToWeb($valkey, text(discovery(), 'authorization_endpoint'), $provider->signIn(...), $provider->subject(), $provider->displayName());
+            $accessToken = (string) $login->tokens['access_token'];
+            $valkey->del(SESSION_PREFIX . $login->sessionId, TOKEN_PREFIX . $login->sessionId);
+            $origins[] = array_map(static fn(string $group): ?string => originOf($tenant, $group, $login->principalId, $accessToken), [$byClaim, $byHand]);
+            if ($held) {
+                change('PUT', sprintf('/v1/tenants/%s/groups/%s/members/%s', $tenant, $byHand, $login->principalId), $accessToken, 204);
+            }
+        }
+    } finally {
+        if ($accessToken !== null) {
+            foreach ([$byClaim, $byHand] as $group) {
+                change('DELETE', sprintf('/v1/tenants/%s/groups/%s?confirm=true', $tenant, $group), $accessToken, 204);
+            }
+        }
+    }
+    expect($origins === [['claim', 'claim'], [null, 'manual']], sprintf('the origins of alice in her groups after each login are %s', json_encode($origins)));
+
+    return sprintf('a login of alice with %s in the claim groups puts her into both groups, and one without it takes her out of the first and leaves her in the second, to which she was added by hand', GROUP_VALUE);
+}
+
+/**
  * @param array<string, Closure(): string> $checks
  */
 function run(array $checks): int
@@ -188,6 +274,26 @@ $profile = $argv[1] ?? '';
 if ($profile === '--other-providers') {
     printf("== other providers, identity and audit set up for %s\n", env('OIDC_ISSUER'));
     $failures = run(['routes' => waitForRoutes(...), 'other providers' => checkOtherProviders(...)]);
+    exit($failures > 0 ? 1 : 0);
+}
+
+if ($profile === '--map-groups') {
+    exit(run(['groups' => static fn(): string => mapGroups($argv[2] ?? '')]) > 0 ? 1 : 0);
+}
+if ($profile === '--group-claim') {
+    printf("== profile %s: identity follows the claim groups\n", $argv[2] ?? '');
+    $provider = provider($argv[2] ?? '');
+    $valkey = new Redis();
+    $valkey->connect(env('VALKEY_HOST'));
+    $failures = run([
+        'routes' => waitForRoutes(...),
+        'group claim' => static fn(): string => checkGroupClaim($provider, $valkey),
+        'clean up' => static function () use ($provider): string {
+            $provider->cleanUp();
+
+            return 'nothing of the check is left at the provider';
+        },
+    ]);
     exit($failures > 0 ? 1 : 0);
 }
 
