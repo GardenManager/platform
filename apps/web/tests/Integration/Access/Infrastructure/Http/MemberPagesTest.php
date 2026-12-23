@@ -249,7 +249,7 @@ final class MemberPagesTest extends WebTestCase
         ]));
 
         self::assertSame(
-            'The membership goes, but Sam Moss is an admin of the organization and can still open and manage the tenant.',
+            'The membership goes, but Sam Moss is an admin of the organization and can still open and manage the tenant. An open invitation for their email address is revoked.',
             $this->get(self::SAM)->filter('[data-test="remove-dialog"] [data-slot="dialog-description"]')->text(),
         );
     }

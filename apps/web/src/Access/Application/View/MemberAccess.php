@@ -10,7 +10,7 @@ namespace GardenManager\Web\Access\Application\View;
 final readonly class MemberAccess
 {
     /**
-     * @param list<AssignedGroup>  $groups
+     * @param list<AssignedGroup>  $groups      empty also for a user who manages neither the members nor the groups
      * @param list<HeldRole>       $roles
      * @param list<HeldPermission> $permissions
      */

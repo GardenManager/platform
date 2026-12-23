@@ -18,8 +18,8 @@ use Symfony\Component\Translation\TranslatableMessage;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * Removes a member from the tenant of the URL and returns to the members. Users who removed themselves land on the
- * landing page, which lists the tenants they have left, since the pages of the tenant refuse them.
+ * Removes a member from the tenant of the URL and returns to the members. Users who removed themselves go to the landing
+ * page, which lists the tenants they can still open.
  */
 #[AsController]
 #[Route('/t/{tenant}/members/{user}/remove', name: 'access_member_remove', requirements: ['user' => Requirement::UUID], methods: ['POST'])]

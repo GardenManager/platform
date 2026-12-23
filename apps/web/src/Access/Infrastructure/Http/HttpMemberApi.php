@@ -44,7 +44,7 @@ final readonly class HttpMemberApi implements MemberApi, ResetInterface
 
         return new MemberAccess(
             AccessAnswers::tenantMember($path, $member),
-            array_map(static fn(array $group): AssignedGroup => self::group($path, $group), AccessAnswers::objects($path, $member['groups'] ?? null)),
+            array_map(static fn(array $group): AssignedGroup => self::group($path, $group), AccessAnswers::objects($path, $member['groups'] ?? [])),
             array_map(static fn(array $held): HeldRole => self::held($path, $held), AccessAnswers::objects($path, $member['roles'] ?? null)),
             array_map(static fn(array $held): HeldPermission => self::permission($path, $held), AccessAnswers::objects($path, $member['permissions'] ?? null)),
         );

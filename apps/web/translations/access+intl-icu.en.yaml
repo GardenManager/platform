@@ -84,7 +84,7 @@ tenant_member:
         open: 'Remove from the tenant'
         title: 'Remove {name} from {tenant}?'
         description: '{name} loses access to the tenant at once and needs a new invitation to come back. An open invitation for their email address is revoked.'
-        description_admin: 'The membership goes, but {name} is an admin of the organization and can still open and manage the tenant.'
+        description_admin: 'The membership goes, but {name} is an admin of the organization and can still open and manage the tenant. An open invitation for their email address is revoked.'
         submit: 'Remove member'
         cancel: Cancel
         success: 'The member no longer belongs to the tenant.'
@@ -92,7 +92,7 @@ tenant_member:
         open: 'Leave the tenant'
         title: 'Leave {tenant}?'
         description: 'You lose access to the tenant at once and need a new invitation to come back. An open invitation for your email address is revoked.'
-        description_admin: 'The membership goes, but you are an admin of the organization and can still open and manage the tenant.'
+        description_admin: 'The membership goes, but you are an admin of the organization and can still open and manage the tenant. An open invitation for your email address is revoked.'
         submit: 'Leave tenant'
         success: 'You left {tenant}.'
     goes_along:
