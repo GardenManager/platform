@@ -38,6 +38,11 @@ final class RecordedTenancyEvents implements TenancyEvents
         $this->recorded[] = ['membership.created', (string) $membership->id()];
     }
 
+    public function membershipRevoked(Membership $membership): void
+    {
+        $this->recorded[] = ['membership.revoked', (string) $membership->id()];
+    }
+
     public function organizationAdminGranted(OrganizationAdmin $admin): void
     {
         $this->recorded[] = ['organization-admin.granted', (string) $admin->id()];

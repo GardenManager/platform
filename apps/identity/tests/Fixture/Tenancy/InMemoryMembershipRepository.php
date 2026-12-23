@@ -77,6 +77,16 @@ final class InMemoryMembershipRepository implements MembershipRepository
         return array_slice(array_reverse($memberships), 0, $limit);
     }
 
+    public function matchingAfter(Ulid $tenantId, string $search, ?Ulid $after, int $limit): array
+    {
+        throw new LogicException('The memberships in memory know no names and no emails.');
+    }
+
+    public function matchingBefore(Ulid $tenantId, string $search, Ulid $before, int $limit): array
+    {
+        throw new LogicException('The memberships in memory know no names and no emails.');
+    }
+
     public function remove(Membership $membership): void
     {
         $this->memberships = array_values(array_filter($this->memberships, static fn(Membership $kept): bool => $kept !== $membership));

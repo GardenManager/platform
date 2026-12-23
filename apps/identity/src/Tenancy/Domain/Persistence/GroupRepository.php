@@ -30,6 +30,13 @@ interface GroupRepository
     public function findNamed(Ulid $tenantId, string $name): ?Group;
 
     /**
+     * The groups of the tenant that the user is in, in the order of their ids.
+     *
+     * @return list<Group>
+     */
+    public function ofUser(Ulid $tenantId, Uuid $userId): array;
+
+    /**
      * The groups of the tenant that the user is in, their rows locked for update in the order of their ids until the
      * transaction ends.
      *

@@ -218,7 +218,7 @@ final class TenancyRows
     }
 
     /**
-     * Deletes the membership of the user in the tenant, as a removal that a later story adds would.
+     * Deletes the membership of the user in the tenant alone, without its tuple and its event.
      */
     public static function removeMembership(string $tenantId, string $userId): void
     {

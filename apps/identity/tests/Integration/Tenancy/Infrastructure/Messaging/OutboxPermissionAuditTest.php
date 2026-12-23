@@ -207,7 +207,7 @@ final class OutboxPermissionAuditTest extends WebTestCase
         StoredTenants::addOwner(self::getContainer(), $tenant, self::principalIdOf($subject));
 
         $this->recordedSpans()->clear();
-        self::call($this->client, 'POST', sprintf('/v1/tenants/%s/tenancy-probe/leave', $tenant), $leaving, headers: ['traceparent' => sprintf('00-%s-%s-01', self::TRACE, self::CALLER)]);
+        self::call($this->client, 'DELETE', sprintf('/v1/tenants/%s/members/%s', $tenant, self::principalIdOf($subject)->toRfc4122()), $leaving, headers: ['traceparent' => sprintf('00-%s-%s-01', self::TRACE, self::CALLER)]);
 
         self::assertResponseStatusCodeSame(204);
         $changes = $this->changesOf($subject);
@@ -232,7 +232,7 @@ final class OutboxPermissionAuditTest extends WebTestCase
         self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', $organization['id']), $this->token, ['name' => 'North plots']);
         self::assertResponseStatusCodeSame(500);
         FailAfterTenantInsert::$armed = false;
-        $problem = self::call($this->client, 'POST', sprintf('/v1/tenants/%s/tenancy-probe/leave', $tenant), $lastOwner);
+        $problem = self::call($this->client, 'DELETE', sprintf('/v1/tenants/%s/members/%s', $tenant, self::principalIdOf($lastSubject)->toRfc4122()), $lastOwner);
 
         self::assertResponseStatusCodeSame(409);
         self::assertSame('tenant-last-owner', $problem['type'] ?? null);

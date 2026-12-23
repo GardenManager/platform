@@ -6,18 +6,25 @@ namespace GardenManager\Identity\Tenancy\Infrastructure\Http\Api;
 
 use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Delete;
 use ApiPlatform\Metadata\Get;
+use ApiPlatform\OpenApi\Model\Operation;
+use ApiPlatform\OpenApi\Model\Response;
 use GardenManager\Identity\Tenancy\Application\TenantPermissionCatalog;
 use GardenManager\Identity\Tenancy\Application\View\HeldPermissionView;
 use GardenManager\Identity\Tenancy\Application\View\HeldRoleView;
+use GardenManager\Identity\Tenancy\Application\View\MemberGroupView;
 use GardenManager\Identity\Tenancy\Application\View\PermissionSourceView;
 use GardenManager\Identity\Tenancy\Application\View\TenantMemberAccessView;
 use GardenManager\Identity\Tenancy\Domain\Enum\MembershipRole;
 use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
+use GardenManager\Identity\Tenancy\Domain\Exception\OwnerRemovalNotAllowed;
+use GardenManager\Identity\Tenancy\Domain\Exception\TenantLastOwner;
 use Symfony\Component\Routing\Requirement\Requirement;
 
 /**
- * A member of the tenant of the URL with the roles it holds and its permissions with the source of each.
+ * A member of the tenant of the URL with the groups it is in, the roles it holds and its permissions with the source of
+ * each.
  */
 #[ApiResource(
     shortName: 'Member',
@@ -26,10 +33,28 @@ use Symfony\Component\Routing\Requirement\Requirement;
             uriTemplate: '/tenants/{tenantId}/members/{userId}',
             uriVariables: ['tenantId', 'userId'],
             requirements: ['tenantId' => Requirement::ULID, 'userId' => Requirement::UUID],
-            description: 'A member of the tenant, by the principal id, with the roles and the permissions it holds and where each comes from, for who manages members, groups or roles.',
+            description: 'A member of the tenant, by the principal id, with the groups it is in, the roles and the permissions it holds and where each comes from, for who manages members, groups or roles.',
             provider: MemberProvider::class,
             extraProperties: ['problems' => [MembershipNotFound::class]],
             name: 'member',
+        ),
+        new Delete(
+            uriTemplate: '/tenants/{tenantId}/members/{userId}',
+            uriVariables: ['tenantId', 'userId'],
+            requirements: ['tenantId' => Requirement::ULID, 'userId' => Requirement::UUID],
+            description: 'Removes a member from the tenant.',
+            openapi: new Operation(
+                summary: 'Remove a member from the tenant.',
+                description: 'The user, by the principal id, leaves every group of the tenant, loses every role in it and is refused at their next request of the tenant, unless they administer its organization; the open invitation for the address of their account is revoked. An owner is removed only by an owner of the tenant or an admin of its organization, and the last owner stays. The caller may remove themselves.',
+                responses: [
+                    204 => new Response('The user is no member of the tenant.'),
+                ],
+            ),
+            output: false,
+            read: false,
+            processor: RemoveMemberProcessor::class,
+            extraProperties: ['problems' => [MembershipNotFound::class, OwnerRemovalNotAllowed::class, TenantLastOwner::class]],
+            name: 'remove_member',
         ),
     ],
     normalizationContext: ['skip_null_values' => false],
@@ -44,6 +69,7 @@ final readonly class MemberResource
     ];
 
     /**
+     * @param list<array{id: string, name: string}> $groups
      * @param list<array{role: array{id: string, name: string|null, defaultRole: string|null}, group: array{id: string, name: string}|null}>                                                                                 $roles
      * @param list<array{permission: string, sources: list<array{type: string, role: array{id: string, name: string|null, defaultRole: string|null}|null, group: array{id: string, name: string}|null}>}> $permissions
      */
@@ -56,6 +82,11 @@ final readonly class MemberResource
         public ?string $email,
         #[ApiProperty(required: true, description: 'The role of the membership.', schema: ['type' => 'string', 'enum' => [MembershipRole::Owner->value, MembershipRole::Member->value]])]
         public string $role,
+        #[ApiProperty(required: true, description: 'The groups the member is in.', schema: [
+            'type' => 'array',
+            'items' => ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'name' => ['type' => 'string']], 'required' => ['id', 'name']],
+        ])]
+        public array $groups,
         #[ApiProperty(required: true, description: 'The roles the member holds, in the order they were assigned; a role is there once for each way the member holds it.', schema: [
             'type' => 'array',
             'items' => ['type' => 'object', 'properties' => ['role' => GroupRolesResource::ROLE, 'group' => self::GROUP], 'required' => ['role', 'group']],
@@ -98,6 +129,7 @@ final readonly class MemberResource
             $view->member->displayName,
             $view->member->email,
             $view->member->role,
+            array_map(static fn(MemberGroupView $group): array => ['id' => (string) $group->id, 'name' => $group->name], $view->groups),
             array_map(static fn(HeldRoleView $held): array => ['role' => GroupRolesResource::role($held->role), 'group' => self::group($held)], $view->roles),
             array_map(static fn(HeldPermissionView $held): array => [
                 'permission' => $held->permission,

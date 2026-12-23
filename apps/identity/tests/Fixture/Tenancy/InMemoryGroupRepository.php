@@ -43,6 +43,11 @@ final class InMemoryGroupRepository implements GroupRepository
         return array_find($this->ofTenant($tenantId), static fn(Group $group): bool => $group->name() === $name);
     }
 
+    public function ofUser(Ulid $tenantId, Uuid $userId): array
+    {
+        return $this->ofUserForUpdate($tenantId, $userId);
+    }
+
     public function ofUserForUpdate(Ulid $tenantId, Uuid $userId): array
     {
         throw new LogicException('The groups in memory know no members.');

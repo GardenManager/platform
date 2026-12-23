@@ -205,16 +205,16 @@ final class StoredTenants
     }
 
     /**
-     * Stores the user record of the principal, which a membership needs, unless it exists.
+     * Stores the user record of the principal, which a membership needs, with the name or without one.
      */
-    public static function storeUser(ContainerInterface $container, Uuid $principalId): void
+    public static function storeUser(ContainerInterface $container, Uuid $principalId, ?string $name = null): void
     {
         $users = $container->get(UserRepository::class);
         $transaction = $container->get(TenantTransaction::class);
         Assert::assertInstanceOf(UserRepository::class, $users);
         Assert::assertInstanceOf(TenantTransaction::class, $transaction);
 
-        $transaction->run(static fn(): mixed => $users->provision($principalId, null, null));
+        $transaction->run(static fn(): mixed => $users->provision($principalId, $name, null));
     }
 
     private static function organizationOf(ContainerInterface $container, Ulid $organizationId): Organization

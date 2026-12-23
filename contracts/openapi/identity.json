@@ -2744,6 +2744,144 @@
                         "explode": false
                     }
                 ]
+            },
+            "delete": {
+                "operationId": "remove_member",
+                "tags": [
+                    "Member"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The user is no member of the tenant."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Owner removal not allowed, or Permission denied, or Tenant access revoked, or Tenant suspended.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/OwnerRemovalNotAllowedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantAccessRevokedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "owner-removal-not-allowed": "#/components/schemas/OwnerRemovalNotAllowedProblem",
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem",
+                                            "tenant-access-revoked": "#/components/schemas/TenantAccessRevokedProblem",
+                                            "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Membership not found, or Not Found, or Tenant not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/MembershipNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "membership-not-found": "#/components/schemas/MembershipNotFoundProblem",
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "409": {
+                        "description": "Last owner of the tenant, or Tenant provisioning.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantLastOwnerProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-last-owner": "#/components/schemas/TenantLastOwnerProblem",
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/TenantDeletingProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Remove a member from the tenant.",
+                "description": "The user, by the principal id, leaves every group of the tenant, loses every role in it and is refused at their next request of the tenant, unless they administer its organization; the open invitation for the address of their account is revoked. An owner is removed only by an owner of the tenant or an admin of its organization, and the last owner stays. The caller may remove themselves.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Member identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "description": "Member identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
             }
         },
         "/v1/tenants/{tenantId}/members": {
@@ -2912,12 +3050,26 @@
                     {
                         "name": "withoutRole",
                         "in": "query",
-                        "description": "The id of a role of the tenant: only the members that it is not assigned to themselves, for who manages roles; not together with notInGroup.",
+                        "description": "The id of a role of the tenant: only the members that it is not assigned to themselves, for who manages roles; not together with notInGroup or search.",
                         "required": false,
                         "deprecated": false,
                         "schema": {
                             "type": "string",
                             "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                        },
+                        "style": "form",
+                        "explode": true
+                    },
+                    {
+                        "name": "search",
+                        "in": "query",
+                        "description": "A part of a name or an email, in any case: only the members who have it in theirs; not together with notInGroup or withoutRole.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 320
                         },
                         "style": "form",
                         "explode": true
@@ -6021,12 +6173,13 @@
             },
             "Member": {
                 "type": "object",
-                "description": "A member of the tenant, by the principal id, with the roles and the permissions it holds and where each comes from, for who manages members, groups or roles.",
+                "description": "A member of the tenant, by the principal id, with the groups it is in, the roles and the permissions it holds and where each comes from, for who manages members, groups or roles.",
                 "required": [
                     "userId",
                     "displayName",
                     "email",
                     "role",
+                    "groups",
                     "roles",
                     "permissions"
                 ],
@@ -6054,6 +6207,24 @@
                             "owner",
                             "member"
                         ]
+                    },
+                    "groups": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "type": "string"
+                                },
+                                "name": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "id",
+                                "name"
+                            ]
+                        }
                     },
                     "roles": {
                         "type": "array",
@@ -7408,6 +7579,31 @@
                     "status"
                 ]
             },
+            "OwnerRemovalNotAllowedProblem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "owner-removal-not-allowed"
+                    },
+                    "title": {
+                        "type": "string",
+                        "const": "Owner removal not allowed"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "const": 403
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
+                    "status"
+                ]
+            },
             "PermissionDeniedProblem": {
                 "type": "object",
                 "properties": {
@@ -7698,6 +7894,31 @@
                     "status": {
                         "type": "integer",
                         "const": 410
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
+                    "status"
+                ]
+            },
+            "TenantLastOwnerProblem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "tenant-last-owner"
+                    },
+                    "title": {
+                        "type": "string",
+                        "const": "Last owner of the tenant"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "const": 409
                     },
                     "detail": {
                         "type": "string"

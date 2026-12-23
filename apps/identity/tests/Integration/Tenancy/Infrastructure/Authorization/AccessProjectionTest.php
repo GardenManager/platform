@@ -15,6 +15,7 @@ use GardenManager\Identity\Tenancy\Infrastructure\Messaging\GroupDeletedProjecto
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\GroupMemberAddedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\GroupMemberRemovedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\MembershipCreatedProjector;
+use GardenManager\Identity\Tenancy\Infrastructure\Messaging\MembershipRevokedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OrganizationAdminGrantedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OrganizationAdminRevokedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OrganizationCreatedProjector;
@@ -29,6 +30,7 @@ use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Authorization\TupleReads;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
+use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Authz\OpenFgaClient;
 use GardenManager\Platform\Authz\TupleKey;
@@ -59,6 +61,7 @@ use Throwable;
 #[CoversClass(OrganizationCreatedProjector::class)]
 #[CoversClass(TenantCreatedProjector::class)]
 #[CoversClass(MembershipCreatedProjector::class)]
+#[CoversClass(MembershipRevokedProjector::class)]
 #[CoversClass(OrganizationAdminGrantedProjector::class)]
 #[CoversClass(OrganizationAdminRevokedProjector::class)]
 #[CoversClass(GroupCreatedProjector::class)]
@@ -247,6 +250,7 @@ final class AccessProjectionTest extends WebTestCase
         self::assertInstanceOf(OrganizationCreatedProjector::class, $handlers->for(OutboxTenancyEvents::ORGANIZATION_CREATED));
         self::assertInstanceOf(TenantCreatedProjector::class, $handlers->for(OutboxTenancyEvents::TENANT_CREATED));
         self::assertInstanceOf(MembershipCreatedProjector::class, $handlers->for(OutboxTenancyEvents::MEMBERSHIP_CREATED));
+        self::assertInstanceOf(MembershipRevokedProjector::class, $handlers->for(OutboxTenancyEvents::MEMBERSHIP_REVOKED));
         self::assertInstanceOf(OrganizationAdminGrantedProjector::class, $handlers->for(OutboxTenancyEvents::ORGANIZATION_ADMIN_GRANTED));
         self::assertInstanceOf(OrganizationAdminRevokedProjector::class, $handlers->for(OutboxTenancyEvents::ORGANIZATION_ADMIN_REVOKED));
         self::assertInstanceOf(RoleCreatedProjector::class, $handlers->for(OutboxTenancyEvents::ROLE_CREATED));
@@ -331,6 +335,29 @@ final class AccessProjectionTest extends WebTestCase
         $openFga->write([$ofTenant, $member]);
         self::assertSame(ProcessOutcome::Handled, $this->consume(self::lastRecordOf($principalId, OutboxTenancyEvents::GROUP_DELETED)));
         self::assertSame([], TupleReads::of(self::getContainer(), $object));
+    }
+
+    public function testTheRevocationOfAMembershipDeletesATupleThatALateGrantBroughtBack(): void
+    {
+        $client = self::createClient();
+        [$token, , $principalId] = self::user();
+        [, $member, $memberId] = self::user();
+        self::startSession($client, $token);
+        [, $tenant] = $this->signUp($client, $token);
+        StoredTenants::addMember(self::getContainer(), Ulid::fromString($tenant), $memberId);
+        $openFga = self::getContainer()->get(OpenFgaClient::class);
+        self::assertInstanceOf(OpenFgaClient::class, $openFga);
+
+        self::call($client, 'DELETE', sprintf('/v1/tenants/%s/members/%s', $tenant, $memberId->toRfc4122()), $token);
+        self::assertResponseStatusCodeSame(204);
+        $before = TupleReads::of(self::getContainer(), 'tenant:' . $tenant);
+        $openFga->write([new TupleKey($member, 'member', 'tenant:' . $tenant)]);
+        self::assertTrue(TupleReads::holds(self::getContainer(), $member, 'can_view_tenant', 'tenant:' . $tenant));
+
+        self::assertSame(ProcessOutcome::Handled, $this->consume(self::lastRecordOf($principalId, OutboxTenancyEvents::MEMBERSHIP_REVOKED)));
+
+        self::assertSame($before, TupleReads::of(self::getContainer(), 'tenant:' . $tenant));
+        self::assertFalse(TupleReads::holds(self::getContainer(), $member, 'can_view_tenant', 'tenant:' . $tenant));
     }
 
     public function testTheEventsOfAnAssignmentMakeTheAssigneesOfTheRoleWhatItsRowsGrant(): void

@@ -5,15 +5,15 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Authorization;
 
 use Doctrine\DBAL\Connection;
+use GardenManager\Identity\Tenancy\Application\Command\RemoveMemberCommand;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\OpenFgaTenancyAccess;
 use GardenManager\Identity\Tests\Fixture\Authorization\TupleReads;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
-use GardenManager\Identity\Tests\Fixture\Tenancy\RemoveMembershipProbeCommand;
-use GardenManager\Identity\Tests\Fixture\Tenancy\RemoveMembershipProbeCommandHandler;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Api\Http\ProblemDetailsListener;
 use GardenManager\Platform\Authz\Exception\OpenFgaUnavailable;
+use GardenManager\Platform\Authz\Testing\RecordingHttpClient;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Persistence\Exception\AbortedTransaction;
@@ -24,6 +24,7 @@ use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 use Throwable;
@@ -37,25 +38,12 @@ final class RevokeBeforeCommitTest extends KernelTestCase
 {
     use RecordsSpans;
 
-    private const string UNREACHABLE = 'http://127.0.0.1:9';
-
-    private ?string $apiUrl = null;
-
     /** Another owner of the tenant, so that the owner may leave it. */
     private Uuid $coOwner;
 
     protected function setUp(): void
     {
-        RemoveMembershipProbeCommandHandler::$rowsAfterRevocation = null;
         $this->coOwner = self::principalId();
-    }
-
-    protected function tearDown(): void
-    {
-        if (null !== $this->apiUrl) {
-            $_SERVER['OPENFGA_API_URL'] = $_ENV['OPENFGA_API_URL'] = $this->apiUrl;
-        }
-        parent::tearDown();
     }
 
     public function testTheRowIsGoneInTheTransactionBeforeTheTupleAndBothAreGoneAfterTheCommit(): void
@@ -64,9 +52,21 @@ final class RevokeBeforeCommitTest extends KernelTestCase
         $tenant = StoredTenants::create(self::getContainer(), owner: $owner);
         StoredTenants::addOwner(self::getContainer(), $tenant, $this->coOwner);
 
+        $client = self::getContainer()->get(RecordingHttpClient::class);
+        $connection = self::getContainer()->get('doctrine.dbal.default_connection');
+        self::assertInstanceOf(RecordingHttpClient::class, $client);
+        self::assertInstanceOf(Connection::class, $connection);
+        $rows = [];
+        $client->before = static function (string $url, mixed $json) use ($connection, $owner, &$rows): void {
+            if (str_ends_with($url, '/write') && is_array($json) && isset($json['deletes'])) {
+                $rows[] = $connection->createQueryBuilder()->select('count(*)')->from('membership')->where('user_id = :user')->setParameter('user', $owner->toRfc4122())->fetchOne();
+            }
+        };
+
         self::assertNull($this->removeOwner($tenant, $owner));
 
-        self::assertSame(0, RemoveMembershipProbeCommandHandler::$rowsAfterRevocation, 'The revocation wrote the removal of the row before it deleted the tuple.');
+        $client->before = null;
+        self::assertSame([0], $rows, 'The revocation wrote the removal of the row before it deleted the tuple.');
         self::assertSame([['user_id' => $this->coOwner->toRfc4122(), 'role' => 'owner']], TenancyRows::membershipsOf($tenant->toRfc4122()));
         self::assertFalse(TupleReads::holds(self::getContainer(), 'user:' . $owner->toRfc4122(), 'owner', 'tenant:' . $tenant));
     }
@@ -84,6 +84,7 @@ final class RevokeBeforeCommitTest extends KernelTestCase
         self::assertInstanceOf(AbortedTransaction::class, $failure);
         self::assertEqualsCanonicalizing([['user_id' => $owner->toRfc4122(), 'role' => 'owner'], ['user_id' => $this->coOwner->toRfc4122(), 'role' => 'owner']], TenancyRows::membershipsOf($tenant->toRfc4122()));
         self::assertFalse(TupleReads::holds(self::getContainer(), $user, 'owner', 'tenant:' . $tenant), 'The access stays removed.');
+        self::assertFalse(TupleReads::holds(self::getContainer(), $user, 'can_view_tenant', 'tenant:' . $tenant), 'The gate refuses the user.');
 
         self::ensureKernelShutdown();
         $reconcile = new CommandTester(new Application(self::bootKernel())->find('identity:authz:reconcile'));
@@ -98,14 +99,13 @@ final class RevokeBeforeCommitTest extends KernelTestCase
         $owner = self::principalId();
         $tenant = StoredTenants::create(self::getContainer(), owner: $owner);
         StoredTenants::addOwner(self::getContainer(), $tenant, $this->coOwner);
-        $apiUrl = $_SERVER['OPENFGA_API_URL'] ?? null;
-        self::assertIsString($apiUrl);
-        $this->apiUrl = $apiUrl;
-        $_SERVER['OPENFGA_API_URL'] = $_ENV['OPENFGA_API_URL'] = self::UNREACHABLE;
-        self::ensureKernelShutdown();
-        self::bootKernel();
+        $client = self::getContainer()->get(RecordingHttpClient::class);
+        self::assertInstanceOf(RecordingHttpClient::class, $client);
+        $client->before = static fn(string $url): null => str_ends_with($url, '/write') ? throw new TransportException('No answer.') : null;
 
         $failure = $this->removeOwner($tenant, $owner);
+
+        $client->before = null;
 
         self::assertInstanceOf(OpenFgaUnavailable::class, $failure);
         self::assertEqualsCanonicalizing([['user_id' => $owner->toRfc4122(), 'role' => 'owner'], ['user_id' => $this->coOwner->toRfc4122(), 'role' => 'owner']], TenancyRows::membershipsOf($tenant->toRfc4122()));
@@ -123,7 +123,7 @@ final class RevokeBeforeCommitTest extends KernelTestCase
     }
 
     /**
-     * Dispatches the removal of the membership of the owner inside its tenant and, when asked, aborts the transaction
+     * Dispatches the removal of the membership of the owner by the other owner inside their tenant and, when asked, aborts the transaction
      * after the command, so that its commit fails.
      */
     private function removeOwner(Ulid $tenant, Uuid $owner, bool $failTheCommit = false): ?Throwable
@@ -133,6 +133,7 @@ final class RevokeBeforeCommitTest extends KernelTestCase
         $transaction = $container->get(TenantTransaction::class);
         $commands = $container->get(CommandBus::class);
         $connection = $container->get('doctrine.dbal.default_connection');
+        $remover = Principal::user($this->coOwner);
         self::assertInstanceOf(TenantContext::class, $context);
         self::assertInstanceOf(TenantTransaction::class, $transaction);
         self::assertInstanceOf(CommandBus::class, $commands);
@@ -141,8 +142,8 @@ final class RevokeBeforeCommitTest extends KernelTestCase
         $context->reset();
         $context->enter($tenant);
         try {
-            $transaction->run(static function () use ($commands, $connection, $tenant, $owner, $failTheCommit): void {
-                $commands->dispatch(new RemoveMembershipProbeCommand(Principal::service('identity'), $tenant, $owner));
+            $transaction->run(static function () use ($commands, $connection, $tenant, $owner, $remover, $failTheCommit): void {
+                $commands->dispatch(new RemoveMemberCommand($remover, $tenant, $owner));
                 if ($failTheCommit) {
                     try {
                         $connection->executeStatement('SELECT 1 / 0');

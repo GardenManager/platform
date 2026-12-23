@@ -49,22 +49,16 @@ final readonly class DoctrineGroupRepository implements GroupRepository
         return $this->one($this->ofTenant($tenantId)->andWhere('g.name = :name')->setParameter('name', $name)->getQuery());
     }
 
+    public function ofUser(Ulid $tenantId, Uuid $userId): array
+    {
+        /** @var list<Group> */
+        return $this->withMember($tenantId, $userId)->getQuery()->getResult();
+    }
+
     public function ofUserForUpdate(Ulid $tenantId, Uuid $userId): array
     {
-        $query = $this->ofTenant($tenantId);
-        $groups = $this->entityManager->createQueryBuilder()
-            ->select('1')
-            ->from(GroupMember::class, 'm')
-            ->join('m.membership', 's')
-            ->where('IDENTITY(m.tenant) = IDENTITY(g.tenant)')
-            ->andWhere("IDENTITY(m.group, 'id') = g.id")
-            ->andWhere('s.userId = :userId');
-
         /** @var list<Group> */
-        return $query
-            ->andWhere($query->expr()->exists($groups->getDQL()))
-            ->setParameter('userId', $userId, UuidType::NAME)
-            ->orderBy('g.id')
+        return $this->withMember($tenantId, $userId)
             ->getQuery()
             ->setLockMode(LockMode::PESSIMISTIC_WRITE)
             ->setHint(Query::HINT_REFRESH, true)
@@ -121,6 +115,23 @@ final readonly class DoctrineGroupRepository implements GroupRepository
     private function group(Ulid $tenantId, Ulid $groupId): QueryBuilder
     {
         return $this->ofTenant($tenantId)->andWhere('g.id = :groupId')->setParameter('groupId', $groupId, UlidType::NAME);
+    }
+
+    private function withMember(Ulid $tenantId, Uuid $userId): QueryBuilder
+    {
+        $query = $this->ofTenant($tenantId);
+        $groups = $this->entityManager->createQueryBuilder()
+            ->select('1')
+            ->from(GroupMember::class, 'm')
+            ->join('m.membership', 's')
+            ->where('IDENTITY(m.tenant) = IDENTITY(g.tenant)')
+            ->andWhere("IDENTITY(m.group, 'id') = g.id")
+            ->andWhere('s.userId = :userId');
+
+        return $query
+            ->andWhere($query->expr()->exists($groups->getDQL()))
+            ->setParameter('userId', $userId, UuidType::NAME)
+            ->orderBy('g.id');
     }
 
     private function ofTenant(Ulid $tenantId): QueryBuilder

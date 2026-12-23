@@ -156,7 +156,7 @@ final class OpenApiContractTest extends KernelTestCase
         self::assertSame(['userId', 'displayName', 'email'], $item('GroupMembers')['required'] ?? null);
         self::assertSame(['userId', 'displayName', 'email', 'role'], $item('Members')['required'] ?? null);
         self::assertSame(['tenantId', 'id', 'confirm'], array_column($this->member($this->member($group, 'delete'), 'parameters'), 'name'));
-        self::assertSame(['tenantId', 'cursor', 'notInGroup', 'withoutRole'], array_column($this->member($this->member($this->member($paths, '/v1/tenants/{tenantId}/members'), 'get'), 'parameters'), 'name'));
+        self::assertSame(['tenantId', 'cursor', 'notInGroup', 'withoutRole', 'search'], array_column($this->member($this->member($this->member($paths, '/v1/tenants/{tenantId}/members'), 'get'), 'parameters'), 'name'));
         foreach (['put' => '409', 'delete' => '404'] as $method => $status) {
             $responses = $this->member($this->member($member, $method), 'responses');
             self::assertArrayHasKey('204', $responses);
@@ -181,7 +181,9 @@ final class OpenApiContractTest extends KernelTestCase
             }
         }
         self::assertSame(['items', 'memberCount', 'groupCount', 'next', 'previous'], array_keys($properties('RoleAssignees')));
-        self::assertSame(['userId', 'displayName', 'email', 'role', 'roles', 'permissions'], array_keys($properties('Member')));
+        self::assertSame(['userId', 'displayName', 'email', 'role', 'groups', 'roles', 'permissions'], array_keys($properties('Member')));
+        $removal = $this->member($this->member($paths, '/v1/tenants/{tenantId}/members/{userId}'), 'delete');
+        self::assertSame([], array_diff(['204', '403', '404', '409'], array_map(strval(...), array_keys($this->member($removal, 'responses')))));
         $permission = $this->member($this->member($this->member($properties('Member'), 'permissions'), 'items'), 'properties');
         self::assertSame(TenantPermissionCatalog::PERMISSIONS, $this->member($permission, 'permission')['enum'] ?? null);
     }

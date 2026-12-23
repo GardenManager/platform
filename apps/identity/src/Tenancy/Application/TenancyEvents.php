@@ -28,6 +28,11 @@ interface TenancyEvents
     public function membershipCreated(Membership $membership): void;
 
     /**
+     * The user is no member of the tenant any more; their groups and role assignments went with facts of their own.
+     */
+    public function membershipRevoked(Membership $membership): void;
+
+    /**
      * An admin of the organization made the user an admin too; the first admin of an organization comes with its
      * creation.
      */

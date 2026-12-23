@@ -20,8 +20,7 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The removal of a membership through the probe of the test environment, in which its principal leaves the tenant of
- * the URL, against the test database and the OpenFGA of the test run.
+ * Members who remove themselves from a tenant, against the test database and the OpenFGA of the test run.
  */
 #[CoversClass(LastOwnerPolicy::class)]
 #[CoversClass(MembershipRemoval::class)]
@@ -45,7 +44,7 @@ final class LastOwnerPolicyTest extends WebTestCase
     {
         $tenant = StoredTenants::create(self::getContainer(), owner: $this->owner);
 
-        $problem = self::call($this->client, 'POST', self::leave($tenant), $this->token);
+        $problem = self::call($this->client, 'DELETE', $this->own($tenant), $this->token);
 
         self::assertResponseStatusCodeSame(409);
         self::assertSame(['tenant-last-owner', 'Last owner of the tenant'], [$problem['type'] ?? null, $problem['title'] ?? null]);
@@ -60,13 +59,13 @@ final class LastOwnerPolicyTest extends WebTestCase
         $other = Uuid::v4();
         StoredTenants::addOwner(self::getContainer(), $tenant, $other);
 
-        self::call($this->client, 'POST', self::leave($tenant), $this->token);
+        self::call($this->client, 'DELETE', $this->own($tenant), $this->token);
 
         self::assertResponseStatusCodeSame(204);
         self::assertSame([['user_id' => $other->toRfc4122(), 'role' => 'owner']], TenancyRows::membershipsOf($tenant->toRfc4122()));
         self::assertFalse(TupleReads::holds(self::getContainer(), 'user:' . $this->owner->toRfc4122(), 'owner', 'tenant:' . $tenant));
         self::assertTrue(TupleReads::holds(self::getContainer(), 'user:' . $other->toRfc4122(), 'owner', 'tenant:' . $tenant));
-        self::assertSame(['audit.data.changed.v1', 'audit.permission.changed.v1'], array_column(TenancyRows::eventsOf($this->owner), 'type'), 'The deletion of the membership and the revocation of its permission.');
+        self::assertSame(['identity.membership.revoked.v1', 'audit.data.changed.v1', 'audit.permission.changed.v1'], array_column(TenancyRows::eventsOf($this->owner), 'type'), 'The fact, the deletion of the membership and the revocation of its permission.');
         $problem = self::call($this->client, 'GET', sprintf('/v1/tenants/%s/tenancy-probe', $tenant), $this->token);
         self::assertResponseStatusCodeSame(403);
         self::assertSame('tenant-access-revoked', $problem['type'] ?? null);
@@ -79,15 +78,15 @@ final class LastOwnerPolicyTest extends WebTestCase
         AuthorizationTuples::tenantOf(self::getContainer(), $tenant, $organization);
         AuthorizationTuples::organizationAdmin(self::getContainer(), $organization, $this->owner);
 
-        $problem = self::call($this->client, 'POST', self::leave($tenant), $this->token);
+        $problem = self::call($this->client, 'DELETE', $this->own($tenant), $this->token);
 
         self::assertResponseStatusCodeSame(404);
         self::assertSame('membership-not-found', $problem['type'] ?? null);
         self::assertCount(1, TenancyRows::membershipsOf($tenant->toRfc4122()));
     }
 
-    private static function leave(Ulid $tenant): string
+    private function own(Ulid $tenant): string
     {
-        return sprintf('/v1/tenants/%s/tenancy-probe/leave', $tenant);
+        return sprintf('/v1/tenants/%s/members/%s', $tenant, $this->owner->toRfc4122());
     }
 }

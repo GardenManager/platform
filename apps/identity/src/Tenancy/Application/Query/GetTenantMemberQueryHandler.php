@@ -7,9 +7,11 @@ namespace GardenManager\Identity\Tenancy\Application\Query;
 use GardenManager\Identity\Tenancy\Application\EffectivePermissions;
 use GardenManager\Identity\Tenancy\Application\UserProfiles;
 use GardenManager\Identity\Tenancy\Application\View\HeldRoleView;
+use GardenManager\Identity\Tenancy\Application\View\MemberGroupView;
 use GardenManager\Identity\Tenancy\Application\View\TenantMemberAccessView;
 use GardenManager\Identity\Tenancy\Application\View\TenantMemberView;
 use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
+use GardenManager\Identity\Tenancy\Domain\Persistence\GroupRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\MembershipRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\OrganizationAdminRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\RoleAssignmentRepository;
@@ -25,6 +27,7 @@ final readonly class GetTenantMemberQueryHandler
         private TenantRepository $tenants,
         private MembershipRepository $memberships,
         private OrganizationAdminRepository $organizationAdmins,
+        private GroupRepository $groups,
         private RoleAssignmentRepository $assignments,
         private UserProfiles $profiles,
     ) {}
@@ -39,6 +42,7 @@ final readonly class GetTenantMemberQueryHandler
 
         return new TenantMemberAccessView(
             TenantMemberView::of($membership, $profile ?? new UserProfileView($query->userId, null, null)),
+            array_map(MemberGroupView::of(...), $this->groups->ofUser($query->tenantId, $query->userId)),
             array_map(HeldRoleView::of(...), $assignments),
             EffectivePermissions::of($membership, $organizationAdmin, $assignments),
         );

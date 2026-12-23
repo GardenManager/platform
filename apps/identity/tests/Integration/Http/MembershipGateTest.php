@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Integration\Http;
 
 use Doctrine\DBAL\Connection;
+use GardenManager\Identity\Tenancy\Application\Command\RemoveMemberCommand;
 use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
-use GardenManager\Identity\Tests\Fixture\Tenancy\RemoveMembershipProbeCommand;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Platform\Authz\Membership\CheckedTenantMembership;
 use GardenManager\Platform\Authz\OpenFgaClient;
@@ -134,11 +134,12 @@ final class MembershipGateTest extends WebTestCase
     public function testARemovedMemberIsRefusedAtTheNextRequest(): void
     {
         $tenant = StoredTenants::create(self::getContainer(), owner: $this->principal);
-        StoredTenants::addOwner(self::getContainer(), $tenant, Uuid::v4());
+        $other = Uuid::v5(Uuid::fromString(Uuid::NAMESPACE_URL), Uuid::v4()->toRfc4122());
+        StoredTenants::addOwner(self::getContainer(), $tenant, $other);
         self::call($this->client, 'GET', self::probe($tenant), $this->token);
         self::assertResponseStatusCodeSame(200);
 
-        $this->removeMembership($tenant, $this->principal);
+        $this->removeMembership($tenant, $this->principal, $other);
         $problem = self::call($this->client, 'GET', self::probe($tenant), $this->token);
 
         self::assertResponseStatusCodeSame(403);
@@ -233,10 +234,10 @@ final class MembershipGateTest extends WebTestCase
     }
 
     /**
-     * Removes the membership of the principal through MembershipRemoval: the row, then the tuple through the
-     * TupleStore, then the commit.
+     * Removes the membership of the principal as another owner: the row, then the tuple through the TupleStore, then the
+     * commit.
      */
-    private function removeMembership(Ulid $tenant, Uuid $principal): void
+    private function removeMembership(Ulid $tenant, Uuid $principal, Uuid $remover): void
     {
         $container = self::getContainer();
         $context = $container->get(TenantContext::class);
@@ -249,7 +250,7 @@ final class MembershipGateTest extends WebTestCase
         $context->reset();
         $context->enter($tenant);
         try {
-            $transaction->run(static fn() => $commands->dispatch(new RemoveMembershipProbeCommand(Principal::service('identity'), $tenant, $principal)));
+            $transaction->run(static fn() => $commands->dispatch(new RemoveMemberCommand(Principal::user($remover), $tenant, $principal)));
         } finally {
             $context->reset();
         }
