@@ -37,4 +37,9 @@ interface GroupMemberRepository
     public function ofGroupBefore(Ulid $tenantId, Ulid $groupId, Ulid $before, int $limit): array;
 
     public function remove(GroupMember $member): void;
+
+    /**
+     * Removes every member of the group at once, without waiting for a flush.
+     */
+    public function removeAll(Ulid $tenantId, Ulid $groupId): void;
 }

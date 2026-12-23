@@ -410,6 +410,7 @@ The implementing session chose: the tables `tenant_group`, as `group` is a reser
 - The insert of a `group_member` locks its tenant for key share, by its foreign key, which a `SELECT … FOR UPDATE` of the tenant blocks. A command that held the group and then inserted would deadlock with one that held the tenant and waited for the group, so adding a member locks the tenant for share first.
 - DQL compares no association whose entity has a composite key: `m.group = g` is refused, `IDENTITY(m.group, 'id') = g.id` with the tenants compared too is not.
 - Two required associations and the tenant share the column `tenant_id` of `group_member`; Doctrine writes it once.
+- Deleting a group of 1000 members took 1.8 s in the kernel of the tests without the validation of the events and the debug log, which only the tests have; `web` waits 5 s for an answer. Removing the members one by one in the unit of work of Doctrine took twice as long as the one `DELETE` that `removeAll()` sends.
 - The schema of an event without data declares `"properties": {}`, which `EventSchema` reads.
 - The token id `submit` of `framework.form.csrf_protection` applies to the form types of the app only, so a plain `FormType` fails the stateless check.
 - A grant can overtake a revocation here as it can for a role: a member added and removed before the write of the first request reached OpenFGA stays in the group there until the event of the removal is projected, or until the reconcile where no projector runs. Nothing depends on a group before GM-41 assigns roles to them.

@@ -69,6 +69,18 @@ final readonly class DoctrineGroupMemberRepository implements GroupMemberReposit
         $this->entityManager->remove($member);
     }
 
+    public function removeAll(Ulid $tenantId, Ulid $groupId): void
+    {
+        $this->entityManager->createQueryBuilder()
+            ->delete(GroupMember::class, 'm')
+            ->where('IDENTITY(m.tenant) = :tenantId')
+            ->andWhere("IDENTITY(m.group, 'id') = :groupId")
+            ->setParameter('tenantId', $tenantId, UlidType::NAME)
+            ->setParameter('groupId', $groupId, UlidType::NAME)
+            ->getQuery()
+            ->execute();
+    }
+
     /**
      * The members of the group with their memberships, which name the users.
      */

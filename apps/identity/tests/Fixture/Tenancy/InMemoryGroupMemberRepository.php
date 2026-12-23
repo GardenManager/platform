@@ -54,6 +54,12 @@ final class InMemoryGroupMemberRepository implements GroupMemberRepository
         $this->members = array_values(array_filter($this->members, static fn(GroupMember $kept): bool => $kept !== $member));
     }
 
+    public function removeAll(Ulid $tenantId, Ulid $groupId): void
+    {
+        $removed = $this->ofGroup($tenantId, $groupId);
+        $this->members = array_values(array_filter($this->members, static fn(GroupMember $member): bool => !in_array($member, $removed, true)));
+    }
+
     /**
      * @return list<GroupMember>
      */

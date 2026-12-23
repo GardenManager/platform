@@ -36,9 +36,9 @@ final readonly class DeleteGroupCommandHandler
         }
 
         foreach ($this->members->ofGroup($command->tenantId, $command->groupId) as $member) {
-            $this->members->remove($member);
             $this->audit->leftGroup($member);
         }
+        $this->members->removeAll($command->tenantId, $command->groupId);
         $this->groups->remove($group);
         $this->events->groupDeleted($group);
         $this->access->removeNow($group);
