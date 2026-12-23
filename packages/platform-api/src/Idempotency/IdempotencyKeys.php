@@ -4,22 +4,19 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Api\Idempotency;
 
-use LogicException;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
-use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 
 /**
- * The Idempotency-Key of a POST to a route whose defaults set ROUTE_DEFAULT: the first request with a key claims it
- * for its principal and records its answer in its own transaction; a later request of the principal with the same
- * key, method, path and body gets that answer again, marked with Idempotency-Replayed, until the retention ends, and
- * one with another method, path or body a 422 problem. A request without the header runs as usual.
+ * The Idempotency-Key of every POST but the exempt ones of KeyedRoutes: the first request with a key claims it for its
+ * principal and records its answer in its own transaction; a later request of the principal with the same key, method,
+ * path and body gets that answer again, marked with Idempotency-Replayed, until the retention ends, and one with
+ * another method, path or body a 422 problem. A request without a key is a 400 problem.
  */
 final readonly class IdempotencyKeys
 {
     public const string HEADER = 'Idempotency-Key';
     public const string REPLAYED_HEADER = 'Idempotency-Replayed';
-    public const string ROUTE_DEFAULT = '_idempotency_key';
     public const int MAX_KEY_LENGTH = 255;
 
     /**
@@ -36,23 +33,21 @@ final readonly class IdempotencyKeys
 
     public function __construct(
         private IdempotencyStore $store,
-        private TokenStorageInterface $tokens,
+        private KeyOwner $owner,
+        private KeyedRoutes $routes,
     ) {}
 
     public function onRequest(RequestEvent $event): void
     {
         $request = $event->getRequest();
-        $key = $request->headers->get(self::HEADER);
-        if (!$event->isMainRequest() || !$request->isMethod('POST') || true !== $request->attributes->get(self::ROUTE_DEFAULT) || null === $key) {
+        if (!$event->isMainRequest() || !$this->routes->needKey($request->getMethod(), $request->attributes->getString('_route'))) {
             return;
         }
+        $key = $request->headers->get(self::HEADER) ?? throw IdempotencyKeyMissing::ofRequest();
         if (1 !== preg_match(sprintf('/^[\x21-\x7E]{1,%d}$/', self::MAX_KEY_LENGTH), $key)) {
             throw InvalidIdempotencyKey::malformed();
         }
-        $principal = $this->tokens->getToken()?->getUserIdentifier() ?? '';
-        if ('' === $principal) {
-            throw new LogicException(sprintf('The route "%s" takes an idempotency key, which belongs to a principal, but the request is not authenticated.', $request->attributes->getString('_route')));
-        }
+        $principal = $this->owner->owner();
         $fingerprint = hash('sha256', implode("\n", [$request->getMethod(), $request->getPathInfo(), $request->getQueryString() ?? '', $request->getContent()]));
 
         $recorded = $this->store->claim($principal, $key, $fingerprint);

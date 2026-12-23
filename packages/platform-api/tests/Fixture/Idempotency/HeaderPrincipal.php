@@ -4,25 +4,25 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Api\Tests\Fixture\Idempotency;
 
-use Symfony\Component\HttpKernel\Event\RequestEvent;
-use Symfony\Component\Security\Core\Authentication\Token\PreAuthenticatedToken;
-use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
-use Symfony\Component\Security\Core\User\InMemoryUser;
+use GardenManager\Platform\Api\Idempotency\KeyOwner;
+use LogicException;
+use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
- * Authenticates a request as the principal its X-Principal header names, as a firewall would.
+ * The principal that the X-Principal header of the request names.
  */
-final readonly class HeaderPrincipal
+final readonly class HeaderPrincipal implements KeyOwner
 {
     public const string HEADER = 'X-Principal';
 
     public function __construct(
-        private TokenStorageInterface $tokens,
+        private RequestStack $requests,
     ) {}
 
-    public function __invoke(RequestEvent $event): void
+    public function owner(): string
     {
-        $principal = $event->getRequest()->headers->get(self::HEADER);
-        $this->tokens->setToken(null === $principal ? null : new PreAuthenticatedToken(new InMemoryUser($principal, null), 'test'));
+        $principal = $this->requests->getMainRequest()?->headers->get(self::HEADER) ?? '';
+
+        return '' === $principal ? throw new LogicException('The request has no principal.') : $principal;
     }
 }

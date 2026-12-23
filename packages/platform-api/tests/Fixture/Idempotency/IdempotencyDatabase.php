@@ -38,6 +38,7 @@ final class IdempotencyDatabase
                 response_status INT DEFAULT NULL,
                 response_headers JSON DEFAULT NULL,
                 response_body TEXT DEFAULT NULL,
+                resource_id UUID DEFAULT NULL,
                 created_at TIMESTAMP(0) WITH TIME ZONE NOT NULL,
                 UNIQUE (principal, idempotency_key)
             )

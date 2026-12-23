@@ -5,20 +5,36 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Api\Tests\Integration\Idempotency;
 
 use Doctrine\DBAL\Connection;
+use GardenManager\Platform\Api\Idempotency\ExpiredKeys;
+use GardenManager\Platform\Api\Idempotency\IdempotencyKeyInProgress;
+use GardenManager\Platform\Api\Idempotency\IdempotencyKeyMissing;
 use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
 use GardenManager\Platform\Api\Idempotency\IdempotencyStore;
+use GardenManager\Platform\Api\Idempotency\KeyedRoutes;
+use GardenManager\Platform\Api\Idempotency\PurgeExpiredKeysCommand;
+use GardenManager\Platform\Api\Idempotency\RecordedAnswers;
 use GardenManager\Platform\Api\Idempotency\RecordedRequest;
 use GardenManager\Platform\Api\Tests\Fixture\Idempotency\HeaderPrincipal;
 use GardenManager\Platform\Api\Tests\Fixture\Idempotency\IdempotencyDatabase;
 use GardenManager\Platform\Api\Tests\Fixture\Idempotency\IdempotencyKernel;
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Uid\Ulid;
 
+#[CoversClass(ExpiredKeys::class)]
+#[CoversClass(IdempotencyKeyInProgress::class)]
+#[CoversClass(IdempotencyKeyMissing::class)]
 #[CoversClass(IdempotencyKeys::class)]
 #[CoversClass(IdempotencyStore::class)]
+#[CoversClass(KeyedRoutes::class)]
+#[CoversClass(PurgeExpiredKeysCommand::class)]
+#[CoversClass(RecordedAnswers::class)]
 #[CoversClass(RecordedRequest::class)]
 final class IdempotencyKeysTest extends TestCase
 {
@@ -101,15 +117,16 @@ final class IdempotencyKeysTest extends TestCase
         self::assertSame(2, $this->plants());
     }
 
-    public function testARequestWithoutAKeyRunsEachTime(): void
+    public function testARequestWithoutAKeyIsAProblemAndCreatesNothing(): void
     {
-        $this->post('/plants', 'rose');
-        $this->post('/plants', 'rose');
+        $response = $this->post('/plants', 'rose');
 
-        self::assertSame(2, $this->plants());
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame('idempotency-key-missing', $this->json($response)['type'] ?? null);
+        self::assertSame(0, $this->plants());
     }
 
-    public function testARouteThatTakesNoKeysIgnoresTheHeader(): void
+    public function testAnExemptRouteIgnoresTheHeader(): void
     {
         $this->post('/plants-without-keys', 'rose', 'key-1');
         $response = $this->post('/plants-without-keys', 'rose', 'key-1');
@@ -165,13 +182,121 @@ final class IdempotencyKeysTest extends TestCase
     public function testARouteWithoutATransactionCannotTakeKeys(): void
     {
         self::assertSame(500, $this->post('/unprotected', 'rose', 'key-1')->getStatusCode());
-        self::assertSame(201, $this->post('/unprotected', 'rose')->getStatusCode());
+        self::assertSame(0, $this->plants());
     }
 
     public function testAnUnauthenticatedRequestCannotTakeKeys(): void
     {
         self::assertSame(500, $this->post('/plants', 'rose', 'key-1', null)->getStatusCode());
         self::assertSame(0, $this->plants());
+    }
+
+    public function testARequestWhoseKeyAnotherOneHoldsPastTheTimeoutIsAProblemAndItsRetryRuns(): void
+    {
+        $other = IdempotencyDatabase::app();
+        $other->beginTransaction();
+        $this->claim($other, 'key-1', '2026-12-23 09:00:00+00');
+
+        $response = $this->post('/plants', 'rose', 'key-1');
+        $other->rollBack();
+        $retried = $this->post('/plants', 'rose', 'key-1');
+        $other->close();
+
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame('idempotency-key-in-progress', $this->json($response)['type'] ?? null);
+        self::assertSame(201, $retried->getStatusCode());
+        self::assertSame(1, $this->plants());
+    }
+
+    public function testAnExpiredKeyThatAnotherRequestReplacesIsInProgressToo(): void
+    {
+        $this->post('/plants', 'rose', 'key-1');
+        $this->clock()->sleep(IdempotencyKernel::RETENTION + 1);
+        $other = IdempotencyDatabase::app();
+        $other->beginTransaction();
+        $other->delete('idempotency_key', ['idempotency_key' => 'key-1']);
+
+        $response = $this->post('/plants', 'rose', 'key-1');
+        $other->rollBack();
+        $other->close();
+
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame(1, $this->plants());
+    }
+
+    public function testTheWaitForAKeyLeavesTheLockTimeoutOfTheTransactionAsItWas(): void
+    {
+        $connection = IdempotencyDatabase::app();
+        $connection->beginTransaction();
+        $connection->executeStatement("SET LOCAL lock_timeout = '7s'");
+        $store = new IdempotencyStore($connection, $this->clock(), IdempotencyKernel::RETENTION, IdempotencyKernel::LOCK_TIMEOUT);
+
+        self::assertNull($store->claim('alice', 'key-1', str_repeat('0', 64)));
+        self::assertSame('7s', $connection->fetchOne("SELECT current_setting('lock_timeout')"));
+        $connection->rollBack();
+        $connection->close();
+    }
+
+    public function testAnErasedFieldIsNullInTheRecordedAnswerAndTheKeyStaysUsed(): void
+    {
+        $answer = $this->json($this->post('/plants', 'rose', 'key-1'));
+        $this->post('/plants', 'tulip', 'key-2');
+        self::assertIsString($answer['id'] ?? null);
+        $connection = IdempotencyDatabase::app();
+
+        $connection->transactional(static function (Connection $connection) use ($answer): void {
+            new RecordedAnswers($connection)->erase(Ulid::fromString($answer['id']), 'name');
+        });
+        $connection->close();
+
+        $repeated = $this->post('/plants', 'rose', 'key-1');
+        self::assertSame('true', $repeated->headers->get(IdempotencyKeys::REPLAYED_HEADER));
+        self::assertSame(['id' => $answer['id'], 'name' => null], $this->json($repeated));
+        self::assertSame('tulip', $this->json($this->post('/plants', 'tulip', 'key-2'))['name'] ?? null);
+        self::assertSame(2, $this->plants());
+    }
+
+    public function testAnAnswerIsErasedOnlyInATransaction(): void
+    {
+        $this->expectException(LogicException::class);
+
+        new RecordedAnswers(IdempotencyDatabase::app())->erase(new Ulid(), 'name');
+    }
+
+    public function testThePurgeDeletesTheKeysPastTheRetentionOnly(): void
+    {
+        $this->post('/plants', 'rose', 'key-1');
+        $this->clock()->sleep(IdempotencyKernel::RETENTION - 1);
+        $this->post('/plants', 'tulip', 'key-2');
+        $this->clock()->sleep(1);
+
+        $command = new CommandTester(new Application($this->kernel)->find(PurgeExpiredKeysCommand::NAME));
+
+        self::assertSame(0, $command->execute([]));
+        self::assertStringContainsString('Deleted 1 expired idempotency keys.', $command->getDisplay());
+        self::assertSame(['key-2'], $this->owner->fetchFirstColumn('SELECT idempotency_key FROM idempotency_key'));
+    }
+
+    public function testThePurgeDeletesMoreThanOneBatch(): void
+    {
+        $this->owner->executeStatement(sprintf(<<<'SQL'
+            INSERT INTO idempotency_key (id, principal, idempotency_key, fingerprint, created_at)
+            SELECT gen_random_uuid(), 'alice', n, '', '2020-01-01' FROM generate_series(1, %d) n
+            SQL, ExpiredKeys::BATCH + 1));
+
+        self::assertSame(ExpiredKeys::BATCH + 1, new ExpiredKeys($this->owner, $this->clock(), IdempotencyKernel::RETENTION)->purge());
+        self::assertSame(0, $this->owner->fetchOne('SELECT count(*) FROM idempotency_key'));
+    }
+
+    private function claim(Connection $connection, string $key, string $createdAt): void
+    {
+        $connection->insert('idempotency_key', [
+            'id' => new Ulid()->toRfc4122(),
+            'principal' => 'alice',
+            'idempotency_key' => $key,
+            'fingerprint' => str_repeat('0', 64),
+            'created_at' => $createdAt,
+        ]);
     }
 
     private function post(string $path, string $body, ?string $key = null, ?string $principal = 'alice'): Response
