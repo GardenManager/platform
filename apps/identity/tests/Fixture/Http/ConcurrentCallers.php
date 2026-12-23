@@ -22,14 +22,16 @@ trait ConcurrentCallers
     /**
      * Starts the callers after $block has taken the lock they will wait for.
      *
+     * @param string|non-empty-list<string> $path of every request, or one per request
      * @param string|non-empty-list<string> $subject One subject for ten requests, or one per request.
      * @param list<string>                     $arguments of concurrent-request.php after the lock
      * @param callable(Connection): (int|string) $block
+     * @param string|non-empty-list<string> $method of every request, or one per request
      * @param string|non-empty-list<string|null>|null $body sent on the standard input: one for every request, or one per request
      *
      * @return list<array{status: int, replayed: string|null, body: array<array-key, mixed>, output: string}>
      */
-    private static function race(Connection $connection, TenantTransaction $transaction, callable $block, string $path, string|array $subject, array $arguments, string|array|null $body = null, string $method = 'POST'): array
+    private static function race(Connection $connection, TenantTransaction $transaction, callable $block, string|array $path, string|array $subject, array $arguments, string|array|null $body = null, string|array $method = 'POST'): array
     {
         $lock = random_int(1, 2 ** 31 - 1);
         $transaction->begin();
@@ -42,7 +44,7 @@ trait ConcurrentCallers
         try {
             $block($connection);
             foreach ($subjects as $index => $caller) {
-                $callers[] = self::start([$method, $path, $caller, (string) $lock, ...$arguments], is_array($body) ? $body[$index] ?? null : $body);
+                $callers[] = self::start([is_array($method) ? $method[$index] ?? '' : $method, is_array($path) ? $path[$index] ?? '' : $path, $caller, (string) $lock, ...$arguments], is_array($body) ? $body[$index] ?? null : $body);
             }
             $atTheLock = self::waiting($connection, <<<'SQL'
                     SELECT count(*) FROM pg_locks

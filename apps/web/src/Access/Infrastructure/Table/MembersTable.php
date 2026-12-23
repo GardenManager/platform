@@ -17,8 +17,8 @@ use Symfony\Component\Translation\TranslatableMessage;
 use Symfony\Contracts\Translation\TranslatableInterface;
 
 /**
- * The members of the tenant that the page gives as the parameter tenant, in the order they joined it. A row holds the link
- * to its member.
+ * The members of the tenant that the page gives as the parameter tenant, in the order they joined it, or those that its
+ * parameter search finds. A row holds the link to its member.
  */
 #[AsTaggedItem('access.members')]
 final readonly class MembersTable implements TableSource
@@ -50,7 +50,7 @@ final readonly class MembersTable implements TableSource
     public function page(Sort $sort, ?string $cursor, array $parameters): CursorPage
     {
         $tenant = Parameters::ulid($parameters, 'tenant');
-        $members = $this->api->members($tenant, $cursor);
+        $members = $this->api->members($tenant, $cursor, $parameters['search'] ?? null);
 
         return new CursorPage(
             array_map(fn(TenantMember $member): array => [

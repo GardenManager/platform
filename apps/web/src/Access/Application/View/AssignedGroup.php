@@ -7,7 +7,7 @@ namespace GardenManager\Web\Access\Application\View;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * A group of a tenant by its name, as an assignment of a role names it.
+ * A group of a tenant by its name, as an assignment of a role or a member names it.
  */
 final readonly class AssignedGroup
 {

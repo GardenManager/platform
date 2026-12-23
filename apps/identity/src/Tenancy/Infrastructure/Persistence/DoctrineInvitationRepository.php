@@ -52,7 +52,12 @@ final readonly class DoctrineInvitationRepository implements InvitationRepositor
 
     public function findOpenFor(Ulid $tenantId, string $email): ?Invitation
     {
-        return $this->one($this->ofTenant($tenantId)->andWhere('i.email = :email')->setParameter('email', $email)->getQuery());
+        return $this->one($this->openFor($tenantId, $email)->getQuery());
+    }
+
+    public function findOpenForUpdate(Ulid $tenantId, string $email): ?Invitation
+    {
+        return $this->one(self::forUpdate($this->openFor($tenantId, $email)));
     }
 
     public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit): array
@@ -108,6 +113,11 @@ final readonly class DoctrineInvitationRepository implements InvitationRepositor
     private function withToken(Ulid $tenantId, string $tokenHash): QueryBuilder
     {
         return $this->ofTenant($tenantId)->andWhere('i.tokenHash = :tokenHash')->setParameter('tokenHash', $tokenHash);
+    }
+
+    private function openFor(Ulid $tenantId, string $email): QueryBuilder
+    {
+        return $this->ofTenant($tenantId)->andWhere('i.email = :email')->setParameter('email', $email);
     }
 
     /**

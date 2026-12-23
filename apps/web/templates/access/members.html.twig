@@ -10,16 +10,34 @@
             <h1 class="cn-font-heading text-2xl font-semibold">{{ 'tenant_member.list.title'|trans }}</h1>
             <p class="text-muted-foreground">{{ 'tenant_member.list.intro'|trans }}</p>
         </header>
-        <twig:DesignSystem:DataTable source="access.members" :parameters="{tenant: tenant.id ~ ''}" data-test="members">
-            <twig:block name="cell">
-                {%- if column.name == 'name' -%}
-                    <a href="{{ row.url }}" class="font-medium underline underline-offset-4" data-test="member-link">{{ row.name }}</a>
-                {%- elseif column.name == 'email' -%}
-                    {{ row.email }}
-                {%- else -%}
-                    {{ row.membership|trans }}
-                {%- endif -%}
-            </twig:block>
-        </twig:DesignSystem:DataTable>
+        {{ form_start(form, {action: url, attr: {novalidate: true, role: 'search', class: 'flex max-w-xl flex-col gap-3', 'data-test': 'member-search', 'data-controller': 'query-form'}}) }}
+            {{ form_errors(form) }}
+            {{ form_row(form.search) }}
+            {{ form_rest(form) }}
+            <div class="flex flex-wrap gap-2">
+                <twig:ui:Button type="submit" data-test="search-submit">{{ 'tenant_member.search.submit'|trans }}</twig:ui:Button>
+                {%- if queried %}
+                    <twig:ui:Button as="a" href="{{ url }}" variant="outline" data-test="search-clear">{{ 'tenant_member.search.clear'|trans }}</twig:ui:Button>
+                {%- endif %}
+            </div>
+        {{ form_end(form) }}
+        {%- if parameters is null %}
+            <twig:DesignSystem:EmptyState :title="'tenant_member.failed.title'|trans" :text="'tenant_member.failed.text'|trans" icon="lucide:triangle-alert" data-test="members-failed" />
+        {%- else %}
+            <twig:DesignSystem:DataTable source="access.members" :parameters="parameters" data-test="members">
+                <twig:block name="cell">
+                    {%- if column.name == 'name' -%}
+                        <a href="{{ row.url }}" class="font-medium underline underline-offset-4" data-test="member-link">{{ row.name }}</a>
+                    {%- elseif column.name == 'email' -%}
+                        {{ row.email }}
+                    {%- else -%}
+                        {{ row.membership|trans }}
+                    {%- endif -%}
+                </twig:block>
+                <twig:block name="empty">
+                    <twig:DesignSystem:EmptyState :title="'tenant_member.none.title'|trans" :text="'tenant_member.none.text'|trans" icon="lucide:users" />
+                </twig:block>
+            </twig:DesignSystem:DataTable>
+        {%- endif %}
     </div>
 {% endblock %}

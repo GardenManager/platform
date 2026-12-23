@@ -27,6 +27,7 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
     public const string ORGANIZATION_CREATED = 'identity.organization.created.v1';
     public const string TENANT_CREATED = 'identity.tenant.created.v1';
     public const string MEMBERSHIP_CREATED = 'identity.membership.created.v1';
+    public const string MEMBERSHIP_REVOKED = 'identity.membership.revoked.v1';
     public const string ORGANIZATION_ADMIN_GRANTED = 'identity.organization-admin.granted.v1';
     public const string ORGANIZATION_ADMIN_REVOKED = 'identity.organization-admin.revoked.v1';
     public const string ROLE_CREATED = 'identity.role.created.v1';
@@ -50,7 +51,8 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
     private const int CREATED = 1;
 
     /**
-     * The version that its removal gives an organization admin or the assignment of a role, which never change.
+     * The version that its removal gives a membership, an organization admin or the assignment of a role, which never
+     * change.
      */
     private const int REVOKED = 2;
 
@@ -73,10 +75,12 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
 
     public function membershipCreated(Membership $membership): void
     {
-        $this->outbox->emitIn($membership->tenantId(), self::MEMBERSHIP_CREATED, $membership->id(), self::CREATED, [
-            'userId' => $membership->userId()->toRfc4122(),
-            'role' => $membership->role()->value,
-        ]);
+        $this->outbox->emitIn($membership->tenantId(), self::MEMBERSHIP_CREATED, $membership->id(), self::CREATED, self::ofMembership($membership));
+    }
+
+    public function membershipRevoked(Membership $membership): void
+    {
+        $this->outbox->emitIn($membership->tenantId(), self::MEMBERSHIP_REVOKED, $membership->id(), self::REVOKED, self::ofMembership($membership));
     }
 
     public function organizationAdminGranted(OrganizationAdmin $admin): void
@@ -162,6 +166,17 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
             'inviterId' => $invitation->inviterId()->toRfc4122(),
             'membershipId' => $membership->id()->toBase32(),
         ]);
+    }
+
+    /**
+     * @return array{userId: string, role: string}
+     */
+    private static function ofMembership(Membership $membership): array
+    {
+        return [
+            'userId' => $membership->userId()->toRfc4122(),
+            'role' => $membership->role()->value,
+        ];
     }
 
     /**

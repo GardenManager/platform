@@ -17,6 +17,7 @@ use GardenManager\Identity\Tenancy\Application\Command\DeleteGroupCommand;
 use GardenManager\Identity\Tenancy\Application\Command\DeleteRoleCommand;
 use GardenManager\Identity\Tenancy\Application\Command\GrantOrganizationAdminCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RemoveGroupMemberCommand;
+use GardenManager\Identity\Tenancy\Application\Command\RemoveMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RenameTenantCommand;
 use GardenManager\Identity\Tenancy\Application\Command\ResendInvitationCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RevokeInvitationCommand;
@@ -165,6 +166,7 @@ final class PermissionCheckTest extends WebTestCase
             DeleteRoleCommand::class => fn(): array => self::call($client, 'DELETE', $role, $token),
             GrantOrganizationAdminCommand::class => fn(): array => self::call($client, 'PUT', self::admin($organization['id']), $token),
             RemoveGroupMemberCommand::class => fn(): array => self::call($client, 'DELETE', $member, $token),
+            RemoveMemberCommand::class => fn(): array => self::call($client, 'DELETE', $tenantMembers . '/' . Uuid::v4()->toRfc4122(), $token),
             RenameTenantCommand::class => fn(): array => self::patch($client, '/v1/tenants/' . $tenant, $token, ['name' => 'South plots']),
             ResendInvitationCommand::class => fn(): array => self::call($client, 'POST', $invitation . '/resend', $token),
             RevokeInvitationCommand::class => fn(): array => self::call($client, 'POST', $invitation . '/revoke', $token),

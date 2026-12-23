@@ -81,6 +81,9 @@ final class RedactionTest extends TestCase
         yield 'the code and state of a callback' => ['https://app.gm.localtest.me/oidc/callback?code=abc123&state=xyz&iss=https%3A%2F%2Fauth', 'https://app.gm.localtest.me/oidc/callback?code=[redacted]&state=[redacted]&iss=https%3A%2F%2Fauth'];
         yield 'a token parameter in a fragment' => ['https://app/#access_token=abc&token_type=Bearer', 'https://app/#access_token=[redacted]&token_type=Bearer'];
         yield 'a secret parameter' => ['/token?client_secret=s3cr3t&grant_type=x', '/token?client_secret=[redacted]&grant_type=x'];
+        yield 'a search for a person' => ['Request: "GET https://api.gm.localtest.me/identity/v1/tenants/1/members?cursor=a1&search=sam@example.com"', 'Request: "GET https://api.gm.localtest.me/identity/v1/tenants/1/members?cursor=a1&search=[redacted]"'];
+        yield 'a search in the target of a login' => ['https://app/login?target=%2Ft%2F1%2Fmembers%3Fcursor%3Da1%26search%3Dsam%2540example.com&x=1', 'https://app/login?target=%2Ft%2F1%2Fmembers%3Fcursor%3Da1%26search%3D[redacted]&x=1'];
+        yield 'a token encoded twice' => ['/a?b=%252Fc%253Ftoken%253Dabc%2526d%253De', '/a?b=%252Fc%253Ftoken%253D[redacted]'];
         yield 'ordinary text' => ['Matched route "home_landing".', 'Matched route "home_landing".'];
         yield 'a class name with bearer' => ['GardenManager\Platform\ApiClient\Http\BearerTokenHttpClient::request', 'GardenManager\Platform\ApiClient\Http\BearerTokenHttpClient::request'];
     }

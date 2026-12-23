@@ -6,12 +6,17 @@
 {% block main %}
     {%- set person = member.member.person -%}
     <div class="flex flex-col gap-8 p-6">
-        <header class="flex min-w-0 flex-col gap-2">
-            <h1 class="cn-font-heading text-2xl font-semibold break-words">{{ person.name }}</h1>
-            <div class="flex flex-wrap items-center gap-2 text-muted-foreground">
-                {%- if person.email and person.email != person.name %}<span class="break-all" data-test="member-email">{{ person.email }}</span>{% endif -%}
-                <twig:ui:Badge variant="outline" data-test="membership">{{ member.member|membership_name|trans }}</twig:ui:Badge>
+        <header class="flex flex-wrap items-start justify-between gap-4">
+            <div class="flex min-w-0 flex-col gap-2">
+                <h1 class="cn-font-heading text-2xl font-semibold break-words">{{ person.name }}</h1>
+                <div class="flex flex-wrap items-center gap-2 text-muted-foreground">
+                    {%- if person.email and person.email != person.name %}<span class="break-all" data-test="member-email">{{ person.email }}</span>{% endif -%}
+                    <twig:ui:Badge variant="outline" data-test="membership">{{ member.member|membership_name|trans }}</twig:ui:Badge>
+                </div>
             </div>
+            {%- if holds_permission('can_manage_members') and (member.member.membership != 'owner' or holds_permission('can_manage_tenant')) -%}
+                {{ include('access/_remove_member.html.twig', {member: member, tenant: tenant, self: self, form: remove_form}, with_context: false) }}
+            {%- endif -%}
         </header>
         {{ include('access/_held_roles.html.twig', {
             held: member.roles,

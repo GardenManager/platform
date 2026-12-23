@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Infrastructure\Persistence;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\LockMode;
+use Doctrine\DBAL\Query\QueryBuilder as SqlQueryBuilder;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
 use Doctrine\ORM\QueryBuilder;
@@ -21,6 +23,9 @@ use Symfony\Component\Uid\Uuid;
 
 final readonly class DoctrineMembershipRepository implements MembershipRepository
 {
+    /** Maps the case of every script, also in a database whose own LC_CTYPE is C, as CloudNativePG creates one. */
+    private const string CASE_MAPPING = 'pg_c_utf8';
+
     public function __construct(
         private EntityManagerInterface $entityManager,
     ) {}
@@ -111,6 +116,27 @@ final readonly class DoctrineMembershipRepository implements MembershipRepositor
             ->getResult();
     }
 
+    public function matchingAfter(Ulid $tenantId, string $search, ?Ulid $after, int $limit): array
+    {
+        $query = $this->matching($tenantId, $search)->orderBy('m.id', 'ASC')->setMaxResults($limit);
+        if (null !== $after) {
+            $query->andWhere('m.id > :after')->setParameter('after', $after, UlidType::NAME);
+        }
+
+        return $this->withIds($tenantId, $query->fetchFirstColumn(), SortDirection::Ascending);
+    }
+
+    public function matchingBefore(Ulid $tenantId, string $search, Ulid $before, int $limit): array
+    {
+        $query = $this->matching($tenantId, $search)
+            ->andWhere('m.id < :before')
+            ->setParameter('before', $before, UlidType::NAME)
+            ->orderBy('m.id', 'DESC')
+            ->setMaxResults($limit);
+
+        return $this->withIds($tenantId, $query->fetchFirstColumn(), SortDirection::Descending);
+    }
+
     public function remove(Membership $membership): void
     {
         $this->entityManager->remove($membership);
@@ -146,6 +172,41 @@ final readonly class DoctrineMembershipRepository implements MembershipRepositor
         }
 
         return $query;
+    }
+
+    /**
+     * The ids of the memberships whose user record has the text in its name or its email. The record is an entity of the
+     * User module, so the query names its table, as the foreign key of the membership does.
+     */
+    private function matching(Ulid $tenantId, string $search): SqlQueryBuilder
+    {
+        $query = $this->entityManager->getConnection()->createQueryBuilder();
+        $like = static fn(string $column): string => $query->expr()->like(sprintf('LOWER(%s COLLATE %s)', $column, self::CASE_MAPPING), sprintf('LOWER(:search COLLATE %s)', self::CASE_MAPPING), "'!'");
+
+        return $query
+            ->select('m.id')
+            ->from('membership', 'm')
+            ->innerJoin('m', 'app_user', 'u', 'u.principal_id = m.user_id')
+            ->where('m.tenant_id = :tenantId')
+            ->andWhere($query->expr()->or($like('u.display_name'), $like('u.email')))
+            ->setParameter('tenantId', $tenantId, UlidType::NAME)
+            ->setParameter('search', '%' . strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%');
+    }
+
+    /**
+     * @param array<mixed> $ids
+     *
+     * @return list<Membership>
+     */
+    private function withIds(Ulid $tenantId, array $ids, SortDirection $order): array
+    {
+        /** @var list<Membership> */
+        return [] === $ids ? [] : $this->listed($tenantId, null, null)
+            ->andWhere('m.id IN (:ids)')
+            ->setParameter('ids', $ids, ArrayParameterType::STRING)
+            ->orderBy('m.id', $order)
+            ->getQuery()
+            ->getResult();
     }
 
     private function membership(Ulid $tenantId, Uuid $userId): QueryBuilder

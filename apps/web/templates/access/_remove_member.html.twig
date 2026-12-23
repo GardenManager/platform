@@ -1,0 +1,43 @@
+{% trans_default_domain 'access' for _self %}
+{#- The button that removes the `member` from the `tenant`, or lets the signed-in user leave it as `self`, and its dialog, which
+    names what goes with the membership. -#}
+{%- set name = member.member.person.name -%}
+{%- set roles = member.distinctRoles -%}
+<twig:ui:Dialog id="remove-member">
+    <twig:ui:Dialog:Trigger>
+        <twig:ui:Button variant="destructive" {{ ...dialog_trigger_attrs }} data-test="remove-member">{{ self ? 'tenant_member.leave.open'|trans : 'tenant_member.remove.open'|trans }}</twig:ui:Button>
+    </twig:ui:Dialog:Trigger>
+    <twig:ui:Dialog:Content data-test="remove-dialog">
+        <twig:ui:Dialog:Header>
+            <twig:ui:Dialog:Title>{{ self ? 'tenant_member.leave.title'|trans({tenant: tenant.name}) : 'tenant_member.remove.title'|trans({name: name, tenant: tenant.name}) }}</twig:ui:Dialog:Title>
+            <twig:ui:Dialog:Description>
+                {%- if member.administersTheOrganization -%}
+                    {{ self ? 'tenant_member.leave.description_admin'|trans : 'tenant_member.remove.description_admin'|trans({name: name}) }}
+                {%- else -%}
+                    {{ self ? 'tenant_member.leave.description'|trans : 'tenant_member.remove.description'|trans({name: name}) }}
+                {%- endif -%}
+            </twig:ui:Dialog:Description>
+        </twig:ui:Dialog:Header>
+        {%- if roles is not empty -%}
+            <div class="flex flex-col gap-1" data-test="lost-roles">
+                <p class="text-sm">{{ 'tenant_member.goes_along.roles'|trans }}</p>
+                {{ include('access/_goes_along.html.twig', {names: roles|slice(0, 10)|map(role => role|role_name|trans), total: roles|length}, with_context: false) }}
+            </div>
+        {%- endif -%}
+        {%- if member.groups is not empty -%}
+            <div class="flex flex-col gap-1" data-test="lost-groups">
+                <p class="text-sm">{{ 'tenant_member.goes_along.groups'|trans }}</p>
+                {{ include('access/_goes_along.html.twig', {names: member.groups|slice(0, 10)|map(group => group.name), total: member.groups|length}, with_context: false) }}
+            </div>
+        {%- endif -%}
+        <twig:ui:Dialog:Footer>
+            <twig:ui:Dialog:Close>
+                <twig:ui:Button variant="outline" {{ ...dialog_close_attrs }}>{{ 'tenant_member.remove.cancel'|trans }}</twig:ui:Button>
+            </twig:ui:Dialog:Close>
+            {{ form_start(form, {action: path('access_member_remove', {tenant: tenant.id, user: member.member.person.userId.toRfc4122}), attr: {'data-test': 'remove-form'}}) }}
+                {{ form_rest(form) }}
+                <twig:ui:Button type="submit" variant="destructive" data-test="remove-confirm">{{ self ? 'tenant_member.leave.submit'|trans : 'tenant_member.remove.submit'|trans }}</twig:ui:Button>
+            {{ form_end(form) }}
+        </twig:ui:Dialog:Footer>
+    </twig:ui:Dialog:Content>
+</twig:ui:Dialog>

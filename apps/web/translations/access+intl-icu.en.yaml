@@ -69,6 +69,35 @@ tenant_member:
         title: Members
         intro: 'Everyone who belongs to the tenant. Open a member to see their roles and what they may do.'
         caption: 'The members of the tenant'
+    search:
+        label: 'Search members'
+        help: 'A part of a name or an email address.'
+        submit: Search
+        clear: 'Show all members'
+    none:
+        title: 'No member found'
+        text: 'No name and no email address of a member has this in it.'
+    failed:
+        title: 'The members could not be shown'
+        text: 'Change the search, or show all members.'
+    remove:
+        open: 'Remove from the tenant'
+        title: 'Remove {name} from {tenant}?'
+        description: '{name} loses access to the tenant at once and needs a new invitation to come back. An open invitation for their email address is revoked.'
+        description_admin: 'The membership goes, but {name} is an admin of the organization and can still open and manage the tenant. An open invitation for their email address is revoked.'
+        submit: 'Remove member'
+        cancel: Cancel
+        success: 'The member no longer belongs to the tenant.'
+    leave:
+        open: 'Leave the tenant'
+        title: 'Leave {tenant}?'
+        description: 'You lose access to the tenant at once and need a new invitation to come back. An open invitation for your email address is revoked.'
+        description_admin: 'The membership goes, but you are an admin of the organization and can still open and manage the tenant. An open invitation for your email address is revoked.'
+        submit: 'Leave tenant'
+        success: 'You left {tenant}.'
+    goes_along:
+        roles: 'These roles go with the membership:'
+        groups: 'These groups lose the member:'
 membership:
     role:
         label: Membership
@@ -175,6 +204,8 @@ problem:
     group_in_use: 'The group has members or roles now. Check them, then delete the group again.'
     group_full: 'The group has as many members as a group can have.'
     membership_not_found: 'This user is no longer a member of the tenant.'
+    last_owner: 'This is the last owner of the tenant. The tenant needs another owner before this one can go.'
+    owner_removal: 'Only another owner or an admin of the organization can remove an owner.'
     member_not_found: 'This member is no longer in the group.'
     role_not_found: 'This role does not exist or was deleted.'
     role_name_taken: 'Another role already has this name.'

@@ -11,6 +11,7 @@ use GardenManager\Web\Access\Application\View\MemberAccess;
 use GardenManager\Web\Access\Infrastructure\Presentation\AccessTexts;
 use GardenManager\Web\Shell\Application\View\Breadcrumb;
 use GardenManager\Web\Tenancy\Application\Query\CurrentTenant;
+use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Translation\TranslatableMessage;
 use Symfony\Component\Uid\Uuid;
@@ -24,6 +25,7 @@ final readonly class MemberPages
         private MemberApi $api,
         private CurrentTenant $tenant,
         private AccessPages $pages,
+        private Security $security,
     ) {}
 
     /**
@@ -50,6 +52,11 @@ final readonly class MemberPages
         } catch (ApiNotFound) {
             return null;
         }
+    }
+
+    public function isSignedIn(Uuid $user): bool
+    {
+        return $this->security->getUser()?->getUserIdentifier() === $user->toRfc4122();
     }
 
     public function list(): string

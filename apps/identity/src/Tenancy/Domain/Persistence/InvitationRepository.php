@@ -40,6 +40,12 @@ interface InvitationRepository
     public function findOpenFor(Ulid $tenantId, string $email): ?Invitation;
 
     /**
+     * The open invitation of the tenant for the address, its row locked for update until the transaction ends; none when
+     * another command closed it before the lock was granted.
+     */
+    public function findOpenForUpdate(Ulid $tenantId, string $email): ?Invitation;
+
+    /**
      * The first $limit invitations of the tenant in ascending order of their ids after $after, or from the first.
      *
      * @return list<Invitation>

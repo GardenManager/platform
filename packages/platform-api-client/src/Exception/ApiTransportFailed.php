@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\ApiClient\Exception;
 
+use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Contracts\HttpClient\Exception\TimeoutExceptionInterface;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 
@@ -36,7 +37,11 @@ final class ApiTransportFailed extends ApiException
         $timedOut = $exception instanceof TimeoutExceptionInterface
             || 1 === preg_match('/\btime(d)? ?out\b|\bmax duration\b/i', $error);
 
-        return new self(sprintf('%s %s failed: %s', $method, $url, $exception->getMessage()), $method, $url, null, $timedOut, $exception);
+        // A span records the messages of the causes too.
+        $message = self::withoutQueries($exception->getMessage());
+        $cause = $message === $exception->getMessage() ? $exception : new TransportException($message, $exception->getCode());
+
+        return new self(sprintf('%s %s failed: %s', $method, $url, $message), $method, $url, null, $timedOut, $cause);
     }
 
     public static function unexpectedResponse(string $method, string $url, int $status, string $reason): self

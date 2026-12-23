@@ -46,6 +46,11 @@ final class InMemoryInvitationRepository implements InvitationRepository
         return array_find($this->ofTenant($tenantId), static fn(Invitation $invitation): bool => $invitation->email() === $email);
     }
 
+    public function findOpenForUpdate(Ulid $tenantId, string $email): ?Invitation
+    {
+        return $this->findOpenFor($tenantId, $email);
+    }
+
     public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit): array
     {
         $invitations = array_filter($this->ofTenant($tenantId), static fn(Invitation $invitation): bool => null === $after || $invitation->id()->toString() > $after->toString());

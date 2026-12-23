@@ -17,6 +17,8 @@ final readonly class ListTenantMembersQueryHandler
 
     public function __invoke(ListTenantMembersQuery $query): TenantMembersView
     {
-        return $this->members->page($query->principal, $query->tenantId, $query->after, $query->before);
+        return null === $query->search
+            ? $this->members->page($query->principal, $query->tenantId, $query->after, $query->before)
+            : $this->members->search($query->principal, $query->tenantId, $query->search, $query->after, $query->before);
     }
 }

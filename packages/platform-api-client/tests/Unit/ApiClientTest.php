@@ -236,6 +236,24 @@ final class ApiClientTest extends TestCase
         self::assertFalse($exception->timedOut);
     }
 
+    public function testNoMessageHoldsTheQueryOfTheCall(): void
+    {
+        $query = ['query' => ['search' => 'sam@example.com']];
+        $url = self::URL . '?search=sam@example.com';
+        foreach ([
+            new MockResponse('', ['error' => sprintf('Could not connect to server for "%s".', $url)]),
+            new MockResponse('', ['http_code' => 502]),
+            new MockResponse('{"type":"bad-request","title":"Bad Request"}', ['http_code' => 400, 'response_headers' => ['Content-Type' => 'application/problem+json']]),
+        ] as $response) {
+            $exception = $this->failure($this->client($response), 'v1/me', options: $query);
+
+            self::assertStringStartsWith('GET ' . self::URL . ' ', $exception->getMessage());
+            for ($cause = $exception; null !== $cause; $cause = $cause->getPrevious()) {
+                self::assertStringNotContainsString('sam', $cause->getMessage());
+            }
+        }
+    }
+
     public function testAFailedConnectionIsATransportFailure(): void
     {
         $exception = $this->failure($this->client(new MockResponse('', ['error' => 'Could not resolve host: api.test'])), 'v1/me');
@@ -308,10 +326,13 @@ final class ApiClientTest extends TestCase
         return array_map(fn(string $part): mixed => $this->sent[$part] ?? null, ['method', 'idempotency-key', 'if-match', 'content-type', 'body']);
     }
 
-    private function failure(ApiClient $client, string $url, string $method = 'GET'): ApiException
+    /**
+     * @param array<string, mixed> $options
+     */
+    private function failure(ApiClient $client, string $url, string $method = 'GET', array $options = []): ApiException
     {
         try {
-            $client->request($method, $url);
+            $client->request($method, $url, $options);
         } catch (ApiException $exception) {
             return $exception;
         } catch (Throwable $other) {

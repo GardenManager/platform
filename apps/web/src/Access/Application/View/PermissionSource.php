@@ -9,6 +9,8 @@ namespace GardenManager\Web\Access\Application\View;
  */
 final readonly class PermissionSource
 {
+    public const string ORGANIZATION_ADMIN = 'organization-admin';
+
     public function __construct(
         public string $type,
         public ?HeldRole $role = null,

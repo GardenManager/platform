@@ -25,7 +25,6 @@ when@test:
             test_transaction_probe_tenant_less: 'A probe of the tests.'
             test_transaction_probe_write: 'A probe of the tests.'
             test_transaction_probe_failure: 'A probe of the tests.'
-            test_tenancy_probe_leave: 'A probe of the tests.'
             test_authorization_probe_members: 'A probe of the tests.'
         idempotency:
             # Ten kernels of a test wait for the first one, on a machine under load.

@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace GardenManager\Web\Tests\Integration\Access\Infrastructure\Http;
 
 use GardenManager\Platform\Observability\Testing\CapturedLog;
+use GardenManager\Web\Access\Application\View\MemberAccess;
+use GardenManager\Web\Access\Infrastructure\Form\MemberSearchType;
 use GardenManager\Web\Access\Infrastructure\Http\AssignRoleController;
 use GardenManager\Web\Access\Infrastructure\Http\MemberController;
 use GardenManager\Web\Access\Infrastructure\Http\MemberPages;
 use GardenManager\Web\Access\Infrastructure\Http\MemberRoleCandidatesController;
 use GardenManager\Web\Access\Infrastructure\Http\MembersController;
+use GardenManager\Web\Access\Infrastructure\Http\RemoveMemberController;
 use GardenManager\Web\Access\Infrastructure\Http\UnassignRoleController;
 use GardenManager\Web\Access\Infrastructure\Navigation\AccessNavigation;
 use GardenManager\Web\Access\Infrastructure\Presentation\AccessTexts;
@@ -30,10 +33,13 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * The pages of the members of a tenant over StubRoleApi: the list, a member with its roles and permissions and where they
- * come from, and the choice of a role for the member.
+ * come from, the choice of a role for the member, the search and the removal from the tenant.
  */
 #[CoversClass(MembersController::class)]
 #[CoversClass(MemberController::class)]
+#[CoversClass(RemoveMemberController::class)]
+#[CoversClass(MemberSearchType::class)]
+#[CoversClass(MemberAccess::class)]
 #[CoversClass(MemberRoleCandidatesController::class)]
 #[CoversClass(AssignRoleController::class)]
 #[CoversClass(UnassignRoleController::class)]
@@ -52,13 +58,16 @@ final class MemberPagesTest extends WebTestCase
     private const string SAM = self::MEMBERS . '/' . StubGroupApi::SAM;
     private const string CANDIDATES = self::SAM . '/roles/assign';
 
+    /** The principal id of the signed-in user. */
+    private const string ALICE = 'cec7633c-828d-5577-8a4a-bbc0cc5aacfe';
+
     private KernelBrowser $browser;
 
     protected function setUp(): void
     {
         $this->browser = self::createClient();
         StubOidcProvider::start('3f8e5d2c-7b1a-4c9e-a6d4-0b2e1f9c8a77', 'Alice Example');
-        StubIdentityApi::start('cec7633c-828d-5577-8a4a-bbc0cc5aacfe', 'Alice Example');
+        StubIdentityApi::start(self::ALICE, 'Alice Example');
         CapturedLog::clear();
         self::signIn($this->browser);
     }
@@ -107,7 +116,7 @@ final class MemberPagesTest extends WebTestCase
     {
         $source = static fn(string $type): array => ['type' => $type, 'role' => null, 'group' => null];
         StubIdentityApi::answer('GET', sprintf('%sv1/tenants/%s/members/%s', StubIdentityApi::BASE_URI, StubIdentityApi::TENANT_ID, StubGroupApi::SAM), StubGroupApi::json([
-            'userId' => StubGroupApi::SAM, 'displayName' => null, 'email' => null, 'role' => 'owner', 'roles' => [],
+            'userId' => StubGroupApi::SAM, 'displayName' => null, 'email' => null, 'role' => 'owner', 'groups' => [], 'roles' => [],
             'permissions' => [['permission' => 'can_manage_tenant', 'sources' => [$source('owner'), $source('organization-admin')]], ['permission' => 'can_dig', 'sources' => [$source('spade')]]],
         ]));
 
@@ -184,6 +193,135 @@ final class MemberPagesTest extends WebTestCase
         self::assertSame([['error', 'The role was already taken back.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
     }
 
+    public function testTheDialogNamesWhatGoesWithTheMembershipAndRemovesTheMember(): void
+    {
+        StubGroupApi::join(StubGroupApi::SAM);
+        StubRoleApi::assign(StubRoleApi::ROLE_ID, StubGroupApi::SAM, StubGroupApi::GROUP_ID);
+        StubRoleApi::assign(StubRoleApi::AUDITOR, StubGroupApi::SAM);
+
+        $dialog = $this->get(self::SAM)->filter('[data-test="remove-dialog"]');
+
+        self::assertSame('Remove Sam Moss from North plots?', $dialog->filter('[data-slot="dialog-title"]')->text());
+        self::assertStringStartsWith('Sam Moss loses access to the tenant at once', $dialog->filter('[data-slot="dialog-description"]')->text());
+        self::assertSame(['Auditor', 'Greeters'], $dialog->filter('[data-test="lost-roles"] li')->each(static fn(Crawler $role): string => $role->text()), 'A role held twice is named once.');
+        self::assertSame(['Pruners'], $dialog->filter('[data-test="lost-groups"] li')->each(static fn(Crawler $group): string => $group->text()));
+
+        $this->browser->submit($dialog->filter('form[data-test="remove-form"]')->form());
+
+        self::assertResponseRedirects(self::MEMBERS, Response::HTTP_SEE_OTHER);
+        self::assertSame([StubGroupApi::KIM, StubGroupApi::LEE], StubGroupApi::tenantMembers());
+        $page = $this->browser->followRedirect();
+        self::assertSame([['success', 'The member no longer belongs to the tenant.']], FlashToasts::typesAndTitles($page));
+        self::assertStringNotContainsString('Sam Moss', $page->filter('tbody')->text());
+    }
+
+    public function testTheDialogNamesTheFirstTenGroupsAndHowManyMoreThereAre(): void
+    {
+        StubIdentityApi::answer('GET', $this->api(StubGroupApi::SAM), StubGroupApi::json([
+            'userId' => StubGroupApi::SAM, 'displayName' => 'Sam Moss', 'email' => null, 'role' => 'member', 'roles' => [], 'permissions' => [],
+            'groups' => array_map(static fn(int $number): array => ['id' => sprintf('01JF3Q7X8Y9Z0A1B2C3D4E5G%02d', $number), 'name' => 'Group ' . $number], range(1, 12)),
+        ]));
+
+        $dialog = $this->get(self::SAM)->filter('[data-test="remove-dialog"]');
+
+        self::assertSame([...array_map(static fn(int $number): string => 'Group ' . $number, range(1, 10)), 'and 2 more'], $dialog->filter('[data-test="lost-groups"] li')->each(static fn(Crawler $group): string => $group->text()));
+        self::assertCount(0, $dialog->filter('[data-test="lost-roles"]'));
+    }
+
+    public function testWhoLeavesTheTenantLandsOnTheirTenants(): void
+    {
+        StubGroupApi::joinTenant(self::ALICE, 'Alice Example');
+        $page = $this->get(self::MEMBERS . '/' . self::ALICE);
+        self::assertSame(['Leave the tenant', 'Leave North plots?'], [$page->filter('[data-test="remove-member"]')->text(), $page->filter('[data-test="remove-dialog"] [data-slot="dialog-title"]')->text()]);
+
+        $this->browser->submit($page->filter('form[data-test="remove-form"]')->form());
+
+        self::assertResponseRedirects('/', Response::HTTP_SEE_OTHER);
+        self::assertNotContains(self::ALICE, StubGroupApi::tenantMembers());
+        self::assertSame([['success', 'You left North plots.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+    }
+
+    public function testTheDialogSaysThatAnAdminOfTheOrganizationKeepsTheTenant(): void
+    {
+        StubIdentityApi::answer('GET', $this->api(StubGroupApi::SAM), StubGroupApi::json([
+            'userId' => StubGroupApi::SAM, 'displayName' => 'Sam Moss', 'email' => null, 'role' => 'member', 'groups' => [], 'roles' => [],
+            'permissions' => [['permission' => 'can_view_tenant', 'sources' => [['type' => 'member', 'role' => null, 'group' => null], ['type' => 'organization-admin', 'role' => null, 'group' => null]]]],
+        ]));
+
+        self::assertSame(
+            'The membership goes, but Sam Moss is an admin of the organization and can still open and manage the tenant. An open invitation for their email address is revoked.',
+            $this->get(self::SAM)->filter('[data-test="remove-dialog"] [data-slot="dialog-description"]')->text(),
+        );
+    }
+
+    public function testARefusedRemovalIsAToastOnThePageOfTheMemberOrOnTheMembersOnceTheyAreGone(): void
+    {
+        StubGroupApi::lastOwner(StubGroupApi::SAM);
+        $remove = $this->get(self::SAM)->filter('form[data-test="remove-form"]')->form();
+        $url = $this->api(StubGroupApi::SAM);
+
+        $this->browser->submit($remove);
+        self::assertResponseRedirects(self::SAM, Response::HTTP_SEE_OTHER);
+        self::assertSame([['error', 'This is the last owner of the tenant. The tenant needs another owner before this one can go.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+
+        StubIdentityApi::answer('DELETE', $url, StubGroupApi::problem(403, 'owner-removal-not-allowed'));
+        $this->browser->submit($remove);
+        self::assertResponseRedirects(self::SAM, Response::HTTP_SEE_OTHER);
+        self::assertSame([['error', 'Only another owner or an admin of the organization can remove an owner.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+
+        StubIdentityApi::answer('DELETE', $url, StubGroupApi::problem(404, 'membership-not-found'));
+        StubGroupApi::leaveTenant(StubGroupApi::SAM);
+        $this->browser->submit($remove);
+        self::assertResponseRedirects(self::MEMBERS, Response::HTTP_SEE_OTHER);
+        self::assertSame([['error', 'This user is no longer a member of the tenant.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+    }
+
+    public function testTheRemovalShowsOnlyToWhoMayRemoveTheMember(): void
+    {
+        StubGroupApi::lastOwner(StubGroupApi::KIM);
+        $offered = fn(string $user): int => $this->get(self::MEMBERS . '/' . $user)->filter('[data-test="remove-member"]')->count();
+        self::assertSame([1, 1], [$offered(StubGroupApi::SAM), $offered(StubGroupApi::KIM)]);
+
+        StubIdentityApi::permissions(['can_view_tenant', 'can_view_members', 'can_manage_members']);
+        self::assertSame([1, 0], [$offered(StubGroupApi::SAM), $offered(StubGroupApi::KIM)], 'A role removes no owner.');
+
+        StubIdentityApi::permissions(['can_view_tenant', 'can_view_members', 'can_manage_roles']);
+        self::assertSame(0, $offered(StubGroupApi::SAM));
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('Sam Moss', $this->get(self::SAM)->filter('main h1')->text(), 'Who manages the roles only sees the member, whose groups identity keeps back.');
+    }
+
+    public function testTheSearchListsTheMembersItFindsAndTheTableKeepsIt(): void
+    {
+        $page = $this->get(self::MEMBERS);
+        self::assertCount(0, $page->filter('[data-test="search-clear"]'));
+
+        $page = $this->browser->submit($page->filter('form[data-test="member-search"]')->form(['search' => ' SAM ']));
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(['Sam Moss'], $page->filter('[data-test="member-link"]')->each(static fn(Crawler $name): string => $name->text()));
+        self::assertSame('SAM', $page->filter('input[name="search"]')->attr('value'));
+        self::assertSame(self::MEMBERS, $page->filter('[data-test="search-clear"]')->attr('href'));
+        self::assertCount(1, array_filter(array_column(StubIdentityApi::requests(), 'url'), static fn(string $url): bool => str_ends_with($url, '/members?search=SAM')), 'The table renders the page that the controller read.');
+
+        $page = $this->get(self::MEMBERS . '?search=example.com');
+        self::assertCount(2, $page->filter('[data-test="member-link"]'));
+        self::assertStringContainsString('No member found', $this->get(self::MEMBERS . '?search=nobody')->filter('main')->text());
+        $this->get(self::MEMBERS . '?search=example.com&cursor=page-9');
+        self::assertResponseRedirects(self::MEMBERS . '?search=example.com', Response::HTTP_SEE_OTHER);
+        self::assertStringNotContainsString('nobody', CapturedLog::output(), 'No log line holds what was searched for.');
+    }
+
+    public function testASearchThatIdentityRefusesShowsAtItsFieldWithoutATable(): void
+    {
+        $page = $this->get(self::MEMBERS . '?search=a%01b');
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+        self::assertSame('The search has a control character.', $page->filter('#search_error')->text());
+        self::assertCount(0, $page->filter('[data-test="members"]'));
+        self::assertCount(1, $page->filter('[data-test="members-failed"]'));
+    }
+
     public function testAUserWhoIsNoMemberIsTheNotFoundPage(): void
     {
         $unknown = self::MEMBERS . '/11111111-93d6-5e08-b1a7-2f6d8c0e4b39';
@@ -202,6 +340,11 @@ final class MemberPagesTest extends WebTestCase
             $this->get($url);
             self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN, $url);
         }
+    }
+
+    private function api(string $user): string
+    {
+        return sprintf('%sv1/tenants/%s/members/%s', StubIdentityApi::BASE_URI, StubIdentityApi::TENANT_ID, $user);
     }
 
     private function get(string $path): Crawler

@@ -61,5 +61,21 @@ interface MembershipRepository
      */
     public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit, ?Ulid $notInGroup = null, ?Ulid $withoutRole = null): array;
 
+    /**
+     * The first $limit memberships of the tenant in ascending order of their ids after $after, or from the first, of
+     * users whose record has $search in its name or its email, in any case.
+     *
+     * @return list<Membership>
+     */
+    public function matchingAfter(Ulid $tenantId, string $search, ?Ulid $after, int $limit): array;
+
+    /**
+     * The last $limit memberships of the tenant before $before, in descending order of their ids, of users whose record
+     * has $search in its name or its email, in any case.
+     *
+     * @return list<Membership>
+     */
+    public function matchingBefore(Ulid $tenantId, string $search, Ulid $before, int $limit): array;
+
     public function remove(Membership $membership): void;
 }

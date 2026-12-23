@@ -10,6 +10,7 @@ use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\FailAfterTenantInsert;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
+use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Audit\AccessAuditEmitter;
 use GardenManager\Platform\Audit\AuditEmitter;
@@ -236,6 +237,25 @@ final class OutboxTenancyEventsTest extends WebTestCase
         $data = (object) ['organizationId' => $organizationId, 'userId' => self::principalIdOf($other)->toRfc4122()];
         self::assertEquals($data, $this->assertEvent($events[0], OutboxTenancyEvents::ORGANIZATION_ADMIN_GRANTED, null, $aggregateId, $granted)->data);
         self::assertEquals($data, $this->assertEvent($events[1], OutboxTenancyEvents::ORGANIZATION_ADMIN_REVOKED, null, $aggregateId, $revoked, 2)->data);
+    }
+
+    public function testRemovingAMemberWritesTheRevocationOfTheMembershipAfterThatOfItsGroup(): void
+    {
+        $tenant = $this->id(self::createTenant($this->client, $this->token, $this->organization()));
+        $member = self::principalIdOf(Uuid::v4()->toRfc4122());
+        StoredTenants::addMember(self::getContainer(), Ulid::fromString($tenant), $member);
+        $group = $this->id(self::call($this->client, 'POST', sprintf('/v1/tenants/%s/groups', $tenant), $this->token, ['name' => 'Pruners']));
+        self::call($this->client, 'PUT', sprintf('/v1/tenants/%s/groups/%s/members/%s', $tenant, $group, $member->toRfc4122()), $this->token);
+        self::assertResponseStatusCodeSame(204);
+        $before = count($this->events());
+
+        [, $traceparent] = $this->traced('DELETE', sprintf('/v1/tenants/%s/members/%s', $tenant, $member->toRfc4122()));
+
+        $events = array_slice($this->events(), $before);
+        self::assertSame([OutboxTenancyEvents::GROUP_MEMBER_REMOVED, OutboxTenancyEvents::MEMBERSHIP_REVOKED], array_column($events, 'type'));
+        self::assertCount(2, $events);
+        $membership = Ulid::fromString($events[1]['aggregateid'])->toBase32();
+        self::assertEquals((object) ['userId' => $member->toRfc4122(), 'role' => 'member'], $this->assertEvent($events[1], OutboxTenancyEvents::MEMBERSHIP_REVOKED, $tenant, $membership, $traceparent, 2)->data);
     }
 
     public function testACommandThatFailsWritesNothing(): void

@@ -199,6 +199,7 @@ final class RoleAssignmentApiTest extends WebTestCase
             'displayName' => 'Dee Direct',
             'email' => 'dee@example.com',
             'role' => 'member',
+            'groups' => [],
             'roles' => [['role' => $role($planner, 'Planners'), 'group' => null], ['role' => $role($idle, 'Nothing yet'), 'group' => null]],
             'permissions' => [
                 ['permission' => 'can_view_tenant', 'sources' => [['type' => 'member', 'role' => null, 'group' => null]]],
@@ -207,6 +208,7 @@ final class RoleAssignmentApiTest extends WebTestCase
                 ['permission' => 'can_view_audit_log', 'sources' => [$asPlanner]],
             ],
         ], $shown[0]);
+        self::assertEqualsCanonicalizing([['id' => (string) $pruners, 'name' => 'Pruners'], ['id' => (string) $board, 'name' => 'Board']], $shown[2]['groups'] ?? null);
         self::assertSame(
             [
                 ['type' => 'role', 'role' => $role($auditor, null, 'auditor'), 'group' => ['id' => (string) $pruners, 'name' => 'Pruners']],

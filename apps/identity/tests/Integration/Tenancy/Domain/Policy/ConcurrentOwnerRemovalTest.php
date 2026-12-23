@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tests\Integration\Tenancy\Domain\Policy;
 
 use Doctrine\DBAL\Connection;
 use GardenManager\Identity\Tenancy\Domain\Policy\LastOwnerPolicy;
+use GardenManager\Identity\Tenancy\Domain\Policy\OwnerRemovalPolicy;
 use GardenManager\Identity\Tests\Fixture\Authorization\TupleReads;
 use GardenManager\Identity\Tests\Fixture\Http\ConcurrentCallers;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
@@ -22,6 +23,7 @@ use Symfony\Component\Uid\Uuid;
  * them.
  */
 #[CoversClass(LastOwnerPolicy::class)]
+#[CoversClass(OwnerRemovalPolicy::class)]
 final class ConcurrentOwnerRemovalTest extends KernelTestCase
 {
     use ConcurrentCallers;
@@ -42,9 +44,10 @@ final class ConcurrentOwnerRemovalTest extends KernelTestCase
             $connection,
             $transaction,
             static fn(Connection $connection): int|string => $connection->executeStatement('LOCK TABLE membership IN EXCLUSIVE MODE'),
-            sprintf('/v1/tenants/%s/tenancy-probe/leave', $tenant),
+            sprintf('/v1/tenants/%s/members/{principal}', $tenant),
             $subjects,
             ['{}'],
+            method: 'DELETE',
         );
 
         $statuses = array_column($answers, 'status');
@@ -65,5 +68,40 @@ final class ConcurrentOwnerRemovalTest extends KernelTestCase
         foreach ($left as $owner) {
             self::assertFalse(TupleReads::holds(self::getContainer(), 'user:' . $owner, 'owner', 'tenant:' . $tenant));
         }
+    }
+
+    /**
+     * Each owner passed the check of the permission before the other one removed them.
+     */
+    public function testOfTwoOwnersWhoRemoveEachOtherOnlyTheFirstDoes(): void
+    {
+        $subjects = [Uuid::v4()->toRfc4122(), Uuid::v4()->toRfc4122()];
+        $owners = array_map(static fn(string $subject): string => self::principalIdOf($subject)->toRfc4122(), $subjects);
+        $third = self::principalIdOf(Uuid::v4()->toRfc4122());
+        $tenant = StoredTenants::create(self::getContainer(), owner: $third);
+        foreach ($owners as $owner) {
+            StoredTenants::addOwner(self::getContainer(), $tenant, Uuid::fromString($owner));
+        }
+        $connection = self::getContainer()->get('doctrine.dbal.default_connection');
+        $transaction = self::getContainer()->get(TenantTransaction::class);
+        self::assertInstanceOf(Connection::class, $connection);
+        self::assertInstanceOf(TenantTransaction::class, $transaction);
+
+        $answers = self::race(
+            $connection,
+            $transaction,
+            static fn(Connection $connection): int|string => $connection->executeStatement('LOCK TABLE membership IN EXCLUSIVE MODE'),
+            [sprintf('/v1/tenants/%s/members/%s', $tenant, $owners[1]), sprintf('/v1/tenants/%s/members/%s', $tenant, $owners[0])],
+            $subjects,
+            ['{}'],
+            method: 'DELETE',
+        );
+
+        $types = [];
+        foreach ($answers as $index => $answer) {
+            $types[$owners[$index] ?? ''] = $answer['body']['type'] ?? $answer['status'];
+        }
+        self::assertEqualsCanonicalizing([204, 'owner-removal-not-allowed'], array_values($types), implode("\n", array_column($answers, 'output')));
+        self::assertEqualsCanonicalizing([$third->toRfc4122(), array_search(204, $types, true)], array_column(TenancyRows::membershipsOf($tenant->toRfc4122()), 'user_id'));
     }
 }

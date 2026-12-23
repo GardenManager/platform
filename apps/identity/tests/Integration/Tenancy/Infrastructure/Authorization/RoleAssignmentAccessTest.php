@@ -15,6 +15,7 @@ use GardenManager\Identity\Tenancy\Application\Command\ChangeRoleCommand;
 use GardenManager\Identity\Tenancy\Application\Command\CreateGroupCommand;
 use GardenManager\Identity\Tenancy\Application\Command\CreateRoleCommand;
 use GardenManager\Identity\Tenancy\Application\Command\DeleteGroupCommand;
+use GardenManager\Identity\Tenancy\Application\Command\RemoveMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Command\UnassignRoleFromGroupCommand;
 use GardenManager\Identity\Tenancy\Application\Command\UnassignRoleFromMemberCommand;
 use GardenManager\Identity\Tenancy\Application\MembershipRemoval;
@@ -32,7 +33,6 @@ use GardenManager\Identity\Tenancy\Infrastructure\Authorization\OpenFgaRoleAcces
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\OpenFgaTenancyAccess;
 use GardenManager\Identity\Tests\Fixture\Authorization\TupleReads;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
-use GardenManager\Identity\Tests\Fixture\Tenancy\RemoveMembershipProbeCommand;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Authz\Exception\OpenFgaUnavailable;
@@ -174,13 +174,13 @@ final class RoleAssignmentAccessTest extends KernelTestCase
         StoredTenants::assignRole(self::getContainer(), $this->tenant, $auditor, $this->member);
         $this->reconcile();
 
-        self::assertNull($this->dispatch(new RemoveMembershipProbeCommand($this->owner, $this->tenant, $this->member)));
+        self::assertNull($this->dispatch(new RemoveMemberCommand($this->owner, $this->tenant, $this->member)));
 
         self::assertSame([[(string) $this->group], []], [TenancyRows::assigneesOf($this->role), TenancyRows::assigneesOf($auditor)]);
         self::assertSame([$this->ofGroup(), $this->ofTenant()], $this->tuples());
         self::assertFalse(TupleReads::holds(self::getContainer(), 'user:' . $this->member->toRfc4122(), 'can_manage_members', 'tenant:' . $this->tenant));
         $events = TenancyRows::eventsOf(Uuid::fromString(substr((string) $this->owner, strlen('user:'))));
-        self::assertSame(['identity.role-assignment.deleted.v1' => 2, 'audit.permission.changed.v1' => 4, 'identity.group.member-removed.v1' => 1, 'audit.data.changed.v1' => 1], array_count_values(array_column($events, 'type')));
+        self::assertSame(['identity.role-assignment.deleted.v1' => 2, 'audit.permission.changed.v1' => 4, 'identity.group.member-removed.v1' => 1, 'identity.membership.revoked.v1' => 1, 'audit.data.changed.v1' => 1], array_count_values(array_column($events, 'type')));
     }
 
     public function testAnAssignmentThatWasTakenBackBeforeItsTupleWasWrittenIsNotWritten(): void

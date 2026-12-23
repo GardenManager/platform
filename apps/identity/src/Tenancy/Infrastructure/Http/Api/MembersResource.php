@@ -37,15 +37,21 @@ use Symfony\Component\Validator\Constraints as Assert;
                 ),
                 'notInGroup' => new QueryParameter(
                     schema: ['type' => 'string', 'pattern' => '^[0-7][0-9A-HJKMNP-TV-Z]{25}$'],
-                    description: 'The id of a group of the tenant: only the members who are not in it, for who manages groups.',
+                    description: 'The id of a group of the tenant: only the members who are not in it, for who manages groups; not together with withoutRole or search.',
                     required: false,
                     constraints: [new Assert\NotBlank(allowNull: true), new Assert\Regex('/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/D')],
                 ),
                 'withoutRole' => new QueryParameter(
                     schema: ['type' => 'string', 'pattern' => '^[0-7][0-9A-HJKMNP-TV-Z]{25}$'],
-                    description: 'The id of a role of the tenant: only the members that it is not assigned to themselves, for who manages roles; not together with notInGroup.',
+                    description: 'The id of a role of the tenant: only the members that it is not assigned to themselves, for who manages roles; not together with notInGroup or search.',
                     required: false,
                     constraints: [new Assert\NotBlank(allowNull: true), new Assert\Regex('/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/D')],
+                ),
+                'search' => new QueryParameter(
+                    schema: ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MAX_SEARCH_LENGTH],
+                    description: 'A part of a name or an email, in any case: only the members who have it in theirs; not together with notInGroup or withoutRole.',
+                    required: false,
+                    constraints: [new Assert\NotBlank(allowNull: true, normalizer: 'trim'), new Assert\Length(max: self::MAX_SEARCH_LENGTH), new Assert\Regex('/^\P{Cc}*$/Du', message: 'The search has a control character.')],
                 ),
             ],
             extraProperties: ['problems' => [GroupNotFound::class, RoleNotFound::class, 400]],
@@ -58,6 +64,9 @@ final readonly class MembersResource
 {
     /** The name of the list in its cursors. */
     public const string LIST = 'members';
+
+    /** The longest email of a user record. */
+    public const int MAX_SEARCH_LENGTH = 320;
 
     /**
      * @param list<array{userId: string, displayName: string|null, email: string|null, role: string}> $items

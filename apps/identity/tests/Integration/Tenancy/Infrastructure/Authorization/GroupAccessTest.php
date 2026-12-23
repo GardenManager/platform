@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use GardenManager\Identity\Tenancy\Application\Command\AddGroupMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Command\DeleteGroupCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RemoveGroupMemberCommand;
+use GardenManager\Identity\Tenancy\Application\Command\RemoveMemberCommand;
 use GardenManager\Identity\Tenancy\Application\GroupAccess;
 use GardenManager\Identity\Tenancy\Application\MembershipRemoval;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
@@ -18,7 +19,6 @@ use GardenManager\Identity\Tenancy\Domain\Persistence\GroupRepository;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\OpenFgaGroupAccess;
 use GardenManager\Identity\Tests\Fixture\Authorization\TupleReads;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
-use GardenManager\Identity\Tests\Fixture\Tenancy\RemoveMembershipProbeCommand;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Authz\Exception\OpenFgaUnavailable;
@@ -157,7 +157,7 @@ final class GroupAccessTest extends KernelTestCase
         $this->reconcile();
         $kept = TupleReads::of(self::getContainer(), sprintf('group:%s/%s', $elsewhere, $theirs));
 
-        self::assertNull($this->dispatch(new RemoveMembershipProbeCommand($this->owner, $this->tenant, $this->member)));
+        self::assertNull($this->dispatch(new RemoveMemberCommand($this->owner, $this->tenant, $this->member)));
 
         self::assertSame([$this->ofTenant()], $this->tuples());
         self::assertSame([sprintf('group:%1$s/%2$s#tenant@tenant:%1$s', $this->tenant, $waterers)], TupleReads::of(self::getContainer(), sprintf('group:%s/%s', $this->tenant, $waterers)));
@@ -166,7 +166,7 @@ final class GroupAccessTest extends KernelTestCase
         self::assertSame([[0, 3], [0, 3]], array_map(static fn(array $group): array => [$group['member_count'], $group['version']], TenancyRows::groupsOf($this->tenant)));
         self::assertSame([[$this->member->toRfc4122()], $kept], [TenancyRows::groupMembersOf((string) $theirs), TupleReads::of(self::getContainer(), sprintf('group:%s/%s', $elsewhere, $theirs))]);
         $events = TenancyRows::eventsOf(Uuid::fromString(substr((string) $this->owner, strlen('user:'))));
-        self::assertSame(['identity.group.member-removed.v1' => 2, 'audit.permission.changed.v1' => 3, 'audit.data.changed.v1' => 1], array_count_values(array_column($events, 'type')), 'Each group and the tenant are revoked.');
+        self::assertSame(['identity.group.member-removed.v1' => 2, 'audit.permission.changed.v1' => 3, 'identity.membership.revoked.v1' => 1, 'audit.data.changed.v1' => 1], array_count_values(array_column($events, 'type')), 'Each group and the tenant are revoked.');
     }
 
     private function ofTenant(): string

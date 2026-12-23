@@ -73,14 +73,15 @@ final readonly class GardenProblemTypes implements ProblemTypes
 - The types that a shared package answers in every service API belong to the `Error` module, in
   `PlatformProblemTypes`, with texts of `error`: `event-too-large`, a 422 of the outbox, `idempotency-key-reused`, a 422,
   and `version-stale`, a 412, show at the form, and `idempotency-key-in-progress`, a 409, as a toast.
-- `identity` answers the admins of an organization and the removal of a member with types that no screen of `web`
-  calls yet: `organization-last-admin` and `tenant-last-owner`, 409s for the last admin of an organization and the last
-  owner of a tenant, and `organization-admin-not-found`, a 404. The module whose screen calls them registers their texts.
-- The `Access` module registers the problems of the groups and the roles of a tenant: `group-name-taken` and
+- `identity` answers the admins of an organization with types that no screen of `web` calls yet:
+  `organization-last-admin`, a 409 for the last admin of an organization, and `organization-admin-not-found`, a 404. The
+  module whose screen calls them registers their texts.
+- The `Access` module registers the problems of the members, the groups and the roles of a tenant: `group-name-taken` and
   `role-name-taken` show at the form, `group-in-use`, `group-full`, `role-in-use`, `role-full` and `role-locked`, 409s, as
   a toast, and `group-not-found` and `role-not-found` as the 404 page. `membership-not-found`, `group-member-not-found`
   and `role-assignment-not-found`, 404s of what is gone meanwhile, are toasts too, as the action returns to a page that
-  shows who is left. The page of a member itself is the 404 page for a user who is none, which `MemberPages` answers.
+  shows who is left, and so are the refusals of a removal, `tenant-last-owner`, a 409, and `owner-removal-not-allowed`, a
+  403, on the page of the member. The page of a member itself is the 404 page for a user who is none, which `MemberPages` answers.
 - The problems of a presented invitation, such as `invitation-expired`, and `already-member` are registered nowhere:
   `InvitationState` of the `Tenancy` module turns them into the states of the page `/invitation`, which keeps its own
   status, 410, 404 or 409.
