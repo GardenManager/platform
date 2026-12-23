@@ -37,7 +37,7 @@ use Symfony\Component\Validator\Constraints as Assert;
                 ),
                 'notInGroup' => new QueryParameter(
                     schema: ['type' => 'string', 'pattern' => '^[0-7][0-9A-HJKMNP-TV-Z]{25}$'],
-                    description: 'The id of a group of the tenant: only the members who are not in it, for who manages groups.',
+                    description: 'The id of a group of the tenant: only the members who are not in it, for who manages groups; not together with withoutRole or search.',
                     required: false,
                     constraints: [new Assert\NotBlank(allowNull: true), new Assert\Regex('/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/D')],
                 ),

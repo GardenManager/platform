@@ -69,7 +69,7 @@ final readonly class MemberResource
     ];
 
     /**
-     * @param list<array{id: string, name: string}> $groups
+     * @param list<array{id: string, name: string}>|null $groups
      * @param list<array{role: array{id: string, name: string|null, defaultRole: string|null}, group: array{id: string, name: string}|null}>                                                                                 $roles
      * @param list<array{permission: string, sources: list<array{type: string, role: array{id: string, name: string|null, defaultRole: string|null}|null, group: array{id: string, name: string}|null}>}> $permissions
      */
@@ -82,11 +82,11 @@ final readonly class MemberResource
         public ?string $email,
         #[ApiProperty(required: true, description: 'The role of the membership.', schema: ['type' => 'string', 'enum' => [MembershipRole::Owner->value, MembershipRole::Member->value]])]
         public string $role,
-        #[ApiProperty(required: true, description: 'The groups the member is in.', schema: [
-            'type' => 'array',
+        #[ApiProperty(required: true, description: 'The groups the member is in, null for a caller who manages neither the members nor the groups.', schema: [
+            'type' => ['array', 'null'],
             'items' => ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'name' => ['type' => 'string']], 'required' => ['id', 'name']],
         ])]
-        public array $groups,
+        public ?array $groups,
         #[ApiProperty(required: true, description: 'The roles the member holds, in the order they were assigned; a role is there once for each way the member holds it.', schema: [
             'type' => 'array',
             'items' => ['type' => 'object', 'properties' => ['role' => GroupRolesResource::ROLE, 'group' => self::GROUP], 'required' => ['role', 'group']],
@@ -129,7 +129,7 @@ final readonly class MemberResource
             $view->member->displayName,
             $view->member->email,
             $view->member->role,
-            array_map(static fn(MemberGroupView $group): array => ['id' => (string) $group->id, 'name' => $group->name], $view->groups),
+            null === $view->groups ? null : array_map(static fn(MemberGroupView $group): array => ['id' => (string) $group->id, 'name' => $group->name], $view->groups),
             array_map(static fn(HeldRoleView $held): array => ['role' => GroupRolesResource::role($held->role), 'group' => self::group($held)], $view->roles),
             array_map(static fn(HeldPermissionView $held): array => [
                 'permission' => $held->permission,

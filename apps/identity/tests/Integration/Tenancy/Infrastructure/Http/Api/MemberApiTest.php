@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Http\Api;
 
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Tools\DsnParser;
 use GardenManager\Identity\Tenancy\Application\Command\RemoveMemberCommandHandler;
 use GardenManager\Identity\Tenancy\Application\InvitationRevocation;
 use GardenManager\Identity\Tenancy\Application\MembershipRemoval;
@@ -244,6 +246,43 @@ final class MemberApiTest extends WebTestCase
         }
     }
 
+    public function testTheSearchIgnoresTheCaseOfEveryLetterWhateverTheLocaleOfTheDatabase(): void
+    {
+        $eloise = $this->storedMember('Éloïse Fields');
+        $url = $_SERVER['MIGRATIONS_DATABASE_URL'] ?? null;
+        self::assertIsString($url);
+        $owner = DriverManager::getConnection(new DsnParser(['postgresql' => 'pdo_pgsql'])->parse($url));
+        // The collation that a database with the locale C gives the column.
+        $owner->executeStatement('ALTER TABLE app_user ALTER COLUMN display_name TYPE VARCHAR(255) COLLATE "C"');
+        try {
+            self::assertSame(' É', $owner->fetchOne("SELECT ' ' || LOWER(LEFT(display_name, 1)) FROM app_user WHERE principal_id = ?", [$eloise->toRfc4122()]), 'The column maps no letter outside ASCII.');
+            foreach (['éloïse', 'ÉLOÏSE'] as $search) {
+                $page = self::call($this->client, 'GET', $this->members() . '?' . http_build_query(['search' => $search]), $this->token);
+                self::assertIsArray($page['items'] ?? null);
+                self::assertSame([$eloise->toRfc4122()], array_column($page['items'], 'userId'), $search);
+            }
+        } finally {
+            $owner->executeStatement('ALTER TABLE app_user ALTER COLUMN display_name TYPE VARCHAR(255) COLLATE "default"');
+            $owner->close();
+        }
+    }
+
+    public function testTheGroupsOfAMemberShowToWhoManagesMembersOrGroupsOnly(): void
+    {
+        [, $samId] = $this->member('Sam Moss', 'sam@example.com');
+        $group = StoredTenants::addGroup(self::getContainer(), $this->tenant, 'Pruners', $samId);
+        $groups = [['id' => (string) $group, 'name' => 'Pruners']];
+
+        self::assertSame($groups, self::call($this->client, 'GET', $this->members($samId), $this->token)['groups'] ?? null);
+        foreach (['can_manage_members' => $groups, 'can_manage_groups' => $groups, 'can_manage_roles' => null] as $permission => $shown) {
+            [$manager] = $this->manager($permission);
+            $member = self::call($this->client, 'GET', $this->members($samId), $manager);
+            self::assertResponseStatusCodeSame(200);
+            self::assertArrayHasKey('groups', $member);
+            self::assertSame($shown, $member['groups'], $permission);
+        }
+    }
+
     public function testTheCursorsOfASearchListEveryMatchOnceInBothDirections(): void
     {
         $matches = [];
@@ -327,12 +366,12 @@ final class MemberApiTest extends WebTestCase
     }
 
     /**
-     * @return array{string, Uuid} a member who manages the members through a role
+     * @return array{string, Uuid} a member who holds the permission through a role
      */
-    private function manager(): array
+    private function manager(string $permission = 'can_manage_members'): array
     {
         [$token, $principal] = $this->member();
-        $role = self::call($this->client, 'POST', sprintf('/v1/tenants/%s/roles', $this->tenant), $this->token, ['name' => 'Greeters', 'permissions' => ['can_manage_members']])['id'] ?? null;
+        $role = self::call($this->client, 'POST', sprintf('/v1/tenants/%s/roles', $this->tenant), $this->token, ['name' => $permission, 'permissions' => [$permission]])['id'] ?? null;
         self::assertIsString($role);
         self::call($this->client, 'PUT', sprintf('/v1/tenants/%s/roles/%s/members/%s', $this->tenant, $role, $principal->toRfc4122()), $this->token);
         self::assertResponseStatusCodeSame(204);

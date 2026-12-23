@@ -23,6 +23,9 @@ use Symfony\Component\Uid\Uuid;
 
 final readonly class DoctrineMembershipRepository implements MembershipRepository
 {
+    /** Maps the case of every script, also in a database whose own LC_CTYPE is C, as CloudNativePG creates one. */
+    private const string CASE_MAPPING = 'pg_c_utf8';
+
     public function __construct(
         private EntityManagerInterface $entityManager,
     ) {}
@@ -178,7 +181,7 @@ final readonly class DoctrineMembershipRepository implements MembershipRepositor
     private function matching(Ulid $tenantId, string $search): SqlQueryBuilder
     {
         $query = $this->entityManager->getConnection()->createQueryBuilder();
-        $like = static fn(string $column): string => $query->expr()->like(sprintf('LOWER(%s)', $column), 'LOWER(:search)', "'!'");
+        $like = static fn(string $column): string => $query->expr()->like(sprintf('LOWER(%s COLLATE %s)', $column, self::CASE_MAPPING), sprintf('LOWER(:search COLLATE %s)', self::CASE_MAPPING), "'!'");
 
         return $query
             ->select('m.id')
