@@ -82,7 +82,8 @@ final readonly class GardenProblemTypes implements ProblemTypes
   and `role-assignment-not-found`, 404s of what is gone meanwhile, are toasts too, as the action returns to a page that
   shows who is left, and so are the refusals of a removal and of a change of the owners, `tenant-last-owner`,
   `tenant-owners-full` and `already-owner`, 409s, `tenant-owner-not-found`, a 404, and `owner-removal-not-allowed` and
-  `ownership-change-not-allowed`, 403s, on the page of the member. The page of a member itself is the 404 page for a user who is none, which `MemberPages` answers.
+  `ownership-change-not-allowed`, 403s, on the page of the member. A user who leaves the tenant on its settings gets
+  `tenant-last-owner` and `membership-not-found` as the same toasts there. The page of a member itself is the 404 page for a user who is none, which `MemberPages` answers.
 - The problems of a presented invitation, such as `invitation-expired`, and `already-member` are registered nowhere:
   `InvitationState` of the `Tenancy` module turns them into the states of the page `/invitation`, which keeps its own
   status, 410, 404 or 409.
@@ -136,7 +137,9 @@ The same pages answer the failures of `web`:
   `EnterTenantOnLogin`, which leaves a login on the landing page, `ErrorPageRenderer`, which falls back to a simpler
   page, `RequestTenantPermissions`, which takes a 5xx, a timeout or an answer it cannot read of the permissions of
   the tenant of a page for none, with a warning, so that the page renders without what needs one, and
-  `HttpInvitationApi`, for which a token that admits the user no more is a state of the invitation page.
+  `HttpInvitationApi`, for which a token that admits the user no more is a state of the invitation page, `MemberPages`,
+  for which a user who is no member is the page that does not exist, and `MyMembership`, for which a user whose
+  membership ended after the page began has nothing to leave.
 - `PresentApiFailures` turns a failure that nobody caught, also one that Twig wrapped, into a `PresentedApiFailure`
   with the status and the text to show. Symfony logs it: a 4xx at `warning`, from 500 on at `critical`, with the failure
   of the call as its previous exception. `ErrorPageRenderer`, which decorates Symfony's HTML error renderer, answers it.

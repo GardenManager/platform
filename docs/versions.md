@@ -449,7 +449,7 @@ The owner decided on 2026-12-23 for GM-30:
 - the `ETag` of the list, another criterion, is left out: since GM-48 an `ETag` is the version that guards a `PATCH`, and no service answers 304;
 - a member who administers the organization is removed like any other and keeps the tenant, and the dialog says so; a refusal was turned down;
 - only an owner of the tenant or an admin of its organization removes an owner;
-- whoever manages the members may remove themselves; a way to leave for everyone else is not built;
+- whoever manages the members may remove themselves; a way to leave for everyone else came with [GM-154](#leaving-a-tenant);
 - the open invitation for the address of the removed user is revoked, and the invitations that the user sent stay valid;
 - the dialog on the page of the member lists the first ten roles and groups, and the API asks for no confirmation;
 - the list has a search by name and email.
@@ -460,6 +460,28 @@ The implementing session chose: the rows and not OpenFGA for who may remove an o
 - A `GET` form puts what was searched for into the URL, and Symfony's HTTP client and router log URLs at `info`. `Redaction` of `platform-observability` replaces the value of `search`, also in the encoded `target` of `/login`, and the messages of `ApiException`, which the spans record, name a URL without its query. An access log of the proxy in front of `web` or `identity` still has it.
 - `LOWER()` follows the `LC_CTYPE` of the database, which is `en_US.utf8` in the image of development and `C` in a cluster of CloudNativePG without a locale in its `initdb`, where it leaves every letter outside ASCII as it is. The search names the builtin collation `pg_c_utf8`, which every UTF-8 database has.
 - A deleted membership whose transaction is still open does not free its unique `(tenant_id, user_id)`, so a user who accepts an invitation meanwhile is still a member to the acceptance, a 409, and the invitation is revoked after it.
+
+### Leaving a tenant
+
+Verified on 2026-12-23 by `GM-154` with PostgreSQL 19.0, OpenFGA 1.23.1, Doctrine ORM 3.8 and Symfony 8.2.1.
+
+The owner decided on 2026-12-23 for GM-154:
+
+- `DELETE /v1/me/tenants/{id}`, tenant-less, for the caller only; `DELETE …/me/membership` inside the tenant, and an exception for one's own membership in the removal of a member, were turned down;
+- a member leaves an active and a suspended tenant, and neither one that is being provisioned nor one being deleted, whose late events would create data that the deletion takes away;
+- in `web` the action is on the settings of the tenant, whose entry in the sidebar shows to every member from now on; the home page of the tenant, the rows of the list of one's tenants and the user menu were turned down;
+- the dialog says in general terms what goes; naming the roles and groups would have shown a plain member what GM-41 keeps from them;
+- the only owner reads beforehand why they stay, in place of a refusal after the confirmation;
+- `web` has one place to leave a tenant, so the own page of a member links there; the API still lets whoever manages the members remove themselves;
+- an admin of the organization without a membership reads that there is nothing to leave;
+- a dialog confirms it, without a name to type;
+- `identity.membership.revoked.v1` tells `left` from `removed`; the audit log stays as it is, as the actor and the subject of its revocation tell it already;
+- a user who leaves their only tenant gets a personal one at the next login of a self sign-up cell, as a removed member does.
+
+The implementing session chose: `left` for everyone who ends their own membership, also through the removal of a member; one answer, `membership-not-found`, for every tenant the caller is no member of, so that the route tells nobody which tenants exist; and the member and the owners that `identity` already answers, in place of a new read of one's own membership.
+
+- `RouteClassifier` refuses a route with the variable `{tenantId}` outside the tenant prefix, also a declared tenant-less one, so the variable of this route is `{id}`.
+- The settings of `web` open for an active tenant only, so a suspended tenant is left through the API alone. Nothing suspends a tenant yet.
 
 ### Changing the owners
 
