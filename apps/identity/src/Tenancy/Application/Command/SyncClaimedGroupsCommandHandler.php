@@ -40,31 +40,42 @@ final readonly class SyncClaimedGroupsCommandHandler
     ) {}
 
     /**
-     * Writes the tuples of the claimed members again, reads what changes without a lock and returns when nothing does. A
-     * change locks the tenant, the membership and then the groups in the order of their ids, as every command that locks
-     * two of them, and decides again under the locks.
+     * Reads what changes without a lock. A change locks the tenant, the membership and then the groups in the order of
+     * their ids, as every command that locks two of them, and decides again under the locks. The tuples of the members who
+     * stay are written again too.
      */
     public function __invoke(SyncClaimedGroupsCommand $command): void
     {
         $members = $this->members->ofUserInTenant($command->tenantId, $command->userId);
         $claimed = self::byId($command->groupIds);
-        $standing = array_filter($members, static fn(GroupMember $member): bool => GroupMemberOrigin::Claim === $member->origin() && array_key_exists((string) $member->group()->id(), $claimed));
-        if ([] !== $standing) {
-            $this->access->grantAfterCommit(...array_values($standing));
-        }
+        $granted = array_values(array_filter($members, static fn(GroupMember $member): bool => GroupMemberOrigin::Claim === $member->origin() && array_key_exists((string) $member->group()->id(), $claimed)));
         $changes = self::changes($claimed, $members);
-        if ([] === $changes) {
-            return;
+        if ([] !== $changes) {
+            array_push($granted, ...$this->follow($command, $claimed, $changes));
         }
+        if ([] !== $granted) {
+            usort($granted, static fn(GroupMember $a, GroupMember $b): int => (string) $a->group()->id() <=> (string) $b->group()->id());
+            $this->access->grantAfterCommit(...$granted);
+        }
+    }
+
+    /**
+     * @param array<string, Ulid> $claimed by id
+     * @param array<string, Ulid> $changes by id
+     *
+     * @return list<GroupMember> the user in the groups they joined
+     */
+    private function follow(SyncClaimedGroupsCommand $command, array $claimed, array $changes): array
+    {
         $tenant = $this->tenants->findForShare($command->tenantId);
         if (TenantStatus::Active !== $tenant?->status()) {
             $this->logger->info('The groups of {user} in the tenant {tenant} do not follow the group claim, because the tenant is not active.', self::context($command));
 
-            return;
+            return [];
         }
         $membership = $this->memberships->ofUserForShare($command->tenantId, $command->userId);
         if (null === $membership) {
-            return;
+            return [];
         }
         ksort($changes, SORT_STRING);
         $locked = [];
@@ -78,15 +89,18 @@ final readonly class SyncClaimedGroupsCommandHandler
         }
 
         $changes = self::changes($claimed, $this->members->ofUserInTenant($command->tenantId, $command->userId));
-        $this->apply($command, $membership, array_intersect_key($locked, $changes));
+
+        return $this->apply($command, $claimed, $membership, array_intersect_key($locked, $changes));
     }
 
     /**
-     * @param array<string, Group> $groups those to join or to leave, locked
+     * @param array<string, Ulid>  $claimed by id
+     * @param array<string, Group> $groups  those to join or to leave, locked
+     *
+     * @return list<GroupMember> the user in the groups they joined
      */
-    private function apply(SyncClaimedGroupsCommand $command, Membership $membership, array $groups): void
+    private function apply(SyncClaimedGroupsCommand $command, array $claimed, Membership $membership, array $groups): array
     {
-        $claimed = self::byId($command->groupIds);
         $left = [];
         $joined = [];
         foreach ($groups as $id => $group) {
@@ -109,9 +123,8 @@ final readonly class SyncClaimedGroupsCommandHandler
         if ([] !== $left) {
             $this->access->revokeNow(...$left);
         }
-        if ([] !== $joined) {
-            $this->access->grantAfterCommit(...$joined);
-        }
+
+        return $joined;
     }
 
     /**

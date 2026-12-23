@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Infrastructure\Authorization;
 
 use Closure;
+use Doctrine\DBAL\Connection;
 use GardenManager\Identity\Tenancy\Application\AccessRepair;
 use GardenManager\Platform\Authz\Exception\OpenFgaException;
 use GardenManager\Platform\Authz\TupleKey;
@@ -23,6 +24,7 @@ final readonly class AccessTupleWriter
         private TupleStore $tuples,
         private TenantTransaction $transaction,
         private TenantContext $context,
+        private Connection $connection,
         private LoggerInterface $logger,
     ) {}
 
@@ -30,7 +32,8 @@ final readonly class AccessTupleWriter
      * Writes the tuples once the transaction commits, and then runs $afterwards; a write that fails is logged. Inside a
      * tenant it writes only what $standing still grants, in a second transaction that holds the locks of its rows until
      * the tuples are written: a command that revokes them meanwhile waits and deletes the tuples, and what one revoked
-     * before is not written. Outside every tenant a command only grants the access of rows that it creates itself.
+     * before is not written. The second transaction waits for a lock as long as the lock_timeout of the first one allows.
+     * Outside every tenant a command only grants the access of rows that it creates itself.
      *
      * @param list<TupleKey>            $grants
      * @param Closure(): list<TupleKey> $standing what the rows of the grants grant now, the rows locked for share
@@ -45,9 +48,13 @@ final readonly class AccessTupleWriter
             TenancyTuples::assertOneTenant($grant);
         }
         $inTenant = null !== $this->context->current();
-        $this->transaction->afterCommit(function () use ($grants, $standing, $afterwards, $inTenant): void {
+        $lockTimeout = $inTenant ? $this->connection->createQueryBuilder()->select("current_setting('lock_timeout')")->fetchOne() : null;
+        $this->transaction->afterCommit(function () use ($grants, $standing, $afterwards, $inTenant, $lockTimeout): void {
             try {
-                $inTenant ? $this->transaction->run(fn() => $this->tuples->write(self::common($grants, $standing()))) : $this->tuples->write($grants);
+                $inTenant ? $this->transaction->run(function () use ($grants, $standing, $lockTimeout): void {
+                    $this->connection->createQueryBuilder()->select("set_config('lock_timeout', :timeout, true)")->setParameter('timeout', $lockTimeout)->executeQuery()->free();
+                    $this->tuples->write(self::common($grants, $standing()));
+                }) : $this->tuples->write($grants);
             } catch (OpenFgaException $exception) {
                 $this->logger->warning('The access that a command granted was not written to OpenFGA; the projector of identity writes it from the outbox.', [
                     'tuples' => array_map(static fn(TupleKey $tuple): string => $tuple->toString(), $grants),

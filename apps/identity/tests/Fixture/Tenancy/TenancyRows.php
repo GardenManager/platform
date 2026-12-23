@@ -90,17 +90,17 @@ final class TenancyRows
     }
 
     /**
-     * Runs $work while another session holds the row of the group, for 20 seconds at most.
+     * Runs $work while another session holds the row of the group, or those of its members, for 20 seconds at most.
      *
      * @param callable(): void $work
      */
-    public static function whileLocked(Ulid $groupId, callable $work): void
+    public static function whileLocked(Ulid $groupId, callable $work, bool $members = false): void
     {
         $system = self::system();
         $system->executeStatement("SET idle_in_transaction_session_timeout = '20s'");
         $system->beginTransaction();
         try {
-            $system->fetchOne('SELECT id FROM tenant_group WHERE id = ? FOR UPDATE', [$groupId->toRfc4122()]);
+            $system->fetchOne($members ? 'SELECT id FROM group_member WHERE group_id = ? FOR UPDATE' : 'SELECT id FROM tenant_group WHERE id = ? FOR UPDATE', [$groupId->toRfc4122()]);
             $work();
         } finally {
             $system->close();

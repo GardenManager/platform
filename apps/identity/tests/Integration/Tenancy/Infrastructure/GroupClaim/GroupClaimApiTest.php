@@ -349,20 +349,42 @@ final class GroupClaimApiTest extends WebTestCase
     public function testALoginDoesNotWaitLongForAGroupThatAnotherCommandHolds(): void
     {
         self::followGroupClaim(['plots-prune', $this->tenant, $this->group]);
-        $saved = [$_SERVER['GROUP_CLAIM_LOCK_TIMEOUT'] ?? null, $_ENV['GROUP_CLAIM_LOCK_TIMEOUT'] ?? null];
-        $_SERVER['GROUP_CLAIM_LOCK_TIMEOUT'] = $_ENV['GROUP_CLAIM_LOCK_TIMEOUT'] = '100';
-        try {
-            $start = microtime(true);
-            TenancyRows::whileLocked($this->group, fn() => $this->login(['groups' => ['plots-prune']]));
-            self::assertLessThan(15.0, microtime(true) - $start);
-        } finally {
-            [$_SERVER['GROUP_CLAIM_LOCK_TIMEOUT'], $_ENV['GROUP_CLAIM_LOCK_TIMEOUT']] = $saved;
-        }
+
+        $this->loginWhileLocked(members: false);
         self::assertSame([], TenancyRows::originsOf($this->group));
         self::assertStringContainsString('could not follow the group claim', implode("\n", CapturedLog::messages()));
 
         $this->login(['groups' => ['plots-prune']]);
         self::assertSame([$this->member->toRfc4122() => 'claim'], TenancyRows::originsOf($this->group));
+    }
+
+    public function testALoginThatChangesNothingDoesNotWaitLongForItsMembersThatAnotherCommandHolds(): void
+    {
+        self::followGroupClaim(['plots-prune', $this->tenant, $this->group]);
+        $this->login(['groups' => ['plots-prune']]);
+
+        $this->loginWhileLocked(members: true);
+
+        self::assertContains('A callback after the commit of the tenant transaction failed.', CapturedLog::messages());
+        self::assertSame([$this->member->toRfc4122() => 'claim'], TenancyRows::originsOf($this->group));
+        self::assertTrue($this->holdsTheGroup());
+    }
+
+    public function testALoginThatKeepsAGroupAndJoinsAnotherWritesTheirTuplesAtOnce(): void
+    {
+        $other = StoredTenants::addGroup(self::getContainer(), $this->tenant, 'Waterers');
+        self::followGroupClaim(['plots-prune', $this->tenant, $this->group], ['plots-water', $this->tenant, $other]);
+        $this->login(['groups' => ['plots-prune']]);
+        $this->client->disableReboot();
+        $http = self::getContainer()->get(RecordingHttpClient::class);
+        self::assertInstanceOf(RecordingHttpClient::class, $http);
+        $http->requests = [];
+
+        $this->login(['groups' => ['plots-prune', 'plots-water']]);
+
+        self::assertCount(1, array_filter($http->requests, static fn(array $request): bool => str_ends_with($request['url'], '/write')));
+        self::assertTrue(TupleReads::holds(self::getContainer(), 'user:' . $this->member->toRfc4122(), 'member', sprintf('group:%s/%s', $this->tenant, $other)));
+        self::assertTrue($this->holdsTheGroup());
     }
 
     public function testAFailureInOneTenantLeavesTheOthersToFollow(): void
@@ -428,6 +450,22 @@ final class GroupClaimApiTest extends WebTestCase
     private function login(array $claims): void
     {
         self::startSession($this->client, StubOidcProvider::accessToken($this->subject, $claims));
+    }
+
+    /**
+     * Logs in with the value while another session holds the group or its members, and waits 100 ms for each lock.
+     */
+    private function loginWhileLocked(bool $members): void
+    {
+        $saved = [$_SERVER['GROUP_CLAIM_LOCK_TIMEOUT'] ?? null, $_ENV['GROUP_CLAIM_LOCK_TIMEOUT'] ?? null];
+        $_SERVER['GROUP_CLAIM_LOCK_TIMEOUT'] = $_ENV['GROUP_CLAIM_LOCK_TIMEOUT'] = '100';
+        try {
+            $start = microtime(true);
+            TenancyRows::whileLocked($this->group, fn() => $this->login(['groups' => ['plots-prune']]), $members);
+            self::assertLessThan(15.0, microtime(true) - $start);
+        } finally {
+            [$_SERVER['GROUP_CLAIM_LOCK_TIMEOUT'], $_ENV['GROUP_CLAIM_LOCK_TIMEOUT']] = $saved;
+        }
     }
 
     private function addByHand(): void
