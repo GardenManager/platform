@@ -1,6 +1,9 @@
 {% trans_default_domain 'access' for _self %}
 {#- The lists of the Access module that the user may see, with `current` the route of the page and `tenant` its tenant. -#}
 {%- set access_tabs = [{label: 'tenant_member.list.title'|trans, url: path('access_members', {tenant: tenant.id}), current: current == 'access_members'}] -%}
+{%- if holds_permission('can_manage_members') -%}
+    {%- set access_tabs = access_tabs|merge([{label: 'invitation.list.title'|trans, url: path('access_invitations', {tenant: tenant.id}), current: current == 'access_invitations'}]) -%}
+{%- endif -%}
 {%- if holds_permission('can_manage_groups') -%}
     {%- set access_tabs = access_tabs|merge([{label: 'group.list.title'|trans, url: path('access_groups', {tenant: tenant.id}), current: current == 'access_groups'}]) -%}
 {%- endif -%}

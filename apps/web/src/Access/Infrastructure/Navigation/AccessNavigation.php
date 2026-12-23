@@ -11,8 +11,8 @@ use GardenManager\Web\Tenancy\Application\Query\TenantPermissions;
 use Symfony\Component\Translation\TranslatableMessage;
 
 /**
- * The members, the groups and the roles of the tenant of a tenant page, one entry for a user who may see the members, as
- * everyone who manages one of the three does. The tabs of its pages lead to the others.
+ * The members, the invitations, the groups and the roles of the tenant of a tenant page, one entry for a user who may see the members, as
+ * everyone who manages one of them does. The tabs of its pages lead to the others.
  */
 final readonly class AccessNavigation implements NavigationContributor
 {

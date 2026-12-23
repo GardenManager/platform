@@ -96,7 +96,7 @@ final class GroupPagesTest extends WebTestCase
         self::assertSame(['Prune the orchard. In winter.', ''], $page->filter('[data-test="group-description"]')->each(static fn(Crawler $text): string => $text->text()));
         self::assertSame([['North plots', '/t/' . StubIdentityApi::TENANT_ID], ['Groups', null]], self::breadcrumbs($page));
         self::assertSame(['Access'], $page->filter('[data-test="navigation"] a[aria-current="true"]')->each(static fn(Crawler $link): string => $link->text()));
-        self::assertSame([['Members', self::TENANT . '/members', null], ['Groups', self::GROUPS, 'page'], ['Roles', self::TENANT . '/roles', null]], $page->filter('[data-test="access-tabs"] a')->each(static fn(Crawler $tab): array => [$tab->text(), $tab->attr('href'), $tab->attr('aria-current')]));
+        self::assertSame([['Members', self::TENANT . '/members', null], ['Invitations', self::TENANT . '/invitations', null], ['Groups', self::GROUPS, 'page'], ['Roles', self::TENANT . '/roles', null]], $page->filter('[data-test="access-tabs"] a')->each(static fn(Crawler $tab): array => [$tab->text(), $tab->attr('href'), $tab->attr('aria-current')]));
         self::assertCount(1, $page->filter(sprintf('a[data-test="create-group"][href="%s/new"]', self::GROUPS)));
     }
 

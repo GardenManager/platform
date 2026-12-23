@@ -98,6 +98,59 @@ tenant_member:
     goes_along:
         roles: 'These roles go with the membership:'
         groups: 'These groups lose the member:'
+invitation:
+    list:
+        title: Invitations
+        intro: 'Whoever opens the link of an invitation joins the tenant as a member. A link works for 7 days.'
+        caption: 'The invitations to the tenant'
+    filter:
+        label: Show
+        open: 'Open invitations'
+        closed: 'Closed invitations'
+        submit: Apply
+    failed:
+        title: 'The invitations could not be shown'
+        text: 'Choose which invitations to show.'
+        reset: 'Show open invitations'
+    empty:
+        open: 'No open invitations'
+        open_text: 'Invite someone by email. The invitation shows here until they join.'
+        closed: 'No closed invitations'
+        closed_text: 'Invitations that were accepted or revoked show here.'
+    email:
+        label: 'Email address'
+        help: 'The invitation goes to this address.'
+        erased: 'Address erased'
+    status:
+        label: Status
+        pending: Pending
+        expired: Expired
+        accepted: Accepted
+        revoked: Revoked
+    inviter:
+        label: 'Invited by'
+    created_at:
+        label: 'Invited (UTC)'
+    expires_at:
+        label: 'Expires (UTC)'
+    create:
+        open: 'Invite someone'
+        title: 'Invite someone'
+        intro: 'They get an email with a link that makes them a member of {tenant}. The link works for 7 days and for whoever opens it.'
+        submit: 'Send invitation'
+        cancel: Cancel
+        success: 'The invitation is on its way.'
+    resend:
+        submit: Resend
+        open: 'Resend to {email}'
+        success: 'The invitation is on its way again. Its earlier link no longer works.'
+    revoke:
+        open: Revoke
+        title: 'Revoke the invitation of {email}?'
+        description: 'The link in the email stops working at once, and the address is erased from the list. You can invite the same address again.'
+        submit: 'Revoke invitation'
+        cancel: Cancel
+        success: 'The invitation was revoked. Its link no longer works.'
 owner:
     promote:
         open: 'Make owner'
@@ -251,3 +304,11 @@ problem:
     role_in_use: 'The role is assigned to someone now. Check who has it, then delete the role again.'
     role_full: 'The role is assigned to as many members and groups as it can be. Take it from one of them first, or add members to a group that has it.'
     assignment_not_found: 'The role was already taken back.'
+    invitation_open: 'There is an open invitation for this address already. Send that one again, or revoke it first.'
+    invitee_member: 'A member of the tenant has this email address already.'
+    invitation_closed: 'This invitation was accepted or revoked meanwhile.'
+    invitation_not_found: 'This invitation does not exist.'
+    invitation_limit:
+        later: 'No more invitations can be sent for now. Try again later.'
+        minutes: 'No more invitations can be sent for now. Try again in about {minutes, plural, one {# minute} other {# minutes}}.'
+        hours: 'No more invitations can be sent for now. Try again in about {hours, plural, one {# hour} other {# hours}}.'

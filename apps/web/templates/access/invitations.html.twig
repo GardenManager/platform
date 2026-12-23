@@ -1,0 +1,70 @@
+{% trans_default_domain 'access' for _self %}
+{% extends 'tenancy/layout.html.twig' %}
+
+{% block title %}{{ 'invitation.list.title'|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex flex-col gap-6 p-6">
+        {{ include('access/_tabs.html.twig', {current: 'access_invitations', tenant: tenant}, with_context: false) }}
+        <header class="flex flex-wrap items-start justify-between gap-4">
+            <div class="flex flex-col gap-2">
+                <h1 class="cn-font-heading text-2xl font-semibold">{{ 'invitation.list.title'|trans }}</h1>
+                <p class="text-muted-foreground">{{ 'invitation.list.intro'|trans }}</p>
+            </div>
+            {{ include('access/_invite.html.twig', {tenant: tenant}, with_context: false) }}
+        </header>
+        {{ form_start(form, {action: url, attr: {novalidate: true, class: 'flex max-w-xs flex-col gap-3', 'data-test': 'invitation-filter'}}) }}
+            {{ form_errors(form) }}
+            {{ form_row(form.state) }}
+            {{ form_rest(form) }}
+            <div>
+                <twig:ui:Button type="submit" variant="outline" data-test="filter-submit">{{ 'invitation.filter.submit'|trans }}</twig:ui:Button>
+            </div>
+        {{ form_end(form) }}
+        {%- if parameters is null %}
+            <twig:DesignSystem:EmptyState :title="'invitation.failed.title'|trans" :text="'invitation.failed.text'|trans" icon="lucide:triangle-alert" data-test="invitations-failed">
+                <twig:ui:Button as="a" href="{{ url }}" variant="outline">{{ 'invitation.failed.reset'|trans }}</twig:ui:Button>
+            </twig:DesignSystem:EmptyState>
+        {%- else %}
+            <twig:DesignSystem:DataTable source="access.invitations" :parameters="parameters" data-test="invitations">
+                <twig:block name="cell">
+                    {%- if column.name == 'email' -%}
+                        {%- if row.email is null -%}
+                            <span class="text-muted-foreground" data-test="invitation-email">{{ 'invitation.email.erased'|trans }}</span>
+                        {%- else -%}
+                            <span class="block max-w-sm font-medium break-all whitespace-normal" data-test="invitation-email" data-invitation="{{ row.id }}">{{ row.email }}</span>
+                        {%- endif -%}
+                    {%- elseif column.name == 'status' -%}
+                        <twig:ui:Badge variant="{{ row.status == 'pending' ? 'secondary' : 'outline' }}" data-test="invitation-status" data-status="{{ row.status }}">{{ row.statusLabel|trans }}</twig:ui:Badge>
+                    {%- elseif column.name == 'inviter' -%}
+                        <span class="block max-w-xs break-words whitespace-normal" data-test="invitation-inviter">{{ row.inviter }}</span>
+                    {%- elseif row[column.name] is not null -%}
+                        <time datetime="{{ row[column.name].iso }}" class="tabular-nums">{{ row[column.name].text }}</time>
+                    {%- endif -%}
+                </twig:block>
+                <twig:block name="row_actions">
+                    {%- if row.open -%}
+                        <div class="flex items-center justify-end gap-1">
+                            <form method="post" action="{{ row.resendUrl }}" data-test="resend-invitation" data-invitation="{{ row.id }}">
+                                <input type="hidden" name="invitation_action[_token]" value="{{ csrf_token('submit') }}">
+                                <input type="hidden" name="invitation_action[idempotencyKey]" value="{{ row.resendKey }}">
+                                <twig:ui:Button type="submit" size="xs" variant="ghost">
+                                    {{- 'invitation.resend.submit'|trans -}}
+                                    <span class="sr-only">{{ ' ' ~ row.email }}</span>
+                                </twig:ui:Button>
+                            </form>
+                            {{ include('access/_revoke_invitation.html.twig', {invitation: row}, with_context: false) }}
+                        </div>
+                    {%- endif -%}
+                </twig:block>
+                <twig:block name="empty">
+                    {%- if this.parameters.state == 'closed' -%}
+                        <twig:DesignSystem:EmptyState :title="'invitation.empty.closed'|trans" :text="'invitation.empty.closed_text'|trans" icon="lucide:inbox" />
+                    {%- else -%}
+                        <twig:DesignSystem:EmptyState :title="'invitation.empty.open'|trans" :text="'invitation.empty.open_text'|trans" icon="lucide:inbox" />
+                    {%- endif -%}
+                </twig:block>
+            </twig:DesignSystem:DataTable>
+        {%- endif %}
+    </div>
+{% endblock %}

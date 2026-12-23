@@ -1,0 +1,6 @@
+{% trans_default_domain 'access' for _self %}
+{#- The button that leads to the form of a new invitation to the `tenant`. -#}
+<twig:ui:Button as="a" href="{{ path('access_invitation_create', {tenant: tenant.id}) }}" data-test="invite">
+    <twig:ux:icon name="lucide:plus" aria-hidden="true" />
+    {{ 'invitation.create.open'|trans }}
+</twig:ui:Button>

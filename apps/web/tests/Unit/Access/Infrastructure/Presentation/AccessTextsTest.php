@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Tests\Unit\Access\Infrastructure\Presentation;
 
+use DateTimeImmutable;
 use GardenManager\Web\Access\Application\View\AssignedRole;
+use GardenManager\Web\Access\Application\View\Invitation;
 use GardenManager\Web\Access\Application\View\Member;
 use GardenManager\Web\Access\Application\View\PermissionSource;
 use GardenManager\Web\Access\Application\View\TenantMember;
@@ -32,6 +34,9 @@ final class AccessTextsTest extends TestCase
         foreach ($this->values('Role', 'defaultRole') as $default) {
             self::assertSame('role.name.' . $default, AccessTexts::role(new AssignedRole(new Ulid(), null, $default))->getMessage());
         }
+        foreach ($this->values('Invitation', 'status') as $status) {
+            self::assertSame('invitation.status.' . $status, AccessTexts::invitationStatus(self::invitation($status))->getMessage());
+        }
     }
 
     public function testWhatNobodyTranslatesShowsAsItIs(): void
@@ -46,6 +51,12 @@ final class AccessTextsTest extends TestCase
         self::assertSame(['text.verbatim', ['text' => 'can_dig']], $verbatim(AccessTexts::description('can_dig')));
         self::assertSame(['text.verbatim', ['text' => 'guest']], $verbatim(AccessTexts::membership(new TenantMember(new Member(Uuid::v4(), null, null), 'guest'))));
         self::assertSame(['text.verbatim', ['text' => 'spade']], $verbatim(AccessTexts::source(new PermissionSource('spade'))));
+        self::assertSame(['text.verbatim', ['text' => 'lost']], $verbatim(AccessTexts::invitationStatus(self::invitation('lost'))));
+    }
+
+    private static function invitation(string $status): Invitation
+    {
+        return new Invitation(new Ulid(), null, $status, new Member(Uuid::v4(), null, null), new DateTimeImmutable(), new DateTimeImmutable());
     }
 
     /**

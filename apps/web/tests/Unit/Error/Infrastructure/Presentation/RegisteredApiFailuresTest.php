@@ -91,6 +91,15 @@ final class RegisteredApiFailuresTest extends TestCase
         self::assertEquals(new ApiFailure(Presentation::FormErrors, 404, self::text('zone.unknown'), true), $failures->of(self::problem(404, 'zone-unknown')));
     }
 
+    public function testATextMayBeMadeOfTheProblem(): void
+    {
+        $failures = new RegisteredApiFailures([self::module(new ProblemType('plant-limit', static fn(Problem $problem): TranslatableMessage => new TranslatableMessage('plant.limit', ['seconds' => $problem->retryAfter], 'garden')))]);
+
+        $presented = $failures->of(ApiProblemException::of('POST', self::URL, new Problem(429, 'plant-limit', 'Title', retryAfter: 60)));
+
+        self::assertEquals(new ApiFailure(Presentation::Toast, 500, new TranslatableMessage('plant.limit', ['seconds' => 60], 'garden'), true), $presented);
+    }
+
     public function testATypeThatTwoModulesRegisterIsAnError(): void
     {
         $failures = new RegisteredApiFailures([

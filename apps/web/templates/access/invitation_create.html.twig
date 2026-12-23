@@ -1,0 +1,33 @@
+{% trans_default_domain 'access' for _self %}
+{% extends 'tenancy/layout.html.twig' %}
+
+{% block title %}{{ 'invitation.create.title'|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex max-w-xl flex-col gap-6 p-6">
+        <header class="flex flex-col gap-2">
+            <h1 class="cn-font-heading text-2xl font-semibold">{{ 'invitation.create.title'|trans }}</h1>
+            <p class="text-muted-foreground">{{ 'invitation.create.intro'|trans({tenant: tenant.name}) }}</p>
+        </header>
+        {{ form_start(form, {attr: {novalidate: true, class: 'flex flex-col gap-6', 'data-test': 'invitation-form'}}) }}
+            {{ form_errors(form) }}
+            {{ form_row(form.email) }}
+            {{ form_rest(form) }}
+            <div class="flex flex-wrap gap-2">
+                <twig:ui:Button type="submit" data-test="invitation-submit">{{ 'invitation.create.submit'|trans }}</twig:ui:Button>
+                {%- if open_invitation %}
+                    {%- set address = form.email.vars.value %}
+                    <twig:ui:Button type="submit" form="resend-open-invitation" variant="outline" class="max-w-full" data-test="resend-open">
+                        <span class="truncate">{{ 'invitation.resend.open'|trans({email: address}) }}</span>
+                    </twig:ui:Button>
+                {%- endif %}
+                <twig:ui:Button as="a" href="{{ list_url }}" variant="outline">{{ 'invitation.create.cancel'|trans }}</twig:ui:Button>
+            </div>
+        {{ form_end(form) }}
+        {%- if open_invitation %}
+            {{ form_start(resend_form, {action: path('access_invitation_resend', {tenant: tenant.id, invitation: open_invitation}), attr: {id: 'resend-open-invitation', 'data-test': 'resend-open-form'}}) }}
+                {{ form_rest(resend_form) }}
+            {{ form_end(resend_form) }}
+        {%- endif %}
+    </div>
+{% endblock %}
