@@ -115,7 +115,7 @@ cell:
 - **Permissions.** A group may hold any role, that of the administrator included, so whoever sets the values at the provider decides who administers the tenant. Where the provider joins several directories, make sure that none of them can set a value that is meant for another.
 - **Take it back.** After a mapping is removed, each user leaves the group at their next login. With `enabled: false` a login changes nothing, and the members of the claim stay. To take every group of the claim back, leave it enabled with an empty list until the users logged in again.
 - **Mistakes.** The chart refuses a mapping without a value or with an id that is no ULID, and `identity` checks the mappings again in `/health/ready`, so a rollout with an invalid one stops while the old pods serve. A group that does not exist, a full group and a tenant that is not active are skipped with a line in the log of `identity`.
-- **Failures.** A login never fails for its groups. What did not succeed, such as a revocation while OpenFGA is away, stays as it was, with an error in the log, and the next login tries again.
+- **Failures.** A login never fails for its groups. What did not succeed, is logged, and the next login tries again: a revocation while OpenFGA is away leaves the user in the group, and a grant leaves them listed without its permissions.
 - **Size.** The mappings are one environment variable, which Linux limits to 128 KiB, about a thousand mappings.
 
 ### Large claims
