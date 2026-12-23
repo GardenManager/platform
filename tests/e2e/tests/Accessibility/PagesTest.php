@@ -129,8 +129,18 @@ final class PagesTest extends BrowserTestCase
         $this->expect($this->testId($page, 'toaster')->locator('[data-slot="toast"]'))->toHaveCount(1);
         $found['candidates'] = Accessibility::violations($page);
 
-        $this->testId($page, 'back-to-group')->click();
+        $page->goto($group . '/edit');
+        $this->expect($this->testId($page, 'group-form'))->toBeVisible();
+        $found['edit'] = Accessibility::violations($page);
+        $page->goto($group . '/roles/assign');
+        $this->testId($page, 'assign-role')->first()->locator('button')->click();
+        $this->expect($this->testId($page, 'toaster')->locator('[data-slot="toast"]'))->toHaveCount(1);
+        $found['roles of a group'] = Accessibility::violations($page);
+
+        $this->testId($page, 'done')->click();
         $this->expect($this->testId($page, 'remove-member'))->toHaveCount(1);
+        $this->expect($this->testId($page, 'held-role'))->toHaveCount(1);
+        $found['group with a role and a member'] = Accessibility::violations($page);
         $this->testId($page, 'delete-group')->click();
         $this->expect($this->testId($page, 'delete-dialog'))->toBeVisible();
         $found['dialog'] = Accessibility::violations($page);
@@ -178,6 +188,13 @@ final class PagesTest extends BrowserTestCase
         $this->testId($page, 'assign-roles')->click();
         $this->expect($this->testId($page, 'assign-role')->first())->toBeVisible();
         $found['roles of a member'] = Accessibility::violations($page);
+
+        $page->goto($role . '/groups/assign');
+        $this->expect($this->testId($page, 'candidates'))->toBeVisible();
+        $found['groups'] = Accessibility::violations($page);
+        $page->goto($role . '/edit');
+        $this->expect($this->testId($page, 'role-form'))->toBeVisible();
+        $found['edit'] = Accessibility::violations($page);
 
         $page->goto($role);
         $found['role'] = Accessibility::violations($page);
