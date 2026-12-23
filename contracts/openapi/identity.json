@@ -3077,6 +3077,98 @@
                 ]
             }
         },
+        "/v1/me/tenants/{id}": {
+            "delete": {
+                "operationId": "leave_tenant",
+                "tags": [
+                    "MyMembership"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The caller is no member of the tenant."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "404": {
+                        "description": "Membership not found, or Not Found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/MembershipNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "membership-not-found": "#/components/schemas/MembershipNotFoundProblem",
+                                            "not-found": "#/components/schemas/NotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "409": {
+                        "description": "Last owner of the tenant, or Tenant provisioning.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantLastOwnerProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-last-owner": "#/components/schemas/TenantLastOwnerProblem",
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/TenantDeletingProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Leave a tenant.",
+                "description": "The caller leaves every group of the tenant, loses every role in it and is refused at their next request of the tenant, unless they administer its organization; the open invitation for the address of their account is revoked. The last owner stays. A suspended tenant can be left, one that is being set up or deleted cannot. A tenant the caller is no member of and one that does not exist answer alike.",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "MyMembership identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            }
+        },
         "/v1/tenants/{tenantId}/me/permissions": {
             "get": {
                 "operationId": "my_permissions",
@@ -9229,6 +9321,10 @@
         {
             "name": "Members",
             "description": "Resource 'Members' operations."
+        },
+        {
+            "name": "MyMembership",
+            "description": "Resource 'MyMembership' operations."
         },
         {
             "name": "MyPermissions",

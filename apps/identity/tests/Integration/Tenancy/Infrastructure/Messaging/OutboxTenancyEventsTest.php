@@ -255,7 +255,7 @@ final class OutboxTenancyEventsTest extends WebTestCase
         self::assertSame([OutboxTenancyEvents::GROUP_MEMBER_REMOVED, OutboxTenancyEvents::MEMBERSHIP_REVOKED], array_column($events, 'type'));
         self::assertCount(2, $events);
         $membership = Ulid::fromString($events[1]['aggregateid'])->toBase32();
-        self::assertEquals((object) ['userId' => $member->toRfc4122(), 'role' => 'member'], $this->assertEvent($events[1], OutboxTenancyEvents::MEMBERSHIP_REVOKED, $tenant, $membership, $traceparent, 2)->data);
+        self::assertEquals((object) ['userId' => $member->toRfc4122(), 'role' => 'member', 'reason' => 'removed'], $this->assertEvent($events[1], OutboxTenancyEvents::MEMBERSHIP_REVOKED, $tenant, $membership, $traceparent, 2)->data);
     }
 
     public function testEachChangeOfTheRoleOfAMembershipAndItsRemovalWriteTheNextVersionOfIt(): void
@@ -285,7 +285,7 @@ final class OutboxTenancyEventsTest extends WebTestCase
             [[OutboxTenancyEvents::MEMBERSHIP_CHANGED, 2, $of($other, 'owner')], [OutboxTenancyEvents::MEMBERSHIP_CHANGED, 3, $of($member, 'member')]],
             $written('POST', $transfer, ['fromUserId' => $member->toRfc4122(), 'toUserId' => $other->toRfc4122()]),
         );
-        self::assertSame([[OutboxTenancyEvents::MEMBERSHIP_REVOKED, 4, $of($member, 'member')]], $written('DELETE', sprintf('/v1/tenants/%s/members/%s', $tenant, $member->toRfc4122())));
+        self::assertSame([[OutboxTenancyEvents::MEMBERSHIP_REVOKED, 4, [...$of($member, 'member'), 'reason' => 'removed']]], $written('DELETE', sprintf('/v1/tenants/%s/members/%s', $tenant, $member->toRfc4122())));
     }
 
     public function testACommandThatFailsWritesNothing(): void

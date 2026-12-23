@@ -13,6 +13,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tenancy\Domain\Enum\MembershipEnd;
 
 /**
  * The facts of the Tenancy module that other services learn of, written with the state change in the transaction of
@@ -35,7 +36,7 @@ interface TenancyEvents
     /**
      * The user is no member of the tenant any more; their groups and role assignments went with facts of their own.
      */
-    public function membershipRevoked(Membership $membership): void;
+    public function membershipRevoked(Membership $membership, MembershipEnd $end): void;
 
     /**
      * An admin of the organization made the user an admin too; the first admin of an organization comes with its

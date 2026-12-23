@@ -18,6 +18,7 @@ final class DeclaredProblemsTest extends KernelTestCase
 {
     /** The operations whose messages require no permission. */
     private const array WITHOUT_PERMISSION = [
+        'DELETE /v1/me/tenants/{id}',
         'GET /v1/me',
         'GET /v1/me/tenants',
         'GET /v1/permissions',

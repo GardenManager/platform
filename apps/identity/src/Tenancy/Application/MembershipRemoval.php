@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Application;
 
 use GardenManager\Identity\Tenancy\Domain\Entity\Invitation;
+use GardenManager\Identity\Tenancy\Domain\Enum\MembershipEnd;
 use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\TenantLastOwner;
 use GardenManager\Identity\Tenancy\Domain\Persistence\GroupRepository;
@@ -59,7 +60,7 @@ final readonly class MembershipRemoval
             $this->invitationRevocation->revoke($invitation);
         }
         $this->memberships->remove($membership);
-        $this->events->membershipRevoked($membership);
+        $this->events->membershipRevoked($membership, MembershipEnd::by(PersonalPrincipal::idOf($principal), $userId));
         $this->access->revokeNow($membership, ...array_filter($left), ...$assignments);
         $this->audit->revoked($membership);
     }

@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tests\Integration\Tenancy\Domain\Policy;
 
 use Doctrine\DBAL\Connection;
 use GardenManager\Identity\Tenancy\Application\Command\DemoteOwnerCommandHandler;
+use GardenManager\Identity\Tenancy\Application\Command\LeaveTenantCommandHandler;
 use GardenManager\Identity\Tenancy\Application\Command\PromoteMemberCommandHandler;
 use GardenManager\Identity\Tenancy\Application\Command\RemoveMemberCommandHandler;
 use GardenManager\Identity\Tenancy\Application\Command\TransferOwnershipCommandHandler;
@@ -36,6 +37,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(DemoteOwnerCommandHandler::class)]
 #[CoversClass(TransferOwnershipCommandHandler::class)]
 #[CoversClass(RemoveMemberCommandHandler::class)]
+#[CoversClass(LeaveTenantCommandHandler::class)]
 final class ConcurrentOwnershipTest extends KernelTestCase
 {
     use ConcurrentCallers;
@@ -94,6 +96,34 @@ final class ConcurrentOwnershipTest extends KernelTestCase
         $stays = 204 === $results[0];
         $this->assertOwners(...[$this->firstOwner, $this->secondOwner, ...($stays ? [$member] : [])]);
         self::assertSame($stays, TupleReads::holds(self::getContainer(), 'user:' . $member->toRfc4122(), 'can_view_tenant', 'tenant:' . $this->tenant));
+    }
+
+    public function testAMemberWhoLeavesWhileTheyBecomeAnOwnerIsGoneWithBothTuples(): void
+    {
+        $subject = Uuid::v4()->toRfc4122();
+        $member = self::principalIdOf($subject);
+        StoredTenants::addMember(self::getContainer(), $this->tenant, $member);
+
+        $results = $this->changes(['PUT', $this->owner($member), $this->first], ['DELETE', '/v1/me/tenants/' . $this->tenant, $subject]);
+
+        self::assertContains($results, [[204, 204], ['membership-not-found', 204]]);
+        $this->assertOwners($this->firstOwner, $this->secondOwner);
+        self::assertFalse(TupleReads::holds(self::getContainer(), 'user:' . $member->toRfc4122(), 'can_view_tenant', 'tenant:' . $this->tenant));
+    }
+
+    public function testAMemberWhoLeavesWhileSomebodyRemovesThemIsGoneOnce(): void
+    {
+        $subject = Uuid::v4()->toRfc4122();
+        $member = self::principalIdOf($subject);
+        StoredTenants::addMember(self::getContainer(), $this->tenant, $member);
+
+        $results = $this->changes(['DELETE', $this->member($member), $this->first], ['DELETE', '/v1/me/tenants/' . $this->tenant, $subject]);
+
+        self::assertEqualsCanonicalizing([204, 'membership-not-found'], $results);
+        $events = [...TenancyRows::eventsOf($this->firstOwner, 'identity.events.v1'), ...TenancyRows::eventsOf($member, 'identity.events.v1')];
+        self::assertSame(['identity.membership.revoked.v1'], array_column($events, 'type'));
+        self::assertStringContainsString(204 === $results[1] ? '"reason":"left"' : '"reason":"removed"', $events[0]['payload'] ?? '');
+        self::assertFalse(TupleReads::holds(self::getContainer(), 'user:' . $member->toRfc4122(), 'can_view_tenant', 'tenant:' . $this->tenant));
     }
 
     public function testTwoPromotionsOfOneMemberMakeOneOwnerWithOneEvent(): void

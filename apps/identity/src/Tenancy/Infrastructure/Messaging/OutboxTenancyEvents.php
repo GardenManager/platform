@@ -14,6 +14,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tenancy\Domain\Enum\MembershipEnd;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
 use Symfony\Component\Uid\Ulid;
 
@@ -83,9 +84,12 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
         $this->outbox->emitIn($membership->tenantId(), self::MEMBERSHIP_CHANGED, $membership->id(), $membership->version(), self::ofMembership($membership));
     }
 
-    public function membershipRevoked(Membership $membership): void
+    public function membershipRevoked(Membership $membership, MembershipEnd $end): void
     {
-        $this->outbox->emitIn($membership->tenantId(), self::MEMBERSHIP_REVOKED, $membership->id(), $membership->version() + 1, self::ofMembership($membership));
+        $this->outbox->emitIn($membership->tenantId(), self::MEMBERSHIP_REVOKED, $membership->id(), $membership->version() + 1, [
+            ...self::ofMembership($membership),
+            'reason' => $end->value,
+        ]);
     }
 
     public function organizationAdminGranted(OrganizationAdmin $admin): void
