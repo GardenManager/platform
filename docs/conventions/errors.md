@@ -80,8 +80,9 @@ final readonly class GardenProblemTypes implements ProblemTypes
   `role-name-taken` show at the form, `group-in-use`, `group-full`, `role-in-use`, `role-full` and `role-locked`, 409s, as
   a toast, and `group-not-found` and `role-not-found` as the 404 page. `membership-not-found`, `group-member-not-found`
   and `role-assignment-not-found`, 404s of what is gone meanwhile, are toasts too, as the action returns to a page that
-  shows who is left, and so are the refusals of a removal, `tenant-last-owner`, a 409, and `owner-removal-not-allowed`, a
-  403, on the page of the member. The page of a member itself is the 404 page for a user who is none, which `MemberPages` answers.
+  shows who is left, and so are the refusals of a removal and of a change of the owners, `tenant-last-owner`,
+  `tenant-owners-full` and `already-owner`, 409s, `tenant-owner-not-found`, a 404, and `owner-removal-not-allowed` and
+  `ownership-change-not-allowed`, 403s, on the page of the member. The page of a member itself is the 404 page for a user who is none, which `MemberPages` answers.
 - The problems of a presented invitation, such as `invitation-expired`, and `already-member` are registered nowhere:
   `InvitationState` of the `Tenancy` module turns them into the states of the page `/invitation`, which keeps its own
   status, 410, 404 or 409.

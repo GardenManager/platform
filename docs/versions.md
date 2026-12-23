@@ -461,6 +461,28 @@ The implementing session chose: the rows and not OpenFGA for who may remove an o
 - `LOWER()` follows the `LC_CTYPE` of the database, which is `en_US.utf8` in the image of development and `C` in a cluster of CloudNativePG without a locale in its `initdb`, where it leaves every letter outside ASCII as it is. The search names the builtin collation `pg_c_utf8`, which every UTF-8 database has.
 - A deleted membership whose transaction is still open does not free its unique `(tenant_id, user_id)`, so a user who accepts an invitation meanwhile is still a member to the acceptance, a 409, and the invitation is revoked after it.
 
+### Changing the owners
+
+Verified on 2026-12-23 by `GM-153` with PostgreSQL 19.0, OpenFGA 1.23.1, Doctrine ORM 3.8 and Symfony 8.2.1.
+
+The owner decided on 2026-12-23 for GM-153:
+
+- an owner of the tenant or an admin of its organization changes who owns it, the admin without a membership too, which is the way out when the only owner is unreachable; everyone with `can_manage_members` was turned down, as a role would then make owners;
+- an owner may demote themselves while another one stays;
+- handing a tenant over is an action of its own besides the promotion and the demotion, and its request names the replaced owner, who stays a member, so that an admin of the organization replaces one in a step; a promotion followed by a demotion alone was turned down;
+- `PUT` and `DELETE` of an owner and a `POST` for the transfer, in place of a `PATCH` of the member with an `ETag`;
+- an invitation never names the role of an owner, since whoever has the link accepts it;
+- a tenant has at most 10 owners; no limit was turned down;
+- in `web` the promotion and the transfer start on the page of the future owner, and both ask to type their name, besides a dialog that names the consequences;
+- one event, `identity.membership.changed.v1`, for both directions, and a version of the membership;
+- the audit log gets a grant or a revocation of `owner` and no entry about `member`.
+
+The implementing session chose: `can_manage_tenant` as the permission, which the owners and the admins of the organization hold and no role may; `OwnershipPolicy` in place of `OwnerRemovalPolicy`, for the removal and the change alike; the order in which the two tuples of a membership are swapped; both tuples deleted at a removal; the lock of the tenant; `GET …/owners` in one answer without pages; a transfer to somebody who owns the tenant refused, also to the replaced owner, as it would leave a tenant without one; the missing owner of a transfer left to the validation of `identity`; and a name compared after Unicode normalization with its runs of space collapsed, as a browser shows them.
+
+- In the model an owner is a member, so a user who holds both tuples has nothing that an owner has not. A demotion therefore writes `member` before the commit and deletes `owner` after that write: the user keeps the tenant at every moment, and a commit that fails leaves less than the row grants. With the usual order, `member` written after the commit, a write that failed would shut the user out until the projector ran.
+- A change of the role that failed may leave the tuple of the other role: `member` of an owner is harmless until the owner is removed, whose removal deleted only `owner` and left the user in the tenant. `revokeNow()` deletes the tuples of both roles.
+- `SELECT … WHERE role = 'owner' FOR UPDATE` that waited for a lock evaluates the locked rows again, but does not find a row that became an owner meanwhile, since its snapshot is older. Two promotions at nine owners made eleven, and a member who became an owner was removed by a user who manages the members through a role. Every change of the owners locks the row of the tenant for update first, and the removal of a member locks it for share. A user who accepts an invitation while their membership is being removed now waits for the removal, in place of the 409 described under [Removing a member](#removing-a-member).
+
 ### Groups of a claim
 
 Verified on 2026-12-23 by `GM-50` with PostgreSQL 19.0, OpenFGA 1.23.1, Doctrine ORM 3.8 and Symfony 8.2.1, and by `make test-conformance` against Authentik 2026.11 and Ory Hydra v26.2.0. [Follow a group claim](runbooks/cell-deployment.md#follow-a-group-claim) is the guide for the operator of a cell.
