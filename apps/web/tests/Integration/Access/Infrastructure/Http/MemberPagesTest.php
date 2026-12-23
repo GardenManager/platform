@@ -287,6 +287,8 @@ final class MemberPagesTest extends WebTestCase
 
         StubIdentityApi::permissions(['can_view_tenant', 'can_view_members', 'can_manage_roles']);
         self::assertSame(0, $offered(StubGroupApi::SAM));
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('Sam Moss', $this->get(self::SAM)->filter('main h1')->text(), 'Who manages the roles only sees the member, whose groups identity keeps back.');
     }
 
     public function testTheSearchListsTheMembersItFindsAndTheTableKeepsIt(): void

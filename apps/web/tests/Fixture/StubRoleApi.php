@@ -111,7 +111,7 @@ final class StubRoleApi
 
         return match (true) {
             'members' === $list && 'DELETE' === $method => $may('can_manage_members') ? StubGroupApi::removeFromTenant($id) : StubGroupApi::problem(403, 'permission-denied'),
-            'members' === $list && '' !== $id => $may('can_view_members') ? self::member($id) : StubGroupApi::problem(403, 'permission-denied'),
+            'members' === $list && '' !== $id => $may('can_view_members') ? self::member($id, $may('can_manage_members') || $may('can_manage_groups')) : StubGroupApi::problem(403, 'permission-denied'),
             'members' === $list && null === $without && !isset($query['notInGroup']) => $may('can_view_members') ? StubGroupApi::found($query['search'] ?? null, $cursor) : StubGroupApi::problem(403, 'permission-denied'),
             'groups' === $list && 'roles' === $below => $may('can_manage_groups') ? StubGroupApi::json(['roles' => array_map(self::named(...), self::rolesOf($id))]) : StubGroupApi::problem(403, 'permission-denied'),
             'roles' !== $list && null === $without => null,
@@ -172,7 +172,7 @@ final class StubRoleApi
         return new MockResponse('', ['http_code' => 204]);
     }
 
-    private static function member(string $user): MockResponse
+    private static function member(string $user, bool $showsGroups): MockResponse
     {
         if (!in_array($user, StubGroupApi::tenantMembers(), true)) {
             return StubGroupApi::problem(404, 'membership-not-found');
@@ -198,7 +198,7 @@ final class StubRoleApi
             }
         }
 
-        return StubGroupApi::json([...StubGroupApi::people([$user])[0] ?? [], 'groups' => $groups, 'roles' => $held, 'permissions' => $permissions]);
+        return StubGroupApi::json([...StubGroupApi::people([$user])[0] ?? [], 'groups' => $showsGroups ? $groups : null, 'roles' => $held, 'permissions' => $permissions]);
     }
 
     /**
