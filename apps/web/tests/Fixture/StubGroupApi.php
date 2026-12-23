@@ -9,8 +9,8 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 /**
  * The groups of the tenant StubIdentityApi::TENANT_ID and the members of that tenant, which StubIdentityApi answers in
  * the kernel tests as identity does, two items a page: a user without can_manage_groups is refused, a name is given
- * once, a group takes in members of the tenant only one with members is deleted only
- * with confirm=true, and a change names the version of the group that it was made on.
+ * once, a group takes in members of the tenant only, one with members is deleted only with confirm=true, and a change
+ * names the version of the group that it was made on.
  */
 final class StubGroupApi
 {

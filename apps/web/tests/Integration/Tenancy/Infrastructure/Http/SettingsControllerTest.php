@@ -80,7 +80,7 @@ final class SettingsControllerTest extends WebTestCase
         self::assertSame(['PATCH', StubIdentityApi::BASE_URI . 'v1/tenants/' . StubIdentityApi::TENANT_ID], [$patch['method'], $patch['url']]);
         self::assertSame(['application/merge-patch+json'], $patch['headers']['content-type'] ?? null);
         self::assertSame(['name' => 'North allotments'], json_decode($patch['body'], true));
-        self::assertSame(['"2"'], $patch['headers']['if-match'] ?? null);
+        self::assertSame(['"1"'], $patch['headers']['if-match'] ?? null);
         $page = $this->browser->followRedirect();
         self::assertSame([['success', 'The tenant was renamed.']], FlashToasts::typesAndTitles($page));
         self::assertSame('North allotments', $page->filter('input#tenant_name')->attr('value'));

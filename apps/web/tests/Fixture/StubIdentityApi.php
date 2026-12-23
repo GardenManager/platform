@@ -292,7 +292,7 @@ final class StubIdentityApi
 
     private static function etag(string $tenantId): string
     {
-        return sprintf('"%d"', 2 + (self::$renames[$tenantId] ?? 0));
+        return sprintf('"%d"', 1 + (self::$renames[$tenantId] ?? 0));
     }
 
     private static function rename(string $tenantId, string $name, string $ifMatch): MockResponse
