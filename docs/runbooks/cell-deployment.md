@@ -86,12 +86,50 @@ Argo CD applies a wave only once every resource of the waves before it is health
   - Without it, `audit` knows no tenant, until a source of the tenant statuses exists.
   - With it, `audit` takes every tenant for active and logs each answer at `warning`.
   - Turn it on only in a cell without real data.
+- **Group claim.** `cell.groupClaim` lets the groups of the tenants follow a claim of the access tokens, off by default. [Follow a group claim](#follow-a-group-claim) describes it.
 - **Database.** The relays hold their leader lock on the `-rw` service of the database, directly, without a pooler. With two relays of a service, the second waits for the lock. `outbox.leader` in VictoriaMetrics shows which relay holds it, and `OutboxLeaderMissing` fires when none does for a minute.
 - **Restart of a database.** A change of the resources or the image of a `Cluster` restarts its single instance. CloudNativePG first waits up to `smartShutdownTimeout`, 15 s in the chart, for the open sessions, and then cuts them: meanwhile new connections are refused and the readiness of the apps fails. The sync attempts fail while the `Cluster` is degraded, and the retry of the Application finishes the sync afterwards. The relays and the consumer reconnect by themselves.
 - **Collector.** It adds up what the threads of a request worker counted, so it runs as one replica with the strategy `Recreate`: a second one would write its own sums to the same series. When it restarts, its counters start from zero: a query misses what a rare counter counted next, unless its new sum is smaller than the one before by an eighth or more. An export that comes meanwhile is lost after about 0.5 s of retries of the SDK, which hold the worker after its response, once for the spans and once for the metrics of a request.
 - **Idempotency keys.** The CronJob `identity-idempotency-purge` deletes the keys of `identity` past their 24 hours, with the answers they recorded, at minute 7 of every hour (`identity.idempotencyPurge.schedule`). While it fails, those answers stay, with the names and addresses in them.
 - **Retention.** `audit.partitions.retentionMonths` has no default. Dropping a partition is irreversible. The replay of the dead letters of `audit`, the CronJob `audit-replay`, reads the same settings, so it never sends back an event of a month past the retention. [Audit partitions](audit-partitions.md#replay-the-dead-letters-of-a-missing-month) runs it by hand.
 - **TLS.** `web.tls.secretName` names a TLS Secret of the namespace that covers `web.host` and `telemetry.traces.host`, such as a reflected wildcard. Without it, the chart issues `web-tls` from `web.tls.clusterIssuer`.
+
+## Follow a group claim
+
+The provider of a cell may already know who belongs together, such as from the directory of the customer. A cell can map the values of a claim of the access token to groups of its tenants:
+
+```yaml
+cell:
+  groupClaim:
+    enabled: true
+    name: groups
+    mappings:
+      # Riverside Allotments, group Pruners
+      - {value: plots-prune, tenant: 01JF3Q7X8Y9Z0A1B2C3D4E5G2B, group: 01JF3Q7X8Y9Z0A1B2C3D4E5G3C}
+```
+
+- **Ids.** The tenant and the group are named by their ids, which the URLs of `web` show, so they must exist before the mapping, and another name changes nothing. A value may map to several groups, and a group may have several values. Values are compared as they are, in upper and lower case.
+- **When.** Each login adds the member to the mapped groups that the claim names and takes them out of those that only the claim put them into. Accepting an invitation adds the new member to their groups at once. A change in the directory waits for the next login: as long as `web` refreshes no token, that is about the lifetime of an access token for a user who is active, and later up to the length of a session.
+- **Who.** Only members of the tenant. The claim creates no tenant, no membership and no group, and an admin of the organization without a membership joins no group.
+- **By hand.** Whoever manages the groups may add and remove anyone as before. A member added by hand stays whatever the claim says, also one whom the claim had put into the group before. A member of the claim who is removed by hand comes back at the next login that names the group.
+- **Permissions.** A group may hold any role, that of the administrator included, so whoever sets the values at the provider decides who administers the tenant. Where the provider joins several directories, make sure that none of them can set a value that is meant for another.
+- **Take it back.** After a mapping is removed, each user leaves the group at their next login. With `enabled: false` a login changes nothing, and the members of the claim stay. To take every group of the claim back, leave it enabled with an empty list until the users logged in again.
+- **Mistakes.** The chart refuses a mapping without a value or with an id that is no ULID, and `identity` checks the mappings again in `/health/ready`, so a rollout with an invalid one stops while the old pods serve. A group that does not exist, a full group and a tenant that is not active are skipped with a line in the log of `identity`.
+- **Failures.** A login never fails for its groups. What did not succeed, such as a revocation while OpenFGA is away, stays as it was, with an error in the log, and the next login tries again.
+- **Size.** The mappings are one environment variable, which Linux limits to 128 KiB, about a thousand mappings.
+
+### Large claims
+
+The access token, or the answer of the userinfo endpoint with `oidc_user_info`, must carry the claim. Providers limit how many groups they put into it:
+
+| Provider | Limit | What `identity` does |
+|---|---|---|
+| Entra ID | Above 200 groups, nested ones included, a JWT carries no `groups` claim but names it in `_claim_names`, as OpenID Connect Core 5.6.2 defines it | Changes nothing and logs a warning. It does not call the other source |
+| Okta | 100 groups. Above it, reports differ between a failed request and a shortened list | A shortened list looks like a complete one, so the user leaves the groups that it lacks |
+
+- Let the provider put only the groups into the claim that a mapping names, such as with a filter or an assignment to the application. That also keeps the token small, which travels in a header of every request.
+- A missing claim, `null` and an empty list mean that the user has no groups. A provider that leaves the claim out for another reason, such as a scope that was not granted, therefore takes every group of the claim back.
+- A claim that is neither a text nor a list, such as a number or an object, changes nothing and logs a warning. Items of a list that are no text are ignored.
 
 ## Start again from a clean namespace
 
