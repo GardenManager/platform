@@ -27,13 +27,15 @@ final readonly class CreateInvitationCommandHandler
     ) {}
 
     /**
-     * Adds the invitation with the tenant locked, so that no other one for its address opens meanwhile. Whether the
-     * address is that of a user or a member is not looked at.
+     * Adds the invitation with the tenant locked, so that no other one for its address opens and nobody with it joins
+     * meanwhile. The address of a member is refused before an open invitation for it, which could not be sent again.
      */
     public function __invoke(CreateInvitationCommand $command): void
     {
         $tenant = $this->tenants->findForUpdate($command->tenantId) ?? throw TenantNotFound::tenant($command->tenantId);
-        $open = $this->invitations->findOpenFor($command->tenantId, Invitation::address($command->email));
+        $address = Invitation::address($command->email);
+        $this->delivery->assertNoMember($command->tenantId, $address);
+        $open = $this->invitations->findOpenFor($command->tenantId, $address);
         if (null !== $open) {
             throw InvitationAlreadyOpen::of($command->tenantId, $open->id());
         }

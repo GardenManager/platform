@@ -9,7 +9,10 @@ use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\QueryParameter;
 use GardenManager\Identity\Tenancy\Application\View\InvitationsView;
+use GardenManager\Identity\Tenancy\Application\View\ListedInvitationView;
+use GardenManager\Identity\Tenancy\Domain\Enum\InvitationState;
 use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Validator\Constraints as Assert;
 
 /**
  * A page of the invitations of the tenant of the URL, with the opaque cursors of the next and the previous page, null
@@ -22,13 +25,21 @@ use Symfony\Component\Routing\Requirement\Requirement;
             uriTemplate: '/tenants/{tenantId}/invitations',
             uriVariables: ['tenantId'],
             requirements: ['tenantId' => Requirement::ULID],
-            description: 'A page of the invitations of the tenant in the order of their ids, the oldest first, those accepted or revoked included.',
+            description: 'A page of the invitations of the tenant, the newest first, with the names and emails of those who created them.',
             provider: InvitationsProvider::class,
-            parameters: ['cursor' => new QueryParameter(
-                schema: ['type' => 'string'],
-                description: 'The next or previous cursor of a page; the first page without it.',
-                required: false,
-            )],
+            parameters: [
+                'cursor' => new QueryParameter(
+                    schema: ['type' => 'string'],
+                    description: 'The next or previous cursor of a page; the first page without it.',
+                    required: false,
+                ),
+                'state' => new QueryParameter(
+                    schema: ['type' => 'string', 'enum' => self::STATES],
+                    description: 'Only the open invitations, which are pending or expired, or only the closed ones, which were accepted or revoked; all of them without it.',
+                    required: false,
+                    constraints: [new Assert\Choice(choices: self::STATES)],
+                ),
+            ],
             name: 'invitations',
         ),
     ],
@@ -39,8 +50,10 @@ final readonly class InvitationsResource
     /** The name of the list in its cursors. */
     public const string LIST = 'invitations';
 
+    private const array STATES = [InvitationState::Open->value, InvitationState::Closed->value];
+
     /**
-     * @param list<InvitationResource> $items
+     * @param list<array{id: string, tenantId: string, email: string|null, status: string, inviterId: string, inviterName: string|null, inviterEmail: string|null, createdAt: string, expiresAt: string}> $items
      */
     public function __construct(
         #[ApiProperty(required: true, schema: [
@@ -53,10 +66,12 @@ final readonly class InvitationsResource
                     'email' => ['type' => ['string', 'null']],
                     'status' => InvitationResource::STATUS,
                     'inviterId' => ['type' => 'string'],
+                    'inviterName' => ['type' => ['string', 'null'], 'description' => 'The name the provider last asserted for the user who created the invitation.'],
+                    'inviterEmail' => ['type' => ['string', 'null'], 'description' => 'The email the provider last asserted for that user.'],
                     'createdAt' => ['type' => 'string', 'format' => 'date-time'],
                     'expiresAt' => ['type' => 'string', 'format' => 'date-time'],
                 ],
-                'required' => ['id', 'tenantId', 'email', 'status', 'inviterId', 'createdAt', 'expiresAt'],
+                'required' => ['id', 'tenantId', 'email', 'status', 'inviterId', 'inviterName', 'inviterEmail', 'createdAt', 'expiresAt'],
             ],
         ])]
         public array $items,
@@ -69,9 +84,29 @@ final readonly class InvitationsResource
     public static function fromView(InvitationsView $view): self
     {
         return new self(
-            array_map(InvitationResource::fromView(...), $view->items),
+            array_map(self::item(...), $view->items),
             null === $view->nextAfter ? null : IdCursor::after(self::LIST, $view->nextAfter),
             null === $view->previousBefore ? null : IdCursor::before(self::LIST, $view->previousBefore),
         );
+    }
+
+    /**
+     * @return array{id: string, tenantId: string, email: string|null, status: string, inviterId: string, inviterName: string|null, inviterEmail: string|null, createdAt: string, expiresAt: string}
+     */
+    private static function item(ListedInvitationView $listed): array
+    {
+        $invitation = InvitationResource::fromView($listed->invitation);
+
+        return [
+            'id' => $invitation->id,
+            'tenantId' => $invitation->tenantId,
+            'email' => $invitation->email,
+            'status' => $invitation->status,
+            'inviterId' => $invitation->inviterId,
+            'inviterName' => $listed->inviter->displayName,
+            'inviterEmail' => $listed->inviter->email,
+            'createdAt' => $invitation->createdAt,
+            'expiresAt' => $invitation->expiresAt,
+        ];
     }
 }

@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
 use GardenManager\Identity\Tenancy\Domain\Entity\Invitation;
+use GardenManager\Identity\Tenancy\Domain\Enum\InvitationState;
 use GardenManager\Identity\Tenancy\Domain\Enum\InvitationStatus;
 use GardenManager\Identity\Tenancy\Domain\Persistence\InvitationRepository;
 use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationToken;
@@ -144,12 +145,14 @@ final class InvitationRowLevelSecurityTest extends KernelTestCase
             ])),
         );
         self::assertSame(
-            [[(string) $this->invitationA, (string) $second], [(string) $second], [(string) $second, (string) $this->invitationA], []],
+            [[(string) $second, (string) $this->invitationA], [(string) $this->invitationA], [(string) $this->invitationA, (string) $second], [(string) $second, (string) $this->invitationA], [], []],
             $this->inTenant($this->tenantA, fn(): array => array_map(static fn(array $page): array => array_map($id, $page), [
-                $this->invitations()->ofTenantAfter($this->tenantA, null, 5),
-                $this->invitations()->ofTenantAfter($this->tenantA, $this->invitationA, 5),
-                $this->invitations()->ofTenantBefore($this->tenantA, Invitation::newId(), 5),
-                $this->invitations()->ofTenantAfter($this->tenantB, null, 5),
+                $this->invitations()->newestOlderThan($this->tenantA, null, 5),
+                $this->invitations()->newestOlderThan($this->tenantA, $second, 5),
+                $this->invitations()->oldestNewerThan($this->tenantA, Ulid::fromString('00000000000000000000000000'), 5),
+                $this->invitations()->newestOlderThan($this->tenantA, null, 5, InvitationState::Open),
+                $this->invitations()->newestOlderThan($this->tenantA, null, 5, InvitationState::Closed),
+                $this->invitations()->newestOlderThan($this->tenantB, null, 5),
             ])),
         );
     }

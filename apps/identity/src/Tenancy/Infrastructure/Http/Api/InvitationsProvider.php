@@ -8,13 +8,14 @@ use ApiPlatform\Metadata\Operation;
 use ApiPlatform\Metadata\QueryParameter;
 use ApiPlatform\State\ProviderInterface;
 use GardenManager\Identity\Tenancy\Application\Query\ListInvitationsQuery;
+use GardenManager\Identity\Tenancy\Domain\Enum\InvitationState;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Messenger\QueryBus;
 use GardenManager\Platform\Tenancy\TenantContext;
 
 /**
  * GET /v1/tenants/{tenantId}/invitations: a page of the invitations of the tenant of the URL, the first one or that of
- * the cursor.
+ * the cursor, of all of them or only of the open or the closed ones.
  *
  * @implements ProviderInterface<InvitationsResource>
  */
@@ -28,8 +29,16 @@ final readonly class InvitationsProvider implements ProviderInterface
 
     public function provide(Operation $operation, array $uriVariables = [], array $context = []): InvitationsResource
     {
-        $position = IdCursor::fromParameter(InvitationsResource::LIST, $operation->getParameters()?->get('cursor', QueryParameter::class));
+        $parameters = $operation->getParameters();
+        $position = IdCursor::fromParameter(InvitationsResource::LIST, $parameters?->get('cursor', QueryParameter::class));
+        $state = $parameters?->get('state', QueryParameter::class)?->getValue();
 
-        return InvitationsResource::fromView($this->queries->ask(new ListInvitationsQuery($this->principal->get(), $this->tenant->tenantId(), $position?->after, $position?->before)));
+        return InvitationsResource::fromView($this->queries->ask(new ListInvitationsQuery(
+            $this->principal->get(),
+            $this->tenant->tenantId(),
+            $position?->after,
+            $position?->before,
+            is_string($state) ? InvitationState::from($state) : null,
+        )));
     }
 }

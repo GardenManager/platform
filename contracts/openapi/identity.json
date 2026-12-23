@@ -1726,6 +1726,9 @@
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
                     },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailedProblem"
+                    },
                     "503": {
                         "$ref": "#/components/responses/ServiceUnavailableProblem"
                     },
@@ -1756,6 +1759,22 @@
                         "deprecated": false,
                         "schema": {
                             "type": "string"
+                        },
+                        "style": "form",
+                        "explode": true
+                    },
+                    {
+                        "name": "state",
+                        "in": "query",
+                        "description": "Only the open invitations, which are pending or expired, or only the closed ones, which were accepted or revoked; all of them without it.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "open",
+                                "closed"
+                            ]
                         },
                         "style": "form",
                         "explode": true
@@ -1887,7 +1906,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Request in progress, or Invitation already open, or Tenant provisioning.",
+                        "description": "Request in progress, or Invitation already open, or Invitee already member, or Tenant provisioning.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -1899,6 +1918,9 @@
                                             "$ref": "#/components/schemas/InvitationAlreadyOpenProblem"
                                         },
                                         {
+                                            "$ref": "#/components/schemas/InviteeAlreadyMemberProblem"
+                                        },
+                                        {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
                                         }
                                     ],
@@ -1907,6 +1929,7 @@
                                         "mapping": {
                                             "idempotency-key-in-progress": "#/components/schemas/IdempotencyKeyInProgressProblem",
                                             "invitation-already-open": "#/components/schemas/InvitationAlreadyOpenProblem",
+                                            "invitee-already-member": "#/components/schemas/InviteeAlreadyMemberProblem",
                                             "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
                                         }
                                     }
@@ -1945,7 +1968,7 @@
                         }
                     },
                     "429": {
-                        "$ref": "#/components/responses/TooManyRequestsProblem"
+                        "$ref": "#/components/responses/InvitationLimitReachedProblem"
                     },
                     "503": {
                         "$ref": "#/components/responses/ServiceUnavailableProblem"
@@ -2263,7 +2286,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Request in progress, or Invitation closed, or Tenant provisioning.",
+                        "description": "Request in progress, or Invitation closed, or Invitee already member, or Tenant provisioning.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -2275,6 +2298,9 @@
                                             "$ref": "#/components/schemas/InvitationClosedProblem"
                                         },
                                         {
+                                            "$ref": "#/components/schemas/InviteeAlreadyMemberProblem"
+                                        },
+                                        {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
                                         }
                                     ],
@@ -2283,6 +2309,7 @@
                                         "mapping": {
                                             "idempotency-key-in-progress": "#/components/schemas/IdempotencyKeyInProgressProblem",
                                             "invitation-closed": "#/components/schemas/InvitationClosedProblem",
+                                            "invitee-already-member": "#/components/schemas/InviteeAlreadyMemberProblem",
                                             "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
                                         }
                                     }
@@ -2297,7 +2324,7 @@
                         "$ref": "#/components/responses/IdempotencyKeyReusedProblem"
                     },
                     "429": {
-                        "$ref": "#/components/responses/TooManyRequestsProblem"
+                        "$ref": "#/components/responses/InvitationLimitReachedProblem"
                     },
                     "503": {
                         "$ref": "#/components/responses/ServiceUnavailableProblem"
@@ -6813,7 +6840,7 @@
             },
             "Invitations": {
                 "type": "object",
-                "description": "A page of the invitations of the tenant in the order of their ids, the oldest first, those accepted or revoked included.",
+                "description": "A page of the invitations of the tenant, the newest first, with the names and emails of those who created them.",
                 "required": [
                     "items",
                     "next",
@@ -6849,6 +6876,20 @@
                                 "inviterId": {
                                     "type": "string"
                                 },
+                                "inviterName": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "description": "The name the provider last asserted for the user who created the invitation."
+                                },
+                                "inviterEmail": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "description": "The email the provider last asserted for that user."
+                                },
                                 "createdAt": {
                                     "type": "string",
                                     "format": "date-time"
@@ -6864,6 +6905,8 @@
                                 "email",
                                 "status",
                                 "inviterId",
+                                "inviterName",
+                                "inviterEmail",
                                 "createdAt",
                                 "expiresAt"
                             ]
@@ -8098,12 +8141,17 @@
                     },
                     "detail": {
                         "type": "string"
+                    },
+                    "invitationId": {
+                        "type": "string",
+                        "description": "The id of the open invitation."
                     }
                 },
                 "required": [
                     "type",
                     "title",
-                    "status"
+                    "status",
+                    "invitationId"
                 ]
             },
             "InvitationClosedProblem": {
@@ -8156,6 +8204,31 @@
                     "status"
                 ]
             },
+            "InvitationLimitReachedProblem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "invitation-limit-reached"
+                    },
+                    "title": {
+                        "type": "string",
+                        "const": "Invitation limit reached"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "const": 429
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
+                    "status"
+                ]
+            },
             "InvitationNotFoundProblem": {
                 "type": "object",
                 "properties": {
@@ -8195,6 +8268,31 @@
                     "status": {
                         "type": "integer",
                         "const": 410
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
+                    "status"
+                ]
+            },
+            "InviteeAlreadyMemberProblem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "invitee-already-member"
+                    },
+                    "title": {
+                        "type": "string",
+                        "const": "Invitee already member"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "const": 409
                     },
                     "detail": {
                         "type": "string"
@@ -9108,6 +9206,25 @@
                     "application/problem+json": {
                         "schema": {
                             "$ref": "#/components/schemas/IfMatchMissingProblem"
+                        }
+                    }
+                }
+            },
+            "InvitationLimitReachedProblem": {
+                "description": "Invitation limit reached.",
+                "content": {
+                    "application/problem+json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/InvitationLimitReachedProblem"
+                        }
+                    }
+                },
+                "headers": {
+                    "Retry-After": {
+                        "description": "The seconds until the next attempt.",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
                         }
                     }
                 }

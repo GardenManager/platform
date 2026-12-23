@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Domain\Persistence;
 
 use GardenManager\Identity\Tenancy\Domain\Entity\Invitation;
+use GardenManager\Identity\Tenancy\Domain\Enum\InvitationState;
 use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationReference;
 use GardenManager\Platform\Tenancy\Attribute\CrossTenant;
 use Symfony\Component\Uid\Ulid;
@@ -46,18 +47,20 @@ interface InvitationRepository
     public function findOpenForUpdate(Ulid $tenantId, string $email): ?Invitation;
 
     /**
-     * The first $limit invitations of the tenant in ascending order of their ids after $after, or from the first.
+     * The newest $limit invitations of the tenant, or of those older than $olderThan, in descending order of their ids;
+     * with $state only those in it.
      *
      * @return list<Invitation>
      */
-    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit): array;
+    public function newestOlderThan(Ulid $tenantId, ?Ulid $olderThan, int $limit, ?InvitationState $state = null): array;
 
     /**
-     * The last $limit invitations of the tenant before $before, in descending order of their ids.
+     * The oldest $limit invitations of the tenant newer than $newerThan, in ascending order of their ids; with $state
+     * only those in it.
      *
      * @return list<Invitation>
      */
-    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit): array;
+    public function oldestNewerThan(Ulid $tenantId, Ulid $newerThan, int $limit, ?InvitationState $state = null): array;
 
     /**
      * The invitation whose token has exactly that hash, in whatever state, also outside every tenant.

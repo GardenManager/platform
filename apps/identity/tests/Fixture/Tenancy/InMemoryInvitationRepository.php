@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 
 use GardenManager\Identity\Tenancy\Domain\Entity\Invitation;
+use GardenManager\Identity\Tenancy\Domain\Enum\InvitationState;
 use GardenManager\Identity\Tenancy\Domain\Persistence\InvitationRepository;
 use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationReference;
 use Symfony\Component\Uid\Ulid;
@@ -51,18 +52,18 @@ final class InMemoryInvitationRepository implements InvitationRepository
         return $this->findOpenFor($tenantId, $email);
     }
 
-    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit): array
+    public function newestOlderThan(Ulid $tenantId, ?Ulid $olderThan, int $limit, ?InvitationState $state = null): array
     {
-        $invitations = array_filter($this->ofTenant($tenantId), static fn(Invitation $invitation): bool => null === $after || $invitation->id()->toString() > $after->toString());
-
-        return array_slice(array_values($invitations), 0, $limit);
-    }
-
-    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit): array
-    {
-        $invitations = array_filter($this->ofTenant($tenantId), static fn(Invitation $invitation): bool => $invitation->id()->toString() < $before->toString());
+        $invitations = array_filter($this->ofTenant($tenantId), static fn(Invitation $invitation): bool => (null === $olderThan || $invitation->id()->toString() < $olderThan->toString()) && self::isIn($invitation, $state));
 
         return array_slice(array_reverse($invitations), 0, $limit);
+    }
+
+    public function oldestNewerThan(Ulid $tenantId, Ulid $newerThan, int $limit, ?InvitationState $state = null): array
+    {
+        $invitations = array_filter($this->ofTenant($tenantId), static fn(Invitation $invitation): bool => $invitation->id()->toString() > $newerThan->toString() && self::isIn($invitation, $state));
+
+        return array_slice(array_values($invitations), 0, $limit);
     }
 
     public function findByTokenHash(string $tokenHash): ?InvitationReference
@@ -70,6 +71,11 @@ final class InMemoryInvitationRepository implements InvitationRepository
         $invitation = array_find($this->invitations, static fn(Invitation $invitation): bool => $invitation->tokenHash() === $tokenHash);
 
         return null === $invitation ? null : new InvitationReference($invitation->tenantId(), $invitation->id(), $invitation->status(), $invitation->expiresAt());
+    }
+
+    private static function isIn(Invitation $invitation, ?InvitationState $state): bool
+    {
+        return null === $state || in_array($invitation->status(), $state->statuses(), true);
     }
 
     /**

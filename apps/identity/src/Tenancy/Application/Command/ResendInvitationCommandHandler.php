@@ -30,6 +30,7 @@ final readonly class ResendInvitationCommandHandler
         $tenant = $this->tenants->find($command->tenantId) ?? throw TenantNotFound::tenant($command->tenantId);
         $invitation = $this->invitations->findForUpdate($command->tenantId, $command->invitationId) ?? throw InvitationNotFound::withId($command->tenantId, $command->invitationId);
         $invitation->assertOpen();
+        $this->delivery->assertNoMember($command->tenantId, $invitation->email() ?? '');
         $sender = $this->delivery->sender($command->principal, $tenant);
 
         $token = InvitationToken::generate();

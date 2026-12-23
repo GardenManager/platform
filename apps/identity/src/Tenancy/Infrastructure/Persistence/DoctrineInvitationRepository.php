@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Infrastructure\Persistence;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
 use Doctrine\ORM\QueryBuilder;
 use GardenManager\Identity\Tenancy\Domain\Entity\Invitation;
+use GardenManager\Identity\Tenancy\Domain\Enum\InvitationState;
 use GardenManager\Identity\Tenancy\Domain\Enum\InvitationStatus;
 use GardenManager\Identity\Tenancy\Domain\Persistence\InvitationRepository;
 use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationReference;
@@ -60,24 +62,24 @@ final readonly class DoctrineInvitationRepository implements InvitationRepositor
         return $this->one(self::forUpdate($this->openFor($tenantId, $email)));
     }
 
-    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit): array
+    public function newestOlderThan(Ulid $tenantId, ?Ulid $olderThan, int $limit, ?InvitationState $state = null): array
     {
-        $query = $this->ofTenant($tenantId)->orderBy('i.id', SortDirection::Ascending)->setMaxResults($limit);
-        if (null !== $after) {
-            $query->andWhere('i.id > :after')->setParameter('after', $after, UlidType::NAME);
+        $query = $this->listed($tenantId, $state)->orderBy('i.id', SortDirection::Descending)->setMaxResults($limit);
+        if (null !== $olderThan) {
+            $query->andWhere('i.id < :olderThan')->setParameter('olderThan', $olderThan, UlidType::NAME);
         }
 
         /** @var list<Invitation> */
         return $query->getQuery()->getResult();
     }
 
-    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit): array
+    public function oldestNewerThan(Ulid $tenantId, Ulid $newerThan, int $limit, ?InvitationState $state = null): array
     {
         /** @var list<Invitation> */
-        return $this->ofTenant($tenantId)
-            ->andWhere('i.id < :before')
-            ->setParameter('before', $before, UlidType::NAME)
-            ->orderBy('i.id', SortDirection::Descending)
+        return $this->listed($tenantId, $state)
+            ->andWhere('i.id > :newerThan')
+            ->setParameter('newerThan', $newerThan, UlidType::NAME)
+            ->orderBy('i.id', SortDirection::Ascending)
             ->setMaxResults($limit)
             ->getQuery()
             ->getResult();
@@ -103,6 +105,16 @@ final readonly class DoctrineInvitationRepository implements InvitationRepositor
         }
 
         return new InvitationReference($tenantId, $id, $status, $expiresAt);
+    }
+
+    private function listed(Ulid $tenantId, ?InvitationState $state): QueryBuilder
+    {
+        $query = $this->ofTenant($tenantId);
+        if (null !== $state) {
+            $query->andWhere('i.status IN (:statuses)')->setParameter('statuses', array_map(static fn(InvitationStatus $status): string => $status->value, $state->statuses()), ArrayParameterType::STRING);
+        }
+
+        return $query;
     }
 
     private function invitation(Ulid $tenantId, Ulid $invitationId): QueryBuilder
