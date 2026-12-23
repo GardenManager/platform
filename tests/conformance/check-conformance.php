@@ -8,7 +8,8 @@ declare(strict_types=1);
 // cases, and the audit log of a tenant that is not hers, which OpenFGA denies her, checks the tokens other profiles left
 // in /handover, and leaves her access token and tenant there;
 // `php check-conformance.php --map-groups` creates two groups in the tenant left there and leaves the mappings of the group
-// claim to them for identity, which `php check-conformance.php --group-claim <profile>` then checks and deletes;
+// claim to them for identity, which `php check-conformance.php --group-claim <profile>` then checks and
+// `php check-conformance.php --delete-groups <profile>` deletes;
 // `php check-conformance.php --other-providers` only checks those tokens. The settings come from the OIDC_* variables
 // of the profile; `make test-conformance` runs it.
 
@@ -185,20 +186,53 @@ function change(string $method, string $path, string $accessToken, int $status, 
 }
 
 /**
+ * @return array{string, string} the tenant of alice and her access token that the profile left
+ */
+function leftBy(string $profile): array
+{
+    $left = json_decode((string) file_get_contents(sprintf('%s/%s.json', HANDOVER, $profile)), true);
+    expect(is_array($left), 'the profile left no access token and tenant');
+
+    return [text($left, 'tenant'), text($left, 'access_token')];
+}
+
+/**
+ * Deletes the groups of the mappings that mapGroups() left, and the mappings.
+ */
+function deleteGroups(string $profile): string
+{
+    if (!is_file(MAPPINGS)) {
+        return 'no group was created';
+    }
+    [$tenant, $accessToken] = leftBy($profile);
+    $mappings = json_decode((string) file_get_contents(MAPPINGS), true);
+    unlink(MAPPINGS);
+    $failures = [];
+    foreach (is_array($mappings) ? $mappings : [] as $mapping) {
+        try {
+            change('DELETE', sprintf('/v1/tenants/%s/groups/%s?confirm=true', $tenant, text(is_array($mapping) ? $mapping : [], 'group')), $accessToken, 204);
+        } catch (RuntimeException $exception) {
+            $failures[] = $exception->getMessage();
+        }
+    }
+    expect($failures === [], implode('; ', $failures));
+
+    return 'the groups of the check are deleted';
+}
+
+/**
  * Creates two groups in the tenant of alice with the access token the profile left, and leaves the mappings of
  * GROUP_VALUE to both.
  */
 function mapGroups(string $profile): string
 {
-    $left = json_decode((string) file_get_contents(sprintf('%s/%s.json', HANDOVER, $profile)), true);
-    expect(is_array($left), 'the profile left no access token and tenant');
-    [$tenant, $accessToken] = [text($left, 'tenant'), text($left, 'access_token')];
+    [$tenant, $accessToken] = leftBy($profile);
     $mappings = [];
     foreach (['by claim', 'by hand'] as $name) {
         $group = change('POST', sprintf('/v1/tenants/%s/groups', $tenant), $accessToken, 201, ['name' => sprintf('Conformance %s %s', bin2hex(random_bytes(4)), $name), 'description' => '']);
         $mappings[] = ['value' => GROUP_VALUE, 'tenant' => $tenant, 'group' => text($group, 'id')];
+        expect(file_put_contents(MAPPINGS, json_encode($mappings, JSON_THROW_ON_ERROR)) !== false, 'the mappings could not be left for identity');
     }
-    expect(file_put_contents(MAPPINGS, json_encode($mappings, JSON_THROW_ON_ERROR)) !== false, 'the mappings could not be left for identity');
 
     return sprintf('alice created two groups in her tenant %s, to which identity maps %s', $tenant, GROUP_VALUE);
 }
@@ -228,23 +262,14 @@ function checkGroupClaim(Provider $provider, Redis $valkey): string
     expect(is_array($mappings) && is_array($mappings[0] ?? null) && is_array($mappings[1] ?? null), 'no mappings were left');
     [$tenant, $byClaim, $byHand] = [text($mappings[0], 'tenant'), text($mappings[0], 'group'), text($mappings[1], 'group')];
     $origins = [];
-    $accessToken = null;
-    try {
-        foreach ([true, false] as $held) {
-            $provider->claimGroup($held);
-            $login = loginToWeb($valkey, text(discovery(), 'authorization_endpoint'), $provider->signIn(...), $provider->subject(), $provider->displayName());
-            $accessToken = (string) $login->tokens['access_token'];
-            $valkey->del(SESSION_PREFIX . $login->sessionId, TOKEN_PREFIX . $login->sessionId);
-            $origins[] = array_map(static fn(string $group): ?string => originOf($tenant, $group, $login->principalId, $accessToken), [$byClaim, $byHand]);
-            if ($held) {
-                change('PUT', sprintf('/v1/tenants/%s/groups/%s/members/%s', $tenant, $byHand, $login->principalId), $accessToken, 204);
-            }
-        }
-    } finally {
-        if ($accessToken !== null) {
-            foreach ([$byClaim, $byHand] as $group) {
-                change('DELETE', sprintf('/v1/tenants/%s/groups/%s?confirm=true', $tenant, $group), $accessToken, 204);
-            }
+    foreach ([true, false] as $held) {
+        $provider->claimGroup($held);
+        $login = loginToWeb($valkey, text(discovery(), 'authorization_endpoint'), $provider->signIn(...), $provider->subject(), $provider->displayName());
+        $accessToken = (string) $login->tokens['access_token'];
+        $valkey->del(SESSION_PREFIX . $login->sessionId, TOKEN_PREFIX . $login->sessionId);
+        $origins[] = array_map(static fn(string $group): ?string => originOf($tenant, $group, $login->principalId, $accessToken), [$byClaim, $byHand]);
+        if ($held) {
+            change('PUT', sprintf('/v1/tenants/%s/groups/%s/members/%s', $tenant, $byHand, $login->principalId), $accessToken, 204);
         }
     }
     expect($origins === [['claim', 'claim'], [null, 'manual']], sprintf('the origins of alice in her groups after each login are %s', json_encode($origins)));
@@ -279,6 +304,9 @@ if ($profile === '--other-providers') {
 
 if ($profile === '--map-groups') {
     exit(run(['groups' => static fn(): string => mapGroups($argv[2] ?? '')]) > 0 ? 1 : 0);
+}
+if ($profile === '--delete-groups') {
+    exit(run(['deleted groups' => static fn(): string => deleteGroups($argv[2] ?? '')]) > 0 ? 1 : 0);
 }
 if ($profile === '--group-claim') {
     printf("== profile %s: identity follows the claim groups\n", $argv[2] ?? '');

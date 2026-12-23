@@ -30,12 +30,18 @@ check() {
         conformance-check php /tests/conformance/check-conformance.php "$@"
 }
 
-# Recreates identity with mappings of the claim groups to two new groups of the tenant of alice.
+# Recreates identity with mappings of the claim groups to two new groups of the tenant of alice, and deletes the groups
+# also when a step fails.
 check_group_claim() {
-    check --map-groups "$1" || return 1
-    GROUP_CLAIM_ENABLED=true GROUP_CLAIM_MAPPINGS=$(cat "$handover/group-claim-mappings") \
-        compose --profile core up --detach --wait --no-deps --force-recreate identity \
-        && check --group-claim "$1"
+    claim_status=0
+    if ! check --map-groups "$1" \
+        || ! GROUP_CLAIM_ENABLED=true GROUP_CLAIM_NAME=groups GROUP_CLAIM_MAPPINGS=$(cat "$handover/group-claim-mappings") \
+            compose --profile core up --detach --wait --no-deps --force-recreate identity \
+        || ! check --group-claim "$1"; then
+        claim_status=1
+    fi
+    check --delete-groups "$1" || claim_status=1
+    return "$claim_status"
 }
 
 for profile in "$@"; do
