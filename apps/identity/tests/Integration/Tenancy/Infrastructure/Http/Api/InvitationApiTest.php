@@ -372,6 +372,11 @@ final class InvitationApiTest extends WebTestCase
         self::assertSame($first, $this->listed('open', $second['previous']));
         self::assertSame(['statuses' => [$accepted => 'accepted', $revoked => 'revoked'], 'next' => null, 'previous' => null], $this->listed('closed'));
 
+        $all = self::call($this->client, 'GET', $this->invitations(), $this->token);
+        self::assertIsArray($all['items'] ?? null);
+        $statuses = array_column($all['items'], 'status', 'id');
+        self::assertSame(['accepted', 'revoked', 'pending'], [$statuses[$accepted] ?? null, $statuses[$revoked] ?? null, $statuses[$open[25]] ?? null], 'Without a state the list holds both.');
+
         foreach (['pending', ''] as $state) {
             $problem = self::call($this->client, 'GET', $this->invitations() . '?state=' . $state, $this->token);
             self::assertResponseStatusCodeSame(422);
@@ -488,6 +493,13 @@ final class InvitationApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(409);
         $this->invite('nobody');
         self::assertResponseStatusCodeSame(422);
+        $member = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122(), ['email' => 'kim@example.com']);
+        StoredTenants::addMember(self::getContainer(), $this->tenant, AuthorizationTuples::principalOf($member));
+        self::startSession($this->client, $member);
+        $theirs = (string) StoredTenants::addInvitation(self::getContainer(), $this->tenant, $this->owner, 'kim@example.com', InvitationToken::generate());
+        foreach ([[$this->invitations(), ['email' => 'kim@example.com']], [$this->invitations($theirs, '/resend'), null]] as [$path, $body]) {
+            self::assertSame('invitee-already-member', self::call($this->client, 'POST', $path, $this->token, $body)['type'] ?? null);
+        }
 
         self::call($this->client, 'POST', $this->invitations($id, '/resend'), $this->token);
         self::assertResponseStatusCodeSame(200);
