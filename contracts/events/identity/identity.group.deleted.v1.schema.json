@@ -1,0 +1,16 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "A group was deleted, and with it the memberships of its members, which have no event of their own; the subject is the group.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "required": ["tenant"],
+    "properties": {
+        "type": { "const": "identity.group.deleted.v1" },
+        "tenant": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {}
+        }
+    }
+}

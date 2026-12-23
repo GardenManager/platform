@@ -2,7 +2,7 @@
     "asyncapi": "3.1.0",
     "info": {
         "title": "Garden Manager events",
-        "version": "0.4.0",
+        "version": "0.5.0",
         "x-breaking-changes": "Below 1.0.0 a change may break the contracts when it raises this version; from 1.0.0 no change breaks them, and the version never goes down.",
         "description": "Kafka records carrying structured CloudEvents: facts, and on the channels with x-kind command the commands of one service."
     },
@@ -79,7 +79,7 @@
         },
         "identity": {
             "address": "identity.events.v1",
-            "description": "The facts of identity: organizations and their admins, tenants, memberships and roles. Each record is keyed by its aggregate, so the events of different aggregates have no order between them.",
+            "description": "The facts of identity: organizations and their admins, tenants, memberships, roles and groups. Each record is keyed by its aggregate, so the events of different aggregates have no order between them.",
             "messages": {
                 "organizationCreated": {
                     "name": "identity.organization.created.v1",
@@ -191,6 +191,76 @@
                     "payload": {
                         "schemaFormat": "application/schema+json;version=draft-07",
                         "schema": { "$ref": "./identity/identity.role.deleted.v1.schema.json" }
+                    }
+                },
+                "groupCreated": {
+                    "name": "identity.group.created.v1",
+                    "description": "The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The group, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.group.created.v1.schema.json" }
+                    }
+                },
+                "groupChanged": {
+                    "name": "identity.group.changed.v1",
+                    "description": "The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The group, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.group.changed.v1.schema.json" }
+                    }
+                },
+                "groupMemberAdded": {
+                    "name": "identity.group.member-added.v1",
+                    "description": "The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The group, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.group.member-added.v1.schema.json" }
+                    }
+                },
+                "groupMemberRemoved": {
+                    "name": "identity.group.member-removed.v1",
+                    "description": "The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The group, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.group.member-removed.v1.schema.json" }
+                    }
+                },
+                "groupDeleted": {
+                    "name": "identity.group.deleted.v1",
+                    "description": "The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The group, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.group.deleted.v1.schema.json" }
                     }
                 },
                 "invitationCreated": {

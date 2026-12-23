@@ -1,0 +1,16 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "The name or the description of a group changed, neither of which travels; the subject is the group.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "required": ["tenant"],
+    "properties": {
+        "type": { "const": "identity.group.changed.v1" },
+        "tenant": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {}
+        }
+    }
+}

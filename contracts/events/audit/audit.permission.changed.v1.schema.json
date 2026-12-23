@@ -36,10 +36,10 @@
                     "pattern": "^[a-z][a-z0-9_]*$"
                 },
                 "object": {
-                    "description": "The object of the relation, <type>:<id> as the authorization model names it, such as tenant:01KCD8MPQJBE4YJ8JPWBRPVT1Z.",
+                    "description": "The object of the relation as the authorization model names it: <type>:<id>, such as tenant:01KCD8MPQJBE4YJ8JPWBRPVT1Z, or <type>:<tenant id>/<id> for one that its tenant scopes, such as group:01KCD8MPQJBE4YJ8JPWBRPVT1Z/01KD0T5F2H8K3M6P9R1T4V7X0Z.",
                     "type": "string",
                     "maxLength": 255,
-                    "pattern": "^[a-z][a-z0-9_]*:[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                    "pattern": "^[a-z][a-z0-9_]*:([0-7][0-9A-HJKMNP-TV-Z]{25}/)?[0-7][0-9A-HJKMNP-TV-Z]{25}$"
                 }
             }
         }
