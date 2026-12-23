@@ -14,6 +14,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tenancy\Domain\Enum\MembershipEnd;
 
 /**
  * The facts a handler reported, in order, each as its name and the id of its aggregate.
@@ -43,7 +44,7 @@ final class RecordedTenancyEvents implements TenancyEvents
         $this->recorded[] = ['membership.changed', (string) $membership->id()];
     }
 
-    public function membershipRevoked(Membership $membership): void
+    public function membershipRevoked(Membership $membership, MembershipEnd $end): void
     {
         $this->recorded[] = ['membership.revoked', (string) $membership->id()];
     }

@@ -16,7 +16,7 @@ final class PermissionsTest extends TenancyTestCase
     {
         [$owner, $tenant] = $this->signUp($this->newUser('Robin Example'));
         $this->expect($this->testId($owner, 'navigation')->getByRole('link', ['name' => 'Audit log']))->toBeVisible();
-        $this->expect($this->testId($owner, 'navigation')->getByRole('link', ['name' => 'Settings']))->toBeVisible();
+        $this->expect($this->testId($owner, 'navigation')->getByRole('link', ['name' => 'Access']))->toBeVisible();
         [$page] = $this->signUp($this->newUser('Sasha Example'));
 
         $page->goto($this->invite($owner, $tenant));
@@ -27,7 +27,8 @@ final class PermissionsTest extends TenancyTestCase
         $navigation = $this->testId($page, 'navigation');
         $this->expect($navigation->getByRole('link', ['name' => 'Home']))->toBeVisible();
         $this->expect($navigation->getByRole('link', ['name' => 'Audit log']))->toHaveCount(0);
-        $this->expect($navigation->getByRole('link', ['name' => 'Settings']))->toHaveCount(0);
+        $this->expect($navigation->getByRole('link', ['name' => 'Access']))->toHaveCount(0);
+        $this->expect($navigation->getByRole('link', ['name' => 'Settings']))->toBeVisible();
 
         $page->goto(Environment::app('/t/' . $tenant . '/audit-log'));
 

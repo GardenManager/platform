@@ -40,7 +40,7 @@ final class InvitationTest extends TenancyTestCase
         $page->waitForURL(Environment::app('/t/' . $tenant));
         $this->expect($this->testId($page, 'tenant-name'))->toHaveExactText('Robin Example');
         $this->expect($this->testId($page, 'toaster'))->toContainText('You are a member now.');
-        $this->expect($this->testId($page, 'navigation')->getByRole('link', ['name' => 'Settings']))->toHaveCount(0);
+        $this->expect($this->testId($page, 'navigation')->getByRole('link', ['name' => 'Access']))->toHaveCount(0);
 
         [$other] = $this->signUp($this->newUser('Dana Example'));
         $other->goto($link);

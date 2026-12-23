@@ -19,5 +19,6 @@
         {% else %}
             <p data-test="settings-not-permitted">{{ 'settings.not_permitted'|trans }}</p>
         {% endif %}
+        {{ include('tenancy/_membership.html.twig', {tenant: tenant, exit: exit, form: leave_form}, with_context: false) }}
     </div>
 {% endblock %}

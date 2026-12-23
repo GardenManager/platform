@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Integration\Tenancy\Domain\Policy;
 
 use Doctrine\DBAL\Connection;
+use GardenManager\Identity\Tenancy\Application\Command\LeaveTenantCommandHandler;
 use GardenManager\Identity\Tenancy\Domain\Policy\LastOwnerPolicy;
 use GardenManager\Identity\Tenancy\Domain\Policy\OwnershipPolicy;
 use GardenManager\Identity\Tests\Fixture\Authorization\TupleReads;
@@ -14,6 +15,7 @@ use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Uid\Uuid;
 
@@ -23,13 +25,16 @@ use Symfony\Component\Uid\Uuid;
  * them.
  */
 #[CoversClass(LastOwnerPolicy::class)]
+#[CoversClass(LeaveTenantCommandHandler::class)]
 #[CoversClass(OwnershipPolicy::class)]
 final class ConcurrentOwnerRemovalTest extends KernelTestCase
 {
     use ConcurrentCallers;
     use SelfSignUp;
 
-    public function testTwoOwnersWhoLeaveAtTheSameTimeLeaveExactlyOneOwner(): void
+    #[TestWith(['/v1/tenants/%s/members/{principal}'])]
+    #[TestWith(['/v1/me/tenants/%s'])]
+    public function testTwoOwnersWhoLeaveAtTheSameTimeLeaveExactlyOneOwner(string $path): void
     {
         $subjects = [Uuid::v4()->toRfc4122(), Uuid::v4()->toRfc4122()];
         $owners = array_map(static fn(string $subject): string => self::principalIdOf($subject)->toRfc4122(), $subjects);
@@ -44,7 +49,7 @@ final class ConcurrentOwnerRemovalTest extends KernelTestCase
             $connection,
             $transaction,
             static fn(Connection $connection): int|string => $connection->executeStatement('LOCK TABLE membership IN EXCLUSIVE MODE'),
-            sprintf('/v1/tenants/%s/members/{principal}', $tenant),
+            sprintf($path, $tenant),
             $subjects,
             ['{}'],
             method: 'DELETE',

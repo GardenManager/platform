@@ -10,7 +10,7 @@
         "data": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["userId", "role"],
+            "required": ["userId", "role", "reason"],
             "properties": {
                 "userId": {
                     "description": "The principal id of the user: UUIDv5 of the subject claim in the namespace of the cell.",
@@ -19,6 +19,11 @@
                 },
                 "role": {
                     "description": "The role the user had in the tenant: owner or member.",
+                    "type": "string",
+                    "pattern": "^[a-z][a-z_]*$"
+                },
+                "reason": {
+                    "description": "How the membership ended: left when the user ended it themselves, removed when somebody else did.",
                     "type": "string",
                     "pattern": "^[a-z][a-z_]*$"
                 }

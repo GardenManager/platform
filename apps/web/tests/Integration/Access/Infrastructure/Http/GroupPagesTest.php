@@ -293,7 +293,7 @@ final class GroupPagesTest extends WebTestCase
 
         $this->browser->submit($add);
         self::assertResponseRedirects(self::CANDIDATES, Response::HTTP_SEE_OTHER);
-        self::assertSame([['error', 'This user is no longer a member of the tenant.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+        self::assertSame([['error', 'The membership in the tenant has already ended.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
         $this->browser->submit($remove);
         self::assertResponseRedirects(self::GROUP, Response::HTTP_SEE_OTHER);
         self::assertSame([['error', 'This member is no longer in the group.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));

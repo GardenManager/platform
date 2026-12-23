@@ -16,8 +16,10 @@
             </div>
             <div class="flex flex-wrap gap-2">
                 {{ include('access/_ownership.html.twig', {member: member, tenant: tenant, self: self, signed_in_owns: signed_in_owns, promote_form: promote_form, transfer_form: transfer_form, demote_form: demote_form, open: open}, with_context: false) }}
-                {%- if holds_permission('can_manage_members') and (member.member.membership != 'owner' or holds_permission('can_manage_tenant')) -%}
-                    {{ include('access/_remove_member.html.twig', {member: member, tenant: tenant, self: self, form: remove_form}, with_context: false) }}
+                {%- if self -%}
+                    <twig:ui:Button as="a" href="{{ path('tenancy_settings', {tenant: tenant.id}) }}#membership" variant="outline" data-test="leave-link">{{ 'tenant_member.leave.open'|trans }}</twig:ui:Button>
+                {%- elseif holds_permission('can_manage_members') and (member.member.membership != 'owner' or holds_permission('can_manage_tenant')) -%}
+                    {{ include('access/_remove_member.html.twig', {member: member, tenant: tenant, form: remove_form}, with_context: false) }}
                 {%- endif -%}
             </div>
         </header>

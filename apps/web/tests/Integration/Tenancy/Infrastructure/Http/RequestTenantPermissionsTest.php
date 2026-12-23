@@ -46,16 +46,16 @@ final class RequestTenantPermissionsTest extends WebTestCase
         self::signIn($this->browser);
     }
 
-    public function testAUserWhoHoldsThePermissionsSeesTheAuditLogAndTheSettingsAfterOneCallOfIdentity(): void
+    public function testAUserWhoHoldsThePermissionsSeesTheirEntriesAfterOneCallOfIdentity(): void
     {
         $page = $this->browser->request('GET', self::TENANT_PAGE);
 
         self::assertResponseIsSuccessful();
-        self::assertSame(['Audit log', 'Settings'], self::gatedEntries($page));
+        self::assertSame(['Audit log', 'Access'], self::gatedEntries($page));
         self::assertCount(1, self::permissionRequests());
     }
 
-    public function testAMemberWithoutThePermissionsSeesNeitherTheAuditLogNorTheSettingsNorTheRenameForm(): void
+    public function testAMemberWithoutThePermissionsSeesNeitherTheAuditLogNorTheRenameFormAndOpensTheSettingsToLeave(): void
     {
         StubIdentityApi::permissions(['can_view_tenant']);
 
@@ -63,10 +63,11 @@ final class RequestTenantPermissionsTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSame([], self::gatedEntries($page));
 
-        $settings = $this->browser->request('GET', self::TENANT_PAGE . '/settings');
+        $settings = $this->browser->click($page->filter('[data-test="navigation"]')->selectLink('Settings')->link());
         self::assertResponseIsSuccessful();
         self::assertCount(0, $settings->filter('form[data-test="rename-form"]'));
         self::assertSame('You may not change the settings of this tenant.', $settings->filter('[data-test="settings-not-permitted"]')->text());
+        self::assertCount(1, $settings->filter('[data-test="leave-tenant"]'));
     }
 
     public function testEachPermissionShowsOnlyWhatItAllows(): void
@@ -82,7 +83,7 @@ final class RequestTenantPermissionsTest extends WebTestCase
     public function testAWorkerAsksAgainInItsNextRequestAndKeepsNothingOfTheLast(): void
     {
         $this->browser->disableReboot();
-        self::assertSame(['Audit log', 'Settings'], self::gatedEntries($this->browser->request('GET', self::TENANT_PAGE)));
+        self::assertSame(['Audit log', 'Access'], self::gatedEntries($this->browser->request('GET', self::TENANT_PAGE)));
 
         StubIdentityApi::permissions(['can_view_tenant']);
         self::assertSame([], self::gatedEntries($this->browser->request('GET', self::TENANT_PAGE)));
@@ -153,7 +154,7 @@ final class RequestTenantPermissionsTest extends WebTestCase
     {
         return array_values(array_filter(
             $page->filter('[data-test="navigation"] a[data-slot="sidebar-menu-button"]')->each(static fn(Crawler $entry): string => trim($entry->text())),
-            static fn(string $label): bool => in_array($label, ['Audit log', 'Settings'], true),
+            static fn(string $label): bool => in_array($label, ['Access', 'Audit log'], true),
         ));
     }
 

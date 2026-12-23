@@ -95,11 +95,6 @@ tenant_member:
         success: 'The member no longer belongs to the tenant.'
     leave:
         open: 'Leave the tenant'
-        title: 'Leave {tenant}?'
-        description: 'You lose access to the tenant at once and need a new invitation to come back. An open invitation for your email address is revoked.'
-        description_admin: 'The membership goes, but you are an admin of the organization and can still open and manage the tenant. An open invitation for your email address is revoked.'
-        submit: 'Leave tenant'
-        success: 'You left {tenant}.'
     goes_along:
         roles: 'These roles go with the membership:'
         groups: 'These groups lose the member:'
@@ -242,7 +237,7 @@ problem:
     group_name_taken: 'Another group already has this name.'
     group_in_use: 'The group has members or roles now. Check them, then delete the group again.'
     group_full: 'The group has as many members as a group can have.'
-    membership_not_found: 'This user is no longer a member of the tenant.'
+    membership_not_found: 'The membership in the tenant has already ended.'
     last_owner: 'This is the last owner of the tenant. Make someone else an owner first.'
     owner_removal: 'Only another owner or an admin of the organization can remove an owner.'
     ownership_change: 'Only an owner or an admin of the organization can change who owns the tenant.'

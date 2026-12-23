@@ -174,7 +174,7 @@ final class MemberPagesTest extends WebTestCase
         StubGroupApi::leaveTenant(StubGroupApi::SAM);
         StubRoleApi::forget(StubGroupApi::SAM);
 
-        foreach ([[$assign, 'This user is no longer a member of the tenant.'], [$unassign, 'The role was already taken back.']] as [$action, $toast]) {
+        foreach ([[$assign, 'The membership in the tenant has already ended.'], [$unassign, 'The role was already taken back.']] as [$action, $toast]) {
             $this->browser->submit($action);
             self::assertResponseRedirects(self::MEMBERS, Response::HTTP_SEE_OTHER);
             self::assertSame([['error', $toast]], FlashToasts::typesAndTitles($this->browser->followRedirect()));
@@ -228,17 +228,18 @@ final class MemberPagesTest extends WebTestCase
         self::assertCount(0, $dialog->filter('[data-test="lost-roles"]'));
     }
 
-    public function testWhoLeavesTheTenantLandsOnTheirTenants(): void
+    public function testTheOwnPageLeadsToTheSettingsToLeaveTheTenant(): void
     {
         StubGroupApi::joinTenant(self::ALICE, 'Alice Example');
-        $page = $this->get(self::MEMBERS . '/' . self::ALICE);
-        self::assertSame(['Leave the tenant', 'Leave North plots?'], [$page->filter('[data-test="remove-member"]')->text(), $page->filter('[data-test="remove-dialog"] [data-slot="dialog-title"]')->text()]);
+        foreach ([StubIdentityApi::EVERY_PERMISSION, ['can_view_tenant', 'can_view_members', 'can_manage_roles']] as $permissions) {
+            StubIdentityApi::permissions($permissions);
+            $page = $this->get(self::MEMBERS . '/' . self::ALICE);
 
-        $this->browser->submit($page->filter('form[data-test="remove-form"]')->form());
-
-        self::assertResponseRedirects('/', Response::HTTP_SEE_OTHER);
-        self::assertNotContains(self::ALICE, StubGroupApi::tenantMembers());
-        self::assertSame([['success', 'You left North plots.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+            self::assertSame(['Leave the tenant', self::TENANT . '/settings#membership'], [$page->filter('[data-test="leave-link"]')->text(), $page->filter('[data-test="leave-link"]')->attr('href')]);
+            self::assertCount(0, $page->filter('[data-test="remove-member"], [data-test="remove-dialog"]'));
+        }
+        self::assertCount(0, $this->get(self::SAM)->filter('[data-test="leave-link"]'));
+        self::assertCount(1, $this->get(self::TENANT . '/settings')->filter('#membership'));
     }
 
     public function testTheDialogSaysThatAnAdminOfTheOrganizationKeepsTheTenant(): void
@@ -273,7 +274,7 @@ final class MemberPagesTest extends WebTestCase
         StubGroupApi::leaveTenant(StubGroupApi::SAM);
         $this->browser->submit($remove);
         self::assertResponseRedirects(self::MEMBERS, Response::HTTP_SEE_OTHER);
-        self::assertSame([['error', 'This user is no longer a member of the tenant.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+        self::assertSame([['error', 'The membership in the tenant has already ended.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
     }
 
     public function testTheRemovalShowsOnlyToWhoMayRemoveTheMember(): void

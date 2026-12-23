@@ -208,6 +208,7 @@ final class StubIdentityApi
             'POST ' . self::SESSION === $method . ' ' . $path, 'GET ' . self::ME === $method . ' ' . $path => self::json(self::user()),
             'GET ' . self::MY_TENANTS === $method . ' ' . $path => self::page(is_string($query['cursor'] ?? null) ? $query['cursor'] : null),
             'POST ' . self::SIGN_UP === $method . ' ' . $path => self::signUp(),
+            'DELETE' === $method && 1 === preg_match('#^' . preg_quote(self::MY_TENANTS, '#') . '/([0-9A-Z]{26})$#', $path, $tenant) => self::leave($tenant[1]),
             'POST ' . self::PREVIEW_INVITATION === $method . ' ' . $path => self::presented($token, false),
             'POST ' . self::ACCEPT_INVITATION === $method . ' ' . $path => self::presented($token, true),
             'POST ' . self::ORGANIZATIONS === $method . ' ' . $path => self::json(['id' => self::ORGANIZATION_ID, 'name' => $name, 'personal' => false, 'createdAt' => '2026-12-13T10:00:00+00:00'], 201),
@@ -250,6 +251,25 @@ final class StubIdentityApi
         }
 
         return self::json(['id' => self::ORGANIZATION_ID, 'name' => $name, 'personal' => true, 'createdAt' => '2026-12-13T10:00:00+00:00']);
+    }
+
+    /**
+     * The last owner stays, and an admin of the organization keeps the tenant without the membership.
+     */
+    private static function leave(string $tenantId): MockResponse
+    {
+        if (!in_array('member', array_column(array_filter(self::$tenants, static fn(array $tenant): bool => $tenant['id'] === $tenantId), 'access'), true)) {
+            return self::problem(404, ['type' => 'membership-not-found', 'title' => 'Membership not found', 'status' => 404]);
+        }
+        if ([self::$principalId] === StubGroupApi::owners()) {
+            return self::problem(409, ['type' => 'tenant-last-owner', 'title' => 'Last owner of the tenant', 'status' => 409]);
+        }
+        $administers = StubGroupApi::administers(self::$principalId);
+        self::$tenants = array_values(array_filter(self::$tenants, static fn(array $tenant): bool => $administers || $tenant['id'] !== $tenantId));
+        self::$tenants = array_map(static fn(array $tenant): array => $tenant['id'] === $tenantId ? ['access' => 'organization-admin'] + $tenant : $tenant, self::$tenants);
+        StubGroupApi::leaveTenant(self::$principalId);
+
+        return new MockResponse('', ['http_code' => 204]);
     }
 
     private static function presented(string $token, bool $accept): MockResponse

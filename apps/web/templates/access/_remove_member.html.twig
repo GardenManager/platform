@@ -1,20 +1,19 @@
 {% trans_default_domain 'access' for _self %}
-{#- The button that removes the `member` from the `tenant`, or lets the signed-in user leave it as `self`, and its dialog, which
-    names what goes with the membership. -#}
+{#- The button that removes the `member` from the `tenant` and its dialog, which names what goes with the membership. -#}
 {%- set name = member.member.person.name -%}
 {%- set roles = member.distinctRoles -%}
 <twig:ui:Dialog id="remove-member">
     <twig:ui:Dialog:Trigger>
-        <twig:ui:Button variant="destructive" {{ ...dialog_trigger_attrs }} data-test="remove-member">{{ self ? 'tenant_member.leave.open'|trans : 'tenant_member.remove.open'|trans }}</twig:ui:Button>
+        <twig:ui:Button variant="destructive" {{ ...dialog_trigger_attrs }} data-test="remove-member">{{ 'tenant_member.remove.open'|trans }}</twig:ui:Button>
     </twig:ui:Dialog:Trigger>
     <twig:ui:Dialog:Content data-test="remove-dialog">
         <twig:ui:Dialog:Header>
-            <twig:ui:Dialog:Title>{{ self ? 'tenant_member.leave.title'|trans({tenant: tenant.name}) : 'tenant_member.remove.title'|trans({name: name, tenant: tenant.name}) }}</twig:ui:Dialog:Title>
+            <twig:ui:Dialog:Title>{{ 'tenant_member.remove.title'|trans({name: name, tenant: tenant.name}) }}</twig:ui:Dialog:Title>
             <twig:ui:Dialog:Description>
                 {%- if member.administersTheOrganization -%}
-                    {{ self ? 'tenant_member.leave.description_admin'|trans : 'tenant_member.remove.description_admin'|trans({name: name}) }}
+                    {{ 'tenant_member.remove.description_admin'|trans({name: name}) }}
                 {%- else -%}
-                    {{ self ? 'tenant_member.leave.description'|trans : 'tenant_member.remove.description'|trans({name: name}) }}
+                    {{ 'tenant_member.remove.description'|trans({name: name}) }}
                 {%- endif -%}
             </twig:ui:Dialog:Description>
         </twig:ui:Dialog:Header>
@@ -36,7 +35,7 @@
             </twig:ui:Dialog:Close>
             {{ form_start(form, {action: path('access_member_remove', {tenant: tenant.id, user: member.member.person.userId.toRfc4122}), attr: {'data-test': 'remove-form'}}) }}
                 {{ form_rest(form) }}
-                <twig:ui:Button type="submit" variant="destructive" data-test="remove-confirm">{{ self ? 'tenant_member.leave.submit'|trans : 'tenant_member.remove.submit'|trans }}</twig:ui:Button>
+                <twig:ui:Button type="submit" variant="destructive" data-test="remove-confirm">{{ 'tenant_member.remove.submit'|trans }}</twig:ui:Button>
             {{ form_end(form) }}
         </twig:ui:Dialog:Footer>
     </twig:ui:Dialog:Content>

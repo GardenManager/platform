@@ -9,6 +9,7 @@ use GardenManager\Web\DesignSystem\Application\View\SavedVersion;
 use GardenManager\Web\Shell\Application\View\Breadcrumb;
 use GardenManager\Web\Tenancy\Application\Query\CurrentTenant;
 use GardenManager\Web\Tenancy\Application\Query\TenancyApi;
+use GardenManager\Web\Tenancy\Infrastructure\Form\LeaveTenantType;
 use GardenManager\Web\Tenancy\Infrastructure\Form\NameAndKeyType;
 use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -22,9 +23,9 @@ use Symfony\Component\Translation\TranslatableMessage;
 use Twig\Environment;
 
 /**
- * The settings of the tenant of the URL: its name. The form posts to the URL of its own tenant, so each tab renames
- * the tenant it shows. A name that someone else gave the tenant since the form was rendered stays, and the form then shows
- * it beside the entered one.
+ * The settings of the tenant of the URL: its name, and the membership of the user, which they end there. The form posts
+ * to the URL of its own tenant, so each tab renames the tenant it shows. A name that someone else gave the tenant since
+ * the form was rendered stays, and the form then shows it beside the entered one.
  */
 #[AsController]
 #[Route('/t/{tenant}/settings', name: 'tenancy_settings', methods: ['GET', 'POST'])]
@@ -36,6 +37,7 @@ final readonly class SettingsController
         private FormSubmission $submission,
         private TenancyApi $api,
         private CurrentTenant $tenant,
+        private MyMembership $membership,
         private UrlGeneratorInterface $urls,
     ) {}
 
@@ -67,6 +69,8 @@ final readonly class SettingsController
         return new Response($this->twig->render('tenancy/settings.html.twig', [
             'form' => $this->submission->view($form, $saved),
             'tenant' => $tenant,
+            'exit' => $this->membership->exit()->value,
+            'leave_form' => $this->forms->createNamed(LeaveTenantType::NAME, LeaveTenantType::class)->createView(),
             'breadcrumbs' => [
                 new Breadcrumb(new TranslatableMessage('breadcrumb.tenant', ['name' => $tenant->name], 'tenancy'), $this->urls->generate('home_tenant', ['tenant' => (string) $tenant->id])),
                 new Breadcrumb(new TranslatableMessage('settings.title', domain: 'tenancy')),

@@ -188,6 +188,9 @@ final class StubRoleApi
         $permissions = [];
         foreach (self::CATALOG as $permission) {
             $sources = 'can_view_tenant' === $permission ? [['type' => 'member', 'role' => null, 'group' => null]] : [];
+            if (StubGroupApi::administers($user)) {
+                $sources[] = ['type' => 'organization-admin', 'role' => null, 'group' => null];
+            }
             foreach ($held as $one) {
                 if (in_array($permission, self::$roles[$one['role']['id']]['permissions'] ?? [], true)) {
                     $sources[] = ['type' => 'role', ...$one];
