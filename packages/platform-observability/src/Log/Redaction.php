@@ -7,7 +7,8 @@ namespace GardenManager\Platform\Observability\Log;
 /**
  * What a log record must not carry: the value of a key that names a credential, at any depth, and in any string a
  * JWT, the value of an Authorization, Cookie, Set-Cookie or API key header line, the credentials of a Bearer or Basic
- * authorization, and the value of a URL parameter that holds a code, a state, a secret or a token.
+ * authorization, and the value of a URL parameter that holds a code, a state, a secret or a token, or that searches for a
+ * name or an address.
  */
 final readonly class Redaction
 {
@@ -39,7 +40,7 @@ final readonly class Redaction
         '/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/' => self::REDACTED,
         '/\b((?:proxy-)?authorization|(?:set-)?cookie|(?:x-)?api-key)([ \t]*:(?!:)[ \t]*)[^\r\n]*/i' => '$1$2' . self::REDACTED,
         '/\b(bearer|basic)(\s+)(?!(?-i:[A-Z]?[a-z]+)(?![A-Za-z0-9._~+\/=-]))[A-Za-z0-9._~+\/-]{8,}=*/i' => '$1$2' . self::REDACTED,
-        '/([?&#](?:code|state|session_state|password|client_secret|[A-Za-z0-9_.-]*token)=)[^&#\s"\'<>]*/i' => '$1' . self::REDACTED,
+        '/([?&#](?:code|state|session_state|password|client_secret|search|[A-Za-z0-9_.-]*token)=)[^&#\s"\'<>]*/i' => '$1' . self::REDACTED,
     ];
 
     public function isSensitiveKey(int|string $key): bool
