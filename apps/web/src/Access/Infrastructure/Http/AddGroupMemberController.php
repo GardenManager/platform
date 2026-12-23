@@ -41,11 +41,11 @@ final readonly class AddGroupMemberController
             $this->api->addMember($tenant, Ulid::fromString($group), Uuid::fromString($user));
         };
         $done = $this->action->done($this->forms->createNamed(GroupMemberType::NAME, GroupMemberType::class), $request, $add);
-        $cursor = $request->query->all()['cursor'] ?? null;
+        $cursor = GroupPages::cursor($request);
 
         return $this->pages->redirect(
             $request,
-            $this->urls->generate('access_group_candidates', ['tenant' => (string) $tenant, 'group' => $group, ...(is_string($cursor) && '' !== $cursor ? ['cursor' => $cursor] : [])]),
+            $this->urls->generate('access_group_candidates', ['tenant' => (string) $tenant, 'group' => $group, ...(null === $cursor ? [] : ['cursor' => $cursor])]),
             $done ? new TranslatableMessage('member.add.success', domain: 'access') : null,
         );
     }

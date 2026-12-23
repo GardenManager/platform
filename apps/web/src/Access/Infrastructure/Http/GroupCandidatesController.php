@@ -34,8 +34,8 @@ final readonly class GroupCandidatesController
     {
         $tenant = $this->tenant->get();
         $shown = $this->api->group($tenant->id, Ulid::fromString($group));
-        $cursor = $request->query->all()['cursor'] ?? null;
-        if (is_string($cursor) && '' !== $cursor && [] === $this->api->candidates($tenant->id, $shown->id, $cursor)->items) {
+        $cursor = GroupPages::cursor($request);
+        if (null !== $cursor && [] === $this->api->candidates($tenant->id, $shown->id, $cursor)->items) {
             return $this->pages->redirect($request, $this->pages->url('access_group_candidates', $shown));
         }
 

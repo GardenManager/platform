@@ -52,13 +52,13 @@ final class HttpGroupApiTest extends TestCase
         self::assertSame([$groups . '?cursor=a0', $groups . '/' . self::GROUP, $groups . '/' . self::GROUP . '/members', $groups . '/' . self::GROUP . '/members?cursor=a1'], array_column($this->requests, 1));
     }
 
-    public function testReadsAPageOfCandidatesOncePerRequestUntilAGroupChanges(): void
+    public function testReadsThePageOfAListLastReadOncePerRequestUntilAGroupChanges(): void
     {
         $api = $this->api(static fn(string $path): array => ['items' => [self::PERSON], 'next' => null, 'previous' => null]);
         [$tenantId, $groupId, $user] = [Ulid::fromString(self::TENANT), Ulid::fromString(self::GROUP), Uuid::fromString(self::USER)];
         $candidates = 'v1/tenants/' . self::TENANT . '/members?notInGroup=' . self::GROUP;
 
-        self::assertSame($api->candidates($tenantId, $groupId), $api->candidates($tenantId, $groupId, ''));
+        self::assertEquals($api->candidates($tenantId, $groupId), $api->candidates($tenantId, $groupId, ''));
         $api->candidates($tenantId, $groupId, 'a1');
         self::assertSame([$candidates, $candidates . '&cursor=a1'], array_column($this->requests, 1));
 

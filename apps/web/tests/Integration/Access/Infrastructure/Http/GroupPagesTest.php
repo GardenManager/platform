@@ -209,6 +209,17 @@ final class GroupPagesTest extends WebTestCase
         self::assertStringContainsString('Everyone is in the group', $this->get(self::CANDIDATES)->filter('[data-test="empty-state"]')->text());
     }
 
+    public function testAPagePastTheLastGroupOrMemberStartsAgainAtTheFirst(): void
+    {
+        StubGroupApi::join(StubGroupApi::SAM, StubGroupApi::KIM);
+
+        foreach ([self::GROUPS, self::GROUP] as $url) {
+            $this->get($url . '?cursor=page-1');
+            self::assertResponseRedirects($url, Response::HTTP_SEE_OTHER);
+        }
+        self::assertCount(2, self::people($this->browser->followRedirect()));
+    }
+
     public function testWhoLeftMeanwhileIsAToastOnThePageThatShowsWhoIsLeft(): void
     {
         StubGroupApi::join(StubGroupApi::KIM);
@@ -299,10 +310,10 @@ final class GroupPagesTest extends WebTestCase
         StubIdentityApi::permissions(['can_view_tenant', 'can_view_members', 'can_manage_members', 'can_manage_roles', 'can_manage_tenant', 'can_view_audit_log']);
 
         self::assertCount(0, $this->get('/t/' . StubIdentityApi::TENANT_ID)->filter(sprintf('a[href="%s"]', self::GROUPS)));
-        foreach ([self::GROUPS, self::GROUP, self::GROUP . '/edit', self::CANDIDATES] as $url) {
+        foreach ([self::GROUPS, self::GROUPS . '/new', self::GROUP, self::GROUP . '/edit', self::CANDIDATES] as $url) {
             $page = $this->get($url);
             self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN, $url);
-            self::assertCount(0, $page->filter('[data-test="create-group"], [data-test="edit-group"], [data-test="delete-group"], [data-test="add-members"], [data-test="remove-member"], [data-test="add-member"]'), $url);
+            self::assertCount(0, $page->filter('[data-test="create-group"], [data-test="group-form"], [data-test="edit-group"], [data-test="delete-group"], [data-test="add-members"], [data-test="remove-member"], [data-test="add-member"]'), $url);
         }
     }
 

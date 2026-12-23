@@ -8,10 +8,12 @@ use GardenManager\Web\Access\Application\Query\GroupApi;
 use GardenManager\Web\Access\Infrastructure\Form\GroupType;
 use GardenManager\Web\DesignSystem\Application\Query\FormSubmission;
 use GardenManager\Web\Tenancy\Application\Query\CurrentTenant;
+use GardenManager\Web\Tenancy\Application\Query\TenantPermissions;
 use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\AsController;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Translation\TranslatableMessage;
@@ -19,7 +21,8 @@ use Symfony\Component\Uid\Ulid;
 use Twig\Environment;
 
 /**
- * Creates a group of the tenant of the URL and shows it.
+ * Creates a group of the tenant of the URL and shows it. The form shows only to a user who may manage the groups, as no
+ * call of the API refuses it before it is sent.
  */
 #[AsController]
 #[Route('/t/{tenant}/groups/new', name: 'access_group_create', methods: ['GET', 'POST'])]
@@ -33,6 +36,7 @@ final readonly class CreateGroupController
         private CurrentTenant $tenant,
         private GroupPages $pages,
         private UrlGeneratorInterface $urls,
+        private TenantPermissions $permissions,
     ) {}
 
     public function __invoke(Request $request): Response
@@ -49,6 +53,10 @@ final readonly class CreateGroupController
                 $this->urls->generate('access_group', ['tenant' => (string) $tenant, 'group' => (string) $created]),
                 new TranslatableMessage('group.create.success', domain: 'access'),
             );
+        }
+
+        if (!$this->permissions->holds('can_manage_groups')) {
+            throw new AccessDeniedHttpException('The user may not manage the groups of the tenant.');
         }
 
         return new Response($this->twig->render('access/group_create.html.twig', [

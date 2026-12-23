@@ -62,6 +62,16 @@ final readonly class GroupPages
         return $breadcrumbs;
     }
 
+    /**
+     * The cursor of the page of the list that the page shows, or null for the first.
+     */
+    public static function cursor(Request $request): ?string
+    {
+        $cursor = $request->query->all()['cursor'] ?? null;
+
+        return is_string($cursor) && '' !== $cursor ? $cursor : null;
+    }
+
     public function redirect(Request $request, string $url, ?TranslatableMessage $success = null): RedirectResponse
     {
         if (null !== $success) {
