@@ -18,7 +18,11 @@ new Patch(
 ```
 
 - An entry is a class of `ProblemException`, whose type, title and status the document takes, or the status of an HTTP
-  exception, such as `429` or `503` of a limit in Valkey. A 429 declares its `Retry-After`.
+  exception, such as `503` of a limit in Valkey. A 429 declares its `Retry-After`, which a class of its own gives with
+  `retryAfter()`.
+- A member that a client acts on, such as the id of the resource that stands in the way, is not only in the `detail`: the
+  class answers it in `extensions()` and describes it in `extensionSchema()`, as `InvitationAlreadyOpen` of `identity`
+  does with `invitationId`. The document then requires the member, and so does every test that provokes the problem.
 - List what the handlers throw, also through an entity, a policy, a service or a query they ask, also when only rows and
   tuples that differ provoke it. Leave out what no request can provoke, such as `NotAUser`: no request carries a service
   yet, and the change that lets one in declares it.

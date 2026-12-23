@@ -559,7 +559,7 @@ The owner decided on 2026-12-22 for GM-14:
 - the lookup function is `SECURITY DEFINER` and owned by `identity_owner`, with a policy for that role alone; a policy by a setting of the transaction, which would show the app role the whole row, and a role of its own with `BYPASSRLS` were turned down;
 - the token is a query parameter of the link, which works without JavaScript, and Traefik logs no request that carries one, over the fragment, which never reaches a server;
 - 20 emails an hour of a user in all of their tenants and 100 a day of a tenant, a cell may set others; without Valkey no email is sent;
-- a second invitation for an address with an open one is a conflict, also when that one expired;
+- a second invitation for an address with an open one is a conflict, also when that one expired; the address of a member is one since [GM-152](#managing-the-invitations-in-web);
 - a lifetime of 7 days; the list and the item are part of the story; three events on `identity.events.v1`, although nothing reads them yet; the address is erased when the invitation is accepted or revoked.
 
 The implementing session chose: the address in lowercase, so that one unique constraint on `(tenant_id, email)` serves, as closed invitations have none; `POST …/resend` and `POST …/revoke` rather than a `DELETE`, since a revoked invitation stays readable; the three commands as access changes, because an invitation leads to a membership; the user who sends an email, not the creator of the invitation, as the one the email names and the limit counts; `expired` as a status of the API that no row holds; the link in the audit log only as a masked change of the hash of its token; `ValkeyLimitStorage` for all limits of `identity` until GM-69 shares one; and the catalog at 0.4.0, since the command changed in place.
@@ -569,6 +569,28 @@ The implementing session chose: the address in lowercase, so that one unique con
 - The router option `observability.accesslogs` of Traefik keeps a request out of the access log, and the rule of the option wins by its length. ``QueryRegexp(`token`, `.`)`` matches a parameter with any value, also an encoded name such as `%74oken` and a second one after an empty one, and the access log otherwise holds the whole query in `RequestPath`. The Traefik of the development stack writes no access log.
 - The audit compares times to the second, so an invitation sent again within the second of its creation changed nothing for it; the hash of the token, masked, shows that a link was replaced.
 - `filter_var()`, which the JSON Schema validator uses for the format `email`, refuses `a..b@example.com`, which the HTML5 mode of Symfony's `Email` constraint takes, and takes `a@[192.0.2.1]`, which that refuses; the API asks both.
+
+### Managing the invitations in web
+
+Verified on 2026-12-24 by `GM-152` with PostgreSQL 19.0, Symfony 8.2.1 and Playwright PHP. `InvitationsTest` of `make test-e2e` runs an invitation from the form of `web` through Mailpit to a member of the tenant.
+
+The owner decided on 2026-12-24 for GM-152:
+
+- the invitations are a tab of their own beside members, groups and roles, with the button that invites on their list and on that of the members;
+- the list shows the open invitations, pending and expired, and through a filter the closed ones, over one list of all, in which rows without an address pile up;
+- the newest comes first, in place of the oldest;
+- it names who invited, by name, else by email, which the API answers for the list;
+- the form is a page of its own with one address, over a dialog and over several addresses at once;
+- the API refuses the address of a member of the tenant, over a warning that a second button passes and over leaving it, although GM-14 compared the address with nobody; it refuses to send an open invitation again for the same reason;
+- an address with an open invitation shows a button that sends that one again, for which the problem format gets further members;
+- sending again asks for no confirmation, since the guest gets a working link in the new email;
+- the text of the limit says when to try again, for which `ApiClient` reads `Retry-After`; GM-69 can use the same.
+
+The implementing session chose: `state=open` and `state=closed` as the parameter, apart from the `status` of an item; the names of the inviters in the list only, since the answer of a POST is recorded for a day; the problem types `invitee-already-member` and `invitation-limit-reached`, the latter in place of the `too-many-requests` that every limit shares; the member before the open invitation when both apply, as that one could not be sent again; the wait in minutes up to 90 and then in hours, rounded up; and the dialog of a revocation in the row, since an invitation has no page of its own.
+
+- The address of a member is that of their user record, which the provider asserted at their last login, so a member who changed it meanwhile, or whose provider gives none, can still be invited.
+- A prop of a Twig component is a variable inside its tag: with `form="…"` on `<twig:ui:Button>`, `form` in its content is that text and no longer the form of the page.
+- A `<dialog>` inside a table cell inherits `white-space: nowrap` and the alignment of the cell.
 
 ### Accepting an invitation
 
