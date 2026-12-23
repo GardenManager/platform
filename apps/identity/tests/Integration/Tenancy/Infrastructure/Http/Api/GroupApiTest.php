@@ -374,9 +374,11 @@ final class GroupApiTest extends WebTestCase
 
         self::assertSame([$owner->toRfc4122(), $kim->toRfc4122()], $this->usersOf($this->tenantMembers() . '?notInGroup=' . $group));
         self::assertSame([$owner->toRfc4122(), $sam->toRfc4122()], $this->usersOf($this->tenantMembers() . '?notInGroup=' . $other));
-        $problem = self::call($this->client, 'GET', $this->tenantMembers() . '?notInGroup=pruners', $this->token);
-        self::assertResponseStatusCodeSame(422);
-        self::assertSame(['notInGroup'], self::violationsOf($problem));
+        foreach (['notInGroup=pruners', 'notInGroup=', 'notInGroup', 'notInGroup=0', 'notInGroup=' . strtolower($group), 'notInGroup[]=' . $group] as $malformed) {
+            $problem = self::call($this->client, 'GET', $this->tenantMembers() . '?' . $malformed, $this->token);
+            self::assertResponseStatusCodeSame(422, $malformed);
+            self::assertStringStartsWith('notInGroup', implode(',', array_filter(self::violationsOf($problem), is_string(...))));
+        }
     }
 
     public function testACursorOfAnotherListIsRefused(): void
