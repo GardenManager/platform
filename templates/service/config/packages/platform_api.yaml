@@ -1,0 +1,11 @@
+platform_api:
+    # The POST routes that take no Idempotency-Key, each with a reason.
+    routes_without_idempotency_key: {}
+    idempotency:
+        enabled: true
+        system_connection: 'GardenManager\Platform\Persistence\System\SystemConnection'
+
+when@test:
+    platform_api:
+        routes_without_idempotency_key:
+            outbox_probe: 'A probe of the tests.'

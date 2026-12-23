@@ -12,6 +12,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * The spans the service records: a request continues the trace of its traceparent, and its command and queries are
@@ -42,6 +43,7 @@ final class TracingTest extends WebTestCase
     {
         $this->client->request('POST', '/v1/tenants/' . new Ulid() . '/examples', server: [
             'CONTENT_TYPE' => 'application/json',
+            'HTTP_IDEMPOTENCY_KEY' => Uuid::v4()->toRfc4122(),
             'HTTP_ACCEPT' => 'application/json',
             'HTTP_TRACEPARENT' => '00-' . self::TRACE_ID . '-' . self::PARENT_ID . '-01',
         ], content: '{"name": "Rose bed"}');
