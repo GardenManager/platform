@@ -67,7 +67,7 @@ final class OpenApiContractTest extends KernelTestCase
                 }
             }
         }
-        self::assertSame(15, $keyed);
+        self::assertSame(16, $keyed);
         self::assertSame(['Idempotency-Replayed', 'ETag'], array_keys($this->member($this->member($this->member($this->post('/v1/tenants/{tenantId}/groups'), 'responses'), '201'), 'headers')));
     }
 

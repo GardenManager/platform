@@ -102,7 +102,7 @@ final class ConcurrentAcceptInvitationTest extends WebTestCase
     }
 
     /**
-     * Whichever of the two gets the lock of the invitation first: the acceptance still finds a member, or finds the
+     * Whichever of the two gets the lock of the tenant first: the acceptance still finds a member, or finds the
      * invitation revoked.
      */
     public function testAMemberWhoAcceptsAnotherInvitationWhileTheyAreRemovedStaysRemoved(): void
@@ -116,7 +116,7 @@ final class ConcurrentAcceptInvitationTest extends WebTestCase
 
         $answers = self::race(
             ...self::database(),
-            block: static fn(Connection $connection): int|string => $connection->executeStatement('LOCK TABLE invitation IN EXCLUSIVE MODE'),
+            block: static fn(Connection $connection): int|string => $connection->executeStatement('LOCK TABLE tenant IN EXCLUSIVE MODE'),
             path: [sprintf('/v1/tenants/%s/members/%s', $this->tenant, $guestId->toRfc4122()), self::ACCEPT],
             subject: [$owner, $guest],
             arguments: ['{"email":"jo@example.com"}'],
