@@ -21,9 +21,9 @@ final class Version20261223180000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        $this->change($schema, 'tenant', static fn(Table $table): Table => $table->edit()->addColumn(self::version('version'))->create());
-        $this->change($schema, 'tenant_group', static fn(Table $table): Table => $table->edit()->addColumn(self::version('revision'))->create());
-        $this->change($schema, 'idempotency_key', static fn(Table $table): Table => $table->edit()
+        $this->change('tenant', static fn(Table $table): Table => $table->edit()->addColumn(self::version('version'))->create());
+        $this->change('tenant_group', static fn(Table $table): Table => $table->edit()->addColumn(self::version('revision'))->create());
+        $this->change('idempotency_key', static fn(Table $table): Table => $table->edit()
             ->addColumn(Column::editor()->setUnquotedName('resource_id')->setTypeName(UlidType::NAME)->setNotNull(false)->create())
             ->addIndex(Index::editor()->setUnquotedName('idempotency_key_created_at')->setUnquotedColumnNames('created_at')->create())
             ->create());
@@ -31,12 +31,12 @@ final class Version20261223180000 extends AbstractMigration
 
     public function down(Schema $schema): void
     {
-        $this->change($schema, 'idempotency_key', static fn(Table $table): Table => $table->edit()
+        $this->change('idempotency_key', static fn(Table $table): Table => $table->edit()
             ->dropIndexByUnquotedName('idempotency_key_created_at')
             ->dropColumnByUnquotedName('resource_id')
             ->create());
-        $this->change($schema, 'tenant_group', static fn(Table $table): Table => $table->edit()->dropColumnByUnquotedName('revision')->create());
-        $this->change($schema, 'tenant', static fn(Table $table): Table => $table->edit()->dropColumnByUnquotedName('version')->create());
+        $this->change('tenant_group', static fn(Table $table): Table => $table->edit()->dropColumnByUnquotedName('revision')->create());
+        $this->change('tenant', static fn(Table $table): Table => $table->edit()->dropColumnByUnquotedName('version')->create());
     }
 
     /**
@@ -48,12 +48,16 @@ final class Version20261223180000 extends AbstractMigration
     }
 
     /**
+     * Reads the table from the database, since the schema_filter of dev leaves idempotency_key out of the schema.
+     *
+     * @param non-empty-string       $name
      * @param callable(Table): Table $change
      */
-    private function change(Schema $schema, string $name, callable $change): void
+    private function change(string $name, callable $change): void
     {
-        $table = $schema->getTable($name);
-        foreach ($this->platform->getAlterTableSQL($this->connection->createSchemaManager()->createComparator()->compareTables($table, $change($table))) as $sql) {
+        $schemas = $this->connection->createSchemaManager();
+        $table = $schemas->introspectTableByUnquotedName($name);
+        foreach ($this->platform->getAlterTableSQL($schemas->createComparator()->compareTables($table, $change($table))) as $sql) {
             $this->addSql($sql);
         }
     }
