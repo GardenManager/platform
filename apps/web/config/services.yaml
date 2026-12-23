@@ -26,6 +26,7 @@ services:
             - '../src/Error/Application/View/'
             - '../src/Tenancy/Application/View/'
             - '../src/AuditLog/Application/View/'
+            - '../src/Access/Application/View/'
             - '../src/Error/Infrastructure/Http/PresentedApiFailure.php'
 
     # In debug mode Twig records every rendered template here, which only a profiler would reset; web has none.

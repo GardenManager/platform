@@ -15,7 +15,8 @@ use Symfony\Component\HttpClient\Response\MockResponse;
  * personal tenant to a user without one, a new tenant is added and a rename changes the name. In each of the tenants
  * the user holds the permissions that permissions() sets, every permission of the catalog after start(), and in any
  * other tenant the membership gate refuses. It knows the token of one invitation, which invitation() sets: accepting it
- * adds its tenant to the user's, once. It records every request it receives.
+ * adds its tenant to the user's, once. StubGroupApi keeps the groups of the tenant. It records every request it
+ * receives.
  */
 final class StubIdentityApi
 {
@@ -39,7 +40,7 @@ final class StubIdentityApi
     public const string INVITING_TENANT_NAME = 'South plots';
     public const int TENANTS_PER_PAGE = 2;
     /** The catalog of GET /v1/tenants/{tenantId}/me/permissions. */
-    public const array EVERY_PERMISSION = ['can_view_tenant', 'can_manage_tenant', 'can_manage_members', 'can_manage_groups', 'can_manage_roles', 'can_view_audit_log'];
+    public const array EVERY_PERMISSION = ['can_view_tenant', 'can_view_members', 'can_manage_tenant', 'can_manage_members', 'can_manage_groups', 'can_manage_roles', 'can_view_audit_log'];
 
     private static string $principalId = '';
     private static ?string $displayName = null;
@@ -74,6 +75,7 @@ final class StubIdentityApi
         self::$permissions = self::EVERY_PERMISSION;
         self::$invitationToken = null;
         self::$inviterName = null;
+        StubGroupApi::start();
     }
 
     /**
@@ -206,7 +208,7 @@ final class StubIdentityApi
             'POST' === $method && 1 === preg_match('#^' . preg_quote(self::ORGANIZATIONS, '#') . '/([0-9A-Z]{26})/tenants$#', $path, $organization) => self::createTenant($organization[1], $name),
             'PATCH' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})$#', $path, $tenant) => self::rename($tenant[1], $name),
             'GET' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})/me/permissions$#', $path, $tenant) => self::permissionsIn($tenant[1]),
-            default => self::problem(404, ['type' => 'not-found', 'title' => 'Not Found', 'status' => 404]),
+            default => StubGroupApi::answer($method, $path, $query, is_array($json) ? $json : [], in_array('can_manage_groups', self::$permissions, true)) ?? self::problem(404, ['type' => 'not-found', 'title' => 'Not Found', 'status' => 404]),
         };
     }
 

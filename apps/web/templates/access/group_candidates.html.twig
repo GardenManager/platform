@@ -1,0 +1,30 @@
+{% trans_default_domain 'access' for _self %}
+{% extends 'tenancy/layout.html.twig' %}
+
+{% block title %}{{ 'member.add.title'|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex flex-col gap-6 p-6">
+        <header class="flex flex-wrap items-start justify-between gap-4">
+            <div class="flex min-w-0 flex-col gap-2">
+                <h1 class="cn-font-heading text-2xl font-semibold">{{ 'member.add.title'|trans }}</h1>
+                <p class="break-words text-muted-foreground">{{ 'member.add.intro'|trans({name: group.name}) }}</p>
+            </div>
+            <twig:ui:Button as="a" href="{{ group_url }}" variant="outline" data-test="back-to-group">{{ 'member.add.done'|trans }}</twig:ui:Button>
+        </header>
+        <twig:DesignSystem:DataTable source="access.group_candidates" :parameters="{tenant: tenant.id ~ '', group: group.id ~ ''}" data-test="candidates">
+            <twig:block name="row_actions">
+                <form method="post" action="{{ row.actionUrl }}" data-test="add-member" data-user="{{ row.userId }}">
+                    <input type="hidden" name="group_member[_token]" value="{{ csrf_token('submit') }}">
+                    <twig:ui:Button type="submit" size="xs" variant="outline">
+                        {{- 'member.add.submit'|trans -}}
+                        <span class="sr-only">{{ ' ' ~ row.name }}</span>
+                    </twig:ui:Button>
+                </form>
+            </twig:block>
+            <twig:block name="empty">
+                <twig:DesignSystem:EmptyState :title="'member.candidates.empty'|trans" :text="'member.candidates.empty_text'|trans" icon="lucide:users" />
+            </twig:block>
+        </twig:DesignSystem:DataTable>
+    </div>
+{% endblock %}

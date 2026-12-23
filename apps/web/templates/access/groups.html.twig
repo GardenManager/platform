@@ -1,0 +1,33 @@
+{% trans_default_domain 'access' for _self %}
+{% extends 'tenancy/layout.html.twig' %}
+
+{% block title %}{{ 'group.list.title'|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex flex-col gap-6 p-6">
+        <header class="flex flex-wrap items-start justify-between gap-4">
+            <div class="flex flex-col gap-2">
+                <h1 class="cn-font-heading text-2xl font-semibold">{{ 'group.list.title'|trans }}</h1>
+                <p class="text-muted-foreground">{{ 'group.list.intro'|trans }}</p>
+            </div>
+            <twig:ui:Button as="a" href="{{ path('access_group_create', {tenant: tenant.id}) }}" data-test="create-group">
+                <twig:ux:icon name="lucide:plus" aria-hidden="true" />
+                {{ 'group.create.title'|trans }}
+            </twig:ui:Button>
+        </header>
+        <twig:DesignSystem:DataTable source="access.groups" :parameters="{tenant: tenant.id ~ ''}" data-test="groups">
+            <twig:block name="cell">
+                {%- if column.name == 'name' -%}
+                    <a href="{{ row.url }}" class="font-medium underline underline-offset-4" data-test="group-link">{{ row.name }}</a>
+                {%- elseif column.name == 'description' -%}
+                    <span class="line-clamp-2 max-w-prose whitespace-normal text-muted-foreground" data-test="group-description">{{ row.description }}</span>
+                {%- else -%}
+                    <span class="tabular-nums" data-test="group-member-count">{{ row.memberCount }}</span>
+                {%- endif -%}
+            </twig:block>
+            <twig:block name="empty">
+                <twig:DesignSystem:EmptyState :title="'group.empty.title'|trans" :text="'group.empty.text'|trans" icon="lucide:users" />
+            </twig:block>
+        </twig:DesignSystem:DataTable>
+    </div>
+{% endblock %}

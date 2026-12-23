@@ -1,0 +1,72 @@
+navigation:
+    groups: Groups
+breadcrumb:
+    tenant: '{name}'
+    group: '{name}'
+group:
+    list:
+        title: Groups
+        intro: 'Put members together in a group. What the group may do, all of its members may do.'
+        caption: 'The groups of the tenant'
+    empty:
+        title: 'No groups yet'
+        text: 'Create a group, then add members of the tenant to it.'
+    name:
+        label: Name
+    description:
+        label: Description
+        help: 'What the group is for.'
+        none: 'No description'
+    members:
+        label: Members
+        count: '{count, plural, =0 {No members} one {# member} other {# members}}'
+    create:
+        title: 'New group'
+        submit: 'Create group'
+        cancel: Cancel
+        success: 'The group was created.'
+    edit:
+        title: 'Edit group'
+        open: Edit
+        submit: Save
+        cancel: Cancel
+        success: 'The group was saved.'
+    delete:
+        open: Delete
+        title: 'Delete {name}?'
+        description: '{count, plural, =0 {The group has no members. It cannot be restored.} one {# member loses what the group allows them, and stays in the tenant. The group cannot be restored.} other {# members lose what the group allows them, and stay in the tenant. The group cannot be restored.}}'
+        submit: 'Delete group'
+        cancel: Cancel
+        success: 'The group was deleted.'
+member:
+    list:
+        caption: 'The members of the group'
+    empty:
+        title: 'No members yet'
+        text: 'Add members of the tenant to the group.'
+    name:
+        label: Name
+    email:
+        label: Email
+    add:
+        title: 'Add members'
+        intro: 'These members of the tenant are not in {name} yet.'
+        submit: Add
+        done: 'Back to the group'
+        success: 'The member is in the group now.'
+    remove:
+        submit: Remove
+        success: 'The member is no longer in the group.'
+    candidates:
+        caption: 'The members of the tenant who are not in the group'
+        empty: 'Everyone is in the group'
+        empty_text: 'Every member of the tenant is in this group.'
+action:
+    refused: 'This could not be done. Reload the page and try again.'
+problem:
+    group_not_found: 'This group does not exist or was deleted.'
+    group_name_taken: 'Another group already has this name.'
+    group_in_use: 'The group has members now. Check them, then delete the group again.'
+    group_full: 'The group has as many members as a group can have.'
+    membership_not_found: 'This user is no longer a member of the tenant.'
+    member_not_found: 'This member is no longer in the group.'

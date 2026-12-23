@@ -1,0 +1,11 @@
+{% trans_default_domain 'access' for _self %}
+{% extends 'tenancy/layout.html.twig' %}
+
+{% block title %}{{ 'group.create.title'|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex max-w-xl flex-col gap-6 p-6">
+        <h1 class="cn-font-heading text-2xl font-semibold">{{ 'group.create.title'|trans }}</h1>
+        {{ include('access/_group_form.html.twig', {form: form, submit: 'group.create.submit'|trans, cancel: 'group.create.cancel'|trans, cancel_url: list_url}, with_context: false) }}
+    </div>
+{% endblock %}
