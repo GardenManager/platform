@@ -28,7 +28,7 @@ final readonly class GrantOrganizationAdminProcessor implements ProcessorInterfa
         $this->commands->dispatch(new GrantOrganizationAdminCommand(
             $this->principal->get(),
             UriVariables::ulid($uriVariables, 'organizationId'),
-            OrganizationAdminUser::of($uriVariables),
+            UserVariable::of($uriVariables),
         ));
 
         return null;

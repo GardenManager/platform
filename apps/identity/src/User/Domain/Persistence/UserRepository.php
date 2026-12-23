@@ -23,4 +23,13 @@ interface UserRepository
      * @throws UserNotFound
      */
     public function get(Uuid $principalId): User;
+
+    /**
+     * The users among the principals that have a record, in the order of their principal ids.
+     *
+     * @param list<Uuid> $principalIds
+     *
+     * @return list<User>
+     */
+    public function ofIds(array $principalIds): array;
 }

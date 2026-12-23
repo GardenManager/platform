@@ -13,6 +13,7 @@ final class TenantPermissionCatalog
     /** @var list<non-empty-string> */
     public const array PERMISSIONS = [
         'can_view_tenant',
+        'can_view_members',
         'can_manage_tenant',
         'can_manage_members',
         'can_manage_groups',

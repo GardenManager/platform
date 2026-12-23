@@ -118,6 +118,32 @@ final class AuditedTenancyTest extends WebTestCase
         self::assertCount(7, $this->audit());
     }
 
+    public function testAGroupRecordsItsNameAndMasksItsDescriptionAndItsMembersAreNoDataChange(): void
+    {
+        $tenantId = $this->tenant();
+        $groups = sprintf('/v1/tenants/%s/groups', $tenantId);
+        $groupId = $this->id(self::call($this->client, 'POST', $groups, $this->token, ['name' => 'Pruners', 'description' => 'Ask Sam.']));
+        self::patch($this->client, $groups . '/' . $groupId, $this->token, ['name' => 'Orchard', 'description' => 'Ask Kim.']);
+        self::assertResponseStatusCodeSame(200);
+        self::call($this->client, 'PUT', sprintf('%s/%s/members/%s', $groups, $groupId, self::principalIdOf($this->subject)->toRfc4122()), $this->token);
+        self::assertResponseStatusCodeSame(204);
+        self::call($this->client, 'DELETE', $groups . '/' . $groupId . '?confirm=true', $this->token);
+        self::assertResponseStatusCodeSame(204);
+
+        $events = array_slice($this->audit(), 4);
+        self::assertCount(3, $events, 'A member who joins is a permission change only.');
+        [$created, $changed, $deleted] = array_map(static fn(array $event): stdClass => self::object($event['event']->data ?? null), $events);
+        $resource = ['identity.group', Ulid::fromString($groupId)->toRfc4122()];
+        self::assertSame([['create', ...$resource], ['update', ...$resource], ['delete', ...$resource]], array_map(static fn(stdClass $data): array => [$data->action, $data->resourceType, $data->resourceId], [$created, $changed, $deleted]));
+        self::assertSame(['name', 'description', 'createdAt'], array_keys((array) self::object($created->after)));
+        self::assertEquals((object) ['name' => 'Pruners', 'description' => AuditEmitter::MASKED], $changed->before);
+        self::assertEquals((object) ['name' => 'Orchard', 'description' => AuditEmitter::MASKED], $changed->after);
+        self::assertSame('Orchard', self::object($deleted->before)->name);
+        foreach ($events as $event) {
+            self::assertStringNotContainsString('Ask', $event['payload']);
+        }
+    }
+
     public function testRenamingATenantRecordsThatItsMaskedNameChangedAndNothingElse(): void
     {
         $tenantId = $this->tenant();

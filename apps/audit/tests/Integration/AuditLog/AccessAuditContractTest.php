@@ -73,6 +73,12 @@ final class AccessAuditContractTest extends KernelTestCase
             null,
             ['subject' => $assignees, 'relation' => 'can_manage_roles'],
         ];
+        yield 'a member of a group' => [
+            [...$changed, 'id' => new Ulid()->toBase32(), 'data' => [...$changedData, 'relation' => 'member', 'object' => sprintf('group:%s/%s', self::text($changed, 'tenant'), new Ulid())]],
+            'grant',
+            null,
+            ['subject' => $changedData['subject'] ?? null, 'relation' => 'member'],
+        ];
         yield 'a revocation' => [[...$changed, 'id' => new Ulid()->toBase32(), 'data' => [...$changedData, 'change' => 'revoke']], 'revoke', $relation, null];
     }
 
@@ -87,7 +93,7 @@ final class AccessAuditContractTest extends KernelTestCase
         AuditEvents::assertValid($event);
         $this->partitionOf($event);
         $id = Ulid::fromString(self::text($event, 'id'));
-        self::assertSame(1, preg_match('/^([a-z_]+):([0-7][0-9A-HJKMNP-TV-Z]{25})$/D', self::text(self::data($event), 'object'), $object));
+        self::assertSame(1, preg_match('/^([a-z_]+):(?:[0-7][0-9A-HJKMNP-TV-Z]{25}\/)?([0-7][0-9A-HJKMNP-TV-Z]{25})$/D', self::text(self::data($event), 'object'), $object));
 
         self::assertSame(ProcessOutcome::Handled, $this->consume($event));
 

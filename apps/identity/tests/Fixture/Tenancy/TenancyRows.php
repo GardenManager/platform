@@ -11,7 +11,7 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The organizations and their admins, tenants, memberships, roles, invitations and outbox events of identity_test as its
+ * The organizations and their admins, tenants, memberships, roles, groups, invitations and outbox events of identity_test as its
  * system role reads them, past row-level security, for the tests that count what a request created, and the removals that the tests of
  * the authorization tuples make.
  */
@@ -59,6 +59,24 @@ final class TenancyRows
     {
         /** @var list<array{id: string, default_role: ?string, name: ?string, permissions: ?string, version: int}> */
         return self::read('SELECT id, default_role, name, permissions, version FROM role WHERE tenant_id = ? ORDER BY id', [$tenantId]);
+    }
+
+    /**
+     * @return list<array{id: string, name: string, description: string, member_count: int, version: int}> in the order of their ids
+     */
+    public static function groupsOf(Ulid $tenantId): array
+    {
+        /** @var list<array{id: string, name: string, description: string, member_count: int, version: int}> */
+        return self::read('SELECT id, name, description, member_count, version FROM tenant_group WHERE tenant_id = ? ORDER BY id', [$tenantId->toRfc4122()]);
+    }
+
+    /**
+     * @return list<string> the principal ids of the users in the group, in the order they joined it
+     */
+    public static function groupMembersOf(string $groupId): array
+    {
+        /** @var list<string> */
+        return array_column(self::read('SELECT m.user_id FROM group_member g JOIN membership m ON m.tenant_id = g.tenant_id AND m.id = g.membership_id WHERE g.group_id = ? ORDER BY g.id', [Ulid::fromString($groupId)->toRfc4122()]), 'user_id');
     }
 
     /**

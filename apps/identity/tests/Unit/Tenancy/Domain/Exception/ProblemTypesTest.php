@@ -8,6 +8,11 @@ use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\InvitationStatus;
 use GardenManager\Identity\Tenancy\Domain\Exception\AlreadyMember;
 use GardenManager\Identity\Tenancy\Domain\Exception\EmailNotVerified;
+use GardenManager\Identity\Tenancy\Domain\Exception\GroupFull;
+use GardenManager\Identity\Tenancy\Domain\Exception\GroupInUse;
+use GardenManager\Identity\Tenancy\Domain\Exception\GroupMemberNotFound;
+use GardenManager\Identity\Tenancy\Domain\Exception\GroupNameTaken;
+use GardenManager\Identity\Tenancy\Domain\Exception\GroupNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationAlreadyOpen;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationClosed;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationNotFound;
@@ -28,6 +33,11 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
+#[CoversClass(GroupFull::class)]
+#[CoversClass(GroupInUse::class)]
+#[CoversClass(GroupMemberNotFound::class)]
+#[CoversClass(GroupNameTaken::class)]
+#[CoversClass(GroupNotFound::class)]
 #[CoversClass(AlreadyMember::class)]
 #[CoversClass(EmailNotVerified::class)]
 #[CoversClass(OrganizationCreationNotAllowed::class)]
@@ -132,6 +142,28 @@ final class ProblemTypesTest extends TestCase
             ),
         );
         self::assertSame(['tenant_id' => (string) $tenant, 'role_id' => (string) $role, 'users' => 3, 'groups' => 1], RoleInUse::by($tenant, $role, new RoleAssignees(3, 1))->context());
+    }
+
+    public function testTheProblemsOfAGroupNameItItsTenantAndWhatRefusedTheRequest(): void
+    {
+        $tenant = Ulid::fromString('01KCF8Y6K2V4N9R7T5W3X1Z0AB');
+        $group = Ulid::fromString('01KCF8Y6K2V4N9R7T5W3X1Z0AD');
+        $user = Uuid::fromString('cec7633c-828d-5577-8a4a-bbc0cc5aacfe');
+
+        self::assertSame(
+            [
+                ['group-not-found', 'Group not found', 404, 'Group 01KCF8Y6K2V4N9R7T5W3X1Z0AD does not exist in tenant 01KCF8Y6K2V4N9R7T5W3X1Z0AB.'],
+                ['group-name-taken', 'Group name taken', 409, 'Another group of the tenant is named "Pruners".'],
+                ['group-in-use', 'Group in use', 409, 'Group 01KCF8Y6K2V4N9R7T5W3X1Z0AD has 3 member(s); confirm=true deletes it with its memberships.'],
+                ['group-full', 'Group full', 409, 'Group 01KCF8Y6K2V4N9R7T5W3X1Z0AD has 1000 members, the most a group takes in.'],
+                ['group-member-not-found', 'Group member not found', 404, 'User cec7633c-828d-5577-8a4a-bbc0cc5aacfe is not in group 01KCF8Y6K2V4N9R7T5W3X1Z0AD.'],
+            ],
+            array_map(
+                static fn($problem): array => [$problem->type(), $problem->title(), $problem->status(), $problem->getMessage()],
+                [GroupNotFound::withId($tenant, $group), GroupNameTaken::of($tenant, 'Pruners'), GroupInUse::by($tenant, $group, 3), GroupFull::of($tenant, $group), GroupMemberNotFound::ofUser($tenant, $group, $user)],
+            ),
+        );
+        self::assertSame(['tenant_id' => (string) $tenant, 'group_id' => (string) $group, 'members' => 3], GroupInUse::by($tenant, $group, 3)->context());
     }
 
     public function testTheProblemsOfAnInvitationNameItAndNeverItsAddress(): void

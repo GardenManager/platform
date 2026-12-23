@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Audit;
 
 use GardenManager\Platform\Audit\Access\DeniedBy;
+use GardenManager\Platform\Audit\Access\TenantObject;
 use GardenManager\Platform\Audit\Access\Userset;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
@@ -63,7 +64,7 @@ final readonly class AccessAuditEmitter
     /**
      * @param Principal|Userset $subject the user, or the users of a role or group, who gained $relation on $object
      */
-    public function granted(Ulid $tenantId, Principal|Userset $subject, string $relation, ObjectReference $object): Ulid
+    public function granted(Ulid $tenantId, Principal|Userset $subject, string $relation, ObjectReference|TenantObject $object): Ulid
     {
         return $this->changed($tenantId, 'grant', $subject, $relation, $object);
     }
@@ -71,18 +72,22 @@ final readonly class AccessAuditEmitter
     /**
      * @param Principal|Userset $subject the user, or the users of a role or group, who lost $relation on $object
      */
-    public function revoked(Ulid $tenantId, Principal|Userset $subject, string $relation, ObjectReference $object): Ulid
+    public function revoked(Ulid $tenantId, Principal|Userset $subject, string $relation, ObjectReference|TenantObject $object): Ulid
     {
         return $this->changed($tenantId, 'revoke', $subject, $relation, $object);
     }
 
-    private function changed(Ulid $tenantId, string $change, Principal|Userset $subject, string $relation, ObjectReference $object): Ulid
+    private function changed(Ulid $tenantId, string $change, Principal|Userset $subject, string $relation, ObjectReference|TenantObject $object): Ulid
     {
         if ($subject instanceof Principal && PrincipalType::User !== $subject->type) {
             throw new InvalidArgumentException(sprintf('Only a user, or the users of a role or group, gains or loses a permission, not %s.', $subject));
         }
         if ($subject instanceof Userset && !$subject->tenantId->equals($tenantId)) {
             throw new InvalidArgumentException(sprintf('%s belongs to another tenant than %s.', $subject, $tenantId));
+        }
+
+        if ($object instanceof TenantObject && !$object->tenantId->equals($tenantId)) {
+            throw new InvalidArgumentException(sprintf('%s belongs to another tenant than %s.', $object, $tenantId));
         }
 
         return $this->outbox->emitIn($tenantId, self::PERMISSION_CHANGED, new Ulid(), self::VERSION, [
@@ -102,8 +107,11 @@ final readonly class AccessAuditEmitter
         return $relation;
     }
 
-    private static function object(ObjectReference $object): string
+    private static function object(ObjectReference|TenantObject $object): string
     {
+        if ($object instanceof TenantObject) {
+            return (string) $object;
+        }
         if (!$object->id instanceof Ulid) {
             throw new InvalidArgumentException(sprintf('The object %s has no ULID, which an audit event of access needs.', $object));
         }

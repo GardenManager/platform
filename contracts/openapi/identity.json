@@ -181,6 +181,660 @@
                 }
             }
         },
+        "/v1/tenants/{tenantId}/groups": {
+            "get": {
+                "operationId": "groups",
+                "tags": [
+                    "Groups"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Groups resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Groups"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Retrieves a Groups resource.",
+                "description": "Retrieves a Groups resource.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Groups identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "cursor",
+                        "in": "query",
+                        "description": "The next or previous cursor of a page; the first page without it.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "form",
+                        "explode": true
+                    }
+                ]
+            },
+            "post": {
+                "operationId": "create_group",
+                "tags": [
+                    "Group"
+                ],
+                "responses": {
+                    "409": {
+                        "description": "Another group of the tenant has that name."
+                    },
+                    "201": {
+                        "description": "Group resource created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Group"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "400": {
+                        "description": "Invalid input",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "422": {
+                        "description": "An error occurred",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Create a group of the tenant.",
+                "description": "The group has no members. Its name is one that no other group of the tenant has.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Group identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ],
+                "requestBody": {
+                    "description": "The new group.",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 255
+                                    },
+                                    "description": {
+                                        "type": "string",
+                                        "maxLength": 1000
+                                    }
+                                },
+                                "required": [
+                                    "name"
+                                ]
+                            }
+                        }
+                    },
+                    "required": true
+                }
+            }
+        },
+        "/v1/tenants/{tenantId}/groups/{id}": {
+            "get": {
+                "operationId": "group",
+                "tags": [
+                    "Group"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Group resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Group"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Retrieves a Group resource.",
+                "description": "Retrieves a Group resource.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Group identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Group identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            },
+            "delete": {
+                "operationId": "delete_group",
+                "tags": [
+                    "Group"
+                ],
+                "responses": {
+                    "409": {
+                        "description": "The group has members and the request does not confirm its deletion."
+                    },
+                    "204": {
+                        "description": "Group resource deleted"
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Delete a group.",
+                "description": "Its members stay members of the tenant and lose what the group gave them at their next request. A group with members is deleted only with confirm=true.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Group identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Group identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "confirm",
+                        "in": "query",
+                        "description": "Deletes the group also when it has members, who lose what it gave them; without it such a request is a 409 group-in-use problem.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "boolean",
+                            "default": false
+                        },
+                        "style": "form",
+                        "explode": true
+                    }
+                ]
+            },
+            "patch": {
+                "operationId": "change_group",
+                "tags": [
+                    "Group"
+                ],
+                "responses": {
+                    "409": {
+                        "description": "Another group of the tenant has that name."
+                    },
+                    "200": {
+                        "description": "Group resource updated",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Group"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "400": {
+                        "description": "Invalid input",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "422": {
+                        "description": "An error occurred",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Change the name or the description of a group.",
+                "description": "A field that is missing or null stays; an empty description removes it.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Group identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Group identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ],
+                "requestBody": {
+                    "description": "What changes of the group.",
+                    "content": {
+                        "application/merge-patch+json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "minLength": 1,
+                                        "maxLength": 255
+                                    },
+                                    "description": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 1000
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "required": true
+                }
+            }
+        },
+        "/v1/tenants/{tenantId}/groups/{groupId}/members/{userId}": {
+            "put": {
+                "operationId": "add_group_member",
+                "tags": [
+                    "GroupMember"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The user is in the group.",
+                        "links": {}
+                    },
+                    "401": {
+                        "description": "Authentication is required."
+                    },
+                    "403": {
+                        "description": "The caller may not manage the groups of the tenant."
+                    },
+                    "404": {
+                        "description": "The tenant has no such group, or the user is no member of the tenant."
+                    },
+                    "409": {
+                        "description": "The group has as many members as a group takes in."
+                    },
+                    "400": {
+                        "description": "Invalid input",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "422": {
+                        "description": "An error occurred",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConstraintViolation"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Put a member of the tenant into the group.",
+                "description": "The user, by the principal id, gains what the group gives its members; a user who is in the group already changes nothing.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "GroupMember identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "groupId",
+                        "in": "path",
+                        "description": "GroupMember identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "description": "GroupMember identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            },
+            "delete": {
+                "operationId": "remove_group_member",
+                "tags": [
+                    "GroupMember"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The user is not in the group."
+                    },
+                    "401": {
+                        "description": "Authentication is required."
+                    },
+                    "403": {
+                        "description": "The caller may not manage the groups of the tenant."
+                    },
+                    "404": {
+                        "description": "The tenant has no such group, or the user is not in it."
+                    }
+                },
+                "summary": "Take a user out of the group.",
+                "description": "The user, by the principal id, loses what the group gave them at their next request and stays a member of the tenant.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "GroupMember identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "groupId",
+                        "in": "path",
+                        "description": "GroupMember identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "description": "GroupMember identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            }
+        },
+        "/v1/tenants/{tenantId}/groups/{groupId}/members": {
+            "get": {
+                "operationId": "group_members",
+                "tags": [
+                    "GroupMembers"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "GroupMembers resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/GroupMembers"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Retrieves a GroupMembers resource.",
+                "description": "Retrieves a GroupMembers resource.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "GroupMembers identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "groupId",
+                        "in": "path",
+                        "description": "GroupMembers identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "cursor",
+                        "in": "query",
+                        "description": "The next or previous cursor of a page; the first page without it.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "form",
+                        "explode": true
+                    }
+                ]
+            }
+        },
         "/v1/tenants/{tenantId}/invitations": {
             "get": {
                 "operationId": "invitations",
@@ -673,6 +1327,83 @@
                 "summary": "Creates a Me resource.",
                 "description": "Creates a Me resource.",
                 "parameters": []
+            }
+        },
+        "/v1/tenants/{tenantId}/members": {
+            "get": {
+                "operationId": "members",
+                "tags": [
+                    "Members"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Members resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Members"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Retrieves a Members resource.",
+                "description": "Retrieves a Members resource.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Members identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "cursor",
+                        "in": "query",
+                        "description": "The next or previous cursor of a page; the first page without it.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "form",
+                        "explode": true
+                    },
+                    {
+                        "name": "notInGroup",
+                        "in": "query",
+                        "description": "The id of a group of the tenant: only the members who are not in it, for who manages groups.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                        },
+                        "style": "form",
+                        "explode": true
+                    }
+                ]
             }
         },
         "/v1/tenants/{tenantId}/me/permissions": {
@@ -1942,6 +2673,143 @@
                     }
                 }
             },
+            "Group": {
+                "type": "object",
+                "description": "A group of the tenant with the number of its members.",
+                "required": [
+                    "id",
+                    "tenantId",
+                    "name",
+                    "description",
+                    "memberCount"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "tenantId": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "description": {
+                        "description": "What the group is for, empty when nobody said.",
+                        "type": "string"
+                    },
+                    "memberCount": {
+                        "type": "integer"
+                    }
+                }
+            },
+            "GroupMembers": {
+                "type": "object",
+                "description": "A page of the members of a group in the order they joined it.",
+                "required": [
+                    "items",
+                    "next",
+                    "previous"
+                ],
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "userId": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "description": "The principal id of the user."
+                                },
+                                "displayName": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "description": "The name the provider last asserted."
+                                },
+                                "email": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "description": "The email the provider last asserted."
+                                }
+                            },
+                            "required": [
+                                "userId",
+                                "displayName",
+                                "email"
+                            ]
+                        }
+                    },
+                    "next": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "previous": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
+                }
+            },
+            "Groups": {
+                "type": "object",
+                "description": "A page of the groups of the tenant in the order of their ids.",
+                "required": [
+                    "items",
+                    "next",
+                    "previous"
+                ],
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "type": "string"
+                                },
+                                "tenantId": {
+                                    "type": "string"
+                                },
+                                "name": {
+                                    "type": "string"
+                                },
+                                "description": {
+                                    "type": "string"
+                                },
+                                "memberCount": {
+                                    "type": "integer"
+                                }
+                            },
+                            "required": [
+                                "id",
+                                "tenantId",
+                                "name",
+                                "description",
+                                "memberCount"
+                            ]
+                        }
+                    },
+                    "next": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "previous": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
+                }
+            },
             "Invitation": {
                 "type": "object",
                 "description": "An invitation of the tenant.",
@@ -2083,6 +2951,69 @@
                     }
                 }
             },
+            "Members": {
+                "type": "object",
+                "description": "A page of the members of the tenant in the order they joined it, with their names and emails, for who manages members, groups or roles.",
+                "required": [
+                    "items",
+                    "next",
+                    "previous"
+                ],
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "userId": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "description": "The principal id of the user."
+                                },
+                                "displayName": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "description": "The name the provider last asserted."
+                                },
+                                "email": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "description": "The email the provider last asserted."
+                                },
+                                "role": {
+                                    "type": "string",
+                                    "enum": [
+                                        "owner",
+                                        "member"
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "userId",
+                                "displayName",
+                                "email",
+                                "role"
+                            ]
+                        }
+                    },
+                    "next": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "previous": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
+                }
+            },
             "MyPermissions": {
                 "type": "object",
                 "description": "The permissions of the tenant that the principal holds, in the order of the catalog.",
@@ -2096,6 +3027,7 @@
                             "type": "string",
                             "enum": [
                                 "can_view_tenant",
+                                "can_view_members",
                                 "can_manage_tenant",
                                 "can_manage_members",
                                 "can_manage_groups",
@@ -2449,12 +3381,32 @@
             "description": "Resource 'Bootstrap' operations."
         },
         {
+            "name": "GroupMember",
+            "description": "Resource 'GroupMember' operations."
+        },
+        {
+            "name": "GroupMembers",
+            "description": "Resource 'GroupMembers' operations."
+        },
+        {
+            "name": "Group",
+            "description": "Resource 'Group' operations."
+        },
+        {
+            "name": "Groups",
+            "description": "Resource 'Groups' operations."
+        },
+        {
             "name": "Invitation",
             "description": "Resource 'Invitation' operations."
         },
         {
             "name": "Invitations",
             "description": "Resource 'Invitations' operations."
+        },
+        {
+            "name": "Members",
+            "description": "Resource 'Members' operations."
         },
         {
             "name": "MyPermissions",

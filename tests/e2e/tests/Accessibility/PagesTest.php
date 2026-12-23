@@ -99,6 +99,45 @@ final class PagesTest extends BrowserTestCase
         self::assertSame([], Accessibility::violations($page));
     }
 
+    public function testTheGroupsOfATenantTheirFormsAndTheirDialogHaveNoViolations(): void
+    {
+        $page = $this->newPage(TestUser::Alice);
+        $page->goto(Environment::app());
+        $this->testId($page, 'tenant-link')->first()->click();
+        $page->waitForURL(Environment::app('/t/*'));
+        $this->testId($page, 'navigation')->getByRole('link', ['name' => 'Groups'])->click();
+        $page->waitForURL(Environment::app('/t/*/groups'));
+        $found = ['groups' => Accessibility::violations($page)];
+
+        $this->testId($page, 'create-group')->click();
+        $page->waitForURL(Environment::app('/t/*/groups/new'));
+        $this->testId($page, 'group-submit')->click();
+        $this->expect($page->locator('#group_name_error'))->toBeVisible();
+        $found['refused form'] = Accessibility::violations($page);
+
+        $page->locator('#group_name')->fill('Pruners ' . bin2hex(random_bytes(6)));
+        $this->testId($page, 'group-submit')->click();
+        $this->expect($this->testId($page, 'member-count'))->toHaveExactText('No members');
+        $found['group'] = Accessibility::violations($page);
+        $group = $page->url();
+
+        $this->testId($page, 'add-members')->click();
+        $page->waitForURL($group . '/members/add');
+        $this->testId($page, 'add-member')->first()->locator('button')->click();
+        $this->expect($this->testId($page, 'toaster')->locator('[data-slot="toast"]'))->toHaveCount(1);
+        $found['candidates'] = Accessibility::violations($page);
+
+        $this->testId($page, 'back-to-group')->click();
+        $this->expect($this->testId($page, 'remove-member'))->toHaveCount(1);
+        $this->testId($page, 'delete-group')->click();
+        $this->expect($this->testId($page, 'delete-dialog'))->toBeVisible();
+        $found['dialog'] = Accessibility::violations($page);
+        $this->testId($page, 'delete-confirm')->click();
+        $page->waitForURL(Environment::app('/t/*/groups'));
+
+        self::assertSame([], array_filter($found));
+    }
+
     public function testTheAuditLogOfATenantAndARefusedFilterHaveNoViolations(): void
     {
         $page = $this->newPage(TestUser::Alice);

@@ -33,4 +33,12 @@ final class InMemoryUserRepository implements UserRepository
     {
         return $this->users[$principalId->toRfc4122()] ?? throw UserNotFound::withPrincipalId($principalId);
     }
+
+    public function ofIds(array $principalIds): array
+    {
+        $ids = array_unique(array_map(static fn(Uuid $id): string => $id->toRfc4122(), $principalIds));
+        sort($ids);
+
+        return array_values(array_filter(array_map(fn(string $id): ?User => $this->users[$id] ?? null, $ids)));
+    }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Audit\Tests\Integration;
 
 use GardenManager\Platform\Audit\Access\DeniedBy;
+use GardenManager\Platform\Audit\Access\TenantObject;
 use GardenManager\Platform\Audit\Access\Userset;
 use GardenManager\Platform\Audit\AccessAuditEmitter;
 use GardenManager\Platform\Audit\Testing\CommandFlush;
@@ -90,6 +91,46 @@ final class AccessAuditEmitterTest extends KernelTestCase
             ], $row['event']->data);
             new EventContract(self::contracts(), AccessAuditEmitter::PERMISSION_CHANGED)->assertProduced($row['event']);
         }
+    }
+
+    public function testAUserGainsAndLosesARelationOnAnObjectThatItsTenantScopes(): void
+    {
+        $group = new Ulid();
+        $object = new TenantObject('group', $this->tenantId, $group);
+        $this->inTenant(function () use ($object): void {
+            $this->emitter()->granted($this->tenantId, $this->subject, 'member', $object);
+            $this->emitter()->revoked($this->tenantId, $this->subject, 'member', $object);
+        });
+
+        $events = Tables::outboxEvents(AccessAuditEmitter::PERMISSION_CHANGED);
+        self::assertCount(2, $events);
+        foreach ([['grant', $events[0]], ['revoke', $events[1]]] as [$change, $row]) {
+            self::assertEquals((object) [
+                'change' => $change,
+                'subject' => (string) $this->subject,
+                'relation' => 'member',
+                'object' => sprintf('group:%s/%s', $this->tenantId->toBase32(), $group->toBase32()),
+            ], $row['event']->data);
+            new EventContract(self::contracts(), AccessAuditEmitter::PERMISSION_CHANGED)->assertProduced($row['event']);
+        }
+    }
+
+    public function testAnObjectOfAnotherTenantOrOfNoTypeOfTheModelIsRefused(): void
+    {
+        $refused = null;
+        $this->inTenant(function () use (&$refused): void {
+            try {
+                $this->emitter()->granted($this->tenantId, $this->subject, 'member', new TenantObject('group', new Ulid(), new Ulid()));
+            } catch (InvalidArgumentException $refusal) {
+                $refused = $refusal->getMessage();
+            }
+        });
+        self::assertIsString($refused);
+        self::assertStringContainsString('belongs to another tenant than', $refused);
+        self::assertSame([], Tables::outboxEvents(AccessAuditEmitter::PERMISSION_CHANGED));
+
+        $this->expectException(InvalidArgumentException::class);
+        new TenantObject('Group', $this->tenantId, new Ulid());
     }
 
     public function testAUsersetNamesATypeAndARelationOfTheModel(): void

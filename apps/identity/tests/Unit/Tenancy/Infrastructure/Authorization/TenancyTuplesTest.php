@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Unit\Tenancy\Infrastructure\Authorization;
 
 use DateTimeImmutable;
+use GardenManager\Identity\Tenancy\Domain\Entity\Group;
+use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
@@ -37,6 +39,7 @@ final class TenancyTuplesTest extends TestCase
         $organization = Organization::create(Ulid::fromString(self::ORGANIZATION), 'Riverside Allotments', $now);
         $tenant = Tenant::provisionActive(Ulid::fromString(self::TENANT), $organization, 'North plots', $now);
         $user = Uuid::fromString(self::USER);
+        $group = Group::create($tenant, Ulid::fromString(self::ROLE), 'Pruners', '', $now);
 
         self::assertSame(
             [
@@ -44,12 +47,16 @@ final class TenancyTuplesTest extends TestCase
                 'tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB#owner@user:cec7633c-828d-5577-8a4a-bbc0cc5aacfe',
                 'tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB#member@user:cec7633c-828d-5577-8a4a-bbc0cc5aacfe',
                 'organization:01KCF8Y6K2V4N9R7T5W3X1Z0AE#admin@user:cec7633c-828d-5577-8a4a-bbc0cc5aacfe',
+                'group:01KCF8Y6K2V4N9R7T5W3X1Z0AB/01KCF8Y6K2V4N9R7T5W3X1Z0AD#tenant@tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB',
+                'group:01KCF8Y6K2V4N9R7T5W3X1Z0AB/01KCF8Y6K2V4N9R7T5W3X1Z0AD#member@user:cec7633c-828d-5577-8a4a-bbc0cc5aacfe',
             ],
-            array_map(static fn(Tenant|Membership|OrganizationAdmin $row): string => TenancyTuples::of($row)->toString(), [
+            array_map(static fn(Tenant|Membership|OrganizationAdmin|Group|GroupMember $row): string => TenancyTuples::of($row)->toString(), [
                 $tenant,
                 Membership::owner($tenant, Membership::newId(), $user, $now),
                 Membership::member($tenant, Membership::newId(), $user, $now),
                 OrganizationAdmin::first($organization, OrganizationAdmin::newId(), $user, $now),
+                $group,
+                $group->admit(GroupMember::newId(), Membership::member($tenant, Membership::newId(), $user, $now), $now),
             ]),
         );
     }
@@ -63,6 +70,8 @@ final class TenancyTuplesTest extends TestCase
     #[TestWith(['organization:01KCF8Y6K2V4N9R7T5W3X1Z0AE', 'member', true])]
     #[TestWith(['role:01KCF8Y6K2V4N9R7T5W3X1Z0AB/01KCF8Y6K2V4N9R7T5W3X1Z0AD', 'assignee', true])]
     #[TestWith(['role:01KCF8Y6K2V4N9R7T5W3X1Z0AB/01KCF8Y6K2V4N9R7T5W3X1Z0AD', 'tenant', true])]
+    #[TestWith(['group:01KCF8Y6K2V4N9R7T5W3X1Z0AB/01KCF8Y6K2V4N9R7T5W3X1Z0AD', 'member', true])]
+    #[TestWith(['group:01KCF8Y6K2V4N9R7T5W3X1Z0AB/01KCF8Y6K2V4N9R7T5W3X1Z0AD', 'tenant', true])]
     #[TestWith(['garden:01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'owner', false])]
     public function testIdentityOwnsTheRelationsItWrites(string $object, string $relation, bool $owned): void
     {

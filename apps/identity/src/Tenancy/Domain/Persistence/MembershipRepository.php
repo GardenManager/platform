@@ -34,9 +34,31 @@ interface MembershipRepository
     public function ofUser(Ulid $tenantId, Uuid $userId): ?Membership;
 
     /**
+     * The membership of the user in the tenant, its row locked for share until the transaction ends, so that it is not
+     * removed meanwhile.
+     */
+    public function ofUserForShare(Ulid $tenantId, Uuid $userId): ?Membership;
+
+    /**
      * The membership of the user in the tenant, its row locked for update until the transaction ends.
      */
     public function ofUserForUpdate(Ulid $tenantId, Uuid $userId): ?Membership;
+
+    /**
+     * The first $limit memberships of the tenant in ascending order of their ids after $after, or from the first; with
+     * $notInGroup, only those of users who are not in that group.
+     *
+     * @return list<Membership>
+     */
+    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit, ?Ulid $notInGroup = null): array;
+
+    /**
+     * The last $limit memberships of the tenant before $before, in descending order of their ids; with $notInGroup, only
+     * those of users who are not in that group.
+     *
+     * @return list<Membership>
+     */
+    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit, ?Ulid $notInGroup = null): array;
 
     public function remove(Membership $membership): void;
 }

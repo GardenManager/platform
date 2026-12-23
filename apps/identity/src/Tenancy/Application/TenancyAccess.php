@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Application;
 
+use GardenManager\Identity\Tenancy\Domain\Entity\Group;
+use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
@@ -21,14 +23,14 @@ interface TenancyAccess
      * Writes the access of new rows once the transaction of the command commits, that of a role with its permissions. A
      * write that fails is logged; the projector writes it from the event of the command.
      */
-    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|Role ...$rows): void;
+    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|Role|Group|GroupMember ...$rows): void;
 
     /**
      * Deletes the access of rows at once, before the commit. A command calls it after it removed or changed the rows in
      * the entity manager: it writes those changes first, so that the transaction holds the locks of the rows until the
      * commit. If the commit fails, the access stays removed until the reconcile writes it again.
      */
-    public function revokeNow(Membership|OrganizationAdmin ...$rows): void;
+    public function revokeNow(Membership|OrganizationAdmin|GroupMember ...$rows): void;
 
     /**
      * Makes the tuples of the tenant what its row, its memberships and the permissions of its roles grant, those rows

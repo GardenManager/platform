@@ -391,6 +391,30 @@ The implementing session chose: the `Tenancy` module, whose sync of a tenant alr
 - A grant is written after the commit, so it can overtake the revocation of a later command: when one request gives a role a permission and another takes it away before the write of the first reached OpenFGA, the assignees hold it until the next sync of the tenant, by the event of the second request, or by the reconcile where no projector runs. Every grant since GM-105 has this order; a role that is edited makes it easier to meet than a membership does.
 - `Read` of OpenFGA takes an object with a user and no relation, so the permissions of one role are read from a tenant without its members.
 
+### Groups of a tenant
+
+Verified on 2026-12-23 by `GM-32` with PostgreSQL 19.0, OpenFGA 1.23.1, Doctrine ORM 3.8 and Symfony 8.2.1.
+
+The owner decided on 2026-12-23 for GM-32:
+
+- whoever manages the groups may put themselves into a group and gain what its roles give, so `can_manage_groups` is a permission of an administrator, as `can_manage_roles` is; a limit to what the caller holds and a refusal of the caller's own membership were turned down;
+- one list of the members of a tenant for every screen that chooses one, with their names and emails, behind the computed permission `can_view_members`, over a list of its own for the groups;
+- a group with members is deleted only with a confirmation, as a role that is assigned is;
+- the audit log shows the name of a group and masks its description, which is free text; a member is there by the principal id only, as a grant or a revocation;
+- a name is unique in its tenant, compared as it is; a group has at most 1000 members, and a tenant any number of groups;
+- the groups have an entry of their own in the navigation;
+- the removal of a membership takes the user out of the groups of the tenant in the same transaction.
+
+The implementing session chose: the tables `tenant_group`, as `group` is a reserved word of SQL, and `group_member`, which references the membership and not the user; the number of members and the version on the group, under its lock; `PUT` and `DELETE` of a member by the principal id, as for the admins of an organization; one stream of versions for a group and its members, so that the topic keeps their order; empty data for the events of a group, whose name does not travel; `TenantObject` of `platform-audit` for the object of a permission change, which widens the schema and raises the catalog to 0.5.0; `notInGroup` on the list of the members, with the permission of the groups; and the module `Access` of `web`.
+
+- The insert of a `group_member` locks its tenant for key share, by its foreign key, which a `SELECT … FOR UPDATE` of the tenant blocks. A command that held the group and then inserted would deadlock with one that held the tenant and waited for the group, so adding a member locks the tenant for share first.
+- DQL compares no association whose entity has a composite key: `m.group = g` is refused, `IDENTITY(m.group, 'id') = g.id` with the tenants compared too is not.
+- Two required associations and the tenant share the column `tenant_id` of `group_member`; Doctrine writes it once.
+- Deleting a group of 1000 members took 1.8 s in the kernel of the tests without the validation of the events and the debug log, which only the tests have; `web` waits 5 s for an answer. Removing the members one by one in the unit of work of Doctrine took twice as long as the one `DELETE` that `removeAll()` sends.
+- The schema of an event without data declares `"properties": {}`, which `EventSchema` reads.
+- The token id `submit` of `framework.form.csrf_protection` applies to the form types of the app only, so a plain `FormType` fails the stateless check.
+- A grant can overtake a revocation here as it can for a role: a member added and removed before the write of the first request reached OpenFGA stays in the group there until the event of the removal is projected, or until the reconcile where no projector runs. Nothing depends on a group before GM-41 assigns roles to them.
+
 ## Event contracts
 
 For GM-58 the owner chose a Messenger middleware inside the Doctrine command transaction and a check of the active tenant transaction. The checked command principal supplies the actor. Only an explicit trusted source may supply a represented user for a service. HTTP events carry the request span, other events carry the active span and emission fails without a valid span.

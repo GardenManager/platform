@@ -6,6 +6,8 @@ namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 
 use GardenManager\Identity\Tenancy\Application\AccessRepair;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
+use GardenManager\Identity\Tenancy\Domain\Entity\Group;
+use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
@@ -24,7 +26,7 @@ final class RecordedTenancyAccess implements TenancyAccess
     /** @var list<string> */
     private array $revoked = [];
 
-    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|Role ...$rows): void
+    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|Role|Group|GroupMember ...$rows): void
     {
         foreach ($rows as $row) {
             foreach ($row instanceof Role ? TenancyTuples::ofRole($row) : [TenancyTuples::of($row)] as $tuple) {
@@ -33,7 +35,7 @@ final class RecordedTenancyAccess implements TenancyAccess
         }
     }
 
-    public function revokeNow(Membership|OrganizationAdmin ...$rows): void
+    public function revokeNow(Membership|OrganizationAdmin|GroupMember ...$rows): void
     {
         foreach ($rows as $row) {
             $this->revoked[] = TenancyTuples::of($row)->toString();

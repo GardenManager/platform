@@ -1,0 +1,51 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Web\Access\Infrastructure\Http;
+
+use GardenManager\Web\Access\Application\Query\GroupApi;
+use GardenManager\Web\Access\Infrastructure\Form\DeleteGroupType;
+use GardenManager\Web\Tenancy\Application\Query\CurrentTenant;
+use Symfony\Component\Form\FormFactoryInterface;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Attribute\AsController;
+use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Uid\Ulid;
+use Twig\Environment;
+
+/**
+ * A group of the tenant of the URL with its members, and the dialog that deletes it. Past the last member of a later page
+ * it starts again at the first.
+ */
+#[AsController]
+#[Route('/t/{tenant}/groups/{group}', name: 'access_group', requirements: ['group' => Requirement::ULID], methods: ['GET'])]
+final readonly class GroupController
+{
+    public function __construct(
+        private Environment $twig,
+        private FormFactoryInterface $forms,
+        private GroupApi $api,
+        private CurrentTenant $tenant,
+        private GroupPages $pages,
+    ) {}
+
+    public function __invoke(Request $request, string $group): Response
+    {
+        $tenant = $this->tenant->get();
+        $shown = $this->api->group($tenant->id, Ulid::fromString($group));
+        $cursor = GroupPages::cursor($request);
+        if (null !== $cursor && [] === $this->api->members($tenant->id, $shown->id, $cursor)->items) {
+            return $this->pages->redirect($request, $this->pages->group($shown));
+        }
+
+        return new Response($this->twig->render('access/group.html.twig', [
+            'tenant' => $tenant,
+            'group' => $shown,
+            'delete_form' => $this->forms->createNamed('delete_group', DeleteGroupType::class, ['confirmed' => $shown->memberCount > 0 ? DeleteGroupType::CONFIRMED : ''])->createView(),
+            'breadcrumbs' => $this->pages->breadcrumbs($shown),
+        ]));
+    }
+}

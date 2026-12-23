@@ -153,8 +153,39 @@ final class ReconcileAccessCommandTest extends KernelTestCase
         self::assertStringStartsWith('The reconcile of the authorization tuples failed: ', CapturedLog::messages('error')[0]);
     }
 
+    public function testTheTuplesOfAGroupAreMadeWhatItsRowsGrant(): void
+    {
+        $member = Uuid::v4();
+        $tenant = StoredTenants::create(self::getContainer(), owner: $member);
+        $group = StoredTenants::addGroup(self::getContainer(), $tenant, 'Pruners', $member);
+        $object = static fn(Ulid $group): string => sprintf('group:%s/%s', $tenant, $group);
+        $granted = [new TupleKey('user:' . $member->toRfc4122(), 'member', $object($group)), new TupleKey('tenant:' . $tenant, 'tenant', $object($group))];
+        $expected = array_map(static fn(TupleKey $tuple): string => $tuple->toString(), $granted);
+        self::assertSame(Command::SUCCESS, $this->reconcile()[0]->getStatusCode());
+        self::assertSame($expected, TupleReads::of(self::getContainer(), $object($group)), 'A group stored without its tuples gets them.');
+        self::assertSame(['missing' => 0, 'surplus' => 0], $this->reconcile()[1], 'The tuples of a group stay.');
+
+        $deleted = new Ulid();
+        $stranger = 'user:' . Uuid::v4()->toRfc4122();
+        $strays = array_map(static fn(string $id): TupleKey => new TupleKey($stranger, 'member', 'group:' . $id), [(string) new Ulid(), sprintf('%s/pruners', new Ulid()), sprintf('%s/%s', $tenant, strtolower((string) $group))]);
+        self::client()->write([
+            new TupleKey($stranger, 'member', $object($group)),
+            new TupleKey($stranger, 'member', $object($deleted)),
+            new TupleKey('tenant:' . $tenant, 'tenant', $object($deleted)),
+            ...$strays,
+        ], $granted);
+        [$repairing, $drift] = $this->reconcile();
+
+        self::assertSame(Command::SUCCESS, $repairing->getStatusCode(), $repairing->getDisplay());
+        self::assertSame(['missing' => 2, 'surplus' => 6], $drift);
+        self::assertSame($expected, TupleReads::of(self::getContainer(), $object($group)));
+        self::assertSame([[], [], [], []], array_map(static fn(string $object): array => TupleReads::of(self::getContainer(), $object), [$object($deleted), ...array_column($strays, 'object')]));
+    }
+
     /**
      * Runs the reconcile in a kernel of its own, with the metrics recorded.
+     *
+     * @phpstan-impure
      *
      * @return array{CommandTester, array<string, float|int>} the run and its drift by kind
      */

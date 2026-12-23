@@ -10,6 +10,8 @@ use GardenManager\Identity\User\Application\Query\GetUserNameQuery;
 use GardenManager\Identity\User\Application\Query\GetUserNameQueryHandler;
 use GardenManager\Identity\User\Application\Query\GetUserReferenceQuery;
 use GardenManager\Identity\User\Application\Query\GetUserReferenceQueryHandler;
+use GardenManager\Identity\User\Application\Query\ListUserProfilesQuery;
+use GardenManager\Identity\User\Application\Query\ListUserProfilesQueryHandler;
 use GardenManager\Platform\Cqrs\Messenger\QueryBus;
 use Symfony\Component\Messenger\Handler\HandlersLocator;
 use Symfony\Component\Messenger\MessageBus;
@@ -27,6 +29,7 @@ final class UserQueries
             GetCurrentUserQuery::class => [new GetCurrentUserQueryHandler($users)],
             GetUserNameQuery::class => [new GetUserNameQueryHandler($users)],
             GetUserReferenceQuery::class => [new GetUserReferenceQueryHandler($users)],
+            ListUserProfilesQuery::class => [new ListUserProfilesQueryHandler($users)],
         ]))], unwrapExceptions: true));
     }
 }

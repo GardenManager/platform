@@ -57,6 +57,7 @@ entry:
         identity_tenant: Tenant
         identity_membership: Membership
         identity_invitation: Invitation
+        identity_group: Group
         identity_role: Role
     changes:
         label: Changes

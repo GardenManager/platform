@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Infrastructure\Authorization;
 
+use GardenManager\Identity\Tenancy\Domain\Entity\Group;
+use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
@@ -28,6 +30,7 @@ final class TenancyTuples
      * row assigns a role to anyone yet, so a sync deletes every assignee it finds.
      */
     public const array OWNED = [
+        'group' => ['tenant', 'member'],
         'organization' => ['admin', 'member'],
         'role' => ['tenant', 'assignee'],
         'tenant' => ['organization', 'owner', 'member'],
@@ -38,12 +41,14 @@ final class TenancyTuples
      */
     private const array TENANT_SCOPED = ['role', 'group'];
 
-    public static function of(Tenant|Membership|OrganizationAdmin $row): TupleKey
+    public static function of(Tenant|Membership|OrganizationAdmin|Group|GroupMember $row): TupleKey
     {
         return match (true) {
             $row instanceof Tenant => self::ofTenant($row->tenantId(), $row->organizationId()),
             $row instanceof Membership => self::ofMembership($row->tenantId(), $row->userId(), $row->role()),
-            default => self::ofOrganizationAdmin($row->organizationId(), $row->userId()),
+            $row instanceof OrganizationAdmin => self::ofOrganizationAdmin($row->organizationId(), $row->userId()),
+            $row instanceof Group => self::tenantOfGroup($row->tenantId(), $row->id()),
+            default => self::ofGroupMember($row->tenantId(), $row->group()->id(), $row->userId()),
         };
     }
 
@@ -111,6 +116,24 @@ final class TenancyTuples
     public static function ofRole(Role $role): array
     {
         return [self::tenantOfRole($role->tenantId(), $role->id()), ...self::rolePermissions($role->tenantId(), $role->id(), $role->permissions())];
+    }
+
+    /**
+     * The tenant of the group.
+     */
+    public static function tenantOfGroup(Ulid $tenantId, Ulid $groupId): TupleKey
+    {
+        return new TupleKey(self::tenant($tenantId), 'tenant', self::group($tenantId, $groupId));
+    }
+
+    public static function ofGroupMember(Ulid $tenantId, Ulid $groupId, Uuid $userId): TupleKey
+    {
+        return new TupleKey((string) Principal::user($userId), 'member', self::group($tenantId, $groupId));
+    }
+
+    public static function group(Ulid $tenantId, Ulid $groupId): string
+    {
+        return sprintf('group:%s/%s', $tenantId, $groupId);
     }
 
     public static function role(Ulid $tenantId, Ulid $roleId): string

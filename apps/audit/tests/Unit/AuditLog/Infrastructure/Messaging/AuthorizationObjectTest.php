@@ -43,9 +43,25 @@ final class AuthorizationObjectTest extends TestCase
         self::assertSame($tenant->toRfc4122(), $object->resourceId->toRfc4122());
     }
 
+    #[TestWith(['group'])]
+    #[TestWith(['role'])]
+    public function testAnObjectThatItsTenantScopesIsTheResourceOfItsOwnId(string $type): void
+    {
+        $id = new Ulid();
+
+        $object = AuthorizationObject::parse(sprintf('%s:%s/%s', $type, new Ulid(), $id));
+
+        self::assertNotNull($object);
+        self::assertSame(['identity.' . $type, $id->toRfc4122()], [$object->resourceType, $object->resourceId->toRfc4122()]);
+    }
+
     #[TestWith(['greenhouse:01KCD8MPQJBE4YJ8JPWBRPVT1Z'])]
     #[TestWith(['tenant:01kcd8mpqjbe4yj8jpwbrpvt1z'])]
-    #[TestWith(['role:01KCD8MPQJBE4YJ8JPWBRPVT1Z/01KCD8MPQJBE4YJ8JPWBRPVT1Z'])]
+    #[TestWith(['role:01KCD8MPQJBE4YJ8JPWBRPVT1Z'])]
+    #[TestWith(['group:01KCD8MPQJBE4YJ8JPWBRPVT1Z'])]
+    #[TestWith(['group:/01KCD8MPQJBE4YJ8JPWBRPVT1Z'])]
+    #[TestWith(['group:01KCD8MPQJBE4YJ8JPWBRPVT1Z/01KCD8MPQJBE4YJ8JPWBRPVT1Z#member'])]
+    #[TestWith(['tenant:01KCD8MPQJBE4YJ8JPWBRPVT1Z/01KCD8MPQJBE4YJ8JPWBRPVT1Z'])]
     #[TestWith(['user:41f00e5b-bb1e-517f-a24b-23cabd50aa4a'])]
     #[TestWith(['tenant'])]
     public function testAnObjectOfAnotherFormOrTypeIsNone(string $object): void

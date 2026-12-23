@@ -28,7 +28,7 @@ final readonly class RevokeOrganizationAdminProcessor implements ProcessorInterf
         $this->commands->dispatch(new RevokeOrganizationAdminCommand(
             $this->principal->get(),
             UriVariables::ulid($uriVariables, 'organizationId'),
-            OrganizationAdminUser::of($uriVariables),
+            UserVariable::of($uriVariables),
         ));
 
         return null;

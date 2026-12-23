@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 
 use GardenManager\Identity\Tenancy\Application\TenancyEvents;
+use GardenManager\Identity\Tenancy\Domain\Entity\Group;
+use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Invitation;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
@@ -58,6 +60,31 @@ final class RecordedTenancyEvents implements TenancyEvents
     public function roleDeleted(Role $role): void
     {
         $this->recorded[] = ['role.deleted', (string) $role->id()];
+    }
+
+    public function groupCreated(Group $group): void
+    {
+        $this->recorded[] = ['group.created', (string) $group->id()];
+    }
+
+    public function groupChanged(Group $group): void
+    {
+        $this->recorded[] = ['group.changed', (string) $group->id()];
+    }
+
+    public function groupDeleted(Group $group): void
+    {
+        $this->recorded[] = ['group.deleted', (string) $group->id()];
+    }
+
+    public function groupMemberAdded(GroupMember $member): void
+    {
+        $this->recorded[] = ['group.member-added', (string) $member->group()->id()];
+    }
+
+    public function groupMemberRemoved(GroupMember $member): void
+    {
+        $this->recorded[] = ['group.member-removed', (string) $member->group()->id()];
     }
 
     public function invitationCreated(Invitation $invitation): void

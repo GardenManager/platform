@@ -136,6 +136,7 @@ final readonly class AuditEntriesTable implements TableSource
             'identity.tenant' => new TranslatableMessage('entry.resource.identity_tenant', domain: 'audit_log'),
             'identity.membership' => new TranslatableMessage('entry.resource.identity_membership', domain: 'audit_log'),
             'identity.invitation' => new TranslatableMessage('entry.resource.identity_invitation', domain: 'audit_log'),
+            'identity.group' => new TranslatableMessage('entry.resource.identity_group', domain: 'audit_log'),
             'identity.role' => new TranslatableMessage('entry.resource.identity_role', domain: 'audit_log'),
             default => null,
         };
