@@ -108,7 +108,7 @@ final class RoleCommandHandlersTest extends TestCase
     {
         $role = $this->addRole('Volunteers', RolePermission::ManageMembers, RolePermission::ManageGroups);
 
-        $this->change(new ChangeRoleCommand($this->actor, $this->tenant->tenantId(), $role->id(), ' Helpers ', ['can_view_audit_log', 'can_manage_groups']));
+        $this->change(new ChangeRoleCommand($this->actor, $this->tenant->tenantId(), $role->id(), $role->version(), ' Helpers ', ['can_view_audit_log', 'can_manage_groups']));
 
         self::assertSame(['Helpers', [RolePermission::ManageGroups, RolePermission::ViewAuditLog]], [$role->name(), $role->permissions()]);
         self::assertSame([['role.changed', (string) $role->id()]], $this->events->recorded());
@@ -120,7 +120,7 @@ final class RoleCommandHandlersTest extends TestCase
     {
         $role = $this->addRole('Volunteers', RolePermission::ManageMembers);
 
-        $this->change(new ChangeRoleCommand($this->actor, $this->tenant->tenantId(), $role->id(), 'Helpers', null));
+        $this->change(new ChangeRoleCommand($this->actor, $this->tenant->tenantId(), $role->id(), $role->version(), 'Helpers', null));
 
         self::assertSame([['role.changed', (string) $role->id()]], $this->events->recorded());
         self::assertSame([[], []], [$this->audit->recorded(), $this->roleAccess->recorded()]);
@@ -130,7 +130,7 @@ final class RoleCommandHandlersTest extends TestCase
     {
         $role = $this->addRole('Volunteers', RolePermission::ManageMembers);
 
-        $this->change(new ChangeRoleCommand($this->actor, $this->tenant->tenantId(), $role->id(), 'Volunteers', ['can_manage_members']));
+        $this->change(new ChangeRoleCommand($this->actor, $this->tenant->tenantId(), $role->id(), $role->version(), 'Volunteers', ['can_manage_members']));
 
         self::assertSame([[], [], []], [$this->events->recorded(), $this->audit->recorded(), $this->roleAccess->recorded()]);
     }
@@ -140,7 +140,7 @@ final class RoleCommandHandlersTest extends TestCase
         $this->addRole('Helpers');
         $role = $this->addRole('Volunteers');
 
-        $this->assertRefused(RoleNameTaken::class, fn() => $this->change(new ChangeRoleCommand($this->actor, $this->tenant->tenantId(), $role->id(), 'Helpers', null)));
+        $this->assertRefused(RoleNameTaken::class, fn() => $this->change(new ChangeRoleCommand($this->actor, $this->tenant->tenantId(), $role->id(), $role->version(), 'Helpers', null)));
         self::assertSame('Volunteers', $role->name());
     }
 
@@ -176,7 +176,7 @@ final class RoleCommandHandlersTest extends TestCase
         $role = Role::default($this->tenant, Role::newId(), DefaultRole::Administrator, new DateTimeImmutable(self::NOW));
         $this->roles->add($role);
 
-        $this->assertRefused(RoleLocked::class, fn() => $this->change(new ChangeRoleCommand($this->actor, $this->tenant->tenantId(), $role->id(), null, ['can_view_audit_log'])));
+        $this->assertRefused(RoleLocked::class, fn() => $this->change(new ChangeRoleCommand($this->actor, $this->tenant->tenantId(), $role->id(), $role->version(), null, ['can_view_audit_log'])));
         $this->assertRefused(RoleLocked::class, fn() => $this->delete(new DeleteRoleCommand($this->actor, $this->tenant->tenantId(), $role->id(), true)));
         self::assertSame([$role], $this->roles->all());
         self::assertSame(RolePermission::cases(), $role->permissions());
@@ -187,7 +187,7 @@ final class RoleCommandHandlersTest extends TestCase
         $role = $this->addRole('Volunteers', RolePermission::ManageMembers);
         $other = $this->addTenant()->tenantId();
 
-        $this->assertRefused(RoleNotFound::class, fn() => $this->change(new ChangeRoleCommand($this->actor, $other, $role->id(), 'Helpers', ['can_manage_roles'])));
+        $this->assertRefused(RoleNotFound::class, fn() => $this->change(new ChangeRoleCommand($this->actor, $other, $role->id(), $role->version(), 'Helpers', ['can_manage_roles'])));
         $this->assertRefused(RoleNotFound::class, fn() => $this->delete(new DeleteRoleCommand($this->actor, $other, $role->id(), true)));
         self::assertSame(['Volunteers', [RolePermission::ManageMembers]], [$role->name(), $role->permissions()]);
     }

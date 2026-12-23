@@ -33,6 +33,9 @@ final class Tenant
         private string $name,
         #[ORM\Column(type: Types::STRING, length: 16, enumType: TenantStatus::class)]
         private TenantStatus $status,
+        #[ORM\Column(type: Types::INTEGER, options: ['default' => 1])]
+        #[Audit\Exclude]
+        private int $version,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
         private DateTimeImmutable $createdAt,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
@@ -47,7 +50,7 @@ final class Tenant
 
     public static function provision(Ulid $tenantId, Organization $organization, string $name, DateTimeImmutable $now): self
     {
-        return new self($tenantId, $organization, $name, TenantStatus::Provisioning, $now, $now);
+        return new self($tenantId, $organization, $name, TenantStatus::Provisioning, 1, $now, $now);
     }
 
     /**
@@ -91,6 +94,7 @@ final class Tenant
             return;
         }
         $this->name = $name;
+        ++$this->version;
         $this->updatedAt = $now;
     }
 
@@ -112,6 +116,14 @@ final class Tenant
     public function status(): TenantStatus
     {
         return $this->status;
+    }
+
+    /**
+     * Grows with every change of the name, from 1, and not with the status, which no PATCH changes.
+     */
+    public function version(): int
+    {
+        return $this->version;
     }
 
     public function createdAt(): DateTimeImmutable

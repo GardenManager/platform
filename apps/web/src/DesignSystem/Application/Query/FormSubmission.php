@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace GardenManager\Web\DesignSystem\Application\Query;
 
 use GardenManager\Platform\ApiClient\Exception\ApiException;
+use GardenManager\Web\DesignSystem\Application\View\SavedVersion;
 use Symfony\Component\Form\FormInterface;
+use Symfony\Component\Form\FormView;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -30,6 +32,20 @@ interface FormSubmission
      * @throws ApiException
      */
     public function accepted(FormInterface $form, Request $request, callable $send): bool;
+
+    /**
+     * The view of $form. When the API refused the submitted change because the resource is a later version than that of
+     * the form, the view keeps the entered values, names the saved one at each field that differs from it, and carries
+     * the saved version, so that submitting it again replaces the saved values on purpose.
+     *
+     * @template T
+     *
+     * @param FormInterface<T>         $form  with the hidden field SavedVersion::FIELD
+     * @param callable(): SavedVersion $saved reads the resource again
+     *
+     * @throws ApiException
+     */
+    public function view(FormInterface $form, callable $saved): FormView;
 
     /**
      * The status of a response that shows $form: 422 Unprocessable Content once it was submitted, 200 before.

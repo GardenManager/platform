@@ -66,7 +66,7 @@ final class Invitations
         return Http::json(
             'POST',
             sprintf('%s/v1/tenants/%s/invitations%s', rtrim(Environment::get('IDENTITY_API_URL'), '/'), $tenantId, $path),
-            ['Authorization: Bearer ' . $accessToken, 'Content-Type: application/json'],
+            ['Authorization: Bearer ' . $accessToken, 'Content-Type: application/json', 'Idempotency-Key: ' . bin2hex(random_bytes(16))],
             null === $json ? '' : json_encode($json, JSON_THROW_ON_ERROR),
         );
     }

@@ -19,6 +19,7 @@ final readonly class RenameTenantCommand implements Command
     public function __construct(
         public Principal $principal,
         public Ulid $tenantId,
+        public int $expectedVersion,
         #[Assert\NotBlank(normalizer: 'trim')]
         #[Assert\Length(max: 255)]
         public string $name,

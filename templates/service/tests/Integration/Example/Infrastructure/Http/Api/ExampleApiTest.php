@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(CreateExampleProcessor::class)]
 #[CoversClass(ExampleProvider::class)]
@@ -59,6 +60,22 @@ final class ExampleApiTest extends WebTestCase
 
         self::assertResponseIsSuccessful();
         self::assertSame($created, $this->json($client));
+    }
+
+    public function testARepeatedRequestAnswersTheExampleThatTheFirstOneCreated(): void
+    {
+        $client = self::createClient();
+        $uri = '/v1/tenants/' . new Ulid() . '/examples';
+
+        $created = $this->post($client, $uri, '{"name": "Rose bed"}', 'key-1');
+        self::assertResponseStatusCodeSame(201);
+        self::assertSame($created, $this->post($client, $uri, '{"name": "Rose bed"}', 'key-1'));
+        self::assertResponseHeaderSame('Idempotency-Replayed', 'true');
+        self::assertSame('idempotency-key-reused', $this->post($client, $uri, '{"name": "Herb bed"}', 'key-1')['type'] ?? null);
+
+        $client->request('POST', $uri, server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'], content: '{"name": "Rose bed"}');
+        self::assertResponseStatusCodeSame(400);
+        self::assertSame('idempotency-key-missing', $this->json($client)['type'] ?? null);
     }
 
     public function testCreatingAnExampleRecordsItsAuditEventInItsTenant(): void
@@ -140,9 +157,13 @@ final class ExampleApiTest extends WebTestCase
     /**
      * @return array<array-key, mixed>
      */
-    private function post(KernelBrowser $client, string $uri, string $body): array
+    private function post(KernelBrowser $client, string $uri, string $body, ?string $key = null): array
     {
-        $client->request('POST', $uri, server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'], content: $body);
+        $client->request('POST', $uri, server: [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_IDEMPOTENCY_KEY' => $key ?? Uuid::v4()->toRfc4122(),
+        ], content: $body);
 
         return $this->json($client);
     }

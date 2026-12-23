@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Cqrs;
 
+use GardenManager\Platform\Api\Idempotency\KeyOwner;
 use GardenManager\Platform\Cqrs\Authorization\AuthenticatedPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
@@ -11,6 +12,7 @@ use GardenManager\Platform\Cqrs\Authorization\NoAuthentication;
 use GardenManager\Platform\Cqrs\Authorization\NoPermissions;
 use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\PermissionVoter;
+use GardenManager\Platform\Cqrs\Authorization\PrincipalKeyOwner;
 use GardenManager\Platform\Cqrs\Authorization\StubPermissionChecker;
 use GardenManager\Platform\Cqrs\DependencyInjection\BusMiddlewarePass;
 use GardenManager\Platform\Cqrs\DependencyInjection\HandlerBusPass;
@@ -82,6 +84,8 @@ final class PlatformCqrsBundle extends AbstractBundle
             ->args([service(PermissionChecker::class), service(PermissionDeclarations::class)]);
         $services->set(NoAuthentication::class);
         $services->set(NoPermissions::class);
+        $services->set(PrincipalKeyOwner::class)->args([service(CurrentPrincipal::class)]);
+        $services->alias(KeyOwner::class, PrincipalKeyOwner::class);
         $bundles = $builder->getParameter('kernel.bundles');
         if (is_array($bundles) && in_array(SecurityBundle::class, $bundles, true)) {
             $services->set(AuthenticatedPrincipal::class)->args([service('security.token_storage')]);

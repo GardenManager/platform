@@ -60,6 +60,21 @@ final class TenantTest extends TestCase
         self::assertEquals(new DateTimeImmutable(self::CHANGED), $tenant->updatedAt());
     }
 
+    public function testTheVersionGrowsWithTheNameAndNotWithTheStatus(): void
+    {
+        $now = new DateTimeImmutable(self::CHANGED);
+        $tenant = Tenant::provision(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $now), 'North plots', $now);
+        $tenant->activate($now);
+        $tenant->suspend($now);
+        $tenant->activate($now);
+        self::assertSame(1, $tenant->version());
+
+        $tenant->rename('North plots', $now);
+        self::assertSame(1, $tenant->version());
+        $tenant->rename('South plots', $now);
+        self::assertSame(2, $tenant->version());
+    }
+
     public function testAPersonalOrganizationNamesItsPrincipal(): void
     {
         $principalId = Uuid::v4();

@@ -9,6 +9,7 @@ use ApiPlatform\State\ProcessorInterface;
 use GardenManager\Identity\Tenancy\Application\Command\ChangeGroupCommand;
 use GardenManager\Identity\Tenancy\Application\Dto\ChangeGroupInput;
 use GardenManager\Identity\Tenancy\Application\Query\GetGroupQuery;
+use GardenManager\Platform\Api\Concurrency\ExpectedVersion;
 use GardenManager\Platform\Api\Http\UriVariables;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
@@ -27,6 +28,7 @@ final readonly class ChangeGroupProcessor implements ProcessorInterface
         private QueryBus $queries,
         private CurrentPrincipal $principal,
         private TenantContext $tenant,
+        private ExpectedVersion $expected,
     ) {}
 
     public function process(mixed $data, Operation $operation, array $uriVariables = [], array $context = []): GroupResource
@@ -34,7 +36,7 @@ final readonly class ChangeGroupProcessor implements ProcessorInterface
         $principal = $this->principal->get();
         $tenantId = $this->tenant->tenantId();
         $groupId = UriVariables::ulid($uriVariables, 'id');
-        $this->commands->dispatch(new ChangeGroupCommand($principal, $tenantId, $groupId, $data->name, $data->description));
+        $this->commands->dispatch(new ChangeGroupCommand($principal, $tenantId, $groupId, $this->expected->get(), $data->name, $data->description));
 
         return GroupResource::fromView($this->queries->ask(new GetGroupQuery($principal, $tenantId, $groupId)));
     }

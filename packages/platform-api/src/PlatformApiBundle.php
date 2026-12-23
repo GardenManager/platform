@@ -5,17 +5,29 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Api;
 
 use ApiPlatform\Metadata\Exception\InvalidArgumentException as ApiPlatformInvalidArgument;
+use ApiPlatform\OpenApi\Factory\OpenApiFactoryInterface;
+use ApiPlatform\State\ProcessorInterface;
 use ApiPlatform\Validator\Exception\ConstraintViolationListAwareExceptionInterface;
+use GardenManager\Platform\Api\Concurrency\ConditionalRequests;
+use GardenManager\Platform\Api\Concurrency\EntityTagProcessor;
+use GardenManager\Platform\Api\Concurrency\ExpectedVersion;
 use GardenManager\Platform\Api\Health\HealthRouteLoader;
 use GardenManager\Platform\Api\Health\LivenessController;
 use GardenManager\Platform\Api\Health\ReadinessCheck;
 use GardenManager\Platform\Api\Health\ReadinessController;
 use GardenManager\Platform\Api\Http\ProblemDetailsListener;
+use GardenManager\Platform\Api\Idempotency\ExpiredKeys;
 use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
 use GardenManager\Platform\Api\Idempotency\IdempotencyStore;
+use GardenManager\Platform\Api\Idempotency\KeyedRoutes;
+use GardenManager\Platform\Api\Idempotency\KeyOwner;
+use GardenManager\Platform\Api\Idempotency\PurgeExpiredKeysCommand;
+use GardenManager\Platform\Api\Idempotency\RecordedAnswers;
+use GardenManager\Platform\Api\OpenApi\WriteHeadersOpenApiFactory;
 use Psr\Log\LogLevel;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Kernel\AbstractBundle;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\Messenger\Exception\ValidationFailedException as MessageValidationFailed;
@@ -28,8 +40,9 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_it
 /**
  * Renders every exception as an RFC 9457 problem and serves /health/live and /health/ready.
  * A service imports the health routes with the type "platform_api_health" and registers its ReadinessCheck services.
- * With idempotency enabled, a POST to a route whose defaults set IdempotencyKeys::ROUTE_DEFAULT honours its
- * Idempotency-Key, in the table idempotency_key of the connection and in the transaction of the request.
+ * With idempotency enabled, every POST but those of routes_without_idempotency_key needs an Idempotency-Key, which it
+ * claims in the table idempotency_key of the connection and in the transaction of the request; with a system_connection,
+ * the command idempotency:purge deletes the expired keys. Every PATCH needs an If-Match.
  * With PlatformTenancyBundle, the health routes and the routes and error resources of API Platform are tenant-less;
  * with PlatformPersistenceBundle, the health routes get no request transaction.
  */
@@ -37,6 +50,7 @@ final class PlatformApiBundle extends AbstractBundle
 {
     public const string READINESS_CHECK_TAG = 'platform_api.readiness_check';
     public const int DEFAULT_IDEMPOTENCY_RETENTION = 86400;
+    public const int DEFAULT_IDEMPOTENCY_LOCK_TIMEOUT = 3000;
 
     /**
      * Statuses of exceptions that other libraries throw for a bad request, as API Platform maps them.
@@ -84,8 +98,16 @@ final class PlatformApiBundle extends AbstractBundle
                     ->normalizeKeys(false)
                     ->integerPrototype()->min(400)->max(599)->end()
                 ->end()
+                ->arrayNode('routes_without_idempotency_key')
+                    ->info('Reasons by route name of the POST routes that take no Idempotency-Key, such as one whose repetition changes nothing')
+                    ->useAttributeAsKey('route')
+                    ->normalizeKeys(false)
+                    ->scalarPrototype()
+                        ->validate()->ifTrue(self::isBlank(...))->thenInvalid('A POST without an idempotency key needs a reason, not %s.')->end()
+                    ->end()
+                ->end()
                 ->arrayNode('idempotency')
-                    ->info('The Idempotency-Key of the POST routes whose defaults set IdempotencyKeys::ROUTE_DEFAULT; needs the table idempotency_key and a request transaction')
+                    ->info('The Idempotency-Key of the POST routes; needs the table idempotency_key and a request transaction')
                     ->canBeEnabled()
                     ->children()
                         ->scalarNode('connection')
@@ -98,9 +120,23 @@ final class PlatformApiBundle extends AbstractBundle
                             ->defaultValue(self::DEFAULT_IDEMPOTENCY_RETENTION)
                             ->min(1)
                         ->end()
+                        ->integerNode('lock_timeout')
+                            ->info('Milliseconds that a request waits for another one with the same key before it is a 409 problem')
+                            ->defaultValue(self::DEFAULT_IDEMPOTENCY_LOCK_TIMEOUT)
+                            ->min(1)
+                        ->end()
+                        ->scalarNode('system_connection')
+                            ->info('The service id of the DBAL connection that sees the keys of every tenant, for idempotency:purge; without one there is no such command')
+                            ->defaultNull()
+                        ->end()
                     ->end()
                 ->end()
             ->end();
+    }
+
+    private static function isBlank(mixed $reason): bool
+    {
+        return !is_string($reason) || '' === trim($reason);
     }
 
     public function prependExtension(ContainerConfigurator $container, ContainerBuilder $builder): void
@@ -140,16 +176,36 @@ final class PlatformApiBundle extends AbstractBundle
             ->tag('kernel.event_listener', ['event' => 'kernel.exception', 'method' => 'onProblemException', 'priority' => ProblemDetailsListener::PROBLEM_EXCEPTION_PRIORITY])
             ->tag('kernel.event_listener', ['event' => 'kernel.exception', 'priority' => ProblemDetailsListener::PRIORITY]);
         $services->set(HealthRouteLoader::class)->tag('routing.loader');
+        $services->set(KeyedRoutes::class)->args([$config['routes_without_idempotency_key'] ?? []]);
+        $services->set(ExpectedVersion::class)->args([service('request_stack')]);
+        $services->set(ConditionalRequests::class)
+            ->tag('kernel.event_listener', ['event' => 'kernel.request', 'method' => 'onRequest', 'priority' => ConditionalRequests::REQUEST_PRIORITY])
+            ->tag('kernel.event_listener', ['event' => 'kernel.response', 'method' => 'onResponse', 'priority' => ConditionalRequests::RESPONSE_PRIORITY]);
+        if (interface_exists(ProcessorInterface::class)) {
+            $services->set(EntityTagProcessor::class)
+                ->decorate('api_platform.state_processor.respond', invalidBehavior: ContainerInterface::IGNORE_ON_INVALID_REFERENCE)
+                ->args([service('.inner')]);
+        }
+        if (interface_exists(OpenApiFactoryInterface::class)) {
+            $services->set(WriteHeadersOpenApiFactory::class)
+                ->decorate('api_platform.openapi.factory', invalidBehavior: ContainerInterface::IGNORE_ON_INVALID_REFERENCE)
+                ->args([service('.inner'), service('router'), service(KeyedRoutes::class)]);
+        }
         $idempotency = is_array($config['idempotency'] ?? null) ? $config['idempotency'] : [];
         if (true === ($idempotency['enabled'] ?? false)) {
+            $connection = service(is_string($idempotency['connection'] ?? null) ? $idempotency['connection'] : 'doctrine.dbal.default_connection');
+            $retention = $idempotency['retention'] ?? self::DEFAULT_IDEMPOTENCY_RETENTION;
             $services->set(IdempotencyStore::class)
-                ->args([
-                    service(is_string($idempotency['connection'] ?? null) ? $idempotency['connection'] : 'doctrine.dbal.default_connection'),
-                    service('clock'),
-                    $idempotency['retention'] ?? self::DEFAULT_IDEMPOTENCY_RETENTION,
-                ]);
+                ->args([$connection, service('clock'), $retention, $idempotency['lock_timeout'] ?? self::DEFAULT_IDEMPOTENCY_LOCK_TIMEOUT]);
+            $services->set(RecordedAnswers::class)->args([$connection]);
+            if (is_string($idempotency['system_connection'] ?? null)) {
+                $services->set(ExpiredKeys::class)->args([service($idempotency['system_connection']), service('clock'), $retention]);
+                $services->set(PurgeExpiredKeysCommand::class)
+                    ->args([service(ExpiredKeys::class), service('logger')])
+                    ->tag('console.command', ['command' => PurgeExpiredKeysCommand::NAME, 'description' => PurgeExpiredKeysCommand::DESCRIPTION]);
+            }
             $services->set(IdempotencyKeys::class)
-                ->args([service(IdempotencyStore::class), service('security.untracked_token_storage')])
+                ->args([service(IdempotencyStore::class), service(KeyOwner::class), service(KeyedRoutes::class)])
                 ->tag('kernel.event_listener', ['event' => 'kernel.request', 'method' => 'onRequest', 'priority' => IdempotencyKeys::REQUEST_PRIORITY])
                 ->tag('kernel.event_listener', ['event' => 'kernel.response', 'method' => 'onResponse', 'priority' => IdempotencyKeys::RESPONSE_PRIORITY]);
         }

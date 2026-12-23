@@ -9,6 +9,7 @@ use GardenManager\Platform\ApiClient\Exception\ApiClientError;
 use GardenManager\Platform\ApiClient\Exception\ApiException;
 use GardenManager\Platform\ApiClient\Exception\ApiForbidden;
 use GardenManager\Platform\ApiClient\Exception\ApiNotFound;
+use GardenManager\Platform\ApiClient\Exception\ApiPreconditionFailed;
 use GardenManager\Platform\ApiClient\Exception\ApiProblemException;
 use GardenManager\Platform\ApiClient\Exception\ApiServerError;
 use GardenManager\Platform\ApiClient\Exception\ApiTransportFailed;
@@ -17,6 +18,7 @@ use GardenManager\Platform\ApiClient\Exception\ApiValidationFailed;
 use GardenManager\Platform\ApiClient\Pagination\CursorPage;
 use GardenManager\Platform\ApiClient\Problem\Problem;
 use GardenManager\Platform\ApiClient\Problem\Violation;
+use GardenManager\Platform\ApiClient\VersionedItem;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -32,6 +34,7 @@ use Throwable;
 #[CoversClass(Problem::class)]
 #[CoversClass(Violation::class)]
 #[CoversClass(CursorPage::class)]
+#[CoversClass(VersionedItem::class)]
 final class ApiClientTest extends TestCase
 {
     private const string BASE_URI = 'https://api.test/identity/';
@@ -55,6 +58,35 @@ final class ApiClientTest extends TestCase
     public function testAnAnswerWithoutABodyIsAnEmptyObject(): void
     {
         self::assertSame([], $this->client(new MockResponse('', ['http_code' => 204]))->request('POST', 'v1/me/session'));
+    }
+
+    public function testAnItemComesWithItsEtagAndACreationAndAChangeSendTheirHeaders(): void
+    {
+        $item = $this->client(new MockResponse('{"name":"Basil"}', ['response_headers' => ['Content-Type' => 'application/json', 'ETag' => '"3"']]))->item('v1/me');
+        self::assertEquals(new VersionedItem(['name' => 'Basil'], '"3"'), $item);
+
+        self::assertSame(['id' => '7'], $this->client(self::json(['id' => '7']))->create('v1/plants', 'key-1', ['name' => 'Basil']));
+        self::assertSame(['POST', ['Idempotency-Key: key-1'], null, ['Content-Type: application/json'], '{"name":"Basil"}'], $this->write());
+        $this->client(self::json(['name' => 'Thyme']))->change('v1/plants/7', '"3"', ['name' => 'Thyme']);
+        self::assertSame(['PATCH', null, ['If-Match: "3"'], ['Content-Type: application/merge-patch+json'], '{"name":"Thyme"}'], $this->write());
+        $this->client(self::json([]))->change('v1/plants/7', '"3"', []);
+        self::assertSame('{}', $this->sent['body'] ?? null);
+    }
+
+    public function testAnItemWithoutAnEtagIsATransportFailure(): void
+    {
+        $this->expectException(ApiTransportFailed::class);
+        $this->expectExceptionMessageIsOrContains('answered 200 without an ETag.');
+
+        $this->client(self::json(['name' => 'Basil']))->item('v1/me');
+    }
+
+    public function testA412ProblemIsAFailedPrecondition(): void
+    {
+        $exception = $this->failure($this->client(self::problem(412, ['type' => 'version-stale', 'title' => 'Version stale', 'status' => 412])), 'v1/me', 'PATCH');
+
+        self::assertInstanceOf(ApiPreconditionFailed::class, $exception);
+        self::assertSame('version-stale', $exception->type());
     }
 
     public function testA404ProblemIsANotFoundWithItsType(): void
@@ -259,12 +291,21 @@ final class ApiClientTest extends TestCase
     {
         $transport = new MockHttpClient(function (string $method, string $url, array $sent) use ($response): MockResponse {
             $headers = is_array($sent['normalized_headers'] ?? null) ? $sent['normalized_headers'] : [];
-            $this->sent = ['method' => $method, 'url' => $url, 'accept' => $headers['accept'] ?? null, 'x-request' => $headers['x-request'] ?? null];
+            $this->sent = ['method' => $method, 'url' => $url, 'accept' => $headers['accept'] ?? null, 'x-request' => $headers['x-request'] ?? null,
+                'idempotency-key' => $headers['idempotency-key'] ?? null, 'if-match' => $headers['if-match'] ?? null, 'content-type' => $headers['content-type'] ?? null, 'body' => $sent['body'] ?? null];
 
             return $response;
         }, self::BASE_URI);
 
         return new ApiClient($transport->withOptions($options));
+    }
+
+    /**
+     * @return list<mixed> the method, the idempotency key, the version, the content type and the body of the request sent
+     */
+    private function write(): array
+    {
+        return array_map(fn(string $part): mixed => $this->sent[$part] ?? null, ['method', 'idempotency-key', 'if-match', 'content-type', 'body']);
     }
 
     private function failure(ApiClient $client, string $url, string $method = 'GET'): ApiException

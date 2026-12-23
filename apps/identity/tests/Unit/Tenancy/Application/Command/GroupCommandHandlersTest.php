@@ -101,7 +101,7 @@ final class GroupCommandHandlersTest extends TestCase
         $other = $this->addTenant();
 
         $this->assertRefused(GroupNameTaken::class, fn() => $this->create(new CreateGroupCommand($this->actor, $this->tenant->tenantId(), Group::newId(), ' Pruners ', '')));
-        $this->assertRefused(GroupNameTaken::class, fn() => $this->change(new ChangeGroupCommand($this->actor, $this->tenant->tenantId(), $waterers->id(), 'Pruners', null)));
+        $this->assertRefused(GroupNameTaken::class, fn() => $this->change(new ChangeGroupCommand($this->actor, $this->tenant->tenantId(), $waterers->id(), $waterers->revision(), 'Pruners', null)));
         self::assertCount(2, $this->groups->all());
         self::assertSame('Waterers', $waterers->name());
 
@@ -113,9 +113,9 @@ final class GroupCommandHandlersTest extends TestCase
     {
         $group = $this->addGroup('Pruners');
 
-        $this->change(new ChangeGroupCommand($this->actor, $this->tenant->tenantId(), $group->id(), ' Pruners ', ' '));
+        $this->change(new ChangeGroupCommand($this->actor, $this->tenant->tenantId(), $group->id(), $group->revision(), ' Pruners ', ' '));
         self::assertSame([], $this->events->recorded());
-        $this->change(new ChangeGroupCommand($this->actor, $this->tenant->tenantId(), $group->id(), ' Orchard ', ' In winter. '));
+        $this->change(new ChangeGroupCommand($this->actor, $this->tenant->tenantId(), $group->id(), $group->revision(), ' Orchard ', ' In winter. '));
 
         self::assertSame(['Orchard', 'In winter.'], [$group->name(), $group->description()]);
         self::assertSame([['group.changed', (string) $group->id()]], $this->events->recorded());
@@ -201,7 +201,7 @@ final class GroupCommandHandlersTest extends TestCase
         $id = $other->tenantId();
         $theirs = $this->addMember($other);
 
-        $this->assertRefused(GroupNotFound::class, fn() => $this->change(new ChangeGroupCommand($this->actor, $id, $group->id(), 'Taken over', null)));
+        $this->assertRefused(GroupNotFound::class, fn() => $this->change(new ChangeGroupCommand($this->actor, $id, $group->id(), $group->revision(), 'Taken over', null)));
         $this->assertRefused(GroupNotFound::class, fn() => $this->delete(new DeleteGroupCommand($this->actor, $id, $group->id(), true)));
         $this->assertRefused(GroupNotFound::class, fn() => $this->join(new AddGroupMemberCommand($this->actor, $id, $group->id(), $theirs)));
         $this->assertRefused(GroupNotFound::class, fn() => $this->leave(new RemoveGroupMemberCommand($this->actor, $id, $group->id(), $user)));

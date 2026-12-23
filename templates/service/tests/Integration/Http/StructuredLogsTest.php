@@ -13,6 +13,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * The logs of the service: a JSON line on the standard output, captured in the test environment, and an OTLP log
@@ -48,6 +49,7 @@ final class StructuredLogsTest extends WebTestCase
         $tenant = (string) new Ulid();
         $this->client->request('POST', '/v1/tenants/' . $tenant . '/examples', server: [
             'CONTENT_TYPE' => 'application/json',
+            'HTTP_IDEMPOTENCY_KEY' => Uuid::v4()->toRfc4122(),
             'HTTP_ACCEPT' => 'application/json',
             'HTTP_TRACEPARENT' => '00-' . self::TRACE_ID . '-00f067aa0ba902b7-01',
         ], content: '{"name": "Rose bed"}');

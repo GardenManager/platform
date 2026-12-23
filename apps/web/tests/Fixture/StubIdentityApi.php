@@ -12,7 +12,8 @@ use Symfony\Component\HttpClient\Response\MockResponse;
  * the login hook and GET /v1/me with the user that start() sets, and a request without a bearer token with a 401
  * problem; answer() replaces the answer of one endpoint. It keeps the tenants of the user, one active tenant after
  * start(), which tenants() replaces: GET /v1/me/tenants lists them in pages of TENANTS_PER_PAGE, the sign-up adds a
- * personal tenant to a user without one, a new tenant is added and a rename changes the name. In each of the tenants
+ * personal tenant to a user without one, a new tenant is added, GET answers one of them with its ETag and
+ * a rename with that ETag changes the name. In each of the tenants
  * the user holds the permissions that permissions() sets, every permission of the catalog after start(), and in any
  * other tenant the membership gate refuses. It knows the token of one invitation, which invitation() sets: accepting it
  * adds its tenant to the user's, once. StubGroupApi keeps the groups of the tenant. It records every request it
@@ -49,6 +50,9 @@ final class StubIdentityApi
     /** @var list<array{id: string, name: string, status: string, access: string}> */
     private static array $tenants = [];
 
+    /** @var array<string, int> how often each tenant was renamed, by id */
+    private static array $renames = [];
+
     /** @var list<string> */
     private static array $permissions = [];
 
@@ -72,6 +76,7 @@ final class StubIdentityApi
         self::$answers = [];
         self::$requests = [];
         self::$tenants = [['id' => self::TENANT_ID, 'name' => self::TENANT_NAME, 'status' => 'active', 'access' => 'member']];
+        self::$renames = [];
         self::$permissions = self::EVERY_PERMISSION;
         self::$invitationToken = null;
         self::$inviterName = null;
@@ -206,9 +211,10 @@ final class StubIdentityApi
             'POST ' . self::ACCEPT_INVITATION === $method . ' ' . $path => self::presented($token, true),
             'POST ' . self::ORGANIZATIONS === $method . ' ' . $path => self::json(['id' => self::ORGANIZATION_ID, 'name' => $name, 'personal' => false, 'createdAt' => '2026-12-13T10:00:00+00:00'], 201),
             'POST' === $method && 1 === preg_match('#^' . preg_quote(self::ORGANIZATIONS, '#') . '/([0-9A-Z]{26})/tenants$#', $path, $organization) => self::createTenant($organization[1], $name),
-            'PATCH' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})$#', $path, $tenant) => self::rename($tenant[1], $name),
+            'PATCH' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})$#', $path, $tenant) => self::rename($tenant[1], $name, $headers['if-match'][0] ?? ''),
+            'GET' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})$#', $path, $tenant) => self::tenant($tenant[1]),
             'GET' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})/me/permissions$#', $path, $tenant) => self::permissionsIn($tenant[1]),
-            default => StubGroupApi::answer($method, $path, $query, is_array($json) ? $json : [], in_array('can_manage_groups', self::$permissions, true)) ?? self::problem(404, ['type' => 'not-found', 'title' => 'Not Found', 'status' => 404]),
+            default => StubGroupApi::answer($method, $path, $query, is_array($json) ? $json : [], in_array('can_manage_groups', self::$permissions, true), $headers['if-match'][0] ?? '') ?? self::problem(404, ['type' => 'not-found', 'title' => 'Not Found', 'status' => 404]),
         };
     }
 
@@ -275,13 +281,39 @@ final class StubIdentityApi
             : self::problem(403, ['type' => 'tenant-access-revoked', 'title' => 'Tenant access revoked', 'status' => 403, 'detail' => 'You are no member of this tenant.']);
     }
 
-    private static function rename(string $tenantId, string $name): MockResponse
+    /**
+     * Renames the tenant as someone else would, which makes the ETag of an open form stale.
+     */
+    public static function renameMeanwhile(string $tenantId, string $name): void
     {
-        foreach (self::$tenants as $index => $tenant) {
-            if ($tenant['id'] === $tenantId) {
-                self::$tenants[$index]['name'] = $name;
+        self::$tenants = array_map(static fn(array $tenant): array => $tenant['id'] === $tenantId ? ['name' => $name] + $tenant : $tenant, self::$tenants);
+        self::$renames[$tenantId] = (self::$renames[$tenantId] ?? 0) + 1;
+    }
 
-                return self::json(['id' => $tenantId, 'organizationId' => self::ORGANIZATION_ID, 'name' => $name, 'status' => $tenant['status']]);
+    private static function etag(string $tenantId): string
+    {
+        return sprintf('"%d"', 1 + (self::$renames[$tenantId] ?? 0));
+    }
+
+    private static function rename(string $tenantId, string $name, string $ifMatch): MockResponse
+    {
+        if (self::etag($tenantId) !== $ifMatch) {
+            return '' === $ifMatch
+                ? self::problem(428, ['type' => 'if-match-missing', 'title' => 'If-Match missing', 'status' => 428])
+                : self::problem(412, ['type' => 'version-stale', 'title' => 'Version stale', 'status' => 412]);
+        }
+        self::renameMeanwhile($tenantId, $name);
+
+        return self::tenant($tenantId);
+    }
+
+    private static function tenant(string $tenantId): MockResponse
+    {
+        foreach (self::$tenants as $tenant) {
+            if ($tenant['id'] === $tenantId) {
+                return new MockResponse(json_encode(['id' => $tenantId, 'organizationId' => self::ORGANIZATION_ID, 'name' => $tenant['name'], 'status' => $tenant['status']], JSON_THROW_ON_ERROR), [
+                    'response_headers' => ['Content-Type' => 'application/json', 'ETag' => self::etag($tenantId)],
+                ]);
             }
         }
 

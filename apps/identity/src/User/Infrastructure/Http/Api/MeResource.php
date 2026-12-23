@@ -26,6 +26,7 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
             status: 200,
             input: false,
             processor: StartSessionProcessor::class,
+            name: 'start_session',
         ),
     ],
     normalizationContext: ['skip_null_values' => false],

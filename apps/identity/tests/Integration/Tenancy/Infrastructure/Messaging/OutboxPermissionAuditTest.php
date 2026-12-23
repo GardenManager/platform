@@ -103,7 +103,7 @@ final class OutboxPermissionAuditTest extends WebTestCase
 
         self::patch($this->client, $roles . '/' . $role['id'], $this->token, ['permissions' => ['can_manage_groups', 'can_view_audit_log']]);
         self::assertResponseStatusCodeSame(200);
-        self::patch($this->client, $roles . '/' . $role['id'], $this->token, ['name' => 'Helpers']);
+        self::patch($this->client, $roles . '/' . $role['id'], $this->token, ['name' => 'Helpers'], '"2"');
         self::assertResponseStatusCodeSame(200);
         self::call($this->client, 'DELETE', $roles . '/' . $role['id'], $this->token);
         self::assertResponseStatusCodeSame(204);

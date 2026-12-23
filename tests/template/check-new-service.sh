@@ -32,8 +32,8 @@ fingerprint() { { cat compose.yaml; find apps -path 'apps/*/vendor' -prune -o -p
 
 cleanup() {
     step 'Cleanup'
-    images=$(compose config --images "$name" "$name-migrate" 2>/dev/null)
-    compose rm --stop --force "$name" >/dev/null 2>&1
+    images=$(compose config --images "$name" "$name-migrate" "$name-idempotency-purge" 2>/dev/null)
+    compose rm --stop --force "$name" "$name-idempotency-purge" >/dev/null 2>&1
     [ -f "$work/compose.yaml" ] && cat "$work/compose.yaml" >compose.yaml
     rm -rf "apps/$name"
     # shellcheck disable=SC2086
@@ -162,6 +162,19 @@ else
     fail 'make up fails'
     printf '%s\n' "$output" | tail -n 30 | indent
     exit 1
+fi
+
+purged=
+for _ in $(seq 1 30); do
+    purged=$(compose logs --no-log-prefix "$name-idempotency-purge" 2>&1)
+    printf '%s\n' "$purged" | grep -q '^Deleted [0-9]* expired idempotency keys\.$' && break
+    sleep 1
+done
+if printf '%s\n' "$purged" | grep -q '^Deleted [0-9]* expired idempotency keys\.$'; then
+    ok "$name-idempotency-purge purges the idempotency keys once the migrations are applied"
+else
+    fail "$name-idempotency-purge does not purge the idempotency keys"
+    printf '%s\n' "$purged" | tail -n 10 | indent
 fi
 expected=$(grep '^OPENFGA_' "var/openfga/$project.env" 2>/dev/null | sort)
 actual=$(compose exec -T "$name" env | grep '^OPENFGA_' | sort)

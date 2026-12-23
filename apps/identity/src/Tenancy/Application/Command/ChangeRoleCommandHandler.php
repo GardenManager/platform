@@ -12,6 +12,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\RoleNameTaken;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleNotFound;
 use GardenManager\Identity\Tenancy\Domain\Persistence\RoleRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\TenantRepository;
+use GardenManager\Platform\Api\Exception\VersionStale;
 use GardenManager\Platform\Tenancy\Exception\TenantNotFound;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
@@ -37,6 +38,7 @@ final readonly class ChangeRoleCommandHandler
         $this->tenants->findForUpdate($command->tenantId) ?? throw TenantNotFound::tenant($command->tenantId);
         $role = $this->roles->findForUpdate($command->tenantId, $command->roleId) ?? throw RoleNotFound::withId($command->tenantId, $command->roleId);
         $role->assertUnlocked();
+        VersionStale::unlessCurrent($command->expectedVersion, $role->version());
         $name = null === $command->name ? null : trim($command->name);
         $named = null === $name ? null : $this->roles->findNamed($command->tenantId, $name);
         if (null !== $name && null !== $named && !$named->id()->equals($role->id())) {

@@ -18,6 +18,7 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Translation\TranslatableMessage;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 use Twig\Environment;
 
 /**
@@ -42,10 +43,10 @@ final readonly class CreateGroupController
     public function __invoke(Request $request): Response
     {
         $tenant = $this->tenant->get()->id;
-        $form = $this->forms->createNamed('group', GroupType::class);
+        $form = $this->forms->createNamed('group', GroupType::class, [GroupType::KEY => Uuid::v4()->toRfc4122()], ['creates' => true]);
         $created = null;
         $create = function (mixed $data) use ($tenant, &$created): Ulid {
-            return $created = $this->api->create($tenant, GroupType::text($data, 'name'), GroupType::text($data, 'description'));
+            return $created = $this->api->create($tenant, GroupType::text($data, 'name'), GroupType::text($data, 'description'), GroupType::text($data, GroupType::KEY));
         };
         if ($this->submission->accepted($form, $request, $create) && $created instanceof Ulid) {
             return $this->pages->redirect(

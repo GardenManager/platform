@@ -26,7 +26,7 @@ abstract class ApiProblemException extends ApiException
     }
 
     /**
-     * The exception of a problem by its status: 401, 403, 404 and 422 have their own, any other 4xx is an
+     * The exception of a problem by its status: 401, 403, 404, 412 and 422 have their own, any other 4xx is an
      * ApiClientError and any other status an ApiServerError.
      */
     public static function of(string $method, string $url, Problem $problem): self
@@ -35,6 +35,7 @@ abstract class ApiProblemException extends ApiException
             401 === $problem->status => new ApiUnauthenticated($method, $url, $problem),
             403 === $problem->status => new ApiForbidden($method, $url, $problem),
             404 === $problem->status => new ApiNotFound($method, $url, $problem),
+            412 === $problem->status => new ApiPreconditionFailed($method, $url, $problem),
             422 === $problem->status => new ApiValidationFailed($method, $url, $problem),
             $problem->status >= 400 && $problem->status < 500 => new ApiClientError($method, $url, $problem),
             default => new ApiServerError($method, $url, $problem),

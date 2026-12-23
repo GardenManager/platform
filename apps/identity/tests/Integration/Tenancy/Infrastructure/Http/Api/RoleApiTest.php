@@ -171,14 +171,20 @@ final class RoleApiTest extends WebTestCase
         self::assertSame(['id' => $role, 'tenantId' => (string) $this->tenant, 'name' => 'Volunteers', 'defaultRole' => null, 'permissions' => ['can_manage_groups', 'can_view_audit_log']], $changed);
         self::assertSame($this->grants($role, ['can_manage_groups', 'can_view_audit_log']), $this->grantsTo($role));
 
-        $renamed = self::patch($this->client, $this->roles($role), $this->token, ['name' => 'Helpers']);
+        $renamed = self::patch($this->client, $this->roles($role), $this->token, ['name' => 'Helpers'], '"2"');
         self::assertResponseStatusCodeSame(200);
+        self::assertResponseHeaderSame('ETag', '"3"');
         self::assertSame(['Helpers', ['can_manage_groups', 'can_view_audit_log']], [$renamed['name'] ?? null, $renamed['permissions'] ?? null]);
         foreach ([[], ['name' => null, 'permissions' => null]] as $nothing) {
-            self::assertSame($renamed, self::patch($this->client, $this->roles($role), $this->token, $nothing));
+            self::assertSame($renamed, self::patch($this->client, $this->roles($role), $this->token, $nothing, '"3"'));
             self::assertResponseStatusCodeSame(200);
         }
-        self::assertSame(3, TenancyRows::rolesOf($this->tenant->toRfc4122())[2]['version'] ?? null);
+        foreach ([[null, 428, 'if-match-missing'], ['"2"', 412, 'version-stale']] as [$etag, $status, $type]) {
+            self::assertSame($type, self::patch($this->client, $this->roles($role), $this->token, ['name' => 'Lost', 'permissions' => []], $etag)['type'] ?? null);
+            self::assertResponseStatusCodeSame($status);
+        }
+        self::assertSame([3, 'Helpers'], [TenancyRows::rolesOf($this->tenant->toRfc4122())[2]['version'] ?? null, TenancyRows::rolesOf($this->tenant->toRfc4122())[2]['name'] ?? null]);
+        self::assertSame($this->grants($role, ['can_manage_groups', 'can_view_audit_log']), $this->grantsTo($role));
         self::assertSame([$this->ofTenant($role)], TupleReads::of(self::getContainer(), $this->object($role)));
     }
 

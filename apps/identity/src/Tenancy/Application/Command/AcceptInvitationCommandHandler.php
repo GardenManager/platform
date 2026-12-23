@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Application\Command;
 
+use GardenManager\Identity\Tenancy\Application\InvitationAnswers;
 use GardenManager\Identity\Tenancy\Application\PermissionAudit;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
 use GardenManager\Identity\Tenancy\Application\TenancyEvents;
@@ -28,6 +29,7 @@ final readonly class AcceptInvitationCommandHandler
         private MembershipRepository $memberships,
         private QueryBus $queries,
         private TenancyEvents $events,
+        private InvitationAnswers $answers,
         private TenancyAccess $access,
         private PermissionAudit $audit,
         private ClockInterface $clock,
@@ -51,6 +53,7 @@ final readonly class AcceptInvitationCommandHandler
         $membership = Membership::member($tenant, Membership::newId(), $user->principalId, $now);
         $this->memberships->add($membership);
         $invitation->accept($now);
+        $this->answers->eraseAddress($invitation);
         $this->events->membershipCreated($membership);
         $this->events->invitationAccepted($invitation, $membership);
         $this->audit->granted($membership);

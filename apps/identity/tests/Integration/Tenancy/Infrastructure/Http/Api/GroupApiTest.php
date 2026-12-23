@@ -132,12 +132,50 @@ final class GroupApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(200);
         self::assertSame(['id' => $group, 'tenantId' => (string) $this->tenant, 'name' => 'Orchard', 'description' => 'In winter.', 'memberCount' => 0], $renamed);
         foreach ([[], ['name' => null, 'description' => null], ['name' => 'Orchard']] as $nothing) {
-            self::assertSame($renamed, self::patch($this->client, $this->groupsUri($group), $this->token, $nothing));
+            self::assertSame($renamed, self::patch($this->client, $this->groupsUri($group), $this->token, $nothing, '"2"'));
             self::assertResponseStatusCodeSame(200);
         }
         self::assertSame(2, TenancyRows::groupsOf($this->tenant)[0]['version'] ?? null);
 
-        self::assertSame('', self::patch($this->client, $this->groupsUri($group), $this->token, ['description' => ''])['description'] ?? null, 'An empty description removes it.');
+        self::assertSame('', self::patch($this->client, $this->groupsUri($group), $this->token, ['description' => ''], '"2"')['description'] ?? null, 'An empty description removes it.');
+    }
+
+    public function testAChangeNamesTheVersionThatWasReadAndMembersDoNotChangeIt(): void
+    {
+        self::call($this->client, 'POST', $this->groupsUri(), $this->token, ['name' => 'Pruners']);
+        self::assertResponseHeaderSame('ETag', '"1"');
+        $group = self::body($this->client)['id'] ?? null;
+        self::assertIsString($group);
+        self::call($this->client, 'PUT', $this->groupsUri($group) . '/members/' . AuthorizationTuples::principalOf($this->token)->toRfc4122(), $this->token);
+        self::assertResponseStatusCodeSame(204);
+        self::assertSame(1, self::call($this->client, 'GET', $this->groupsUri($group), $this->token)['memberCount'] ?? null);
+        self::assertResponseHeaderSame('ETag', '"1"', 'A member who joins leaves the name and the description.');
+
+        self::patch($this->client, $this->groupsUri($group), $this->token, ['name' => 'Orchard']);
+        self::assertResponseStatusCodeSame(200);
+        self::assertResponseHeaderSame('ETag', '"2"');
+        foreach ([[null, 428, 'if-match-missing'], ['"1"', 412, 'version-stale']] as [$etag, $status, $type]) {
+            $problem = self::patch($this->client, $this->groupsUri($group), $this->token, ['name' => 'Lost'], $etag);
+            self::assertResponseStatusCodeSame($status);
+            self::assertSame($type, $problem['type'] ?? null);
+        }
+        self::assertSame(['Orchard'], array_column(TenancyRows::groupsOf($this->tenant), 'name'));
+    }
+
+    public function testARepeatedCreationAnswersTheFirstGroupAndOneWithoutAKeyIsAProblem(): void
+    {
+        $key = ['Idempotency-Key' => Uuid::v4()->toRfc4122()];
+        $created = self::call($this->client, 'POST', $this->groupsUri(), $this->token, ['name' => 'Pruners'], $key);
+        self::assertResponseStatusCodeSame(201);
+
+        self::assertSame($created, self::call($this->client, 'POST', $this->groupsUri(), $this->token, ['name' => 'Pruners'], $key));
+        self::assertResponseStatusCodeSame(201);
+        self::assertResponseHeaderSame('Idempotency-Replayed', 'true');
+        self::assertResponseHeaderSame('ETag', '"1"');
+        self::assertSame('idempotency-key-reused', self::call($this->client, 'POST', $this->groupsUri(), $this->token, ['name' => 'Waterers'], $key)['type'] ?? null);
+        self::assertSame('idempotency-key-missing', self::call($this->client, 'POST', $this->groupsUri(), $this->token, ['name' => 'Waterers'], ['Idempotency-Key' => null])['type'] ?? null);
+        self::assertResponseStatusCodeSame(400);
+        self::assertSame(['Pruners'], array_column(TenancyRows::groupsOf($this->tenant), 'name'));
     }
 
     public function testTwoGroupsOfATenantHaveNoNameInCommonAndThoseOfTwoTenantsMay(): void

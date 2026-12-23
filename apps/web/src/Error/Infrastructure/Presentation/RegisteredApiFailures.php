@@ -9,6 +9,7 @@ use GardenManager\Platform\ApiClient\Exception\ApiClientError;
 use GardenManager\Platform\ApiClient\Exception\ApiException;
 use GardenManager\Platform\ApiClient\Exception\ApiForbidden;
 use GardenManager\Platform\ApiClient\Exception\ApiNotFound;
+use GardenManager\Platform\ApiClient\Exception\ApiPreconditionFailed;
 use GardenManager\Platform\ApiClient\Exception\ApiProblemException;
 use GardenManager\Platform\ApiClient\Exception\ApiServerError;
 use GardenManager\Platform\ApiClient\Exception\ApiTransportFailed;
@@ -55,7 +56,7 @@ final class RegisteredApiFailures implements ApiFailures
     {
         return match (true) {
             $failure instanceof ApiValidationFailed => Presentation::FormErrors,
-            $failure instanceof ApiClientError => Presentation::Toast,
+            $failure instanceof ApiClientError, $failure instanceof ApiPreconditionFailed => Presentation::Toast,
             default => Presentation::ErrorPage,
         };
     }

@@ -958,15 +958,17 @@
                 "psr/clock": "^1.0",
                 "psr/log": "^3.0.2",
                 "symfony/config": "^8.2.1",
+                "symfony/console": "^8.2.1",
                 "symfony/dependency-injection": "^8.2.1",
                 "symfony/framework-bundle": "^8.2.1",
                 "symfony/http-foundation": "^8.2.1",
                 "symfony/http-kernel": "^8.2.1",
                 "symfony/routing": "^8.2.1",
-                "symfony/security-core": "^8.2.1",
                 "symfony/uid": "^8.2.1"
             },
             "require-dev": {
+                "api-platform/openapi": "^5.0.13",
+                "api-platform/state": "^5.0.13",
                 "api-platform/validator": "^5.0.13",
                 "phpunit/phpunit": "^13.5",
                 "symfony/clock": "^8.2",

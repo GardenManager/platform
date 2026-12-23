@@ -9,6 +9,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\GroupNameTaken;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupNotFound;
 use GardenManager\Identity\Tenancy\Domain\Persistence\GroupRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\TenantRepository;
+use GardenManager\Platform\Api\Exception\VersionStale;
 use GardenManager\Platform\Tenancy\Exception\TenantNotFound;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
@@ -31,6 +32,7 @@ final readonly class ChangeGroupCommandHandler
     {
         $this->tenants->findForUpdate($command->tenantId) ?? throw TenantNotFound::tenant($command->tenantId);
         $group = $this->groups->findForUpdate($command->tenantId, $command->groupId) ?? throw GroupNotFound::withId($command->tenantId, $command->groupId);
+        VersionStale::unlessCurrent($command->expectedVersion, $group->revision());
         $name = null === $command->name ? null : trim($command->name);
         $named = null === $name ? null : $this->groups->findNamed($command->tenantId, $name);
         if (null !== $name && null !== $named && !$named->id()->equals($group->id())) {

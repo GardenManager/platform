@@ -14,7 +14,7 @@ registered it, else by the status.
 | The API answered | Presentation | Status of the error page |
 |---|---|---|
 | 422 | the errors of the form | 500 where there is no form |
-| any other 4xx, such as 409, 400 or 429 | an error toast on the current page | 500 where the page does not stay |
+| any other 4xx, such as 409, 412, 400 or 429 | an error toast on the current page | 500 where the page does not stay |
 | 403 | an error page | 403 |
 | 404 | an error page | 404 |
 | 5xx, an error without a problem document, a success that is not a JSON object | an error page | 502 |
@@ -71,8 +71,8 @@ final readonly class GardenProblemTypes implements ProblemTypes
   shows as an error page, whose status follows the table above: 500 for a 409.
 - A type belongs to one module. A type registered twice fails at the first failure that `web` presents.
 - The types that a shared package answers in every service API belong to the `Error` module, in
-  `PlatformProblemTypes`: `event-too-large`, a 422 of the outbox, shows at the form with `problem.event_too_large` of
-  `error`.
+  `PlatformProblemTypes`, with texts of `error`: `event-too-large`, a 422 of the outbox, `idempotency-key-reused`, a 422,
+  and `version-stale`, a 412, show at the form, and `idempotency-key-in-progress`, a 409, as a toast.
 - `identity` answers the admins of an organization and the removal of a member with types that no screen of `web`
   calls yet: `organization-last-admin` and `tenant-last-owner`, 409s for the last admin of an organization and the last
   owner of a tenant, and `organization-admin-not-found` and `membership-not-found`, 404s. The roles of a tenant answer

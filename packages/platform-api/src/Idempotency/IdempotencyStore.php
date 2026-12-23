@@ -7,6 +7,7 @@ namespace GardenManager\Platform\Api\Idempotency;
 use DateInterval;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Query\QueryBuilder;
 use Doctrine\DBAL\Types\Types;
@@ -19,8 +20,8 @@ use Symfony\Component\Uid\Ulid;
  * The idempotency keys in the table idempotency_key of the service's database, read and written in the transaction of
  * the request. A claim becomes visible to other requests only when that transaction commits, together with the answer
  * it recorded; a request that fails leaves nothing. The table has the columns id, its primary key, principal,
- * idempotency_key, fingerprint, response_status, response_headers, response_body and created_at, and a unique
- * constraint on principal and idempotency_key, which may start with the tenant of the row.
+ * idempotency_key, fingerprint, response_status, response_headers, response_body, resource_id and created_at, and a
+ * unique constraint on principal and idempotency_key, which may start with the tenant of the row.
  */
 final readonly class IdempotencyStore
 {
@@ -29,18 +30,23 @@ final readonly class IdempotencyStore
     /**
      * The headers of an answer that its replay repeats.
      */
-    private const array RECORDED_HEADERS = ['Content-Type', 'Content-Location', 'Location'];
+    private const array RECORDED_HEADERS = ['Content-Type', 'Content-Location', 'Location', 'ETag'];
+
+    private const string LOCK_NOT_AVAILABLE = '55P03';
 
     public function __construct(
         private Connection $connection,
         private ClockInterface $clock,
         private int $retentionSeconds,
+        private int $lockTimeoutMilliseconds,
     ) {}
 
     /**
      * Claims the key of the principal for a request with the fingerprint and returns null, or returns the request that
      * recorded it within the retention. A concurrent request that claimed the key first holds it until its transaction
      * ends: this call waits, then returns that request, or claims the key when the other one rolled back.
+     *
+     * @throws IdempotencyKeyInProgress when the other transaction does not end within the lock timeout
      */
     public function claim(string $principal, string $key, string $fingerprint): ?RecordedRequest
     {
@@ -48,13 +54,10 @@ final readonly class IdempotencyStore
             throw new LogicException('An idempotency key is claimed in the transaction of the request, and none is open.');
         }
         $recorded = $this->find($principal, $key);
-        if (null !== $recorded) {
-            if ($recorded->createdAt > $this->clock->now()->sub(new DateInterval(sprintf('PT%dS', $this->retentionSeconds)))) {
-                return $recorded;
-            }
-            $this->delete($principal, $key);
+        if (null !== $recorded && $recorded->createdAt > $this->clock->now()->sub(new DateInterval(sprintf('PT%dS', $this->retentionSeconds)))) {
+            return $recorded;
         }
-        if ($this->insert($principal, $key, $fingerprint)) {
+        if ($this->insert($principal, $key, $fingerprint, null !== $recorded)) {
             return null;
         }
 
@@ -89,9 +92,11 @@ final readonly class IdempotencyStore
             ->set('response_status', ':status')
             ->set('response_headers', ':headers')
             ->set('response_body', ':body')
+            ->set('resource_id', ':resource')
             ->setParameter('status', $response->getStatusCode(), Types::INTEGER)
             ->setParameter('headers', $headers, Types::JSON)
-            ->setParameter('body', $body, Types::TEXT);
+            ->setParameter('body', $body, Types::TEXT)
+            ->setParameter('resource', self::resourceId($body));
         $this->whereKey($query, $principal, $key)->executeStatement();
     }
 
@@ -125,8 +130,10 @@ final readonly class IdempotencyStore
 
     /**
      * False when a concurrent request claimed the key first and committed.
+     *
+     * @throws IdempotencyKeyInProgress
      */
-    private function insert(string $principal, string $key, string $fingerprint): bool
+    private function insert(string $principal, string $key, string $fingerprint, bool $replacesExpired): bool
     {
         $query = $this->connection->createQueryBuilder()
             ->insert(self::TABLE)
@@ -145,12 +152,44 @@ final readonly class IdempotencyStore
 
         try {
             // A savepoint keeps the transaction of the request usable after the unique violation.
-            $this->connection->transactional(static fn(): int|string => $query->executeStatement());
+            $this->connection->transactional(function () use ($query, $principal, $key, $replacesExpired): void {
+                $before = $this->connection->createQueryBuilder()->select("current_setting('lock_timeout')")->fetchOne();
+                $this->setLockTimeout((string) $this->lockTimeoutMilliseconds);
+                if ($replacesExpired) {
+                    $this->delete($principal, $key);
+                }
+                $query->executeStatement();
+                $this->setLockTimeout(is_string($before) ? $before : '0');
+            });
         } catch (UniqueConstraintViolationException) {
             return false;
+        } catch (DriverException $exception) {
+            throw self::LOCK_NOT_AVAILABLE === $exception->getSQLState() ? IdempotencyKeyInProgress::key($key, $exception) : $exception;
         }
 
         return true;
+    }
+
+    /**
+     * Until the savepoint around it is rolled back or the transaction ends.
+     */
+    private function setLockTimeout(string $timeout): void
+    {
+        $this->connection->createQueryBuilder()
+            ->select("set_config('lock_timeout', :timeout, true)")
+            ->setParameter('timeout', $timeout)
+            ->fetchOne();
+    }
+
+    /**
+     * The ULID in the id of a JSON object, the resource that the answer is about.
+     */
+    private static function resourceId(string $body): ?string
+    {
+        $answer = json_decode($body, true);
+        $id = is_array($answer) ? $answer['id'] ?? null : null;
+
+        return is_string($id) && Ulid::isValid($id, \Symfony\Component\Uid\Ulid::FORMAT_BASE_32) ? Ulid::fromString($id)->toRfc4122() : null;
     }
 
     private function delete(string $principal, string $key): void

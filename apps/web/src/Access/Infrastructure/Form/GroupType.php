@@ -4,19 +4,24 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Access\Infrastructure\Form;
 
+use GardenManager\Web\DesignSystem\Application\View\SavedVersion;
 use Symfony\Component\Form\AbstractType;
+use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
+use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Translation\TranslatableMessage;
 
 /**
- * The name and the description of a group.
+ * The name and the description of a group, with the idempotency key of a creation or the version of the group that a
+ * change was made on, as the form was rendered.
  *
  * @extends AbstractType<array<string, mixed>>
  */
 final class GroupType extends AbstractType
 {
+    public const string KEY = 'idempotencyKey';
     public const int MAX_NAME_LENGTH = 255;
     public const int MAX_DESCRIPTION_LENGTH = 1000;
 
@@ -32,7 +37,14 @@ final class GroupType extends AbstractType
                 'help' => new TranslatableMessage('group.description.help', domain: 'access'),
                 'required' => false,
                 'attr' => ['maxlength' => self::MAX_DESCRIPTION_LENGTH],
-            ]);
+            ])
+            ->add(true === ($options['creates'] ?? false) ? self::KEY : SavedVersion::FIELD, HiddenType::class, ['label' => false]);
+    }
+
+    public function configureOptions(OptionsResolver $resolver): void
+    {
+        $resolver->setRequired('creates');
+        $resolver->setAllowedTypes('creates', 'bool');
     }
 
     /**

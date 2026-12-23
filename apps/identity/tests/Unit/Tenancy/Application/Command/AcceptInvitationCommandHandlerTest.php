@@ -16,6 +16,7 @@ use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationToken;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryInvitationRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryMembershipRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryTenantRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedInvitationAnswers;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedPermissionAudit;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyAccess;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyEvents;
@@ -37,6 +38,7 @@ final class AcceptInvitationCommandHandlerTest extends TestCase
     private InMemoryMembershipRepository $memberships;
     private InMemoryUserRepository $users;
     private RecordedTenancyEvents $events;
+    private RecordedInvitationAnswers $answers;
     private RecordedTenancyAccess $access;
     private RecordedPermissionAudit $audit;
     private Tenant $tenant;
@@ -52,6 +54,7 @@ final class AcceptInvitationCommandHandlerTest extends TestCase
         $this->memberships = new InMemoryMembershipRepository();
         $this->users = new InMemoryUserRepository();
         $this->events = new RecordedTenancyEvents();
+        $this->answers = new RecordedInvitationAnswers();
         $this->access = new RecordedTenancyAccess();
         $this->audit = new RecordedPermissionAudit();
         $now = $this->clock->now();
@@ -74,6 +77,7 @@ final class AcceptInvitationCommandHandlerTest extends TestCase
         self::assertSame([$this->userId->toRfc4122(), MembershipRole::Member], [$membership->userId()->toRfc4122(), $membership->role()]);
         self::assertEquals($this->clock->now(), $membership->createdAt());
         self::assertSame([InvitationStatus::Accepted, null], [$this->invitation->status(), $this->invitation->email()]);
+        self::assertSame([(string) $this->invitation->id()], $this->answers->erased());
         self::assertSame([['membership.created', (string) $membership->id()], ['invitation.accepted', (string) $this->invitation->id()]], $this->events->recorded());
         $tuple = sprintf('tenant:%s#member@user:%s', $this->tenant->tenantId(), $this->userId->toRfc4122());
         self::assertSame([['grant', $tuple]], $this->audit->recorded());
@@ -116,7 +120,7 @@ final class AcceptInvitationCommandHandlerTest extends TestCase
 
     private function accept(InvitationToken $token): void
     {
-        $handler = new AcceptInvitationCommandHandler($this->tenants, $this->invitations, $this->memberships, UserQueries::of($this->users), $this->events, $this->access, $this->audit, $this->clock);
+        $handler = new AcceptInvitationCommandHandler($this->tenants, $this->invitations, $this->memberships, UserQueries::of($this->users), $this->events, $this->answers, $this->access, $this->audit, $this->clock);
 
         $handler(new AcceptInvitationCommand(Principal::user($this->userId), $this->tenant->tenantId(), $token->hash()));
     }

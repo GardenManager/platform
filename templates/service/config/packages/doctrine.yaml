@@ -13,4 +13,4 @@ doctrine:
 when@dev:
     doctrine:
         dbal:
-            schema_filter: '~^(?!(outbox|inbox)$)~'
+            schema_filter: '~^(?!(idempotency_key|outbox|inbox)$)~'

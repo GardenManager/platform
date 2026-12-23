@@ -6,19 +6,27 @@ namespace GardenManager\Identity\Tenancy\Infrastructure\Http\Api;
 
 use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
-use ApiPlatform\Metadata\NotExposed;
+use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\Patch;
 use GardenManager\Identity\Tenancy\Application\Dto\RenameTenantInput;
 use GardenManager\Identity\Tenancy\Application\View\TenantView;
+use GardenManager\Platform\Api\Concurrency\Versioned;
 use Symfony\Component\Routing\Requirement\Requirement;
 
 /**
- * The tenant of the URL, inside its own tenant. The GET that API Platform needs for an item is not exposed: it answers
- * 404 under the tenant prefix, where API Platform would otherwise add a route outside it.
+ * The tenant of the URL, inside its own tenant.
  */
 #[ApiResource(
     shortName: 'TenantDetails',
     operations: [
+        new Get(
+            uriTemplate: '/tenants/{tenantId}',
+            uriVariables: ['tenantId'],
+            requirements: ['tenantId' => Requirement::ULID],
+            description: 'The tenant with its name and status.',
+            provider: TenantDetailsProvider::class,
+            name: 'tenant',
+        ),
         new Patch(
             uriTemplate: '/tenants/{tenantId}',
             uriVariables: ['tenantId'],
@@ -29,14 +37,9 @@ use Symfony\Component\Routing\Requirement\Requirement;
             processor: RenameTenantProcessor::class,
             name: 'rename_tenant',
         ),
-        new NotExposed(
-            uriTemplate: '/tenants/{tenantId}',
-            uriVariables: ['tenantId'],
-            requirements: ['tenantId' => Requirement::ULID],
-        ),
     ],
 )]
-final readonly class TenantDetailsResource
+final readonly class TenantDetailsResource implements Versioned
 {
     public function __construct(
         #[ApiProperty(identifier: false)]
@@ -44,10 +47,17 @@ final readonly class TenantDetailsResource
         public string $organizationId,
         public string $name,
         public string $status,
+        #[ApiProperty(readable: false, writable: false)]
+        private int $version,
     ) {}
 
     public static function fromView(TenantView $view): self
     {
-        return new self((string) $view->id, (string) $view->organizationId, $view->name, $view->status);
+        return new self((string) $view->id, (string) $view->organizationId, $view->name, $view->status, $view->version);
+    }
+
+    public function version(): int
+    {
+        return $this->version;
     }
 }

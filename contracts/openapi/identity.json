@@ -262,6 +262,23 @@
                                 }
                             }
                         },
+                        "headers": {
+                            "Idempotency-Replayed": {
+                                "description": "Set when the answer is that of the first request with the key.",
+                                "schema": {
+                                    "type": "string",
+                                    "enum": [
+                                        "true"
+                                    ]
+                                }
+                            },
+                            "ETag": {
+                                "description": "The version of the resource, which the If-Match of a PATCH names.",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
                         "links": {}
                     },
                     "400": {
@@ -311,6 +328,20 @@
                         },
                         "style": "simple",
                         "explode": false
+                    },
+                    {
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "description": "A new key of the client for this request, such as a UUID. For 24 hours a repetition with the same key and body gets the first answer again; one with another body is a 422 idempotency-key-reused problem, one whose first request is still running a 409 idempotency-key-in-progress problem, and a request without a key a 400 idempotency-key-missing problem.",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 255
+                        },
+                        "style": "simple",
+                        "explode": false
                     }
                 ],
                 "requestBody": {
@@ -353,6 +384,14 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/Group"
+                                }
+                            }
+                        },
+                        "headers": {
+                            "ETag": {
+                                "description": "The version of the resource, which the If-Match of a PATCH names.",
+                                "schema": {
+                                    "type": "string"
                                 }
                             }
                         }
@@ -492,6 +531,14 @@
                                 }
                             }
                         },
+                        "headers": {
+                            "ETag": {
+                                "description": "The version of the resource, which the If-Match of a PATCH names.",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
                         "links": {}
                     },
                     "400": {
@@ -562,6 +609,18 @@
                         "name": "id",
                         "in": "path",
                         "description": "Group identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "The ETag that the resource was read with. A request without it is a 428 if-match-missing problem, and one with the ETag of an earlier version a 412 version-stale problem that changes nothing.",
                         "required": true,
                         "deprecated": false,
                         "schema": {
@@ -922,6 +981,23 @@
                                 }
                             }
                         },
+                        "headers": {
+                            "Idempotency-Replayed": {
+                                "description": "Set when the answer is that of the first request with the key.",
+                                "schema": {
+                                    "type": "string",
+                                    "enum": [
+                                        "true"
+                                    ]
+                                }
+                            },
+                            "ETag": {
+                                "description": "The version of the resource, which the If-Match of a PATCH names.",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
                         "links": {}
                     },
                     "400": {
@@ -971,6 +1047,20 @@
                         },
                         "style": "simple",
                         "explode": false
+                    },
+                    {
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "description": "A new key of the client for this request, such as a UUID. For 24 hours a repetition with the same key and body gets the first answer again; one with another body is a 422 idempotency-key-reused problem, one whose first request is still running a 409 idempotency-key-in-progress problem, and a request without a key a 400 idempotency-key-missing problem.",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 255
+                        },
+                        "style": "simple",
+                        "explode": false
                     }
                 ],
                 "requestBody": {
@@ -1009,6 +1099,14 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/Invitation"
+                                }
+                            }
+                        },
+                        "headers": {
+                            "ETag": {
+                                "description": "The version of the resource, which the If-Match of a PATCH names.",
+                                "schema": {
+                                    "type": "string"
                                 }
                             }
                         }
@@ -1085,6 +1183,23 @@
                                 }
                             }
                         },
+                        "headers": {
+                            "Idempotency-Replayed": {
+                                "description": "Set when the answer is that of the first request with the key.",
+                                "schema": {
+                                    "type": "string",
+                                    "enum": [
+                                        "true"
+                                    ]
+                                }
+                            },
+                            "ETag": {
+                                "description": "The version of the resource, which the If-Match of a PATCH names.",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
                         "links": {}
                     },
                     "400": {
@@ -1146,6 +1261,20 @@
                         },
                         "style": "simple",
                         "explode": false
+                    },
+                    {
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "description": "A new key of the client for this request, such as a UUID. For 24 hours a repetition with the same key and body gets the first answer again; one with another body is a 422 idempotency-key-reused problem, one whose first request is still running a 409 idempotency-key-in-progress problem, and a request without a key a 400 idempotency-key-missing problem.",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 255
+                        },
+                        "style": "simple",
+                        "explode": false
                     }
                 ]
             }
@@ -1166,6 +1295,23 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/Invitation"
+                                }
+                            }
+                        },
+                        "headers": {
+                            "Idempotency-Replayed": {
+                                "description": "Set when the answer is that of the first request with the key.",
+                                "schema": {
+                                    "type": "string",
+                                    "enum": [
+                                        "true"
+                                    ]
+                                }
+                            },
+                            "ETag": {
+                                "description": "The version of the resource, which the If-Match of a PATCH names.",
+                                "schema": {
+                                    "type": "string"
                                 }
                             }
                         },
@@ -1230,6 +1376,20 @@
                         },
                         "style": "simple",
                         "explode": false
+                    },
+                    {
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "description": "A new key of the client for this request, such as a UUID. For 24 hours a repetition with the same key and body gets the first answer again; one with another body is a 422 idempotency-key-reused problem, one whose first request is still running a 409 idempotency-key-in-progress problem, and a request without a key a 400 idempotency-key-missing problem.",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 255
+                        },
+                        "style": "simple",
+                        "explode": false
                     }
                 ]
             }
@@ -1275,7 +1435,7 @@
         },
         "/v1/me/session": {
             "post": {
-                "operationId": "api_mesession_post",
+                "operationId": "start_session",
                 "tags": [
                     "Me"
                 ],
@@ -1582,6 +1742,17 @@
                                 }
                             }
                         },
+                        "headers": {
+                            "Idempotency-Replayed": {
+                                "description": "Set when the answer is that of the first request with the key.",
+                                "schema": {
+                                    "type": "string",
+                                    "enum": [
+                                        "true"
+                                    ]
+                                }
+                            }
+                        },
                         "links": {}
                     },
                     "400": {
@@ -1623,11 +1794,12 @@
                     {
                         "name": "Idempotency-Key",
                         "in": "header",
-                        "description": "A key of the client for this request, such as a UUID: a repeated request with the same key gets the first answer again.",
-                        "required": false,
+                        "description": "A new key of the client for this request, such as a UUID. For 24 hours a repetition with the same key and body gets the first answer again; one with another body is a 422 idempotency-key-reused problem, one whose first request is still running a 409 idempotency-key-in-progress problem, and a request without a key a 400 idempotency-key-missing problem.",
+                        "required": true,
                         "deprecated": false,
                         "schema": {
                             "type": "string",
+                            "minLength": 1,
                             "maxLength": 255
                         },
                         "style": "simple",
@@ -1950,6 +2122,23 @@
                                 }
                             }
                         },
+                        "headers": {
+                            "Idempotency-Replayed": {
+                                "description": "Set when the answer is that of the first request with the key.",
+                                "schema": {
+                                    "type": "string",
+                                    "enum": [
+                                        "true"
+                                    ]
+                                }
+                            },
+                            "ETag": {
+                                "description": "The version of the resource, which the If-Match of a PATCH names.",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
                         "links": {}
                     },
                     "400": {
@@ -1996,6 +2185,20 @@
                         "deprecated": false,
                         "schema": {
                             "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "description": "A new key of the client for this request, such as a UUID. For 24 hours a repetition with the same key and body gets the first answer again; one with another body is a 422 idempotency-key-reused problem, one whose first request is still running a 409 idempotency-key-in-progress problem, and a request without a key a 400 idempotency-key-missing problem.",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 255
                         },
                         "style": "simple",
                         "explode": false
@@ -2050,6 +2253,14 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/Role"
+                                }
+                            }
+                        },
+                        "headers": {
+                            "ETag": {
+                                "description": "The version of the resource, which the If-Match of a PATCH names.",
+                                "schema": {
+                                    "type": "string"
                                 }
                             }
                         }
@@ -2189,6 +2400,14 @@
                                 }
                             }
                         },
+                        "headers": {
+                            "ETag": {
+                                "description": "The version of the resource, which the If-Match of a PATCH names.",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
                         "links": {}
                     },
                     "400": {
@@ -2259,6 +2478,18 @@
                         "name": "id",
                         "in": "path",
                         "description": "Role identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "The ETag that the resource was read with. A request without it is a 428 if-match-missing problem, and one with the ETag of an earlier version a 412 version-stale problem that changes nothing.",
                         "required": true,
                         "deprecated": false,
                         "schema": {
@@ -2362,6 +2593,17 @@
                                 }
                             }
                         },
+                        "headers": {
+                            "Idempotency-Replayed": {
+                                "description": "Set when the answer is that of the first request with the key.",
+                                "schema": {
+                                    "type": "string",
+                                    "enum": [
+                                        "true"
+                                    ]
+                                }
+                            }
+                        },
                         "links": {}
                     },
                     "400": {
@@ -2415,11 +2657,12 @@
                     {
                         "name": "Idempotency-Key",
                         "in": "header",
-                        "description": "A key of the client for this request, such as a UUID: a repeated request with the same key gets the first answer again.",
-                        "required": false,
+                        "description": "A new key of the client for this request, such as a UUID. For 24 hours a repetition with the same key and body gets the first answer again; one with another body is a 422 idempotency-key-reused problem, one whose first request is still running a 409 idempotency-key-in-progress problem, and a request without a key a 400 idempotency-key-missing problem.",
+                        "required": true,
                         "deprecated": false,
                         "schema": {
                             "type": "string",
+                            "minLength": 1,
                             "maxLength": 255
                         },
                         "style": "simple",
@@ -2440,6 +2683,64 @@
             }
         },
         "/v1/tenants/{tenantId}": {
+            "get": {
+                "operationId": "tenant",
+                "tags": [
+                    "TenantDetails"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "TenantDetails resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TenantDetails"
+                                }
+                            }
+                        },
+                        "headers": {
+                            "ETag": {
+                                "description": "The version of the resource, which the If-Match of a PATCH names.",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "links": {}
+                    }
+                },
+                "summary": "Retrieves a TenantDetails resource.",
+                "description": "Retrieves a TenantDetails resource.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "TenantDetails identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            },
             "patch": {
                 "operationId": "rename_tenant",
                 "tags": [
@@ -2452,6 +2753,14 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/TenantDetails"
+                                }
+                            }
+                        },
+                        "headers": {
+                            "ETag": {
+                                "description": "The version of the resource, which the If-Match of a PATCH names.",
+                                "schema": {
+                                    "type": "string"
                                 }
                             }
                         },
@@ -2513,6 +2822,18 @@
                         "name": "tenantId",
                         "in": "path",
                         "description": "TenantDetails identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "The ETag that the resource was read with. A request without it is a 428 if-match-missing problem, and one with the ETag of an earlier version a 412 version-stale problem that changes nothing.",
                         "required": true,
                         "deprecated": false,
                         "schema": {
@@ -3337,7 +3658,7 @@
             },
             "TenantDetails": {
                 "type": "object",
-                "description": "Gives the tenant another name.",
+                "description": "The tenant with its name and status.",
                 "properties": {
                     "id": {
                         "type": "string"

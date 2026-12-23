@@ -26,12 +26,13 @@
 {%- endblock checkbox_row -%}
 
 {%- block field_row -%}
-    {%- set described = (help ? [id ~ '_help'] : [])|merge(errors|length > 0 ? [id ~ '_error'] : []) -%}
+    {%- set described = (help ? [id ~ '_help'] : [])|merge(errors|length > 0 ? [id ~ '_error'] : [])|merge(saved is defined ? [id ~ '_saved'] : []) -%}
     {%- set widget_attr = {attr: (described is empty ? {} : {'aria-describedby': described|join(' ')})|merge(errors|length > 0 ? {'aria-invalid': 'true'} : {})} -%}
     <twig:DesignSystem:Field
         :id="id"
         :label="label"
         :help="help"
+        :saved="saved ?? null"
         :errors="errors|map(error => error.message)"
         :required="required"
         :disabled="disabled"

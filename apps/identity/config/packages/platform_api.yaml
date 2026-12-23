@@ -1,3 +1,32 @@
 platform_api:
+    routes_without_idempotency_key:
+        start_session: 'The login hook stores what the access token says, so repeating it changes nothing.'
+        sign_up: 'A principal has one personal organization, which every repetition answers.'
+        redeem_bootstrap_token: 'The token works once, and a repetition is a problem on purpose, also for its first user.'
+        preview_invitation: 'It changes nothing and is a POST only to keep the token out of the URL.'
+        accept_invitation: 'The token works once, and the user is a member at most once.'
     idempotency:
         enabled: true
+        system_connection: 'GardenManager\Platform\Persistence\System\SystemConnection'
+
+# The isolation probe of make test-isolation.
+when@dev:
+    platform_api:
+        routes_without_idempotency_key:
+            test_isolation_probe: 'The load of the isolation check writes each request anew.'
+            test_isolation_probe_die: 'The request dies before it could record an answer.'
+
+when@test:
+    platform_api:
+        routes_without_idempotency_key:
+            test_isolation_probe: 'The load of the isolation check writes each request anew.'
+            test_isolation_probe_die: 'The request dies before it could record an answer.'
+            test_transaction_probe: 'A probe of the tests.'
+            test_transaction_probe_tenant_less: 'A probe of the tests.'
+            test_transaction_probe_write: 'A probe of the tests.'
+            test_transaction_probe_failure: 'A probe of the tests.'
+            test_tenancy_probe_leave: 'A probe of the tests.'
+            test_authorization_probe_members: 'A probe of the tests.'
+        idempotency:
+            # Ten kernels of a test wait for the first one, on a machine under load.
+            lock_timeout: 30000

@@ -32,18 +32,20 @@ interface GroupApi
     public function group(Ulid $tenantId, Ulid $groupId): Group;
 
     /**
-     * POST /v1/tenants/{tenantId}/groups: creates a group and returns its id.
+     * POST /v1/tenants/{tenantId}/groups: creates a group and returns its id. A repeated $idempotencyKey gets the first
+     * answer again.
      *
      * @throws ApiException
      */
-    public function create(Ulid $tenantId, string $name, string $description): Ulid;
+    public function create(Ulid $tenantId, string $name, string $description, string $idempotencyKey): Ulid;
 
     /**
-     * PATCH /v1/tenants/{tenantId}/groups/{groupId}: gives the group this name and description.
+     * PATCH /v1/tenants/{tenantId}/groups/{groupId}: gives the group this name and description, unless it
+     * changed since it was read with $etag.
      *
      * @throws ApiException
      */
-    public function change(Ulid $tenantId, Ulid $groupId, string $name, string $description): void;
+    public function change(Ulid $tenantId, Ulid $groupId, string $etag, string $name, string $description): void;
 
     /**
      * DELETE /v1/tenants/{tenantId}/groups/{groupId}: deletes the group, one with members only when $confirmed.

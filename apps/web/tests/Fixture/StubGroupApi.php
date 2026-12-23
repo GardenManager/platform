@@ -9,7 +9,8 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 /**
  * The groups of the tenant StubIdentityApi::TENANT_ID and the members of that tenant, which StubIdentityApi answers in
  * the kernel tests as identity does, two items a page: a user without can_manage_groups is refused, a name is given
- * once, a group takes in members of the tenant only and one with members is deleted only with confirm=true.
+ * once, a group takes in members of the tenant only, one with members is deleted only with confirm=true, and a change
+ * names the version of the group that it was made on.
  */
 final class StubGroupApi
 {
@@ -23,6 +24,9 @@ final class StubGroupApi
     /** @var array<string, array{id: string, tenantId: string, name: string, description: string}> by id */
     private static array $groups = [];
 
+    /** @var array<string, int> the version of the name and the description of each group, by id */
+    private static array $versions = [];
+
     /** @var array<string, list<string>> the user ids in each group */
     private static array $members = [];
 
@@ -35,6 +39,7 @@ final class StubGroupApi
     public static function start(): void
     {
         self::$groups = [];
+        self::$versions = [];
         self::$members = [];
         self::add(self::GROUP_ID, 'Pruners', "Prune the orchard.\nIn winter.");
         self::$people = [
@@ -47,6 +52,7 @@ final class StubGroupApi
     public static function add(string $id, string $name, string $description = ''): void
     {
         self::$groups[$id] = ['id' => $id, 'tenantId' => StubIdentityApi::TENANT_ID, 'name' => $name, 'description' => $description];
+        self::$versions[$id] = (self::$versions[$id] ?? 0) + 1;
         self::$members[$id] ??= [];
     }
 
@@ -86,7 +92,7 @@ final class StubGroupApi
      * @param array<array-key, mixed> $query
      * @param array<array-key, mixed> $json
      */
-    public static function answer(string $method, string $path, array $query, array $json, bool $permitted): ?MockResponse
+    public static function answer(string $method, string $path, array $query, array $json, bool $permitted, string $ifMatch = ''): ?MockResponse
     {
         if (1 !== preg_match(sprintf('#^%sv1/tenants/%s/(groups|members)(?:/([0-9A-Z]{26})(/members(?:/([0-9a-f-]{36}))?)?)?$#D', preg_quote(StubIdentityApi::BASE_URI, '#'), StubIdentityApi::TENANT_ID), $path, $parts)) {
             return null;
@@ -109,9 +115,9 @@ final class StubGroupApi
         }
         if ('' === $below) {
             return match ($method) {
-                'PATCH' => self::change($group, $json),
+                'PATCH' => self::change($group, $json, $ifMatch),
                 'DELETE' => self::delete($group, 'true' === ($query['confirm'] ?? null)),
-                default => self::json(self::group($group)),
+                default => self::item($group),
             };
         }
 
@@ -139,8 +145,11 @@ final class StubGroupApi
     /**
      * @param array<array-key, mixed> $json
      */
-    private static function change(string $group, array $json): MockResponse
+    private static function change(string $group, array $json, string $ifMatch): MockResponse
     {
+        if (self::etag($group) !== $ifMatch) {
+            return '' === $ifMatch ? self::problem(428, 'if-match-missing') : self::problem(412, 'version-stale');
+        }
         foreach (self::$groups as $id => $other) {
             if ($id !== $group && $other['name'] === ($json['name'] ?? null)) {
                 return self::problem(409, 'group-name-taken');
@@ -148,7 +157,17 @@ final class StubGroupApi
         }
         self::add($group, is_string($json['name'] ?? null) ? $json['name'] : '', is_string($json['description'] ?? null) ? $json['description'] : '');
 
-        return self::json(self::group($group));
+        return self::item($group);
+    }
+
+    private static function item(string $group): MockResponse
+    {
+        return new MockResponse(json_encode(self::group($group), JSON_THROW_ON_ERROR), ['response_headers' => ['Content-Type' => 'application/json', 'ETag' => self::etag($group)]]);
+    }
+
+    private static function etag(string $group): string
+    {
+        return sprintf('"%d"', self::$versions[$group] ?? 0);
     }
 
     private static function delete(string $group, bool $confirmed): MockResponse

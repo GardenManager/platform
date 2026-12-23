@@ -14,6 +14,7 @@ use ApiPlatform\OpenApi\Model\Response;
 use ArrayObject;
 use GardenManager\Identity\Tenancy\Application\Dto\CreateInvitationInput;
 use GardenManager\Identity\Tenancy\Application\View\InvitationView;
+use GardenManager\Platform\Api\Concurrency\Versioned;
 use Symfony\Component\Routing\Requirement\Requirement;
 
 /**
@@ -95,7 +96,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
     ],
     normalizationContext: ['skip_null_values' => false],
 )]
-final readonly class InvitationResource
+final readonly class InvitationResource implements Versioned
 {
     public const array STATUS = ['type' => 'string', 'enum' => ['pending', InvitationView::EXPIRED, 'accepted', 'revoked']];
 
@@ -117,6 +118,8 @@ final readonly class InvitationResource
         public string $createdAt,
         #[ApiProperty(required: true, schema: ['type' => 'string', 'format' => 'date-time'])]
         public string $expiresAt,
+        #[ApiProperty(readable: false, writable: false)]
+        private int $version,
     ) {}
 
     public static function fromView(InvitationView $view): self
@@ -129,6 +132,12 @@ final readonly class InvitationResource
             $view->inviterId->toRfc4122(),
             $view->createdAt->format(DATE_RFC3339),
             $view->expiresAt->format(DATE_RFC3339),
+            $view->version,
         );
+    }
+
+    public function version(): int
+    {
+        return $this->version;
     }
 }

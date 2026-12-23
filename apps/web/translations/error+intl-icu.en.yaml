@@ -14,3 +14,6 @@ page:
     home: 'Go to the start page'
 problem:
     event_too_large: 'This is too much to save at once. Please try again with less.'
+    version_stale: 'Someone else changed this in the meantime. Where the saved value differs from yours, it is shown at its field. Saving again keeps your entries.'
+    already_sent: 'This form was already sent with other values. Check whether they were saved, then open the form again for a new entry.'
+    in_progress: 'Your first request is still being processed. Please try again in a moment.'

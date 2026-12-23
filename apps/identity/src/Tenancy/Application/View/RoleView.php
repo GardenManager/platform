@@ -18,10 +18,11 @@ final readonly class RoleView
         public ?string $name,
         public ?string $defaultRole,
         public array $permissions,
+        public int $version,
     ) {}
 
     public static function of(Role $role): self
     {
-        return new self($role->id(), $role->tenantId(), $role->name(), $role->defaultRole()?->value, array_column($role->permissions(), 'value'));
+        return new self($role->id(), $role->tenantId(), $role->name(), $role->defaultRole()?->value, array_column($role->permissions(), 'value'), $role->version());
     }
 }

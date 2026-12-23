@@ -194,3 +194,36 @@ services:
       traefik.enable: "false"
     healthcheck:
       disable: true
+
+  # Deletes the idempotency keys past their retention, with the answers they recorded, once the migrations are applied
+  # and then every hour, as the system role.
+  identity-idempotency-purge:
+    extends: identity
+    init: true
+    stop_grace_period: 30s
+    depends_on: !override
+      postgres-init:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    entrypoint:
+      - dev-entrypoint
+      - sh
+      - -ec
+      - |
+        migrated() { OTEL_SDK_DISABLED=true php bin/console doctrine:migrations:up-to-date > /tmp/up-to-date.log 2>&1; }
+        if ! migrated; then
+            echo 'The purge of the idempotency keys waits until the migrations of identity are applied:' >&2
+            cat /tmp/up-to-date.log >&2
+            until migrated; do sleep 2; done
+        fi
+        while :; do
+            php bin/console idempotency:purge || echo 'The purge of the idempotency keys failed; it runs again in an hour.' >&2
+            sleep 3600 & wait $$!
+        done
+    environment:
+      DATABASE_SYSTEM_URL: postgresql://identity_system:${POSTGRES_PASSWORD}@postgres:5432/identity?serverVersion=19.0&charset=utf8
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      disable: true

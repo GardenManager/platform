@@ -9,6 +9,7 @@ use GardenManager\Platform\ApiClient\Exception\ApiTransportFailed;
 use GardenManager\Web\Tenancy\Application\Query\TenancyApi;
 use GardenManager\Web\Tenancy\Application\View\MyTenant;
 use GardenManager\Web\Tenancy\Application\View\MyTenants;
+use GardenManager\Web\Tenancy\Application\View\TenantDetails;
 use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
@@ -37,7 +38,7 @@ final class HttpTenancyApi implements TenancyApi, ResetInterface
             return $this->firstPage;
         }
         $page = $this->api->page(self::MY_TENANTS, null === $cursor ? [] : ['query' => ['cursor' => $cursor]]);
-        $tenants = new MyTenants(array_map(self::tenant(...), $page->items), $page->next, $page->previous);
+        $tenants = new MyTenants(array_map(self::myTenant(...), $page->items), $page->next, $page->previous);
 
         return null === $cursor ? $this->firstPage = $tenants : $tenants;
     }
@@ -62,7 +63,7 @@ final class HttpTenancyApi implements TenancyApi, ResetInterface
 
     public function createOrganization(string $name, string $idempotencyKey): Ulid
     {
-        return self::id('POST', 'v1/organizations', $this->api->request('POST', 'v1/organizations', self::creation($name, $idempotencyKey)));
+        return self::id('POST', 'v1/organizations', $this->api->create('v1/organizations', $idempotencyKey, ['name' => $name]));
     }
 
     public function createTenant(Ulid $organizationId, string $name, string $idempotencyKey): Ulid
@@ -70,16 +71,22 @@ final class HttpTenancyApi implements TenancyApi, ResetInterface
         $this->firstPage = null;
         $path = sprintf('v1/organizations/%s/tenants', $organizationId);
 
-        return self::id('POST', $path, $this->api->request('POST', $path, self::creation($name, $idempotencyKey)));
+        return self::id('POST', $path, $this->api->create($path, $idempotencyKey, ['name' => $name]));
     }
 
-    public function renameTenant(Ulid $tenantId, string $name): void
+    public function tenant(Ulid $tenantId): TenantDetails
+    {
+        $path = sprintf('v1/tenants/%s', $tenantId);
+        $tenant = $this->api->item($path);
+        $name = $tenant->members['name'] ?? null;
+
+        return new TenantDetails(is_string($name) ? $name : throw ApiTransportFailed::unexpectedResponse('GET', $path, 200, 'with a tenant without a name'), $tenant->etag);
+    }
+
+    public function renameTenant(Ulid $tenantId, string $etag, string $name): void
     {
         $this->firstPage = null;
-        $this->api->request('PATCH', sprintf('v1/tenants/%s', $tenantId), [
-            'body' => json_encode(['name' => $name], JSON_THROW_ON_ERROR),
-            'headers' => ['Content-Type' => 'application/merge-patch+json'],
-        ]);
+        $this->api->change(sprintf('v1/tenants/%s', $tenantId), $etag, ['name' => $name]);
     }
 
     public function reset(): void
@@ -88,17 +95,9 @@ final class HttpTenancyApi implements TenancyApi, ResetInterface
     }
 
     /**
-     * @return array<string, mixed>
-     */
-    private static function creation(string $name, string $idempotencyKey): array
-    {
-        return ['json' => ['name' => $name], 'headers' => '' === $idempotencyKey ? [] : ['Idempotency-Key' => $idempotencyKey]];
-    }
-
-    /**
      * @param array<string, mixed> $item
      */
-    private static function tenant(array $item): MyTenant
+    private static function myTenant(array $item): MyTenant
     {
         $id = $item['id'] ?? null;
         $name = $item['name'] ?? null;

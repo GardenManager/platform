@@ -6,6 +6,7 @@ namespace GardenManager\Web\Tenancy\Application\Query;
 
 use GardenManager\Platform\ApiClient\Exception\ApiException;
 use GardenManager\Web\Tenancy\Application\View\MyTenants;
+use GardenManager\Web\Tenancy\Application\View\TenantDetails;
 use Symfony\Component\Uid\Ulid;
 
 /**
@@ -39,7 +40,7 @@ interface TenancyApi
 
     /**
      * POST /v1/organizations: creates an organization and returns its id. A repeated $idempotencyKey gets the first
-     * answer again; an empty one sends none.
+     * answer again.
      *
      * @throws ApiException
      */
@@ -47,16 +48,23 @@ interface TenancyApi
 
     /**
      * POST /v1/organizations/{organizationId}/tenants: creates a tenant of the organization, owned by the user, and
-     * returns its id. A repeated $idempotencyKey gets the first answer again; an empty one sends none.
+     * returns its id. A repeated $idempotencyKey gets the first answer again.
      *
      * @throws ApiException
      */
     public function createTenant(Ulid $organizationId, string $name, string $idempotencyKey): Ulid;
 
     /**
-     * PATCH /v1/tenants/{tenantId}: gives the tenant another name.
+     * GET /v1/tenants/{tenantId}
      *
      * @throws ApiException
      */
-    public function renameTenant(Ulid $tenantId, string $name): void;
+    public function tenant(Ulid $tenantId): TenantDetails;
+
+    /**
+     * PATCH /v1/tenants/{tenantId}: gives the tenant another name, unless it changed since it was read with $etag.
+     *
+     * @throws ApiException
+     */
+    public function renameTenant(Ulid $tenantId, string $etag, string $name): void;
 }

@@ -72,7 +72,7 @@ final class RoleAccessTest extends KernelTestCase
     {
         self::assertSame(['can_manage_members'], $this->granted());
 
-        $failure = $this->dispatch(new ChangeRoleCommand($this->owner, $this->tenant, $this->role, null, ['can_view_audit_log']), failTheCommit: true);
+        $failure = $this->dispatch(new ChangeRoleCommand($this->owner, $this->tenant, $this->role, 1, null, ['can_view_audit_log']), failTheCommit: true);
 
         self::assertInstanceOf(AbortedTransaction::class, $failure);
         self::assertSame('["can_manage_members"]', TenancyRows::rolesOf($this->tenant->toRfc4122())[0]['permissions'] ?? null);

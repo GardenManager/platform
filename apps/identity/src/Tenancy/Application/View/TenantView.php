@@ -14,10 +14,11 @@ final readonly class TenantView
         public Ulid $organizationId,
         public string $name,
         public string $status,
+        public int $version,
     ) {}
 
     public static function of(Tenant $tenant): self
     {
-        return new self($tenant->tenantId(), $tenant->organizationId(), $tenant->name(), $tenant->status()->value);
+        return new self($tenant->tenantId(), $tenant->organizationId(), $tenant->name(), $tenant->status()->value, $tenant->version());
     }
 }

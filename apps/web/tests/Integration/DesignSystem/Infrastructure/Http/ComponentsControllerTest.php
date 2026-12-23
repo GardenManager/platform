@@ -72,7 +72,8 @@ final class ComponentsControllerTest extends WebTestCase
         yield 'toast of each type' => ['toast', '[data-slot="toaster"] button[data-toast-type-param="success"] ~ button[data-toast-type-param="info"] ~ button[data-toast-type-param="warning"] ~ button[data-toast-type-param="error"]', 1];
         yield 'loading toast' => ['toast', '[data-slot="toaster"] button[data-action="click->toast#promise"]', 1];
         yield 'sidebar' => ['sidebar', 'aside[data-slot="sidebar"] [data-slot="sidebar-menu-sub"] a[data-slot="sidebar-menu-sub-button"]', 2];
-        yield 'text fields' => ['form-fields', '[data-slot="field"] label[data-slot="field-label"] + input[data-slot="input"]', 4];
+        yield 'text fields' => ['form-fields', '[data-slot="field"] label[data-slot="field-label"] + input[data-slot="input"]', 5];
+        yield 'field beside a value saved meanwhile' => ['form-fields', '[data-slot="field"] [data-test="saved-value"]', 1];
         yield 'field with an error' => ['form-fields', '[data-slot="field"][data-invalid="true"] [data-slot="field-error"][role="alert"]', 1];
         yield 'textarea' => ['form-fields', '[data-slot="field"] textarea[data-slot="textarea"]', 1];
         yield 'select' => ['form-fields', '[data-slot="field"] select[data-slot="native-select"] option', 3];
