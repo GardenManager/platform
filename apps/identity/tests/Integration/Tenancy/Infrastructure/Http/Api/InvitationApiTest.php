@@ -93,6 +93,20 @@ final class InvitationApiTest extends WebTestCase
         parent::tearDown();
     }
 
+    public function testSomeoneWithoutAUserRecordInvitesNobody(): void
+    {
+        $invitation = StoredTenants::addInvitation(self::getContainer(), $this->tenant, $this->owner, 'sam@example.com', InvitationToken::generate());
+        $token = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122());
+        AuthorizationTuples::owner(self::getContainer(), $this->tenant, AuthorizationTuples::principalOf($token));
+
+        foreach (['' => ['email' => 'kim@example.com'], '/' . $invitation . '/resend' => null] as $path => $json) {
+            $problem = self::call($this->client, 'POST', sprintf('/v1/tenants/%s/invitations%s', $this->tenant, $path), $token, $json);
+
+            self::assertResponseStatusCodeSame(404);
+            self::assertSame('user-not-found', $problem['type'] ?? null);
+        }
+    }
+
     public function testInvitesSomeoneAndAsksForTheEmailWithTheLink(): void
     {
         $invitation = $this->invite(' Jo@Example.com ');

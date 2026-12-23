@@ -77,7 +77,8 @@ final class OpenApiContractTest extends KernelTestCase
         $responses = $this->member($operation, 'responses');
         self::assertArrayHasKey('204', $responses);
         self::assertArrayHasKey('503', $responses);
-        self::assertArrayHasKey('Retry-After', $this->member($this->member($responses, '429'), 'headers'));
+        self::assertSame(['$ref' => '#/components/responses/TooManyRequestsProblem'], $responses['429'] ?? null);
+        self::assertArrayHasKey('Retry-After', $this->member($this->member($this->member($this->member($this->committed(), 'components'), 'responses'), 'TooManyRequestsProblem'), 'headers'));
         $schema = $this->member($this->member($this->member($this->committed(), 'components'), 'schemas'), 'Bootstrap');
         self::assertSame(['token'], $schema['required'] ?? null);
         self::assertTrue($this->member($this->member($schema, 'properties'), 'token')['writeOnly'] ?? null);

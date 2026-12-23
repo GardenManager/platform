@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Authz;
 
+use GardenManager\Platform\Api\OpenApi\ProblemSource;
 use GardenManager\Platform\Authz\Checker\CheckMemo;
 use GardenManager\Platform\Authz\Checker\CheckMetrics;
 use GardenManager\Platform\Authz\Checker\ConsistencyPolicy;
 use GardenManager\Platform\Authz\Checker\OpenFgaPermissionChecker;
+use GardenManager\Platform\Authz\Checker\PermissionCheckProblems;
 use GardenManager\Platform\Authz\Checker\PrincipalActivity;
 use GardenManager\Platform\Authz\Checker\RecentAuthorizationWrites;
 use GardenManager\Platform\Authz\Checker\ValkeyPrincipalActivity;
@@ -17,7 +19,9 @@ use GardenManager\Platform\Authz\Exception\PermissionCheckUnavailable;
 use GardenManager\Platform\Authz\Membership\CheckedTenantMembership;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
+use GardenManager\Platform\Cqrs\OpenApi\OperationMessages;
 use GardenManager\Platform\Tenancy\Membership\TenantMembership;
+use GardenManager\Platform\Tenancy\Routing\RouteTenancyTable;
 use GardenManager\Platform\Tenancy\TenantContext;
 use OpenTelemetry\API\Globals;
 use Psr\Log\LogLevel;
@@ -84,6 +88,9 @@ final class PlatformAuthzBundle extends AbstractBundle
             service(CheckMetrics::class),
             service('logger'),
         ]);
+        $services->set(PermissionCheckProblems::class)
+            ->args([service(RouteTenancyTable::class), service(OperationMessages::class)])
+            ->tag(ProblemSource::TAG);
         $services->set(RecentAuthorizationWrites::class)->args([service(ConsistencyPolicy::class), service(CheckMemo::class)]);
         $services->set(TupleStore::class)->args([service_closure(OpenFgaClient::class), service(RecentAuthorizationWrites::class)]);
         $services->set(CheckedTenantMembership::class)->args([service(CurrentPrincipal::class), service(PermissionChecker::class)]);

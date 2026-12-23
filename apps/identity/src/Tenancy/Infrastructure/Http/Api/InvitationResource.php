@@ -10,10 +10,13 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model\Operation;
 use ApiPlatform\OpenApi\Model\RequestBody;
-use ApiPlatform\OpenApi\Model\Response;
 use ArrayObject;
 use GardenManager\Identity\Tenancy\Application\Dto\CreateInvitationInput;
 use GardenManager\Identity\Tenancy\Application\View\InvitationView;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationAlreadyOpen;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationClosed;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationNotFound;
+use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
 use GardenManager\Platform\Api\Concurrency\Versioned;
 use Symfony\Component\Routing\Requirement\Requirement;
 
@@ -29,6 +32,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             requirements: ['tenantId' => Requirement::ULID, 'id' => Requirement::ULID],
             description: 'An invitation of the tenant.',
             provider: InvitationProvider::class,
+            extraProperties: ['problems' => [InvitationNotFound::class]],
             name: 'invitation',
         ),
         new Post(
@@ -39,11 +43,6 @@ use Symfony\Component\Routing\Requirement\Requirement;
             openapi: new Operation(
                 summary: 'Invite someone to the tenant.',
                 description: 'Sends the link of the invitation to the address, compared without case. The link works for 7 days and for whoever opens it, whatever address their account has.',
-                responses: [
-                    409 => new Response('The tenant has an open invitation for that address, also when it expired.'),
-                    429 => new Response(self::TOO_MANY),
-                    503 => new Response(self::NOT_COUNTED),
-                ],
                 requestBody: new RequestBody('Whom to invite.', new ArrayObject(['application/json' => ['schema' => [
                     'type' => 'object',
                     'properties' => ['email' => ['type' => 'string', 'format' => 'email', 'maxLength' => 254]],
@@ -53,6 +52,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             input: CreateInvitationInput::class,
             read: false,
             processor: CreateInvitationProcessor::class,
+            extraProperties: ['problems' => [InvitationAlreadyOpen::class, ...GetCurrentUserQuery::PROBLEMS, 429, 503]],
             name: 'create_invitation',
         ),
         new Post(
@@ -64,15 +64,11 @@ use Symfony\Component\Routing\Requirement\Requirement;
             openapi: new Operation(
                 summary: 'Send an invitation again.',
                 description: 'Sends an open invitation again with a new link and a new expiry, also when it expired. The earlier link no longer works.',
-                responses: [
-                    409 => new Response('The invitation was accepted or revoked.'),
-                    429 => new Response(self::TOO_MANY),
-                    503 => new Response(self::NOT_COUNTED),
-                ],
             ),
             input: false,
             read: false,
             processor: ResendInvitationProcessor::class,
+            extraProperties: ['problems' => [InvitationNotFound::class, InvitationClosed::class, ...GetCurrentUserQuery::PROBLEMS, 429, 503]],
             name: 'resend_invitation',
         ),
         new Post(
@@ -84,13 +80,11 @@ use Symfony\Component\Routing\Requirement\Requirement;
             openapi: new Operation(
                 summary: 'Revoke an invitation.',
                 description: 'Revokes an open invitation, whose link no longer works, and erases its address.',
-                responses: [
-                    409 => new Response('The invitation was accepted or revoked already.'),
-                ],
             ),
             input: false,
             read: false,
             processor: RevokeInvitationProcessor::class,
+            extraProperties: ['problems' => [InvitationNotFound::class, InvitationClosed::class]],
             name: 'revoke_invitation',
         ),
     ],
@@ -99,9 +93,6 @@ use Symfony\Component\Routing\Requirement\Requirement;
 final readonly class InvitationResource implements Versioned
 {
     public const array STATUS = ['type' => 'string', 'enum' => ['pending', InvitationView::EXPIRED, 'accepted', 'revoked']];
-
-    private const string TOO_MANY = 'The user or the tenant sent too many invitations; Retry-After gives the seconds until the next one.';
-    private const string NOT_COUNTED = 'The emails cannot be counted, so none is sent.';
 
     public function __construct(
         #[ApiProperty(required: true)]

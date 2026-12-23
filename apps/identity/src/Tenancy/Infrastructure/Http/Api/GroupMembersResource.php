@@ -10,6 +10,7 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\QueryParameter;
 use GardenManager\Identity\Tenancy\Application\View\GroupMembersView;
 use GardenManager\Identity\Tenancy\Application\View\GroupMemberView;
+use GardenManager\Identity\Tenancy\Domain\Exception\GroupNotFound;
 use Symfony\Component\Routing\Requirement\Requirement;
 
 /**
@@ -32,6 +33,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
                     required: false,
                 ),
             ],
+            extraProperties: ['problems' => [GroupNotFound::class]],
             name: 'group_members',
         ),
     ],

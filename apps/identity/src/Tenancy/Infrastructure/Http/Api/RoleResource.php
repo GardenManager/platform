@@ -13,11 +13,14 @@ use ApiPlatform\Metadata\Post;
 use ApiPlatform\Metadata\QueryParameter;
 use ApiPlatform\OpenApi\Model\Operation;
 use ApiPlatform\OpenApi\Model\RequestBody;
-use ApiPlatform\OpenApi\Model\Response;
 use ArrayObject;
 use GardenManager\Identity\Tenancy\Application\Dto\ChangeRoleInput;
 use GardenManager\Identity\Tenancy\Application\Dto\CreateRoleInput;
 use GardenManager\Identity\Tenancy\Application\View\RoleView;
+use GardenManager\Identity\Tenancy\Domain\Exception\RoleInUse;
+use GardenManager\Identity\Tenancy\Domain\Exception\RoleLocked;
+use GardenManager\Identity\Tenancy\Domain\Exception\RoleNameTaken;
+use GardenManager\Identity\Tenancy\Domain\Exception\RoleNotFound;
 use GardenManager\Platform\Api\Concurrency\Versioned;
 use Symfony\Component\Routing\Requirement\Requirement;
 use Symfony\Component\Validator\Constraints as Assert;
@@ -35,6 +38,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             requirements: ['tenantId' => Requirement::ULID, 'id' => Requirement::ULID],
             description: 'A role of the tenant with the permissions it holds.',
             provider: RoleProvider::class,
+            extraProperties: ['problems' => [RoleNotFound::class]],
             name: 'role',
         ),
         new Post(
@@ -45,7 +49,6 @@ use Symfony\Component\Validator\Constraints as Assert;
             openapi: new Operation(
                 summary: 'Create a role of the tenant.',
                 description: 'The role is assigned to nobody. Its name is one that no other role of the tenant has, and its permissions are those of GET /v1/permissions.',
-                responses: [409 => new Response('Another role of the tenant has that name.')],
                 requestBody: new RequestBody('The new role.', new ArrayObject(['application/json' => ['schema' => [
                     'type' => 'object',
                     'properties' => ['name' => RolesResource::NAME, 'permissions' => RolesResource::PERMISSIONS],
@@ -55,6 +58,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             input: CreateRoleInput::class,
             read: false,
             processor: CreateRoleProcessor::class,
+            extraProperties: ['problems' => [RoleNameTaken::class]],
             name: 'create_role',
         ),
         new Patch(
@@ -65,7 +69,6 @@ use Symfony\Component\Validator\Constraints as Assert;
             openapi: new Operation(
                 summary: 'Change the name or the permissions of a role.',
                 description: 'A field that is missing or null stays; permissions are all those the role holds from now on. A permission that the role loses is lost by its assignees within 10 seconds.',
-                responses: [409 => new Response('The role is a default role, or another role of the tenant has that name.')],
                 requestBody: new RequestBody('What changes of the role.', new ArrayObject(['application/merge-patch+json' => ['schema' => [
                     'type' => 'object',
                     'properties' => [
@@ -77,6 +80,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             input: ChangeRoleInput::class,
             read: false,
             processor: ChangeRoleProcessor::class,
+            extraProperties: ['problems' => [RoleNotFound::class, RoleLocked::class, RoleNameTaken::class]],
             name: 'change_role',
         ),
         new Delete(
@@ -93,11 +97,11 @@ use Symfony\Component\Validator\Constraints as Assert;
             openapi: new Operation(
                 summary: 'Delete a role and its assignments.',
                 description: 'The users and groups that the role is assigned to lose its permissions within 10 seconds. A role that is assigned to someone is deleted only with confirm=true.',
-                responses: [409 => new Response('The role is a default role, or it is assigned to someone and the request does not confirm its deletion.')],
             ),
             output: false,
             read: false,
             processor: DeleteRoleProcessor::class,
+            extraProperties: ['problems' => [RoleNotFound::class, RoleLocked::class, RoleInUse::class]],
             name: 'delete_role',
         ),
     ],

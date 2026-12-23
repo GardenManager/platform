@@ -9,6 +9,10 @@ use ApiPlatform\Metadata\Delete;
 use ApiPlatform\Metadata\Put;
 use ApiPlatform\OpenApi\Model\Operation;
 use ApiPlatform\OpenApi\Model\Response;
+use GardenManager\Identity\Tenancy\Domain\Exception\GroupFull;
+use GardenManager\Identity\Tenancy\Domain\Exception\GroupMemberNotFound;
+use GardenManager\Identity\Tenancy\Domain\Exception\GroupNotFound;
+use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
 use Symfony\Component\Routing\Requirement\Requirement;
 
 /**
@@ -28,10 +32,6 @@ use Symfony\Component\Routing\Requirement\Requirement;
                 description: 'The user, by the principal id, gains what the group gives its members; a user who is in the group already changes nothing.',
                 responses: [
                     204 => new Response('The user is in the group.'),
-                    401 => new Response('Authentication is required.'),
-                    403 => new Response('The caller may not manage the groups of the tenant.'),
-                    404 => new Response('The tenant has no such group, or the user is no member of the tenant.'),
-                    409 => new Response('The group has as many members as a group takes in.'),
                 ],
             ),
             input: false,
@@ -39,6 +39,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             read: false,
             deserialize: false,
             processor: AddGroupMemberProcessor::class,
+            extraProperties: ['problems' => [GroupNotFound::class, MembershipNotFound::class, GroupFull::class]],
             name: 'add_group_member',
         ),
         new Delete(
@@ -51,14 +52,12 @@ use Symfony\Component\Routing\Requirement\Requirement;
                 description: 'The user, by the principal id, loses what the group gave them at their next request and stays a member of the tenant.',
                 responses: [
                     204 => new Response('The user is not in the group.'),
-                    401 => new Response('Authentication is required.'),
-                    403 => new Response('The caller may not manage the groups of the tenant.'),
-                    404 => new Response('The tenant has no such group, or the user is not in it.'),
                 ],
             ),
             output: false,
             read: false,
             processor: RemoveGroupMemberProcessor::class,
+            extraProperties: ['problems' => [GroupNotFound::class, GroupMemberNotFound::class]],
             name: 'remove_group_member',
         ),
     ],

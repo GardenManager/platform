@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Cqrs;
 
 use GardenManager\Platform\Api\Idempotency\KeyOwner;
+use GardenManager\Platform\Api\OpenApi\ProblemSource;
+use GardenManager\Platform\Api\OpenApi\ValidatedClasses;
 use GardenManager\Platform\Cqrs\Authorization\AuthenticatedPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
@@ -24,6 +26,8 @@ use GardenManager\Platform\Cqrs\Messenger\MessageKindMiddleware;
 use GardenManager\Platform\Cqrs\Messenger\PermissionDeclarations;
 use GardenManager\Platform\Cqrs\Messenger\PermissionMiddleware;
 use GardenManager\Platform\Cqrs\Messenger\QueryBus;
+use GardenManager\Platform\Cqrs\OpenApi\MessageProblems;
+use GardenManager\Platform\Cqrs\OpenApi\OperationMessages;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -84,6 +88,10 @@ final class PlatformCqrsBundle extends AbstractBundle
             ->args([service(PermissionChecker::class), service(PermissionDeclarations::class)]);
         $services->set(NoAuthentication::class);
         $services->set(NoPermissions::class);
+        $services->set(OperationMessages::class);
+        $services->set(MessageProblems::class)
+            ->args([service(OperationMessages::class), service(ValidatedClasses::class)])
+            ->tag(ProblemSource::TAG);
         $services->set(PrincipalKeyOwner::class)->args([service(CurrentPrincipal::class)]);
         $services->alias(KeyOwner::class, PrincipalKeyOwner::class);
         $bundles = $builder->getParameter('kernel.bundles');

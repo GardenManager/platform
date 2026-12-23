@@ -346,7 +346,7 @@ The implementing session chose: the names `GrantOrganizationAdminCommand`, `Revo
 
 - With the gate on `can_view_tenant`, a query that requires `can_view_tenant`, such as `GetTenantQuery`, takes the answer of the gate from the memo of the checker, so a request asks OpenFGA once for both.
 - PostgreSQL locks the rows of `SELECT … ORDER BY … FOR UPDATE` in the order of the sort, so two removals that lock the owners of one tenant never deadlock; the one that waits skips the row that the first deleted when its lock comes, and sees the owners that remain.
-- `PUT` of API Platform without `deserialize` reads no body and needs no `Content-Type`; with `output: false` it answers 204, and the OpenAPI document still lists its generic 400 and 422.
+- `PUT` of API Platform without `deserialize` reads no body and needs no `Content-Type`; with `output: false` it answers 204.
 
 ### My permissions
 
@@ -355,7 +355,7 @@ Decided by the owner on 2026-12-21 for GM-113: `GET /v1/tenants/{tenantId}/me/pe
 The implementing session chose: `GetMyPermissionsQuery` on `query.bus` with `#[NoPermissionRequired]`, `TenantPermissionCatalog` and the port `TenantPermissions` in `Tenancy/Application`, and `OpenFgaTenantPermissions`, which asks `OpenFgaPermissionChecker::held()` of `platform-authz`, a method of the OpenFGA checker beside `isGranted()`, so that `PermissionChecker` of `platform-cqrs` stays as it is; `held()` takes what the memo of the request answers, such as the gate's `can_view_tenant`, asks the rest in one BatchCheck with the consistency of `ConsistencyPolicy`, never as an access change, remembers its answers, records the tenant as the last of the principal, counts each check of the BatchCheck in `authz.checks` and `authz.check.duration` with the duration of the BatchCheck, and denies every permission it asked with `PermissionCheckUnavailable` or `PermissionCheckFailed` when OpenFGA does not answer or refuses; in `web`, `TenancyApi::myPermissions()`, `TenantPermissions` of `Tenancy/Application/Query` with `RequestTenantPermissions` and the Twig function `holds_permission()`, which the settings page uses to show its rename form only with `can_manage_tenant`.
 
 - A request of the endpoint asks OpenFGA twice: a Check of the gate, `can_view_tenant`, of higher consistency after a switch of tenant, and one BatchCheck of the other permissions, whose consistency the gate's answer already decided: the default one, unless a write of the principal's own opened its window.
-- API Platform puts the `description` of a `Get` into the description of its schema, and its OpenAPI document lists the generic 404 of an item, not the 403 of the gate.
+- API Platform puts the `description` of a `Get` into the description of its schema.
 
 ### Tenants of administered organizations
 
@@ -1218,6 +1218,26 @@ The implementing session chose: both guards on every route without a declaration
 - `ContainerBuilder::hasExtension()` is false for every other bundle inside `loadExtension()`, which gets a container of its own; it answers in `prependExtension()` only.
 - `lock_timeout` bounds the wait of an INSERT for the transaction that inserted the same unique key. PostgreSQL answers SQLSTATE 55P03, for which DBAL 4.6.0 has no exception class of its own. `set_config('lock_timeout', …, true)` inside a savepoint is undone when the savepoint is rolled back, and stays when it is released.
 - `SELECT … FOR UPDATE` of one row queues its waiters on the lock of the tuple, which `pg_locks` shows as `tuple` for all but the first. A race test that counts the waiters locks the table instead.
+
+## Problem responses in the OpenAPI documents
+
+Verified on 2026-12-23 by `GM-120` with the lockfiles of `apps/identity`, `apps/audit` and `packages/platform-api`: API Platform 5.0.13 and Symfony 8.2.1, on PHP 8.6.0. `SharedProblemsTest` of `identity`, `DeclaredProblemsTest` of each service and the unit tests of `platform-api` pin the behaviour; [Problem responses](conventions/problem-responses.md) describes it.
+
+Decided by the owner on 2026-12-23 for GM-120:
+
+- an operation lists the problems of its module, and everything shared is derived, over an attribute on the message and over lists written in full;
+- one schema per problem type, over one shared schema with the types as a list or in prose;
+- the tests check the shared problems and every problem that a test provokes, over the shared ones only and over an analysis of what the code throws;
+- the 503 where the code answers it on purpose and one `default` response for any other failure, over a 500 on every operation and over no 5xx.
+
+The implementing session chose: the extra property `problems`, because the argument `errors` of an operation takes only exceptions of API Platform, which the domain may not use; the messages of an operation from the imports of its provider and processor; a shared response for a status with one problem, which keeps the document of `identity` at about 300 KB; the declaration of what a request can reach, so not of `not-a-user`, since no request carries a service, nor of `event-too-large` and `role-of-another-tenant`, which no endpoint of today can provoke.
+
+### Surprises
+
+- The kernel ignores an exception that a listener of `kernel.response` throws while it answers another exception, and sends the first answer. A check of a problem response throws at `kernel.terminate`, which the kernel browser reaches after every request.
+- API Platform documents a 400 and a 422 for every POST, PUT and PATCH, a 404 for every other operation, and `application/json` as a second format of each, whatever the operation answers. The argument `errors` turns them off for one operation; `defaults` takes no `errors`.
+- API Platform answers a body with a field of the wrong type with a 400, not with violations, and an `Accept` it does not know with a 406 before anything else of the operation runs.
+- `type()`, `title()` and `status()` of a `ProblemException` are read from an instance without its constructor (`newInstanceWithoutConstructor()`), so they may not depend on a property.
 
 ## Memberships and the tenants of a user
 

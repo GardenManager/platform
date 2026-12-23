@@ -9,11 +9,16 @@ use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model\Operation;
 use ApiPlatform\OpenApi\Model\RequestBody;
-use ApiPlatform\OpenApi\Model\Response;
 use ArrayObject;
 use GardenManager\Identity\Tenancy\Application\Dto\InvitationTokenInput;
 use GardenManager\Identity\Tenancy\Application\View\PresentedInvitationView;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationAlreadyAccepted;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationExpired;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationNotFound;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationRevoked;
+use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
+use GardenManager\Platform\Tenancy\Http\TenantStatusGate;
 
 /**
  * An invitation as whoever presents its token sees it before they accept it.
@@ -29,16 +34,18 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
             openapi: new Operation(
                 summary: 'Show what an invitation invites to.',
                 description: self::DESCRIPTION,
-                responses: [
-                    403 => new Response(self::SUSPENDED),
-                    404 => new Response(self::UNKNOWN),
-                    409 => new Response('The tenant is not active yet (`tenant-provisioning`).'),
-                    410 => new Response(self::GONE),
-                ],
                 requestBody: new RequestBody('The token of the link.', new ArrayObject(self::BODY), true),
             ),
             input: InvitationTokenInput::class,
             processor: PreviewInvitationProcessor::class,
+            extraProperties: ['problems' => [
+                ...TenantStatusGate::PROBLEMS,
+                ...GetCurrentUserQuery::PROBLEMS,
+                InvitationNotFound::class,
+                InvitationExpired::class,
+                InvitationRevoked::class,
+                InvitationAlreadyAccepted::class,
+            ]],
             name: 'preview_invitation',
         ),
     ],
@@ -51,9 +58,6 @@ final readonly class PresentedInvitationResource
         'properties' => ['token' => ['type' => 'string', 'writeOnly' => true]],
         'required' => ['token'],
     ]]];
-    public const string UNKNOWN = 'No invitation has the token, also when a newer link replaced it (`invitation-not-found`), or the login hook has not created a user record (`user-not-found`).';
-    public const string GONE = 'The invitation expired (`invitation-expired`), was revoked (`invitation-revoked`) or was accepted already (`invitation-already-accepted`), or its tenant is being deleted (`tenant-deleting`).';
-    public const string SUSPENDED = 'The tenant is suspended (`tenant-suspended`), or the caller is no user (`not-a-user`).';
 
     private const string DESCRIPTION = 'What the token of an invitation invites the caller to. It is a POST so that no URL holds the token, and changes nothing.';
 

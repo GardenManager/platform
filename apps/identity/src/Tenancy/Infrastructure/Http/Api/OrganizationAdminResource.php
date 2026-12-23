@@ -9,6 +9,10 @@ use ApiPlatform\Metadata\Delete;
 use ApiPlatform\Metadata\Put;
 use ApiPlatform\OpenApi\Model\Operation;
 use ApiPlatform\OpenApi\Model\Response;
+use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationAdminNotFound;
+use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationLastAdmin;
+use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationNotFound;
+use GardenManager\Identity\User\Application\Query\GetUserReferenceQuery;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use Symfony\Component\Routing\Requirement\Requirement;
 
@@ -27,12 +31,9 @@ use Symfony\Component\Routing\Requirement\Requirement;
             description: 'Makes the user an admin of the organization and of every tenant of it.',
             openapi: new Operation(
                 summary: 'Make a user an admin of the organization.',
-                description: 'The user, by the principal id, becomes an admin of the organization and of every tenant of it; a user who is one already changes nothing. The user has to have signed in once.',
+                description: 'The user, by the principal id, becomes an admin of the organization and of every tenant of it; a user who is one already changes nothing. The user has to have signed in once. An organization that does not exist is refused as one whose admins the caller may not manage.',
                 responses: [
                     204 => new Response('The user is an admin of the organization.'),
-                    401 => new Response('Authentication is required.'),
-                    403 => new Response('The caller may not manage the admins of the organization, or it does not exist.'),
-                    404 => new Response('The user has no user record.'),
                 ],
             ),
             input: false,
@@ -40,6 +41,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             read: false,
             deserialize: false,
             processor: GrantOrganizationAdminProcessor::class,
+            extraProperties: ['problems' => [OrganizationNotFound::class, ...GetUserReferenceQuery::PROBLEMS]],
             name: 'grant_organization_admin',
         ),
         new Delete(
@@ -49,18 +51,15 @@ use Symfony\Component\Routing\Requirement\Requirement;
             description: 'Takes the admin of the organization away from the user.',
             openapi: new Operation(
                 summary: 'Revoke the admin of the organization from a user.',
-                description: 'The user, by the principal id, is no longer an admin of the organization and keeps only the tenants of it they hold a membership of. The last admin of an organization stays.',
+                description: 'The user, by the principal id, is no longer an admin of the organization and keeps only the tenants of it they hold a membership of. The last admin of an organization stays. An organization that does not exist is refused as one whose admins the caller may not manage.',
                 responses: [
                     204 => new Response('The user is no admin of the organization.'),
-                    401 => new Response('Authentication is required.'),
-                    403 => new Response('The caller may not manage the admins of the organization, or it does not exist.'),
-                    404 => new Response('The user is no admin of the organization.'),
-                    409 => new Response('The user is the last admin of the organization.'),
                 ],
             ),
             output: false,
             read: false,
             processor: RevokeOrganizationAdminProcessor::class,
+            extraProperties: ['problems' => [OrganizationNotFound::class, OrganizationAdminNotFound::class, OrganizationLastAdmin::class]],
             name: 'revoke_organization_admin',
         ),
     ],

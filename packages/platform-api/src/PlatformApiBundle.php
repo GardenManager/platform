@@ -23,13 +23,21 @@ use GardenManager\Platform\Api\Idempotency\KeyedRoutes;
 use GardenManager\Platform\Api\Idempotency\KeyOwner;
 use GardenManager\Platform\Api\Idempotency\PurgeExpiredKeysCommand;
 use GardenManager\Platform\Api\Idempotency\RecordedAnswers;
+use GardenManager\Platform\Api\OpenApi\ApiOperations;
+use GardenManager\Platform\Api\OpenApi\OperationProblems;
+use GardenManager\Platform\Api\OpenApi\ProblemResponsesOpenApiFactory;
+use GardenManager\Platform\Api\OpenApi\ProblemSource;
+use GardenManager\Platform\Api\OpenApi\RequestProblems;
+use GardenManager\Platform\Api\OpenApi\ValidatedClasses;
 use GardenManager\Platform\Api\OpenApi\WriteHeadersOpenApiFactory;
+use GardenManager\Platform\Api\Testing\UndeclaredProblemListener;
 use Psr\Log\LogLevel;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Kernel\AbstractBundle;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ServicesConfigurator;
 use Symfony\Component\Messenger\Exception\ValidationFailedException as MessageValidationFailed;
 use Symfony\Component\Serializer\Exception\ExceptionInterface as SerializerException;
 use Symfony\Component\Validator\Exception\ValidationFailedException as ValueValidationFailed;
@@ -38,7 +46,8 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_iterator;
 
 /**
- * Renders every exception as an RFC 9457 problem and serves /health/live and /health/ready.
+ * Renders every exception as an RFC 9457 problem and serves /health/live and /health/ready. With API Platform it
+ * documents the problems of every operation, which its services tagged ProblemSource::TAG derive.
  * A service imports the health routes with the type "platform_api_health" and registers its ReadinessCheck services.
  * With idempotency enabled, every POST but those of routes_without_idempotency_key needs an Idempotency-Key, which it
  * claims in the table idempotency_key of the connection and in the transaction of the request; with a system_connection,
@@ -169,6 +178,7 @@ final class PlatformApiBundle extends AbstractBundle
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
         $builder->registerForAutoconfiguration(ReadinessCheck::class)->addTag(self::READINESS_CHECK_TAG);
+        $builder->registerForAutoconfiguration(ProblemSource::class)->addTag(ProblemSource::TAG);
 
         $services = $container->services();
         $services->set(ProblemDetailsListener::class)
@@ -190,6 +200,10 @@ final class PlatformApiBundle extends AbstractBundle
             $services->set(WriteHeadersOpenApiFactory::class)
                 ->decorate('api_platform.openapi.factory', invalidBehavior: ContainerInterface::IGNORE_ON_INVALID_REFERENCE)
                 ->args([service('.inner'), service('router'), service(KeyedRoutes::class)]);
+        }
+        $bundles = $builder->getParameter('kernel.bundles');
+        if (is_array($bundles) && isset($bundles['ApiPlatformBundle'])) {
+            $this->documentProblems($services, 'test' === $builder->getParameter('kernel.environment'));
         }
         $idempotency = is_array($config['idempotency'] ?? null) ? $config['idempotency'] : [];
         if (true === ($idempotency['enabled'] ?? false)) {
@@ -214,6 +228,26 @@ final class PlatformApiBundle extends AbstractBundle
             ->args([tagged_iterator(self::READINESS_CHECK_TAG), service('logger')])
             ->public()
             ->tag('controller.service_arguments');
+    }
+
+    /**
+     * The problems of the API Platform operations: their responses in the OpenAPI document, and in the test environment
+     * the check of every answer against them.
+     */
+    private function documentProblems(ServicesConfigurator $services, bool $checked): void
+    {
+        $services->set(ApiOperations::class)->args([service('router'), service('api_platform.metadata.resource.metadata_collection_factory')]);
+        $services->set(ValidatedClasses::class)->args([service('validator')->nullOnInvalid()]);
+        $services->set(RequestProblems::class)->args([service(KeyedRoutes::class), service(ValidatedClasses::class)])->tag(ProblemSource::TAG);
+        $services->set(OperationProblems::class)->args([tagged_iterator(ProblemSource::TAG)]);
+        $services->set(ProblemResponsesOpenApiFactory::class)
+            ->decorate('api_platform.openapi.factory')
+            ->args([service('.inner'), service(ApiOperations::class), service(OperationProblems::class)]);
+        if ($checked) {
+            $services->set(UndeclaredProblemListener::class)
+                ->args([service(ApiOperations::class), service(OperationProblems::class)])
+                ->tag('kernel.event_listener', ['event' => 'kernel.terminate', 'priority' => UndeclaredProblemListener::PRIORITY]);
+        }
     }
 
     /**
