@@ -7,23 +7,21 @@ namespace GardenManager\Web\Tenancy\Infrastructure\Navigation;
 use GardenManager\Platform\Tenancy\TenantContext;
 use GardenManager\Web\Shell\Application\Query\NavigationContributor;
 use GardenManager\Web\Shell\Application\View\NavigationEntry;
-use GardenManager\Web\Tenancy\Application\Query\TenantPermissions;
 use Symfony\Component\Translation\TranslatableMessage;
 
 /**
- * The settings of the tenant of a tenant page, for a user who may manage the tenant.
+ * The settings of the tenant of a tenant page, for everybody who opens it, since each member leaves the tenant there.
  */
 final readonly class TenancyNavigation implements NavigationContributor
 {
     public function __construct(
         private TenantContext $context,
-        private TenantPermissions $permissions,
     ) {}
 
     public function entries(): iterable
     {
         $tenant = $this->context->current();
-        if (null !== $tenant && $this->permissions->holds('can_manage_tenant')) {
+        if (null !== $tenant) {
             yield new NavigationEntry(new TranslatableMessage('navigation.settings', domain: 'tenancy'), 'tenancy_settings', 'lucide:settings', order: 90, routeParameters: ['tenant' => (string) $tenant]);
         }
     }

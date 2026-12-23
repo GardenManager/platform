@@ -78,6 +78,23 @@ settings:
     title: Settings
     intro: 'The settings of {name}.'
     not_permitted: 'You may not change the settings of this tenant.'
+membership:
+    title: 'Your membership'
+    text:
+        member: 'You are a member of {name}. You can leave at any time.'
+        last_owner: 'You are the only owner of {name}, and a tenant always keeps one. Make another member an owner or transfer the ownership to them, then you can leave.'
+        none: 'You are not a member of {name}. You open it as an admin of its organization, so there is nothing to leave.'
+    members:
+        open: 'Open the members'
+leave:
+    open: 'Leave the tenant'
+    title: 'Leave {tenant}?'
+    description: 'You lose access to the tenant at once, with every group and role you have in it, and need a new invitation to come back. An open invitation for your email address is revoked.'
+    description_admin: 'Your membership goes, with every group and role you have in the tenant, but you are an admin of the organization and can still open and manage it. An open invitation for your email address is revoked.'
+    submit: 'Leave tenant'
+    cancel: Cancel
+    success: 'You left {tenant}.'
+    refused: 'This could not be done. Reload the page and try again.'
 problem:
     email_not_verified: 'Your email address is not verified. Verify it with your sign-in provider, then try again.'
     self_signup_disabled: 'This installation is open by invitation only.'

@@ -89,6 +89,12 @@ final class HttpTenancyApi implements TenancyApi, ResetInterface
         $this->api->change(sprintf('v1/tenants/%s', $tenantId), $etag, ['name' => $name]);
     }
 
+    public function leaveTenant(Ulid $tenantId): void
+    {
+        $this->firstPage = null;
+        $this->api->request('DELETE', self::MY_TENANTS . '/' . $tenantId);
+    }
+
     public function reset(): void
     {
         $this->firstPage = null;

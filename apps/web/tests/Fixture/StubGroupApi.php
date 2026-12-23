@@ -10,7 +10,8 @@ use Symfony\Component\HttpClient\Response\MockResponse;
  * The groups of the tenant StubIdentityApi::TENANT_ID and the members of that tenant, which StubIdentityApi answers in
  * the kernel tests as identity does, two items a page: a user without can_manage_groups is refused, a name is given
  * once, a group takes in members of the tenant only, one with members is deleted only with confirm=true, and a change
- * names the version of the group that it was made on. lastOwner() makes a member the last owner, own() several of them owners.
+ * names the version of the group that it was made on. lastOwner() makes a member the last owner, own() several of them owners and
+ * administer() one an admin of the organization.
  */
 final class StubGroupApi
 {
@@ -39,6 +40,9 @@ final class StubGroupApi
     /** @var list<string> the user ids of the owners of the tenant */
     private static array $owners = [];
 
+    /** @var list<string> the user ids of the admins of the organization */
+    private static array $administrators = [];
+
     /**
      * One group without members, in a tenant of three members, one of whom has neither a name nor an email.
      */
@@ -49,6 +53,7 @@ final class StubGroupApi
         self::$members = [];
         self::$claimed = [];
         self::$owners = [];
+        self::$administrators = [];
         self::add(self::GROUP_ID, 'Pruners', "Prune the orchard.\nIn winter.");
         self::$people = [
             self::SAM => ['displayName' => 'Sam Moss', 'email' => 'sam@example.com'],
@@ -95,6 +100,16 @@ final class StubGroupApi
     public static function lastOwner(string $user): void
     {
         self::$owners = [$user];
+    }
+
+    public static function administer(string $user): void
+    {
+        self::$administrators[] = $user;
+    }
+
+    public static function administers(string $user): bool
+    {
+        return in_array($user, self::$administrators, true);
     }
 
     public static function own(string ...$users): void

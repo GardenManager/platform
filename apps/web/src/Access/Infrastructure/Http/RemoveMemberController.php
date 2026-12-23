@@ -12,14 +12,13 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 use Symfony\Component\Routing\Attribute\Route;
-use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Routing\Requirement\Requirement;
 use Symfony\Component\Translation\TranslatableMessage;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * Removes a member from the tenant of the URL and returns to the members. Users who removed themselves go to the landing
- * page, which lists the tenants they can still open.
+ * Removes a member from the tenant of the URL and returns to the members. Users leave the tenant themselves on its
+ * settings.
  */
 #[AsController]
 #[Route('/t/{tenant}/members/{user}/remove', name: 'access_member_remove', requirements: ['user' => Requirement::UUID], methods: ['POST'])]
@@ -32,7 +31,6 @@ final readonly class RemoveMemberController
         private CurrentTenant $tenant,
         private MemberPages $pages,
         private AccessPages $access,
-        private UrlGeneratorInterface $urls,
     ) {}
 
     public function __invoke(Request $request, string $user): Response
@@ -45,8 +43,6 @@ final readonly class RemoveMemberController
             return $this->access->redirect($request, $this->pages->whileMember($user, $this->access->url('access_member', ['user' => $user])));
         }
 
-        return $this->pages->isSignedIn(Uuid::fromString($user))
-            ? $this->access->redirect($request, $this->urls->generate('home_landing'), new TranslatableMessage('tenant_member.leave.success', ['tenant' => $tenant->name], 'access'))
-            : $this->access->redirect($request, $this->pages->list(), new TranslatableMessage('tenant_member.remove.success', domain: 'access'));
+        return $this->access->redirect($request, $this->pages->list(), new TranslatableMessage('tenant_member.remove.success', domain: 'access'));
     }
 }

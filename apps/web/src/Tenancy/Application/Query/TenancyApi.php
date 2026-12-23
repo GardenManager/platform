@@ -67,4 +67,11 @@ interface TenancyApi
      * @throws ApiException
      */
     public function renameTenant(Ulid $tenantId, string $etag, string $name): void;
+
+    /**
+     * DELETE /v1/me/tenants/{id}: ends the membership of the user in the tenant, with their groups and roles.
+     *
+     * @throws ApiException
+     */
+    public function leaveTenant(Ulid $tenantId): void;
 }
