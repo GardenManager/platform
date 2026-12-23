@@ -47,6 +47,31 @@ final readonly class ApiUser implements UserInterface
     }
 
     /**
+     * The texts of a claim that is a text or a list, trimmed and without the blank ones and the items that are no text.
+     * A missing, null or empty claim has none. Null says that the token does not tell them: `_claim_names` refers to
+     * another source for a missing claim (OpenID Connect Core, section 5.6.2), or the claim is of another type.
+     *
+     * @return list<string>|null
+     */
+    public function listClaim(string $name): ?array
+    {
+        $value = $this->claims[$name] ?? null;
+        if (null === $value) {
+            $elsewhere = $this->claims['_claim_names'] ?? null;
+
+            return is_array($elsewhere) && array_key_exists($name, $elsewhere) ? null : [];
+        }
+        if (is_string($value)) {
+            $value = [$value];
+        }
+        if (!is_array($value) || !array_is_list($value)) {
+            return null;
+        }
+
+        return array_values(array_filter(array_map(trim(...), array_filter($value, is_string(...))), static fn(string $text): bool => '' !== $text));
+    }
+
+    /**
      * Whether the claim is the JSON true, as an OIDC boolean claim such as email_verified asserts it.
      */
     public function claimIsTrue(string $name): bool

@@ -8,6 +8,7 @@ use GardenManager\Platform\Security\AccessToken\ApiUser;
 use GardenManager\Platform\Security\AccessToken\ApiUserProvider;
 use GardenManager\Platform\Security\PrincipalIdFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Security\Core\Exception\UnsupportedUserException;
 use Symfony\Component\Security\Core\User\InMemoryUser;
@@ -48,6 +49,27 @@ final class ApiUserProviderTest extends TestCase
         self::assertNull($user->stringClaim('groups'));
         self::assertNull($user->stringClaim('7'));
         self::assertNull($user->stringClaim('preferred_username'));
+    }
+
+    /**
+     * @param array<string, mixed> $claims
+     * @param list<string>|null    $values
+     */
+    #[TestWith([[], []])]
+    #[TestWith([['groups' => null], []])]
+    #[TestWith([['groups' => []], []])]
+    #[TestWith([['groups' => ' pruners '], ['pruners']])]
+    #[TestWith([['groups' => ' '], []])]
+    #[TestWith([['groups' => ['pruners', ' ', 7, ['nested'], null, ' waterers']], ['pruners', 'waterers']])]
+    #[TestWith([['groups' => 7], null])]
+    #[TestWith([['groups' => true], null])]
+    #[TestWith([['groups' => ['pruners' => true]], null])]
+    #[TestWith([['_claim_names' => ['groups' => 'src1'], '_claim_sources' => ['src1' => ['endpoint' => 'https://directory.test/groups']]], null])]
+    #[TestWith([['_claim_names' => ['roles' => 'src1']], []])]
+    #[TestWith([['groups' => ['pruners'], '_claim_names' => ['groups' => 'src1']], ['pruners']])]
+    public function testReadsAClaimThatIsATextOrAListUnlessTheTokenDoesNotTellIt(array $claims, ?array $values): void
+    {
+        self::assertSame($values, $this->provider()->loadUserByIdentifier(self::SUBJECT, $claims)->listClaim('groups'));
     }
 
     public function testAClaimIsTrueOnlyAsTheJsonTrue(): void
