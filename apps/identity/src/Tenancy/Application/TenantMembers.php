@@ -12,7 +12,8 @@ use GardenManager\Platform\Cqrs\Authorization\Principal;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Pages of the members of a tenant, of all of them or of those who are not in a group.
+ * Pages of the members of a tenant, of all of them or of those who are not in a group or have not got a role assigned
+ * themselves.
  */
 final readonly class TenantMembers
 {
@@ -24,14 +25,14 @@ final readonly class TenantMembers
         private int $pageSize = self::PAGE_SIZE,
     ) {}
 
-    public function page(Principal $principal, Ulid $tenantId, ?Ulid $after, ?Ulid $before, ?Ulid $notInGroup = null): TenantMembersView
+    public function page(Principal $principal, Ulid $tenantId, ?Ulid $after, ?Ulid $before, ?Ulid $notInGroup = null, ?Ulid $withoutRole = null): TenantMembersView
     {
         $page = IdPage::read(
             $after,
             $before,
             $this->pageSize,
-            fn(?Ulid $after, int $limit): array => $this->memberships->ofTenantAfter($tenantId, $after, $limit, $notInGroup),
-            fn(Ulid $before, int $limit): array => $this->memberships->ofTenantBefore($tenantId, $before, $limit, $notInGroup),
+            fn(?Ulid $after, int $limit): array => $this->memberships->ofTenantAfter($tenantId, $after, $limit, $notInGroup, $withoutRole),
+            fn(Ulid $before, int $limit): array => $this->memberships->ofTenantBefore($tenantId, $before, $limit, $notInGroup, $withoutRole),
             static fn(Membership $membership): Ulid => $membership->id(),
         );
 

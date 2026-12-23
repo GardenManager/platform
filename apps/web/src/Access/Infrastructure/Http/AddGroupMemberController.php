@@ -27,10 +27,10 @@ final readonly class AddGroupMemberController
 {
     public function __construct(
         private FormFactoryInterface $forms,
-        private GroupAction $action,
+        private AccessAction $action,
         private GroupApi $api,
         private CurrentTenant $tenant,
-        private GroupPages $pages,
+        private AccessPages $access,
         private UrlGeneratorInterface $urls,
     ) {}
 
@@ -41,9 +41,9 @@ final readonly class AddGroupMemberController
             $this->api->addMember($tenant, Ulid::fromString($group), Uuid::fromString($user));
         };
         $done = $this->action->done($this->forms->createNamed(GroupMemberType::NAME, GroupMemberType::class), $request, $add);
-        $cursor = GroupPages::cursor($request);
+        $cursor = AccessPages::cursor($request);
 
-        return $this->pages->redirect(
+        return $this->access->redirect(
             $request,
             $this->urls->generate('access_group_candidates', ['tenant' => (string) $tenant, 'group' => $group, ...(null === $cursor ? [] : ['cursor' => $cursor])]),
             $done ? new TranslatableMessage('member.add.success', domain: 'access') : null,

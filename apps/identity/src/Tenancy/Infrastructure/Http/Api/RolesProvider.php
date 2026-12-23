@@ -11,6 +11,8 @@ use GardenManager\Identity\Tenancy\Application\Query\ListRolesQuery;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Messenger\QueryBus;
 use GardenManager\Platform\Tenancy\TenantContext;
+use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * GET /v1/tenants/{tenantId}/roles: a page of the roles of the tenant of the URL, the first one or that of the cursor.
@@ -27,8 +29,18 @@ final readonly class RolesProvider implements ProviderInterface
 
     public function provide(Operation $operation, array $uriVariables = [], array $context = []): RolesResource
     {
-        $position = IdCursor::fromParameter(RolesResource::LIST, $operation->getParameters()?->get('cursor', QueryParameter::class));
+        $parameters = $operation->getParameters();
+        $position = IdCursor::fromParameter(RolesResource::LIST, $parameters?->get('cursor', QueryParameter::class));
+        $member = $parameters?->get('unassignedToMember', QueryParameter::class)?->getValue();
+        $group = $parameters?->get('unassignedToGroup', QueryParameter::class)?->getValue();
 
-        return RolesResource::fromView($this->queries->ask(new ListRolesQuery($this->principal->get(), $this->tenant->tenantId(), $position?->after, $position?->before)));
+        return RolesResource::fromView($this->queries->ask(new ListRolesQuery(
+            $this->principal->get(),
+            $this->tenant->tenantId(),
+            $position?->after,
+            $position?->before,
+            is_string($member) ? Uuid::fromString($member) : null,
+            is_string($group) ? Ulid::fromString($group) : null,
+        )));
     }
 }

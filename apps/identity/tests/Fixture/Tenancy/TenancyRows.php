@@ -80,6 +80,53 @@ final class TenancyRows
     }
 
     /**
+     * @return list<string> the principal ids of the members and the ids of the groups, as canonical ULIDs, that the role is
+     *                      assigned to, in the order of the assignments
+     */
+    public static function assigneesOf(Ulid $roleId): array
+    {
+        $rows = self::read('SELECT m.user_id, a.group_id FROM role_assignment a LEFT JOIN membership m ON m.tenant_id = a.membership_tenant_id AND m.id = a.membership_id WHERE a.role_id = ? ORDER BY a.id', [$roleId->toRfc4122()]);
+
+        return array_map(static function (array $row): string {
+            $assignee = $row['user_id'] ?? null;
+            $group = $row['group_id'] ?? null;
+            if (is_string($group)) {
+                return Ulid::fromString($group)->toBase32();
+            }
+            Assert::assertIsString($assignee);
+
+            return $assignee;
+        }, $rows);
+    }
+
+    /**
+     * Assigns the role to that many new groups without members, without tuples.
+     */
+    public static function assignToNewGroups(Ulid $tenantId, Ulid $roleId, int $count): void
+    {
+        self::read(
+            <<<'SQL'
+                WITH groups AS (
+                    INSERT INTO tenant_group (tenant_id, id, name, description, member_count, version, created_at, updated_at)
+                    SELECT ?, gen_random_uuid(), 'Group ' || n, '', 0, 1, now(), now() FROM generate_series(1, ?::int) n
+                    RETURNING tenant_id, id
+                )
+                INSERT INTO role_assignment (tenant_id, id, role_id, group_tenant_id, group_id, created_at)
+                SELECT tenant_id, gen_random_uuid(), ?, tenant_id, id, now() FROM groups
+                SQL,
+            [$tenantId->toRfc4122(), (string) $count, $roleId->toRfc4122()],
+        );
+    }
+
+    /**
+     * Deletes the assignment, as another command that takes the role back would.
+     */
+    public static function removeAssignment(Ulid $assignmentId): void
+    {
+        self::read('DELETE FROM role_assignment WHERE id = ? RETURNING id', [$assignmentId->toRfc4122()]);
+    }
+
+    /**
      * The default roles of a tenant that a command created, which has no other role.
      *
      * @return array{administrator: string, auditor: string} their ids as canonical ULIDs

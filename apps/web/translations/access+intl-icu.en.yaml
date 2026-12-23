@@ -1,5 +1,7 @@
 navigation:
-    groups: Groups
+    access: Access
+text:
+    verbatim: '{text}'
 breadcrumb:
     tenant: '{name}'
     group: '{name}'
@@ -35,6 +37,7 @@ group:
         open: Delete
         title: 'Delete {name}?'
         description: '{count, plural, =0 {The group has no members. It cannot be restored.} one {# member loses what the group allows them, and stays in the tenant. The group cannot be restored.} other {# members lose what the group allows them, and stay in the tenant. The group cannot be restored.}}'
+        roles: 'These roles are no longer assigned to it:'
         submit: 'Delete group'
         cancel: Cancel
         success: 'The group was deleted.'
@@ -61,12 +64,121 @@ member:
         caption: 'The members of the tenant who are not in the group'
         empty: 'Everyone is in the group'
         empty_text: 'Every member of the tenant is in this group.'
+tenant_member:
+    list:
+        title: Members
+        intro: 'Everyone who belongs to the tenant. Open a member to see their roles and what they may do.'
+        caption: 'The members of the tenant'
+membership:
+    role:
+        label: Membership
+        owner: Owner
+        member: Member
+role:
+    list:
+        title: Roles
+        intro: 'A role is a set of permissions. Assign it to members, or to a group for everyone in it.'
+        caption: 'The roles of the tenant'
+    name:
+        label: Name
+        administrator: Administrator
+        auditor: Auditor
+    default:
+        badge: Default
+        help: 'Every tenant has this role. It can be assigned, but neither changed nor deleted.'
+    permissions:
+        label: Permissions
+        help: 'What everyone with this role may do.'
+        none: 'The role allows nothing yet.'
+    assignees:
+        title: 'Assigned to'
+        caption: 'The members and groups that have the role'
+        count: '{members, plural, one {# member} other {# members}}, {groups, plural, one {# group} other {# groups}}'
+        empty: 'Assigned to nobody yet'
+        empty_text: 'Assign the role to members of the tenant or to a group.'
+    create:
+        title: 'New role'
+        submit: 'Create role'
+        cancel: Cancel
+        success: 'The role was created.'
+    edit:
+        title: 'Edit role'
+        open: Edit
+        submit: Save
+        cancel: Cancel
+        success: 'The role was saved.'
+    delete:
+        open: Delete
+        title: 'Delete {name}?'
+        description: '{count, plural, =0 {The role is assigned to nobody. It cannot be restored.} other {The role is taken from everyone below, who lose what it allows unless they have it another way. It cannot be restored.}}'
+        submit: 'Delete role'
+        cancel: Cancel
+        success: 'The role was deleted.'
+permission:
+    list:
+        title: 'What this member may do'
+        intro: 'Every permission of {name} in this tenant, and where it comes from.'
+    name:
+        label: Permission
+    sources:
+        label: 'Comes from'
+    source:
+        member: 'Member of the tenant'
+        owner: 'Owner of the tenant'
+        organization_admin: 'Admin of the organization'
+        role: 'Role {role}'
+        group: 'Role {role}, through the group {group}'
+assignment:
+    role:
+        title: 'Assign roles'
+        intro: 'These roles are not assigned to {name} yet.'
+        caption: 'The roles that are not assigned yet'
+        empty: 'Every role is assigned'
+    member:
+        title: 'Assign to members'
+        caption: 'The members who do not have the role themselves'
+        empty: 'Every member has the role'
+    group:
+        title: 'Assign to groups'
+        caption: 'The groups that do not have the role'
+        empty: 'There is no other group'
+    assignee:
+        intro: 'Choose who gets the role {name}.'
+    kind:
+        label: Type
+        member: Member
+        group: Group
+        named_group: 'Group {name}'
+    through:
+        group: 'through the group {name}'
+    none:
+        member: 'No role is assigned to this member.'
+        group: 'No role is assigned to this group.'
+    done:
+        member: 'Back to the member'
+        group: 'Back to the group'
+        role: 'Back to the role'
+    assign:
+        submit: Assign
+        success: 'The role is assigned.'
+    unassign:
+        submit: Remove
+        success: 'The role is no longer assigned.'
+deletion:
+    more:
+        count: '{count, plural, one {and # more} other {and # more}}'
 action:
     refused: 'This could not be done. Reload the page and try again.'
 problem:
     group_not_found: 'This group does not exist or was deleted.'
     group_name_taken: 'Another group already has this name.'
-    group_in_use: 'The group has members now. Check them, then delete the group again.'
+    group_in_use: 'The group has members or roles now. Check them, then delete the group again.'
     group_full: 'The group has as many members as a group can have.'
     membership_not_found: 'This user is no longer a member of the tenant.'
     member_not_found: 'This member is no longer in the group.'
+    role_not_found: 'This role does not exist or was deleted.'
+    role_name_taken: 'Another role already has this name.'
+    role_locked: 'A default role can be neither changed nor deleted.'
+    role_in_use: 'The role is assigned to someone now. Check who has it, then delete the role again.'
+    role_full: 'The role is assigned to as many members and groups as it can be. Take it from one of them first, or add members to a group that has it.'
+    assignment_not_found: 'The role was already taken back.'

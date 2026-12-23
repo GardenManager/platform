@@ -1,0 +1,32 @@
+{% trans_default_domain 'access' for _self %}
+{% extends 'tenancy/layout.html.twig' %}
+
+{% block title %}{{ 'role.list.title'|trans }}{% endblock %}
+
+{% block main %}
+    <div class="flex flex-col gap-6 p-6">
+        {{ include('access/_tabs.html.twig', {current: 'access_roles', tenant: tenant}, with_context: false) }}
+        <header class="flex flex-wrap items-start justify-between gap-4">
+            <div class="flex flex-col gap-2">
+                <h1 class="cn-font-heading text-2xl font-semibold">{{ 'role.list.title'|trans }}</h1>
+                <p class="text-muted-foreground">{{ 'role.list.intro'|trans }}</p>
+            </div>
+            <twig:ui:Button as="a" href="{{ path('access_role_create', {tenant: tenant.id}) }}" data-test="create-role">
+                <twig:ux:icon name="lucide:plus" aria-hidden="true" />
+                {{ 'role.create.title'|trans }}
+            </twig:ui:Button>
+        </header>
+        <twig:DesignSystem:DataTable source="access.roles" :parameters="{tenant: tenant.id ~ ''}" data-test="roles">
+            <twig:block name="cell">
+                {%- if column.name == 'name' -%}
+                    <a href="{{ row.url }}" class="font-medium underline underline-offset-4" data-test="role-link">{{ row.name|trans }}</a>
+                    {%- if row.locked %} <twig:ui:Badge variant="outline">{{ 'role.default.badge'|trans }}</twig:ui:Badge>{% endif -%}
+                {%- else -%}
+                    <span class="flex flex-wrap gap-1">
+                        {%- for permission in row.permissions %}<twig:ui:Badge variant="secondary">{{ permission|trans }}</twig:ui:Badge>{% endfor -%}
+                    </span>
+                {%- endif -%}
+            </twig:block>
+        </twig:DesignSystem:DataTable>
+    </div>
+{% endblock %}

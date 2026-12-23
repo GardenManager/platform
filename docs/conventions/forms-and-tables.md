@@ -95,7 +95,8 @@ form with other values is refused at the form with the text of `idempotency-key-
 A form that changes something has the hidden field `SavedVersion::FIELD` with the `ETag` that the page was rendered
 with. When someone else changed the resource since then, the API answers 412 and `FormSubmission::view()` prepares the
 form that shows again: it keeps the entered values, shows the saved value at each field where it differs, and takes the
-saved version. The user compares and sends the form again, which replaces the saved values with theirs.
+saved version. The user compares and sends the form again, which replaces the saved values with theirs. The saved value of a
+checkbox is a bool, as `EditRoleController` gives it.
 
 ```php
 $saved = function () use ($tenant, $group): SavedVersion {

@@ -16,20 +16,26 @@ use GardenManager\Identity\Tenancy\Application\Command\DeleteGroupCommandHandler
 use GardenManager\Identity\Tenancy\Application\Command\RemoveGroupMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RemoveGroupMemberCommandHandler;
 use GardenManager\Identity\Tenancy\Application\GroupMemberRemoval;
+use GardenManager\Identity\Tenancy\Application\RoleAssignmentRemoval;
 use GardenManager\Identity\Tenancy\Domain\Entity\Group;
 use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
+use GardenManager\Identity\Tenancy\Domain\Entity\Role;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupFull;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupInUse;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupMemberNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupNameTaken;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
+use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryGroupMemberRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryGroupRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryMembershipRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryRoleAssignmentRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryTenantRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedGroupAccess;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedPermissionAudit;
@@ -60,6 +66,7 @@ final class GroupCommandHandlersTest extends TestCase
     private InMemoryMembershipRepository $memberships;
     private InMemoryGroupRepository $groups;
     private InMemoryGroupMemberRepository $members;
+    private InMemoryRoleAssignmentRepository $assignments;
     private RecordedTenancyEvents $events;
     private RecordedTenancyAccess $access;
     private RecordedGroupAccess $groupAccess;
@@ -73,6 +80,7 @@ final class GroupCommandHandlersTest extends TestCase
         $this->memberships = new InMemoryMembershipRepository();
         $this->groups = new InMemoryGroupRepository();
         $this->members = new InMemoryGroupMemberRepository();
+        $this->assignments = new InMemoryRoleAssignmentRepository();
         $this->events = new RecordedTenancyEvents();
         $this->access = new RecordedTenancyAccess();
         $this->groupAccess = new RecordedGroupAccess();
@@ -193,6 +201,24 @@ final class GroupCommandHandlersTest extends TestCase
         self::assertSame([(string) $empty->id(), (string) $group->id()], $this->groupAccess->removed());
     }
 
+    public function testAGroupThatHoldsARoleIsDeletedWithItsAssignmentsOnlyWhenTheCommandConfirmsIt(): void
+    {
+        $now = new DateTimeImmutable(self::NOW);
+        $group = $this->addGroup('Pruners');
+        $assignment = RoleAssignment::of($this->tenant, RoleAssignment::newId(), Role::default($this->tenant, Role::newId(), DefaultRole::Auditor, $now), $group, $now);
+        $this->assignments->add($assignment);
+        $tuple = TenancyTuples::of($assignment)->toString();
+
+        $this->assertRefused(GroupInUse::class, fn() => $this->delete(new DeleteGroupCommand($this->actor, $this->tenant->tenantId(), $group->id(), false)));
+        self::assertSame([[$group], [$assignment]], [$this->groups->all(), $this->assignments->all()]);
+        $this->delete(new DeleteGroupCommand($this->actor, $this->tenant->tenantId(), $group->id(), true));
+
+        self::assertSame([[], []], [$this->groups->all(), $this->assignments->all()]);
+        self::assertSame([['role-assignment.deleted', (string) $assignment->id()], ['group.deleted', (string) $group->id()]], $this->events->recorded());
+        self::assertSame([['revoke', $tuple]], $this->audit->recorded());
+        self::assertSame([(string) $group->id(), $tuple], $this->groupAccess->removed());
+    }
+
     public function testAGroupOfAnotherTenantIsNotFoundAndAnUnknownTenantHasNone(): void
     {
         $group = $this->addGroup('Pruners');
@@ -253,7 +279,7 @@ final class GroupCommandHandlersTest extends TestCase
 
     private function delete(DeleteGroupCommand $command): void
     {
-        new DeleteGroupCommandHandler($this->groups, $this->members, $this->events, $this->groupAccess, $this->audit)($command);
+        new DeleteGroupCommandHandler($this->groups, $this->members, $this->assignments, new RoleAssignmentRemoval($this->assignments, $this->events, $this->audit), $this->events, $this->groupAccess, $this->audit)($command);
     }
 
     private function join(AddGroupMemberCommand $command): void

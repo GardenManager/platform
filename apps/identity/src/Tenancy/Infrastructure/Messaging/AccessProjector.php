@@ -42,6 +42,14 @@ final readonly class AccessProjector
         $this->dispatch(new SyncRoleAccessCommand(Principal::service(self::SERVICE), self::tenantOf($event), $event->aggregateId));
     }
 
+    /**
+     * Syncs the role that the data of the event names in roleId.
+     */
+    public function syncAssignedRoleOf(ConsumedEvent $event): void
+    {
+        $this->dispatch(new SyncRoleAccessCommand(Principal::service(self::SERVICE), self::tenantOf($event), self::idOf($event, 'roleId', 'role')));
+    }
+
     public function syncGroupOf(ConsumedEvent $event): void
     {
         $this->dispatch(new SyncGroupAccessCommand(Principal::service(self::SERVICE), self::tenantOf($event), $event->aggregateId));
@@ -57,11 +65,17 @@ final readonly class AccessProjector
      */
     public function syncOrganizationOf(ConsumedEvent $event): void
     {
-        $organizationId = $event->data->organizationId ?? null;
-        if (!is_string($organizationId) || !Ulid::isValid($organizationId, Ulid::FORMAT_BASE_32)) {
-            throw new UnprocessableEvent(sprintf('The event %s of the type "%s" names no organization.', $event->id, $event->type));
+        $this->syncOrganization(self::idOf($event, 'organizationId', 'organization'));
+    }
+
+    private static function idOf(ConsumedEvent $event, string $field, string $what): Ulid
+    {
+        $id = $event->data->{$field} ?? null;
+        if (!is_string($id) || !Ulid::isValid($id, Ulid::FORMAT_BASE_32)) {
+            throw new UnprocessableEvent(sprintf('The event %s of the type "%s" names no %s.', $event->id, $event->type, $what));
         }
-        $this->syncOrganization(Ulid::fromString($organizationId));
+
+        return Ulid::fromString($id);
     }
 
     private static function tenantOf(ConsumedEvent $event): Ulid

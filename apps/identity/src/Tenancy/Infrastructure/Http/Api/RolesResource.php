@@ -11,7 +11,10 @@ use ApiPlatform\Metadata\QueryParameter;
 use GardenManager\Identity\Tenancy\Application\View\RolesView;
 use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
+use GardenManager\Identity\Tenancy\Domain\Exception\GroupNotFound;
+use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
 use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Validator\Constraints as Assert;
 
 /**
  * A page of the roles of the tenant of the URL, with the opaque cursors of the next and the previous page, null at the
@@ -26,11 +29,26 @@ use Symfony\Component\Routing\Requirement\Requirement;
             requirements: ['tenantId' => Requirement::ULID],
             description: 'A page of the roles of the tenant in the order of their ids, the default roles first.',
             provider: RolesProvider::class,
-            parameters: ['cursor' => new QueryParameter(
-                schema: ['type' => 'string'],
-                description: 'The next or previous cursor of a page; the first page without it.',
-                required: false,
-            )],
+            parameters: [
+                'cursor' => new QueryParameter(
+                    schema: ['type' => 'string'],
+                    description: 'The next or previous cursor of a page; the first page without it.',
+                    required: false,
+                ),
+                'unassignedToMember' => new QueryParameter(
+                    schema: ['type' => 'string', 'format' => 'uuid'],
+                    description: 'The principal id of a member of the tenant: only the roles that are not assigned to the member itself.',
+                    required: false,
+                    constraints: [new Assert\NotBlank(allowNull: true), new Assert\Uuid()],
+                ),
+                'unassignedToGroup' => new QueryParameter(
+                    schema: ['type' => 'string', 'pattern' => '^[0-7][0-9A-HJKMNP-TV-Z]{25}$'],
+                    description: 'The id of a group of the tenant: only the roles that are not assigned to it.',
+                    required: false,
+                    constraints: [new Assert\NotBlank(allowNull: true), new Assert\Regex('/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/D')],
+                ),
+            ],
+            extraProperties: ['problems' => [MembershipNotFound::class, GroupNotFound::class]],
             name: 'roles',
         ),
     ],

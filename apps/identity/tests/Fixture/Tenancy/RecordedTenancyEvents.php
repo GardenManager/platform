@@ -12,6 +12,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 
 /**
@@ -85,6 +86,16 @@ final class RecordedTenancyEvents implements TenancyEvents
     public function groupMemberRemoved(GroupMember $member): void
     {
         $this->recorded[] = ['group.member-removed', (string) $member->group()->id()];
+    }
+
+    public function roleAssigned(RoleAssignment $assignment): void
+    {
+        $this->recorded[] = ['role-assignment.created', (string) $assignment->id()];
+    }
+
+    public function roleUnassigned(RoleAssignment $assignment): void
+    {
+        $this->recorded[] = ['role-assignment.deleted', (string) $assignment->id()];
     }
 
     public function invitationCreated(Invitation $invitation): void

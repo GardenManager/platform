@@ -16,7 +16,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
  * a rename with that ETag changes the name. In each of the tenants
  * the user holds the permissions that permissions() sets, every permission of the catalog after start(), and in any
  * other tenant the membership gate refuses. It knows the token of one invitation, which invitation() sets: accepting it
- * adds its tenant to the user's, once. StubGroupApi keeps the groups of the tenant. It records every request it
+ * adds its tenant to the user's, once. StubGroupApi keeps the groups of the tenant, StubRoleApi its roles. It records every request it
  * receives.
  */
 final class StubIdentityApi
@@ -81,6 +81,7 @@ final class StubIdentityApi
         self::$invitationToken = null;
         self::$inviterName = null;
         StubGroupApi::start();
+        StubRoleApi::start();
     }
 
     /**
@@ -214,7 +215,7 @@ final class StubIdentityApi
             'PATCH' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})$#', $path, $tenant) => self::rename($tenant[1], $name, $headers['if-match'][0] ?? ''),
             'GET' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})$#', $path, $tenant) => self::tenant($tenant[1]),
             'GET' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})/me/permissions$#', $path, $tenant) => self::permissionsIn($tenant[1]),
-            default => StubGroupApi::answer($method, $path, $query, is_array($json) ? $json : [], in_array('can_manage_groups', self::$permissions, true), $headers['if-match'][0] ?? '') ?? self::problem(404, ['type' => 'not-found', 'title' => 'Not Found', 'status' => 404]),
+            default => StubRoleApi::answer($method, $path, $query, is_array($json) ? $json : [], self::$permissions, $headers['if-match'][0] ?? '') ?? StubGroupApi::answer($method, $path, $query, is_array($json) ? $json : [], in_array('can_manage_groups', self::$permissions, true), $headers['if-match'][0] ?? '') ?? self::problem(404, ['type' => 'not-found', 'title' => 'Not Found', 'status' => 404]),
         };
     }
 

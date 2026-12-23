@@ -13,7 +13,7 @@ use Symfony\Component\Translation\TranslatableMessage;
  * Runs an action that a button of a page submits, a form without fields that could show an error: a refusal is a toast
  * on the page that the action returns to.
  */
-final readonly class GroupAction
+final readonly class AccessAction
 {
     public function __construct(
         private FormSubmission $submission,
@@ -31,7 +31,7 @@ final readonly class GroupAction
             return true;
         }
         if (!$form->isSubmitted() || count($form->getErrors(true)) > 0) {
-            GroupPages::toast($request, 'error', new TranslatableMessage('action.refused', domain: 'access'));
+            AccessPages::toast($request, 'error', new TranslatableMessage('action.refused', domain: 'access'));
         }
 
         return false;

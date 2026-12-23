@@ -8,9 +8,13 @@ use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\Tenancy\Application\AccessRepair;
 use GardenManager\Identity\Tenancy\Application\GroupAccess;
 use GardenManager\Identity\Tenancy\Domain\Entity\Group;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Persistence\GroupMemberRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\GroupRepository;
+use GardenManager\Platform\Authz\Checker\RecentAuthorizationWrites;
 use GardenManager\Platform\Authz\TupleStore;
+use GardenManager\Platform\Cqrs\Authorization\Principal;
+use GardenManager\Platform\Persistence\TenantTransaction;
 use Symfony\Component\Uid\Ulid;
 
 /**
@@ -25,12 +29,18 @@ final readonly class OpenFgaGroupAccess implements GroupAccess
         private GroupRepository $groups,
         private GroupMemberRepository $members,
         private EntityManagerInterface $entityManager,
+        private TenantTransaction $transaction,
+        private RecentAuthorizationWrites $recentWrites,
     ) {}
 
-    public function removeNow(Group $group): void
+    public function removeNow(Principal $actor, Group $group, RoleAssignment ...$assignments): void
     {
         $this->entityManager->flush();
-        $this->tuples->write([], $this->tuples->ofObject(TenancyTuples::group($group->tenantId(), $group->id())));
+        $this->tuples->write([], [
+            ...array_map(TenancyTuples::of(...), array_values($assignments)),
+            ...$this->tuples->ofObject(TenancyTuples::group($group->tenantId(), $group->id())),
+        ]);
+        $this->transaction->afterCommit(fn() => $this->recentWrites->record($actor));
     }
 
     public function syncGroup(Ulid $tenantId, Ulid $groupId): AccessRepair

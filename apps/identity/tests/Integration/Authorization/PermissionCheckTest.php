@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Integration\Authorization;
 
 use GardenManager\Identity\Tenancy\Application\Command\AddGroupMemberCommand;
+use GardenManager\Identity\Tenancy\Application\Command\AssignRoleToGroupCommand;
+use GardenManager\Identity\Tenancy\Application\Command\AssignRoleToMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Command\ChangeGroupCommand;
 use GardenManager\Identity\Tenancy\Application\Command\ChangeRoleCommand;
 use GardenManager\Identity\Tenancy\Application\Command\CreateGroupCommand;
@@ -19,14 +21,21 @@ use GardenManager\Identity\Tenancy\Application\Command\RenameTenantCommand;
 use GardenManager\Identity\Tenancy\Application\Command\ResendInvitationCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RevokeInvitationCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RevokeOrganizationAdminCommand;
+use GardenManager\Identity\Tenancy\Application\Command\UnassignRoleFromGroupCommand;
+use GardenManager\Identity\Tenancy\Application\Command\UnassignRoleFromMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Query\GetGroupQuery;
 use GardenManager\Identity\Tenancy\Application\Query\GetInvitationQuery;
 use GardenManager\Identity\Tenancy\Application\Query\GetRoleQuery;
+use GardenManager\Identity\Tenancy\Application\Query\GetTenantMemberQuery;
 use GardenManager\Identity\Tenancy\Application\Query\GetTenantQuery;
 use GardenManager\Identity\Tenancy\Application\Query\ListGroupCandidatesQuery;
 use GardenManager\Identity\Tenancy\Application\Query\ListGroupMembersQuery;
+use GardenManager\Identity\Tenancy\Application\Query\ListGroupRolesQuery;
 use GardenManager\Identity\Tenancy\Application\Query\ListGroupsQuery;
 use GardenManager\Identity\Tenancy\Application\Query\ListInvitationsQuery;
+use GardenManager\Identity\Tenancy\Application\Query\ListRoleAssigneesQuery;
+use GardenManager\Identity\Tenancy\Application\Query\ListRoleGroupCandidatesQuery;
+use GardenManager\Identity\Tenancy\Application\Query\ListRoleMemberCandidatesQuery;
 use GardenManager\Identity\Tenancy\Application\Query\ListRolesQuery;
 use GardenManager\Identity\Tenancy\Application\Query\ListTenantMembersQuery;
 use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
@@ -144,6 +153,8 @@ final class PermissionCheckTest extends WebTestCase
         $invitation = sprintf('%s/%s', $invitations, new Ulid());
         $requests = [
             AddGroupMemberCommand::class => fn(): array => self::call($client, 'PUT', $member, $token),
+            AssignRoleToGroupCommand::class => fn(): array => self::call($client, 'PUT', $role . '/groups/' . new Ulid(), $token),
+            AssignRoleToMemberCommand::class => fn(): array => self::call($client, 'PUT', $role . '/members/' . Uuid::v4()->toRfc4122(), $token),
             ChangeGroupCommand::class => fn(): array => self::patch($client, $group, $token, ['name' => 'Pruners']),
             ChangeRoleCommand::class => fn(): array => self::patch($client, $role, $token, ['name' => 'Volunteers']),
             CreateGroupCommand::class => fn(): array => self::call($client, 'POST', $groups, $token, ['name' => 'Pruners']),
@@ -158,14 +169,21 @@ final class PermissionCheckTest extends WebTestCase
             ResendInvitationCommand::class => fn(): array => self::call($client, 'POST', $invitation . '/resend', $token),
             RevokeInvitationCommand::class => fn(): array => self::call($client, 'POST', $invitation . '/revoke', $token),
             RevokeOrganizationAdminCommand::class => fn(): array => self::call($client, 'DELETE', self::admin($organization['id']), $token),
+            UnassignRoleFromGroupCommand::class => fn(): array => self::call($client, 'DELETE', $role . '/groups/' . new Ulid(), $token),
+            UnassignRoleFromMemberCommand::class => fn(): array => self::call($client, 'DELETE', $role . '/members/' . Uuid::v4()->toRfc4122(), $token),
             GetGroupQuery::class => fn(): array => self::call($client, 'GET', $group, $token),
             GetInvitationQuery::class => fn(): array => self::call($client, 'GET', $invitation, $token),
             GetRoleQuery::class => fn(): array => self::call($client, 'GET', $role, $token),
+            GetTenantMemberQuery::class => fn(): array => self::call($client, 'GET', $tenantMembers . '/' . Uuid::v4()->toRfc4122(), $token),
             GetTenantQuery::class => fn(): array => self::call($client, 'GET', sprintf('/v1/tenants/%s/authorization-probe/tenant', $tenant), $token),
             ListGroupCandidatesQuery::class => fn(): array => self::call($client, 'GET', $tenantMembers . '?notInGroup=' . new Ulid(), $token),
             ListGroupMembersQuery::class => fn(): array => self::call($client, 'GET', $group . '/members', $token),
+            ListGroupRolesQuery::class => fn(): array => self::call($client, 'GET', $group . '/roles', $token),
             ListGroupsQuery::class => fn(): array => self::call($client, 'GET', $groups, $token),
             ListInvitationsQuery::class => fn(): array => self::call($client, 'GET', $invitations, $token),
+            ListRoleAssigneesQuery::class => fn(): array => self::call($client, 'GET', $role . '/assignees', $token),
+            ListRoleGroupCandidatesQuery::class => fn(): array => self::call($client, 'GET', $groups . '?withoutRole=' . new Ulid(), $token),
+            ListRoleMemberCandidatesQuery::class => fn(): array => self::call($client, 'GET', $tenantMembers . '?withoutRole=' . new Ulid(), $token),
             ListRolesQuery::class => fn(): array => self::call($client, 'GET', sprintf('/v1/tenants/%s/roles', $tenant), $token),
             ListTenantMembersQuery::class => fn(): array => self::call($client, 'GET', $tenantMembers, $token),
         ];
@@ -174,6 +192,7 @@ final class PermissionCheckTest extends WebTestCase
         foreach ($requests as $message => $request) {
             $problem = $request();
 
+            self::assertIsArray($problem);
             self::assertSame(503, $client->getResponse()->getStatusCode(), $message);
             self::assertSame('service-unavailable', $problem['type'] ?? null, $message);
         }

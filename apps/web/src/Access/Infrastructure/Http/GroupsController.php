@@ -24,13 +24,14 @@ final readonly class GroupsController
         private GroupApi $api,
         private CurrentTenant $tenant,
         private GroupPages $pages,
+        private AccessPages $access,
     ) {}
 
     public function __invoke(Request $request): Response
     {
-        $cursor = GroupPages::cursor($request);
+        $cursor = AccessPages::cursor($request);
         if (null !== $cursor && [] === $this->api->groups($this->tenant->get()->id, $cursor)->items) {
-            return $this->pages->redirect($request, $this->pages->list());
+            return $this->access->redirect($request, $this->pages->list());
         }
 
         return new Response($this->twig->render('access/groups.html.twig', [

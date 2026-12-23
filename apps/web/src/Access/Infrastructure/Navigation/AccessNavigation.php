@@ -11,7 +11,8 @@ use GardenManager\Web\Tenancy\Application\Query\TenantPermissions;
 use Symfony\Component\Translation\TranslatableMessage;
 
 /**
- * The groups of the tenant of a tenant page, for a user who may manage them.
+ * The members, the groups and the roles of the tenant of a tenant page, one entry for a user who may see the members, as
+ * everyone who manages one of the three does. The tabs of its pages lead to the others.
  */
 final readonly class AccessNavigation implements NavigationContributor
 {
@@ -23,8 +24,8 @@ final readonly class AccessNavigation implements NavigationContributor
     public function entries(): iterable
     {
         $tenant = $this->context->current();
-        if (null !== $tenant && $this->permissions->holds('can_manage_groups')) {
-            yield new NavigationEntry(new TranslatableMessage('navigation.groups', domain: 'access'), 'access_groups', 'lucide:users', order: 85, routeParameters: ['tenant' => (string) $tenant], activeRoutePrefixes: ['access_group']);
+        if (null !== $tenant && $this->permissions->holds('can_view_members')) {
+            yield new NavigationEntry(new TranslatableMessage('navigation.access', domain: 'access'), 'access_members', 'lucide:users', order: 85, routeParameters: ['tenant' => (string) $tenant], activeRoutePrefixes: ['access_']);
         }
     }
 }

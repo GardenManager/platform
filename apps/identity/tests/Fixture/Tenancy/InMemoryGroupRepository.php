@@ -48,16 +48,16 @@ final class InMemoryGroupRepository implements GroupRepository
         throw new LogicException('The groups in memory know no members.');
     }
 
-    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit): array
+    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit, ?Ulid $withoutRole = null): array
     {
-        $groups = array_filter($this->ofTenant($tenantId), static fn(Group $group): bool => null === $after || $group->id()->toString() > $after->toString());
+        $groups = array_filter($this->listed($tenantId, $withoutRole), static fn(Group $group): bool => null === $after || $group->id()->toString() > $after->toString());
 
         return array_slice(array_values($groups), 0, $limit);
     }
 
-    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit): array
+    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit, ?Ulid $withoutRole = null): array
     {
-        $groups = array_filter($this->ofTenant($tenantId), static fn(Group $group): bool => $group->id()->toString() < $before->toString());
+        $groups = array_filter($this->listed($tenantId, $withoutRole), static fn(Group $group): bool => $group->id()->toString() < $before->toString());
 
         return array_slice(array_reverse($groups), 0, $limit);
     }
@@ -85,5 +85,13 @@ final class InMemoryGroupRepository implements GroupRepository
         usort($groups, static fn(Group $a, Group $b): int => $a->id()->toString() <=> $b->id()->toString());
 
         return $groups;
+    }
+
+    /**
+     * @return list<Group> in the order of their ids
+     */
+    private function listed(Ulid $tenantId, ?Ulid $withoutRole): array
+    {
+        return null === $withoutRole ? $this->ofTenant($tenantId) : throw new LogicException('The groups in memory know no roles.');
     }
 }

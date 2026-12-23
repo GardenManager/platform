@@ -286,13 +286,16 @@
                         }
                     },
                     "404": {
-                        "description": "Not Found, or Tenant not found.",
+                        "description": "Not Found, or Role not found, or Tenant not found.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
                                     "oneOf": [
                                         {
                                             "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/RoleNotFoundProblem"
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantNotFoundProblem"
@@ -302,6 +305,7 @@
                                         "propertyName": "type",
                                         "mapping": {
                                             "not-found": "#/components/schemas/NotFoundProblem",
+                                            "role-not-found": "#/components/schemas/RoleNotFoundProblem",
                                             "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
                                         }
                                     }
@@ -317,6 +321,9 @@
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailedProblem"
                     },
                     "503": {
                         "$ref": "#/components/responses/ServiceUnavailableProblem"
@@ -348,6 +355,19 @@
                         "deprecated": false,
                         "schema": {
                             "type": "string"
+                        },
+                        "style": "form",
+                        "explode": true
+                    },
+                    {
+                        "name": "withoutRole",
+                        "in": "query",
+                        "description": "The id of a role of the tenant: only the groups that it is not assigned to, for who manages roles.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
                         },
                         "style": "form",
                         "explode": true
@@ -834,7 +854,7 @@
                     }
                 },
                 "summary": "Delete a group.",
-                "description": "Its members stay members of the tenant and lose what the group gave them at their next request. A group with members is deleted only with confirm=true.",
+                "description": "Its members stay members of the tenant and lose what the group gave them at their next request. A group that has members or holds a role is deleted only with confirm=true.",
                 "parameters": [
                     {
                         "name": "tenantId",
@@ -863,7 +883,7 @@
                     {
                         "name": "confirm",
                         "in": "query",
-                        "description": "Deletes the group also when it has members, who lose what it gave them; without it such a request is a 409 group-in-use problem.",
+                        "description": "Deletes the group also when it has members, who lose what it gave them, or holds a role; without it such a request is a 409 group-in-use problem.",
                         "required": false,
                         "deprecated": false,
                         "schema": {
@@ -1496,6 +1516,128 @@
                         },
                         "style": "form",
                         "explode": true
+                    }
+                ]
+            }
+        },
+        "/v1/tenants/{tenantId}/groups/{groupId}/roles": {
+            "get": {
+                "operationId": "group_roles",
+                "tags": [
+                    "GroupRoles"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "GroupRoles resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/GroupRoles"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Permission denied, or Tenant access revoked, or Tenant suspended.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantAccessRevokedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem",
+                                            "tenant-access-revoked": "#/components/schemas/TenantAccessRevokedProblem",
+                                            "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Group not found, or Not Found, or Tenant not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/GroupNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "group-not-found": "#/components/schemas/GroupNotFoundProblem",
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/TenantDeletingProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Retrieves a GroupRoles resource.",
+                "description": "Retrieves a GroupRoles resource.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "GroupRoles identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "groupId",
+                        "in": "path",
+                        "description": "GroupRoles identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
                     }
                 ]
             }
@@ -2482,25 +2624,22 @@
                 "parameters": []
             }
         },
-        "/v1/tenants/{tenantId}/members": {
+        "/v1/tenants/{tenantId}/members/{userId}": {
             "get": {
-                "operationId": "members",
+                "operationId": "member",
                 "tags": [
-                    "Members"
+                    "Member"
                 ],
                 "responses": {
                     "200": {
-                        "description": "Members resource",
+                        "description": "Member resource",
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/Members"
+                                    "$ref": "#/components/schemas/Member"
                                 }
                             }
                         }
-                    },
-                    "400": {
-                        "$ref": "#/components/responses/CursorInvalidProblem"
                     },
                     "401": {
                         "$ref": "#/components/responses/UnauthenticatedProblem"
@@ -2534,13 +2673,13 @@
                         }
                     },
                     "404": {
-                        "description": "Group not found, or Not Found, or Tenant not found.",
+                        "description": "Membership not found, or Not Found, or Tenant not found.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
                                     "oneOf": [
                                         {
-                                            "$ref": "#/components/schemas/GroupNotFoundProblem"
+                                            "$ref": "#/components/schemas/MembershipNotFoundProblem"
                                         },
                                         {
                                             "$ref": "#/components/schemas/NotFoundProblem"
@@ -2552,8 +2691,158 @@
                                     "discriminator": {
                                         "propertyName": "type",
                                         "mapping": {
+                                            "membership-not-found": "#/components/schemas/MembershipNotFoundProblem",
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/TenantDeletingProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Retrieves a Member resource.",
+                "description": "Retrieves a Member resource.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Member identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "description": "Member identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            }
+        },
+        "/v1/tenants/{tenantId}/members": {
+            "get": {
+                "operationId": "members",
+                "tags": [
+                    "Members"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Members resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Members"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request, or Invalid cursor.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/BadRequestProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/CursorInvalidProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "bad-request": "#/components/schemas/BadRequestProblem",
+                                            "cursor-invalid": "#/components/schemas/CursorInvalidProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Permission denied, or Tenant access revoked, or Tenant suspended.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantAccessRevokedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem",
+                                            "tenant-access-revoked": "#/components/schemas/TenantAccessRevokedProblem",
+                                            "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Group not found, or Not Found, or Role not found, or Tenant not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/GroupNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/RoleNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
                                             "group-not-found": "#/components/schemas/GroupNotFoundProblem",
                                             "not-found": "#/components/schemas/NotFoundProblem",
+                                            "role-not-found": "#/components/schemas/RoleNotFoundProblem",
                                             "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
                                         }
                                     }
@@ -2611,6 +2900,19 @@
                         "name": "notInGroup",
                         "in": "query",
                         "description": "The id of a group of the tenant: only the members who are not in it, for who manages groups.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                        },
+                        "style": "form",
+                        "explode": true
+                    },
+                    {
+                        "name": "withoutRole",
+                        "in": "query",
+                        "description": "The id of a role of the tenant: only the members that it is not assigned to themselves, for who manages roles; not together with notInGroup.",
                         "required": false,
                         "deprecated": false,
                         "schema": {
@@ -3338,11 +3640,17 @@
                         }
                     },
                     "404": {
-                        "description": "Not Found, or Tenant not found.",
+                        "description": "Group not found, or Membership not found, or Not Found, or Tenant not found.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
                                     "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/GroupNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/MembershipNotFoundProblem"
+                                        },
                                         {
                                             "$ref": "#/components/schemas/NotFoundProblem"
                                         },
@@ -3353,6 +3661,8 @@
                                     "discriminator": {
                                         "propertyName": "type",
                                         "mapping": {
+                                            "group-not-found": "#/components/schemas/GroupNotFoundProblem",
+                                            "membership-not-found": "#/components/schemas/MembershipNotFoundProblem",
                                             "not-found": "#/components/schemas/NotFoundProblem",
                                             "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
                                         }
@@ -3369,6 +3679,9 @@
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailedProblem"
                     },
                     "503": {
                         "$ref": "#/components/responses/ServiceUnavailableProblem"
@@ -3400,6 +3713,32 @@
                         "deprecated": false,
                         "schema": {
                             "type": "string"
+                        },
+                        "style": "form",
+                        "explode": true
+                    },
+                    {
+                        "name": "unassignedToMember",
+                        "in": "query",
+                        "description": "The principal id of a member of the tenant: only the roles that are not assigned to the member itself.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        },
+                        "style": "form",
+                        "explode": true
+                    },
+                    {
+                        "name": "unassignedToGroup",
+                        "in": "query",
+                        "description": "The id of a group of the tenant: only the roles that are not assigned to it.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
                         },
                         "style": "form",
                         "explode": true
@@ -4159,6 +4498,707 @@
                 }
             }
         },
+        "/v1/tenants/{tenantId}/roles/{roleId}/assignees": {
+            "get": {
+                "operationId": "role_assignees",
+                "tags": [
+                    "RoleAssignees"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "RoleAssignees resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/RoleAssignees"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/CursorInvalidProblem"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Permission denied, or Tenant access revoked, or Tenant suspended.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantAccessRevokedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem",
+                                            "tenant-access-revoked": "#/components/schemas/TenantAccessRevokedProblem",
+                                            "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found, or Role not found, or Tenant not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/RoleNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "role-not-found": "#/components/schemas/RoleNotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/TenantDeletingProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Retrieves a RoleAssignees resource.",
+                "description": "Retrieves a RoleAssignees resource.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "RoleAssignees identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "roleId",
+                        "in": "path",
+                        "description": "RoleAssignees identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "cursor",
+                        "in": "query",
+                        "description": "The next or previous cursor of a page; the first page without it.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "form",
+                        "explode": true
+                    }
+                ]
+            }
+        },
+        "/v1/tenants/{tenantId}/roles/{roleId}/groups/{groupId}": {
+            "put": {
+                "operationId": "assign_role_to_group",
+                "tags": [
+                    "RoleGroup"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The role is assigned.",
+                        "links": {}
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Permission denied, or Tenant access revoked, or Tenant suspended.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantAccessRevokedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem",
+                                            "tenant-access-revoked": "#/components/schemas/TenantAccessRevokedProblem",
+                                            "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Group not found, or Not Found, or Role not found, or Tenant not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/GroupNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/RoleNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "group-not-found": "#/components/schemas/GroupNotFoundProblem",
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "role-not-found": "#/components/schemas/RoleNotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "409": {
+                        "description": "Role full, or Tenant provisioning.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/RoleFullProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "role-full": "#/components/schemas/RoleFullProblem",
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/TenantDeletingProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Assign a role to a group of the tenant.",
+                "description": "Every member of the group holds the permissions of the role from now on; a role that the group has already changes nothing.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "RoleGroup identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "roleId",
+                        "in": "path",
+                        "description": "RoleGroup identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "groupId",
+                        "in": "path",
+                        "description": "RoleGroup identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            },
+            "delete": {
+                "operationId": "unassign_role_from_group",
+                "tags": [
+                    "RoleGroup"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The role is not assigned any more."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Permission denied, or Tenant access revoked, or Tenant suspended.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantAccessRevokedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem",
+                                            "tenant-access-revoked": "#/components/schemas/TenantAccessRevokedProblem",
+                                            "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found, or Role assignment not found, or Role not found, or Tenant not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/RoleAssignmentNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/RoleNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "role-assignment-not-found": "#/components/schemas/RoleAssignmentNotFoundProblem",
+                                            "role-not-found": "#/components/schemas/RoleNotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/TenantDeletingProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Take a role back from a group of the tenant.",
+                "description": "The members of the group lose what the role gave them within 10 seconds, and keep what they hold otherwise.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "RoleGroup identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "roleId",
+                        "in": "path",
+                        "description": "RoleGroup identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "groupId",
+                        "in": "path",
+                        "description": "RoleGroup identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            }
+        },
+        "/v1/tenants/{tenantId}/roles/{roleId}/members/{userId}": {
+            "put": {
+                "operationId": "assign_role_to_member",
+                "tags": [
+                    "RoleMember"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The role is assigned.",
+                        "links": {}
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Permission denied, or Tenant access revoked, or Tenant suspended.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantAccessRevokedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem",
+                                            "tenant-access-revoked": "#/components/schemas/TenantAccessRevokedProblem",
+                                            "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Membership not found, or Not Found, or Role not found, or Tenant not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/MembershipNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/RoleNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "membership-not-found": "#/components/schemas/MembershipNotFoundProblem",
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "role-not-found": "#/components/schemas/RoleNotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "409": {
+                        "description": "Role full, or Tenant provisioning.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/RoleFullProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "role-full": "#/components/schemas/RoleFullProblem",
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/TenantDeletingProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Assign a role to a member of the tenant.",
+                "description": "The member, by the principal id, holds the permissions of the role from now on; a role that the member has already changes nothing.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "RoleMember identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "roleId",
+                        "in": "path",
+                        "description": "RoleMember identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "description": "RoleMember identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            },
+            "delete": {
+                "operationId": "unassign_role_from_member",
+                "tags": [
+                    "RoleMember"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The role is not assigned any more."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Permission denied, or Tenant access revoked, or Tenant suspended.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantAccessRevokedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem",
+                                            "tenant-access-revoked": "#/components/schemas/TenantAccessRevokedProblem",
+                                            "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found, or Role assignment not found, or Role not found, or Tenant not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/RoleAssignmentNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/RoleNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "role-assignment-not-found": "#/components/schemas/RoleAssignmentNotFoundProblem",
+                                            "role-not-found": "#/components/schemas/RoleNotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/TenantDeletingProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Take a role back from a member of the tenant.",
+                "description": "The member, by the principal id, loses what the role gave them at their next request, and keeps what they hold through a group or another role.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "RoleMember identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "roleId",
+                        "in": "path",
+                        "description": "RoleMember identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "description": "RoleMember identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            }
+        },
         "/v1/permissions": {
             "get": {
                 "operationId": "role_permissions",
@@ -4742,6 +5782,49 @@
                     }
                 }
             },
+            "GroupRoles": {
+                "type": "object",
+                "description": "Every role that is assigned to a group, in the order they were assigned.",
+                "required": [
+                    "roles"
+                ],
+                "properties": {
+                    "roles": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "type": "string"
+                                },
+                                "name": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "description": "The name the tenant gave the role, null for a default role."
+                                },
+                                "defaultRole": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "enum": [
+                                        "administrator",
+                                        "auditor",
+                                        null
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "id",
+                                "name",
+                                "defaultRole"
+                            ]
+                        }
+                    }
+                }
+            },
             "Groups": {
                 "type": "object",
                 "description": "A page of the groups of the tenant in the order of their ids.",
@@ -4933,6 +6016,208 @@
                             "string",
                             "null"
                         ]
+                    }
+                }
+            },
+            "Member": {
+                "type": "object",
+                "description": "A member of the tenant, by the principal id, with the roles and the permissions it holds and where each comes from, for who manages members, groups or roles.",
+                "required": [
+                    "userId",
+                    "displayName",
+                    "email",
+                    "role",
+                    "roles",
+                    "permissions"
+                ],
+                "properties": {
+                    "userId": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "displayName": {
+                        "description": "The name the provider last asserted.",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "email": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "role": {
+                        "type": "string",
+                        "enum": [
+                            "owner",
+                            "member"
+                        ]
+                    },
+                    "roles": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "role": {
+                                    "type": "object",
+                                    "properties": {
+                                        "id": {
+                                            "type": "string"
+                                        },
+                                        "name": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ],
+                                            "description": "The name the tenant gave the role, null for a default role."
+                                        },
+                                        "defaultRole": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ],
+                                            "enum": [
+                                                "administrator",
+                                                "auditor",
+                                                null
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "id",
+                                        "name",
+                                        "defaultRole"
+                                    ]
+                                },
+                                "group": {
+                                    "type": [
+                                        "object",
+                                        "null"
+                                    ],
+                                    "description": "The group through which the member holds the role, null for a role assigned to the member itself.",
+                                    "properties": {
+                                        "id": {
+                                            "type": "string"
+                                        },
+                                        "name": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "id",
+                                        "name"
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "role",
+                                "group"
+                            ]
+                        }
+                    },
+                    "permissions": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "permission": {
+                                    "type": "string",
+                                    "enum": [
+                                        "can_view_tenant",
+                                        "can_view_members",
+                                        "can_manage_tenant",
+                                        "can_manage_members",
+                                        "can_manage_groups",
+                                        "can_manage_roles",
+                                        "can_view_audit_log"
+                                    ]
+                                },
+                                "sources": {
+                                    "type": "array",
+                                    "minItems": 1,
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "type": {
+                                                "type": "string",
+                                                "description": "The membership of the tenant, its ownership, the administration of its organization, or a role.",
+                                                "enum": [
+                                                    "member",
+                                                    "owner",
+                                                    "organization-admin",
+                                                    "role"
+                                                ]
+                                            },
+                                            "role": {
+                                                "type": [
+                                                    "object",
+                                                    "null"
+                                                ],
+                                                "description": "The role of a source of the type role, else null.",
+                                                "properties": {
+                                                    "id": {
+                                                        "type": "string"
+                                                    },
+                                                    "name": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ],
+                                                        "description": "The name the tenant gave the role, null for a default role."
+                                                    },
+                                                    "defaultRole": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ],
+                                                        "enum": [
+                                                            "administrator",
+                                                            "auditor",
+                                                            null
+                                                        ]
+                                                    }
+                                                },
+                                                "required": [
+                                                    "id",
+                                                    "name",
+                                                    "defaultRole"
+                                                ]
+                                            },
+                                            "group": {
+                                                "type": [
+                                                    "object",
+                                                    "null"
+                                                ],
+                                                "description": "The group through which the member holds the role, null for a role assigned to the member itself.",
+                                                "properties": {
+                                                    "id": {
+                                                        "type": "string"
+                                                    },
+                                                    "name": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "id",
+                                                    "name"
+                                                ]
+                                            }
+                                        },
+                                        "required": [
+                                            "type",
+                                            "role",
+                                            "group"
+                                        ]
+                                    }
+                                }
+                            },
+                            "required": [
+                                "permission",
+                                "sources"
+                            ]
+                        }
                     }
                 }
             },
@@ -5184,6 +6469,82 @@
                             ]
                         },
                         "uniqueItems": true
+                    }
+                }
+            },
+            "RoleAssignees": {
+                "type": "object",
+                "description": "A page of the members and groups that a role is assigned to, in the order they were assigned it.",
+                "required": [
+                    "items",
+                    "memberCount",
+                    "groupCount",
+                    "next",
+                    "previous"
+                ],
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "userId": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "format": "uuid",
+                                    "description": "The principal id of a member, null for a group."
+                                },
+                                "groupId": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "description": "The id of a group, null for a member."
+                                },
+                                "name": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "description": "The name of the group, or the one the provider last asserted of the member."
+                                },
+                                "email": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "description": "The email the provider last asserted of a member, null for a group."
+                                }
+                            },
+                            "required": [
+                                "userId",
+                                "groupId",
+                                "name",
+                                "email"
+                            ]
+                        }
+                    },
+                    "memberCount": {
+                        "description": "The members that the role is assigned to themselves, on every page.",
+                        "type": "integer"
+                    },
+                    "groupCount": {
+                        "description": "The groups that the role is assigned to, on every page.",
+                        "type": "integer"
+                    },
+                    "next": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "previous": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
                     }
                 }
             },
@@ -6098,6 +7459,56 @@
                     "status"
                 ]
             },
+            "RoleAssignmentNotFoundProblem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "role-assignment-not-found"
+                    },
+                    "title": {
+                        "type": "string",
+                        "const": "Role assignment not found"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "const": 404
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
+                    "status"
+                ]
+            },
+            "RoleFullProblem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "role-full"
+                    },
+                    "title": {
+                        "type": "string",
+                        "const": "Role full"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "const": 409
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
+                    "status"
+                ]
+            },
             "RoleInUseProblem": {
                 "type": "object",
                 "properties": {
@@ -6790,6 +8201,10 @@
             "description": "Resource 'Group' operations."
         },
         {
+            "name": "GroupRoles",
+            "description": "Resource 'GroupRoles' operations."
+        },
+        {
             "name": "Groups",
             "description": "Resource 'Groups' operations."
         },
@@ -6800,6 +8215,10 @@
         {
             "name": "Invitations",
             "description": "Resource 'Invitations' operations."
+        },
+        {
+            "name": "Member",
+            "description": "Resource 'Member' operations."
         },
         {
             "name": "Members",
@@ -6824,6 +8243,18 @@
         {
             "name": "PresentedInvitation",
             "description": "Resource 'PresentedInvitation' operations."
+        },
+        {
+            "name": "RoleAssignees",
+            "description": "Resource 'RoleAssignees' operations."
+        },
+        {
+            "name": "RoleGroup",
+            "description": "Resource 'RoleGroup' operations."
+        },
+        {
+            "name": "RoleMember",
+            "description": "Resource 'RoleMember' operations."
         },
         {
             "name": "RolePermissions",

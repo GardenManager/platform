@@ -9,11 +9,11 @@ use Symfony\Component\Uid\Ulid;
 
 final class GroupInUse extends ProblemException
 {
-    public static function by(Ulid $tenantId, Ulid $groupId, int $members): self
+    public static function by(Ulid $tenantId, Ulid $groupId, int $members, int $roles): self
     {
         return new self(
-            sprintf('Group %s has %d member(s); confirm=true deletes it with its memberships.', $groupId, $members),
-            ['tenant_id' => (string) $tenantId, 'group_id' => (string) $groupId, 'members' => $members],
+            sprintf('Group %s has %d member(s) and holds %d role(s); confirm=true deletes it with its memberships and the assignments of its roles.', $groupId, $members, $roles),
+            ['tenant_id' => (string) $tenantId, 'group_id' => (string) $groupId, 'members' => $members, 'roles' => $roles],
         );
     }
 

@@ -10,7 +10,9 @@ use Doctrine\ORM\Query;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Persistence\OrganizationAdminRepository;
 use Symfony\Bridge\Doctrine\Types\UlidType;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 final readonly class DoctrineOrganizationAdminRepository implements OrganizationAdminRepository
 {
@@ -21,6 +23,20 @@ final readonly class DoctrineOrganizationAdminRepository implements Organization
     public function add(OrganizationAdmin $admin): void
     {
         $this->entityManager->persist($admin);
+    }
+
+    public function ofUser(Ulid $organizationId, Uuid $userId): ?OrganizationAdmin
+    {
+        /** @var OrganizationAdmin|null */
+        return $this->entityManager->createQueryBuilder()
+            ->select('a')
+            ->from(OrganizationAdmin::class, 'a')
+            ->where('IDENTITY(a.organization) = :organizationId')
+            ->andWhere('a.userId = :userId')
+            ->setParameter('organizationId', $organizationId, UlidType::NAME)
+            ->setParameter('userId', $userId, UuidType::NAME)
+            ->getQuery()
+            ->getOneOrNullResult();
     }
 
     public function ofOrganizationForShare(Ulid $organizationId): array

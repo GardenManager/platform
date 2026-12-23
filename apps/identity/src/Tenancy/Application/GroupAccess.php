@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Application;
 
 use GardenManager\Identity\Tenancy\Domain\Entity\Group;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
+use GardenManager\Platform\Cqrs\Authorization\Principal;
 use Symfony\Component\Uid\Ulid;
 
 /**
@@ -14,10 +16,11 @@ use Symfony\Component\Uid\Ulid;
 interface GroupAccess
 {
     /**
-     * Deletes every tuple of a group that a command removed at once, before the commit: its members and its tenant. It
-     * writes the changes of the command first, so that the transaction holds the lock of the row.
+     * Deletes every tuple of a group that a command removed at once, before the commit: its members, its tenant and the
+     * roles that $assignments assigned to it. It writes the changes of the command first, so that the transaction holds
+     * the locks of the rows. The principal of the command may be a member, so its next checks read the datastore.
      */
-    public function removeNow(Group $group): void;
+    public function removeNow(Principal $actor, Group $group, RoleAssignment ...$assignments): void;
 
     /**
      * Makes the tuples of the group what its row and its members grant, the row locked for share until the transaction

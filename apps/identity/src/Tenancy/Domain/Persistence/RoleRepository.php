@@ -40,18 +40,20 @@ interface RoleRepository
     public function ofTenantForShare(Ulid $tenantId): array;
 
     /**
-     * The first $limit roles of the tenant in ascending order of their ids after $after, or from the first.
+     * The first $limit roles of the tenant in ascending order of their ids after $after, or from the first; with
+     * $unassignedToMembership or $unassignedToGroup, only those that are not assigned to it.
      *
      * @return list<Role>
      */
-    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit): array;
+    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit, ?Ulid $unassignedToMembership = null, ?Ulid $unassignedToGroup = null): array;
 
     /**
-     * The last $limit roles of the tenant before $before, in descending order of their ids.
+     * The last $limit roles of the tenant before $before, in descending order of their ids; with
+     * $unassignedToMembership or $unassignedToGroup, only those that are not assigned to it.
      *
      * @return list<Role>
      */
-    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit): array;
+    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit, ?Ulid $unassignedToMembership = null, ?Ulid $unassignedToGroup = null): array;
 
     public function remove(Role $role): void;
 }

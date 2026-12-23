@@ -132,6 +132,47 @@ final class OutboxTenancyEventsTest extends WebTestCase
         }
     }
 
+    public function testAnAssignmentOfARoleWritesItsCreationAndItsDeletionUnlessTheRoleGoesWithIt(): void
+    {
+        $tenant = $this->id(self::createTenant($this->client, $this->token, $this->organization()));
+        [$roles, $groups] = [sprintf('/v1/tenants/%s/roles', $tenant), sprintf('/v1/tenants/%s/groups', $tenant)];
+        $user = self::principalIdOf($this->subject)->toRfc4122();
+        $role = $this->id(self::call($this->client, 'POST', $roles, $this->token, ['name' => 'Volunteers']));
+        $group = $this->id(self::call($this->client, 'POST', $groups, $this->token, ['name' => 'Pruners']));
+        $member = sprintf('%s/%s/members/%s', $roles, $role, $user);
+
+        [, $created] = $this->traced('PUT', $member);
+        self::call($this->client, 'PUT', $member, $this->token);
+        [, $deleted] = $this->traced('DELETE', $member);
+        self::call($this->client, 'PUT', sprintf('%s/%s/groups/%s', $roles, $role, $group), $this->token);
+        self::call($this->client, 'DELETE', $groups . '/' . $group . '?confirm=true', $this->token);
+        self::call($this->client, 'PUT', $member, $this->token);
+        self::call($this->client, 'DELETE', $roles . '/' . $role . '?confirm=true', $this->token);
+        self::assertResponseStatusCodeSame(204);
+
+        $events = array_slice($this->events(), 7);
+        [$toMember, $toGroup] = [(object) ['roleId' => $role, 'userId' => $user], (object) ['roleId' => $role, 'groupId' => $group]];
+        $expected = [
+            [OutboxTenancyEvents::ROLE_ASSIGNMENT_CREATED, $toMember, 1],
+            [OutboxTenancyEvents::ROLE_ASSIGNMENT_DELETED, $toMember, 2],
+            [OutboxTenancyEvents::ROLE_ASSIGNMENT_CREATED, $toGroup, 1],
+            [OutboxTenancyEvents::ROLE_ASSIGNMENT_DELETED, $toGroup, 2],
+            [OutboxTenancyEvents::GROUP_DELETED, new stdClass(), 2],
+            [OutboxTenancyEvents::ROLE_ASSIGNMENT_CREATED, $toMember, 1],
+            [OutboxTenancyEvents::ROLE_DELETED, (object) ['permissions' => []], 2],
+        ];
+        self::assertSame(array_column($expected, 0), array_column($events, 'type'));
+        self::assertSame([$created, $deleted], array_slice(array_column($events, 'traceparent'), 0, 2));
+        $aggregates = array_column($events, 'aggregateid');
+        self::assertCount(5, array_unique($aggregates), 'The deletion of an assignment is of the one that was created.');
+        self::assertSame(array_slice($aggregates, 0, 1), array_slice($aggregates, 1, 1));
+        foreach ($events as $index => $event) {
+            self::assertArrayHasKey($index, $expected);
+            [$type, $data, $version] = $expected[$index];
+            self::assertEquals($data, $this->assertEvent($event, $type, $tenant, Ulid::fromString($event['aggregateid'])->toBase32(), $event['traceparent'], $version)->data);
+        }
+    }
+
     public function testARoleWritesItsCreationItsChangesAndItsDeletionWithItsPermissionsAndWithoutItsName(): void
     {
         $tenant = $this->id(self::createTenant($this->client, $this->token, $this->organization()));

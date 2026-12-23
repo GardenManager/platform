@@ -18,6 +18,11 @@ interface GroupMemberRepository
     public function ofUser(Ulid $tenantId, Ulid $groupId, Uuid $userId): ?GroupMember;
 
     /**
+     * The member of a group, its row locked for share until the transaction ends.
+     */
+    public function findForShare(Ulid $tenantId, Ulid $memberId): ?GroupMember;
+
+    /**
      * @return list<GroupMember> in the order of their ids
      */
     public function ofGroup(Ulid $tenantId, Ulid $groupId): array;

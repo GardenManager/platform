@@ -28,15 +28,16 @@ final readonly class GroupCandidatesController
         private GroupApi $api,
         private CurrentTenant $tenant,
         private GroupPages $pages,
+        private AccessPages $access,
     ) {}
 
     public function __invoke(Request $request, string $group): Response
     {
         $tenant = $this->tenant->get();
         $shown = $this->api->group($tenant->id, Ulid::fromString($group));
-        $cursor = GroupPages::cursor($request);
+        $cursor = AccessPages::cursor($request);
         if (null !== $cursor && [] === $this->api->candidates($tenant->id, $shown->id, $cursor)->items) {
-            return $this->pages->redirect($request, $this->pages->url('access_group_candidates', $shown));
+            return $this->access->redirect($request, $this->pages->url('access_group_candidates', $shown));
         }
 
         return new Response($this->twig->render('access/group_candidates.html.twig', [

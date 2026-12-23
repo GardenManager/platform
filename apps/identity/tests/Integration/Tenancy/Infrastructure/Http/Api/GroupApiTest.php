@@ -306,7 +306,7 @@ final class GroupApiTest extends WebTestCase
         foreach (['', '?confirm=false'] as $unconfirmed) {
             $problem = self::call($this->client, 'DELETE', $this->groupsUri($group) . $unconfirmed, $this->token);
             self::assertResponseStatusCodeSame(409);
-            self::assertSame(['group-in-use', sprintf('Group %s has 2 member(s); confirm=true deletes it with its memberships.', $group)], [$problem['type'] ?? null, $problem['detail'] ?? null]);
+            self::assertSame(['group-in-use', sprintf('Group %s has 2 member(s) and holds 0 role(s); confirm=true deletes it with its memberships and the assignments of its roles.', $group)], [$problem['type'] ?? null, $problem['detail'] ?? null]);
         }
         self::assertCount(3, $this->tuples($group));
 

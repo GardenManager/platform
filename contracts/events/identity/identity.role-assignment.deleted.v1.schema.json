@@ -1,0 +1,35 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "The assignment of a role that stays was taken back, or its member or its group is gone; the subject is the assignment. The deletion of a role deletes its assignments without this event.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "required": ["tenant"],
+    "properties": {
+        "type": { "const": "identity.role-assignment.deleted.v1" },
+        "tenant": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["roleId"],
+            "minProperties": 2,
+            "maxProperties": 2,
+            "properties": {
+                "roleId": {
+                    "description": "The role.",
+                    "type": "string",
+                    "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                },
+                "userId": {
+                    "description": "The principal id of the member the role is assigned to: UUIDv5 of the subject claim in the namespace of the cell. Either this or groupId is there.",
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                "groupId": {
+                    "description": "The group the role is assigned to.",
+                    "type": "string",
+                    "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+                }
+            }
+        }
+    }
+}

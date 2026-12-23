@@ -55,6 +55,14 @@ final readonly class SystemAccessGrants
         foreach ($members->executeQuery()->iterateAssociative() as $row) {
             $add(TenancyTuples::ofGroupMember(Ulid::fromString(self::text($row, 'tenant_id')), Ulid::fromString(self::text($row, 'group_id')), Uuid::fromString(self::text($row, 'user_id'))));
         }
+        $assignments = $this->connection->createQueryBuilder()
+            ->select('a.tenant_id', 'a.role_id', 'a.group_id', 'm.user_id')
+            ->from('role_assignment', 'a')
+            ->leftJoin('a', 'membership', 'm', 'm.tenant_id = a.membership_tenant_id AND m.id = a.membership_id');
+        foreach ($assignments->executeQuery()->iterateAssociative() as $row) {
+            $assignee = null === ($row['group_id'] ?? null) ? Uuid::fromString(self::text($row, 'user_id')) : Ulid::fromString(self::text($row, 'group_id'));
+            $add(TenancyTuples::ofRoleAssignment(Ulid::fromString(self::text($row, 'tenant_id')), Ulid::fromString(self::text($row, 'role_id')), $assignee));
+        }
         foreach ($this->rows('organization_admin', 'organization_id', 'user_id') as $row) {
             $add(TenancyTuples::ofOrganizationAdmin(Ulid::fromString(self::text($row, 'organization_id')), Uuid::fromString(self::text($row, 'user_id'))));
         }

@@ -16,6 +16,11 @@ final readonly class RoleAssignees
 
     public function none(): bool
     {
-        return 0 === $this->users && 0 === $this->groups;
+        return 0 === $this->total();
+    }
+
+    public function total(): int
+    {
+        return $this->users + $this->groups;
     }
 }

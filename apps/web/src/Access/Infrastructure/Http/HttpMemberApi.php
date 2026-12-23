@@ -1,0 +1,91 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Web\Access\Infrastructure\Http;
+
+use GardenManager\Web\Access\Application\Query\MemberApi;
+use GardenManager\Web\Access\Application\View\AssignedGroup;
+use GardenManager\Web\Access\Application\View\HeldPermission;
+use GardenManager\Web\Access\Application\View\HeldRole;
+use GardenManager\Web\Access\Application\View\MemberAccess;
+use GardenManager\Web\Access\Application\View\PermissionSource;
+use GardenManager\Web\Access\Application\View\TenantMembers;
+use Symfony\Component\DependencyInjection\Attribute\Target;
+use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Symfony\Contracts\Service\ResetInterface;
+
+/**
+ * Calls the members of a tenant of identity through its scoped client, which carries the access token of the session and
+ * the trace context.
+ */
+final readonly class HttpMemberApi implements MemberApi, ResetInterface
+{
+    private AccessClient $api;
+
+    public function __construct(#[Target('identity.client')] HttpClientInterface $client)
+    {
+        $this->api = new AccessClient($client);
+    }
+
+    public function members(Ulid $tenantId, ?string $cursor = null): TenantMembers
+    {
+        $path = sprintf('v1/tenants/%s/members', $tenantId);
+
+        return AccessAnswers::tenantMembers($path, $this->api->page($path, $cursor));
+    }
+
+    public function member(Ulid $tenantId, Uuid $userId): MemberAccess
+    {
+        $path = sprintf('v1/tenants/%s/members/%s', $tenantId, $userId->toRfc4122());
+        $member = $this->api->read($path);
+
+        return new MemberAccess(
+            AccessAnswers::tenantMember($path, $member),
+            array_map(static fn(array $held): HeldRole => self::held($path, $held), AccessAnswers::objects($path, $member['roles'] ?? null)),
+            array_map(static fn(array $held): HeldPermission => self::permission($path, $held), AccessAnswers::objects($path, $member['permissions'] ?? null)),
+        );
+    }
+
+    public function reset(): void
+    {
+        $this->api->reset();
+    }
+
+    /**
+     * @param array<array-key, mixed> $held
+     */
+    private static function held(string $path, array $held): HeldRole
+    {
+        $group = $held['group'] ?? null;
+        if (null === $group) {
+            return new HeldRole(AccessAnswers::role($path, $held['role'] ?? null), null);
+        }
+        $id = is_array($group) ? AccessAnswers::id($group['id'] ?? null) : null;
+        $name = is_array($group) ? $group['name'] ?? null : null;
+
+        return new HeldRole(
+            AccessAnswers::role($path, $held['role'] ?? null),
+            null !== $id && is_string($name) ? new AssignedGroup($id, $name) : throw AccessClient::unexpected($path, 'a group that is not {id, name}'),
+        );
+    }
+
+    /**
+     * @param array<array-key, mixed> $held
+     */
+    private static function permission(string $path, array $held): HeldPermission
+    {
+        $permission = $held['permission'] ?? null;
+
+        return new HeldPermission(
+            is_string($permission) ? $permission : throw AccessClient::unexpected($path, 'a permission without its name'),
+            array_map(static function (array $source) use ($path): PermissionSource {
+                $type = $source['type'] ?? null;
+
+                return new PermissionSource(is_string($type) ? $type : throw AccessClient::unexpected($path, 'a source without its type'), null === ($source['role'] ?? null) ? null : self::held($path, $source));
+            }, AccessAnswers::objects($path, $held['sources'] ?? null)),
+        );
+    }
+}

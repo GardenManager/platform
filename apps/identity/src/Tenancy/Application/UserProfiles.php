@@ -37,14 +37,26 @@ final readonly class UserProfiles
             return [];
         }
 
-        $profiles = [];
-        foreach ($this->queries->ask(new ListUserProfilesQuery($principal, array_map(static fn(Membership|GroupMember $row): Uuid => $row->userId(), $rows))) as $profile) {
-            $profiles[$profile->principalId->toRfc4122()] = $profile;
-        }
+        $profiles = $this->of($principal, array_map(static fn(Membership|GroupMember $row): Uuid => $row->userId(), $rows));
 
         return array_map(
             static fn(Membership|GroupMember $row): object => $view($row, $profiles[$row->userId()->toRfc4122()] ?? new UserProfileView($row->userId(), null, null)),
             $rows,
         );
+    }
+
+    /**
+     * @param list<Uuid> $userIds
+     *
+     * @return array<string, UserProfileView> those of the users that have a record, by the principal id
+     */
+    public function of(Principal $principal, array $userIds): array
+    {
+        $profiles = [];
+        foreach ([] === $userIds ? [] : $this->queries->ask(new ListUserProfilesQuery($principal, $userIds)) as $profile) {
+            $profiles[$profile->principalId->toRfc4122()] = $profile;
+        }
+
+        return $profiles;
     }
 }

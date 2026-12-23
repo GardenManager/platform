@@ -91,7 +91,7 @@ final class TenantAccessGateTest extends WebTestCase
             [
                 ['/t/' . StubIdentityApi::TENANT_ID, 'Home', 'page'],
                 ['/t/' . StubIdentityApi::TENANT_ID . '/audit-log', 'Audit log', ''],
-                ['/t/' . StubIdentityApi::TENANT_ID . '/groups', 'Groups', ''],
+                ['/t/' . StubIdentityApi::TENANT_ID . '/members', 'Access', ''],
                 ['/t/' . StubIdentityApi::TENANT_ID . '/settings', 'Settings', ''],
             ],
             $page->filter('[data-test="navigation"] a[data-slot="sidebar-menu-button"]')->each(

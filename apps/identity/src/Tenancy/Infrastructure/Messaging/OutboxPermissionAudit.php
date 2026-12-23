@@ -8,12 +8,14 @@ use GardenManager\Identity\Tenancy\Application\PermissionAudit;
 use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
 use GardenManager\Platform\Audit\Access\TenantObject;
 use GardenManager\Platform\Audit\Access\Userset;
 use GardenManager\Platform\Audit\AccessAuditEmitter;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
+use Symfony\Component\Uid\Ulid;
 
 /**
  * The relation of the tuple that a membership grants, or a permission of a role, as audit.permission.changed.v1 of the
@@ -47,6 +49,16 @@ final readonly class OutboxPermissionAudit implements PermissionAudit
         }
     }
 
+    public function assigned(RoleAssignment $assignment): void
+    {
+        $this->audit->granted($assignment->tenantId(), self::assigneeOf($assignment), TenancyTuples::of($assignment)->relation, self::roleOf($assignment));
+    }
+
+    public function unassigned(RoleAssignment $assignment): void
+    {
+        $this->audit->revoked($assignment->tenantId(), self::assigneeOf($assignment), TenancyTuples::of($assignment)->relation, self::roleOf($assignment));
+    }
+
     public function joinedGroup(GroupMember $member): void
     {
         $this->audit->granted($member->tenantId(), Principal::user($member->userId()), TenancyTuples::of($member)->relation, self::groupOf($member));
@@ -68,6 +80,24 @@ final readonly class OutboxPermissionAudit implements PermissionAudit
     private static function assigneesOf(Role $role): Userset
     {
         return new Userset('role', $role->tenantId(), $role->id(), 'assignee');
+    }
+
+    /**
+     * The subject of TenancyTuples::ofRoleAssignment().
+     */
+    private static function assigneeOf(RoleAssignment $assignment): Principal|Userset
+    {
+        $assignee = $assignment->assignee();
+
+        return $assignee instanceof Ulid ? new Userset('group', $assignment->tenantId(), $assignee, 'member') : Principal::user($assignee);
+    }
+
+    /**
+     * The object of TenancyTuples::ofRoleAssignment().
+     */
+    private static function roleOf(RoleAssignment $assignment): TenantObject
+    {
+        return new TenantObject('role', $assignment->tenantId(), $assignment->role()->id());
     }
 
     /**

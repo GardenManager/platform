@@ -11,8 +11,11 @@ use GardenManager\Identity\Tenancy\Application\Command\CreateRoleCommand;
 use GardenManager\Identity\Tenancy\Application\Command\CreateRoleCommandHandler;
 use GardenManager\Identity\Tenancy\Application\Command\DeleteRoleCommand;
 use GardenManager\Identity\Tenancy\Application\Command\DeleteRoleCommandHandler;
+use GardenManager\Identity\Tenancy\Domain\Entity\Group;
+use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
@@ -20,7 +23,8 @@ use GardenManager\Identity\Tenancy\Domain\Exception\RoleInUse;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleLocked;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleNameTaken;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleNotFound;
-use GardenManager\Identity\Tenancy\Domain\ValueObject\RoleAssignees;
+use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
+use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryRoleAssignmentRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryRoleRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryTenantRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedPermissionAudit;
@@ -48,6 +52,7 @@ final class RoleCommandHandlersTest extends TestCase
 
     private InMemoryTenantRepository $tenants;
     private InMemoryRoleRepository $roles;
+    private InMemoryRoleAssignmentRepository $assignments;
     private RecordedTenancyEvents $events;
     private RecordedTenancyAccess $access;
     private RecordedRoleAccess $roleAccess;
@@ -59,6 +64,7 @@ final class RoleCommandHandlersTest extends TestCase
     {
         $this->tenants = new InMemoryTenantRepository();
         $this->roles = new InMemoryRoleRepository();
+        $this->assignments = new InMemoryRoleAssignmentRepository();
         $this->events = new RecordedTenancyEvents();
         $this->access = new RecordedTenancyAccess();
         $this->roleAccess = new RecordedRoleAccess();
@@ -156,19 +162,22 @@ final class RoleCommandHandlersTest extends TestCase
         self::assertSame([['remove', (string) $this->actor, ['can_manage_members', 'can_view_audit_log']]], $this->roleAccess->recorded());
     }
 
-    #[TestWith([1, 0])]
-    #[TestWith([0, 1])]
-    #[TestWith([12, 3])]
-    public function testARoleInUseIsDeletedOnlyWhenTheCommandConfirmsIt(int $users, int $groups): void
+    public function testARoleInUseIsDeletedWithItsAssignmentsOnlyWhenTheCommandConfirmsIt(): void
     {
-        $this->roleAccess = new RecordedRoleAccess(new RoleAssignees($users, $groups));
         $role = $this->addRole('Volunteers', RolePermission::ManageMembers);
+        $now = new DateTimeImmutable(self::NOW);
+        $member = Membership::member($this->tenant, Membership::newId(), Uuid::v4(), $now);
+        $group = Group::create($this->tenant, Group::newId(), 'Pruners', '', $now);
+        $assignments = [RoleAssignment::of($this->tenant, RoleAssignment::newId(), $role, $member, $now), RoleAssignment::of($this->tenant, RoleAssignment::newId(), $role, $group, $now)];
+        array_map($this->assignments->add(...), $assignments);
 
         $this->assertRefused(RoleInUse::class, fn() => $this->delete(new DeleteRoleCommand($this->actor, $this->tenant->tenantId(), $role->id(), false)));
-        self::assertSame([$role], $this->roles->all());
+        self::assertSame([[$role], $assignments], [$this->roles->all(), $this->assignments->all()]);
 
         $this->delete(new DeleteRoleCommand($this->actor, $this->tenant->tenantId(), $role->id(), true));
-        self::assertSame([], $this->roles->all());
+        self::assertSame([[], []], [$this->roles->all(), $this->assignments->all()]);
+        self::assertSame([['role.deleted', (string) $role->id()]], $this->events->recorded(), 'The deletion of the role tells of its assignments.');
+        self::assertSame([...array_map(static fn(RoleAssignment $assignment): array => ['revoke', TenancyTuples::of($assignment)->toString()], $assignments), ['revoke', $this->tuple('can_manage_members', $role->id())]], $this->audit->recorded());
     }
 
     public function testADefaultRoleIsNeitherChangedNorDeleted(): void
@@ -234,7 +243,7 @@ final class RoleCommandHandlersTest extends TestCase
 
     private function delete(DeleteRoleCommand $command): void
     {
-        new DeleteRoleCommandHandler($this->roles, $this->events, $this->roleAccess, $this->audit)($command);
+        new DeleteRoleCommandHandler($this->roles, $this->assignments, $this->events, $this->roleAccess, $this->audit)($command);
     }
 
     private function addTenant(): Tenant

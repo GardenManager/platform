@@ -388,7 +388,7 @@ The implementing session chose: the `Tenancy` module, whose sync of a tenant alr
 - A CHECK passes when it is null: `default_role IN (…)` alone let a row with neither a default role nor a name through, which `RoleRowLevelSecurityTest` found; `role_kind` asks `default_role IS NOT NULL` first.
 - API Platform answers a POST with 201 only when it can write the IRI of the new item for `Location`: the resource needs a property for each variable of the item, so a role carries its `tenantId`, as the example of the template does. Without `phpstan/phpdoc-parser` it exports the items of a `list<string>` of an input as `{}`, so the operations that take a role give the schema of their body themselves.
 - `Assert\Choice` skips null, so a list of choices needs `Assert\NotNull` in its `Assert\All`. A `\u0000` of a JSON body reaches PostgreSQL, which cuts a `varchar` parameter at it and refuses it in `jsonb` (SQLSTATE 22P05); the name of a role goes to the audit log in clear, so it takes no control character.
-- A grant is written after the commit, so it can overtake the revocation of a later command: when one request gives a role a permission and another takes it away before the write of the first reached OpenFGA, the assignees hold it until the next sync of the tenant, by the event of the second request, or by the reconcile where no projector runs. Every grant since GM-105 has this order; a role that is edited makes it easier to meet than a membership does.
+- A grant is written after the commit, so it can overtake the revocation of a later command: when one request gives a role a permission and another takes it away before the write of the first reached OpenFGA, the assignees hold it until the next sync of the tenant, by the event of the second request, or by the reconcile where no projector runs. Every grant since GM-105 has this order; a role that is edited makes it easier to meet than a membership does. GM-41 closed this gap: see [Assignments of roles](#assignments-of-roles).
 - `Read` of OpenFGA takes an object with a user and no relation, so the permissions of one role are read from a tenant without its members.
 
 ### Groups of a tenant
@@ -413,7 +413,30 @@ The implementing session chose: the tables `tenant_group`, as `group` is a reser
 - Deleting a group of 1000 members took 1.8 s in the kernel of the tests without the validation of the events and the debug log, which only the tests have; `web` waits 5 s for an answer. Removing the members one by one in the unit of work of Doctrine took twice as long as the one `DELETE` that `removeAll()` sends.
 - The schema of an event without data declares `"properties": {}`, which `EventSchema` reads.
 - The token id `submit` of `framework.form.csrf_protection` applies to the form types of the app only, so a plain `FormType` fails the stateless check.
-- A grant can overtake a revocation here as it can for a role: a member added and removed before the write of the first request reached OpenFGA stays in the group there until the event of the removal is projected, or until the reconcile where no projector runs. Nothing depends on a group before GM-41 assigns roles to them.
+- A grant can overtake a revocation here as it can for a role: a member added and removed before the write of the first request reached OpenFGA stays in the group there until the event of the removal is projected, or until the reconcile where no projector runs. GM-41 closed this gap: see [Assignments of roles](#assignments-of-roles).
+
+### Assignments of roles
+
+Verified on 2026-12-23 by `GM-41` with PostgreSQL 19.0, OpenFGA 1.23.1, Doctrine ORM 3.8 and Symfony 8.2.1.
+
+The owner decided on 2026-12-23 for GM-41:
+
+- the story also builds what its screens stand on, the list, the forms and the page of the roles and a list of the members that only reads, in one pull request; the removal of a member stays with GM-30;
+- a grant that a revocation overtook is not written: accepting the gap until the projector or the daily reconcile deletes the tuple was turned down, as a role now reaches people;
+- a group that holds a role needs a confirmation to be deleted also without members;
+- whoever manages the roles may assign any role to anyone, themselves included, and the last administrator may give the role up, since the owner of the tenant stays its admin; a refusal of the caller's own assignment and a guard of the last administrator were turned down;
+- who sees the members sees their effective permissions with the names of the roles and groups they come from; a plain member does not see their own;
+- a role is assigned to at most 1000 members and groups together, and a member or a group has any number of roles;
+- reading the permissions of a member is recorded by GM-67, for every sensitive read at once, and not by an event of its own;
+- one entry *Access* in the navigation with tabs, in place of an entry each for the members, the groups and the roles.
+
+The implementing session chose: one table `role_assignment` for members and groups, as a page of the assignees of a role shows both; an aggregate of its own for each assignment, version 1 when it is made and 2 when it is gone, so that neither the version of the role, which is its `ETag`, nor a default role changes; `PUT` and `DELETE` below the role; the second transaction for every grant of a command inside a tenant, that of a membership included, which GM-30 needs too; no second transaction outside every tenant, where a command grants only what it creates itself; one answer with the roles and the permissions of a member; and every role of a group in one answer without pages, as the page of a group has one cursor and its members use it.
+
+- The tuple of an assignment to a group names no user, and nor do those of a group that is deleted, so the principal of the command is recorded as having written its own access once the transaction commits. The other members of the group see the change within the 10 s of the cache.
+- PostgreSQL refuses `FOR UPDATE` on the optional side of a join, and a lock of a joined membership would come after that of the role and break the order of the locks. `DoctrineRoleAssignmentRepository` locks the ids alone and then reads the assignments with what they name.
+- A revocation flushes the deletion of its row before it deletes the tuple, so the lock for share of the second transaction makes it wait until the tuple is written, or finds the row gone. `RoleAssignmentAccessTest` runs a revocation between the commit of a grant and its write; without the second transaction three of its tests fail.
+- `can_view_members` is computed in the model from the three permissions that a role gives, and an owner and an admin of the organization hold every permission without a role. An answer from the assignments alone would miss both, so `EffectivePermissions` repeats these rules of the model.
+- `HINT_REFRESH` overwrites changes that are not flushed, so the assignments are read before a command changes the groups or the membership they name.
 
 ## Event contracts
 

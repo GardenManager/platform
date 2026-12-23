@@ -1,0 +1,18 @@
+{% trans_default_domain 'access' for _self %}
+{#- The fields of a role with a submit button and a link that leaves the form, whose translated texts and URL the page gives. -#}
+{{ form_start(form, {attr: {novalidate: true, class: 'flex flex-col gap-6', 'data-test': 'role-form'}}) }}
+    {{ form_errors(form) }}
+    {{ form_row(form.name) }}
+    <twig:ui:Field:Set>
+        <twig:ui:Field:Legend>{{ 'role.permissions.label'|trans }}</twig:ui:Field:Legend>
+        <twig:ui:Field:Description>{{ 'role.permissions.help'|trans }}</twig:ui:Field:Description>
+        {%- for field in form -%}
+            {%- if field.vars.checked is defined -%}{{ form_row(field) }}{%- endif -%}
+        {%- endfor -%}
+    </twig:ui:Field:Set>
+    {{ form_rest(form) }}
+    <div class="flex flex-wrap gap-2">
+        <twig:ui:Button type="submit" data-test="role-submit">{{ submit }}</twig:ui:Button>
+        <twig:ui:Button as="a" href="{{ cancel_url }}" variant="outline">{{ cancel }}</twig:ui:Button>
+    </div>
+{{ form_end(form) }}

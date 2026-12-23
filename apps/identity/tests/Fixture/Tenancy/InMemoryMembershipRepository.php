@@ -63,16 +63,16 @@ final class InMemoryMembershipRepository implements MembershipRepository
         return null;
     }
 
-    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit, ?Ulid $notInGroup = null): array
+    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit, ?Ulid $notInGroup = null, ?Ulid $withoutRole = null): array
     {
-        $memberships = array_filter($this->listed($tenantId, $notInGroup), static fn(Membership $membership): bool => null === $after || $membership->id()->toString() > $after->toString());
+        $memberships = array_filter($this->listed($tenantId, $notInGroup, $withoutRole), static fn(Membership $membership): bool => null === $after || $membership->id()->toString() > $after->toString());
 
         return array_slice(array_values($memberships), 0, $limit);
     }
 
-    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit, ?Ulid $notInGroup = null): array
+    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit, ?Ulid $notInGroup = null, ?Ulid $withoutRole = null): array
     {
-        $memberships = array_filter($this->listed($tenantId, $notInGroup), static fn(Membership $membership): bool => $membership->id()->toString() < $before->toString());
+        $memberships = array_filter($this->listed($tenantId, $notInGroup, $withoutRole), static fn(Membership $membership): bool => $membership->id()->toString() < $before->toString());
 
         return array_slice(array_reverse($memberships), 0, $limit);
     }
@@ -85,10 +85,10 @@ final class InMemoryMembershipRepository implements MembershipRepository
     /**
      * @return list<Membership> in the order of their ids
      */
-    private function listed(Ulid $tenantId, ?Ulid $notInGroup): array
+    private function listed(Ulid $tenantId, ?Ulid $notInGroup, ?Ulid $withoutRole): array
     {
-        if (null !== $notInGroup) {
-            throw new LogicException('The memberships in memory know no groups.');
+        if (null !== $notInGroup || null !== $withoutRole) {
+            throw new LogicException('The memberships in memory know no groups and no roles.');
         }
         $memberships = $this->ofTenantForShare($tenantId);
         usort($memberships, static fn(Membership $a, Membership $b): int => $a->id()->toString() <=> $b->id()->toString());

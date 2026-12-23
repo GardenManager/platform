@@ -202,7 +202,7 @@ final class ComponentsControllerTest extends WebTestCase
         $ids = static fn(string $theme): array => $page->filter(sprintf('[data-test="theme-%s"] [data-gallery-components]', $theme))->each(static fn(Crawler $entry): string => (string) $entry->attr('id'));
 
         $light = $ids('light');
-        self::assertCount(23, $light);
+        self::assertCount(24, $light);
         self::assertSame(array_map(static fn(string $id): string => '#' . $id, $light), $page->filter('nav[data-test="gallery-contents"] a')->each(static fn(Crawler $link): string => (string) $link->attr('href')));
         self::assertSame(array_map(static fn(string $id): string => 'dark-' . substr($id, strlen('light-')), $light), $ids('dark'));
         $headings = $page->filter('[data-gallery-components]')->each(static fn(Crawler $entry): array => [(string) $entry->attr('id'), $entry->filter('h3')->count(), $entry->filter('h3 + p')->count()]);

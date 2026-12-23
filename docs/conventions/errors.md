@@ -75,13 +75,12 @@ final readonly class GardenProblemTypes implements ProblemTypes
   and `version-stale`, a 412, show at the form, and `idempotency-key-in-progress`, a 409, as a toast.
 - `identity` answers the admins of an organization and the removal of a member with types that no screen of `web`
   calls yet: `organization-last-admin` and `tenant-last-owner`, 409s for the last admin of an organization and the last
-  owner of a tenant, and `organization-admin-not-found` and `membership-not-found`, 404s. The roles of a tenant answer
-  `role-locked` for a default role, `role-name-taken`, and `role-in-use` for the deletion of an assigned role without
-  `confirm=true`, 409s, and `role-not-found`, a 404. The module whose screen calls them registers their texts.
-- The `Access` module registers the problems of the groups of a tenant: `group-name-taken` shows at the form,
-  `group-in-use` and `group-full`, 409s, as a toast, and `group-not-found` as the 404 page. `membership-not-found` and
-  `group-member-not-found`, 404s of a member who left meanwhile, are toasts too, as the action returns to a page that
-  shows who is left.
+  owner of a tenant, and `organization-admin-not-found`, a 404. The module whose screen calls them registers their texts.
+- The `Access` module registers the problems of the groups and the roles of a tenant: `group-name-taken` and
+  `role-name-taken` show at the form, `group-in-use`, `group-full`, `role-in-use`, `role-full` and `role-locked`, 409s, as
+  a toast, and `group-not-found` and `role-not-found` as the 404 page. `membership-not-found`, `group-member-not-found`
+  and `role-assignment-not-found`, 404s of what is gone meanwhile, are toasts too, as the action returns to a page that
+  shows who is left. The page of a member itself is the 404 page for a user who is none, which `MemberPages` answers.
 - The problems of a presented invitation, such as `invitation-expired`, and `already-member` are registered nowhere:
   `InvitationState` of the `Tenancy` module turns them into the states of the page `/invitation`, which keeps its own
   status, 410, 404 or 409.

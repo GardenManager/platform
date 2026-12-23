@@ -111,6 +111,13 @@ final readonly class ApiFormSubmission implements FormSubmission
         $current = $saved();
         $view[SavedVersion::FIELD]->vars['value'] = $current->etag;
         foreach ($current->values as $field => $value) {
+            if (is_bool($value)) {
+                if ($value !== ($view[$field]->vars['checked'] ?? false)) {
+                    $view[$field]->vars['saved'] = $value ? $this->translator->trans('form.saved.checked', domain: 'design_system') : $this->translator->trans('form.saved.unchecked', domain: 'design_system');
+                }
+
+                continue;
+            }
             $entered = $view[$field]->vars['value'] ?? null;
             if (self::text($value) !== self::text(is_string($entered) ? $entered : '')) {
                 $view[$field]->vars['saved'] = $value;

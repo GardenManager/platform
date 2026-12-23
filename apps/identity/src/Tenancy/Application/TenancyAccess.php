@@ -9,6 +9,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use Symfony\Component\Uid\Ulid;
 
@@ -20,8 +21,9 @@ use Symfony\Component\Uid\Ulid;
 interface TenancyAccess
 {
     /**
-     * Writes the access of new rows once the transaction of the command commits, that of a role with its permissions. A
-     * write that fails is logged; the projector writes it from the event of the command.
+     * Writes the access of new rows once the transaction of the command commits, that of a role with its permissions,
+     * unless another command revoked it meanwhile. A write that fails is logged; the projector writes it from the event
+     * of the command.
      */
     public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|Role|Group|GroupMember ...$rows): void;
 
@@ -30,7 +32,7 @@ interface TenancyAccess
      * the entity manager: it writes those changes first, so that the transaction holds the locks of the rows until the
      * commit. If the commit fails, the access stays removed until the reconcile writes it again.
      */
-    public function revokeNow(Membership|OrganizationAdmin|GroupMember ...$rows): void;
+    public function revokeNow(Membership|OrganizationAdmin|GroupMember|RoleAssignment ...$rows): void;
 
     /**
      * Makes the tuples of the tenant what its row, its memberships and the permissions of its roles grant, those rows

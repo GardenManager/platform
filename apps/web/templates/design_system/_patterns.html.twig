@@ -91,6 +91,15 @@
     </twig:DesignSystem:DemoDataTable>
 </div>
 
+<div id="{{ theme }}-tab-nav" class="flex scroll-mt-6 flex-col gap-3" data-test="tab-nav" data-gallery-components="DesignSystem:TabNav">
+    <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.tab_nav.title'|trans }}</h3>
+    <p class="text-sm text-muted-foreground">{{ 'patterns.tab_nav.states'|trans }}</p>
+    <twig:DesignSystem:TabNav :label="'patterns.tab_nav.title'|trans" :items="[
+        {label: 'patterns.tab_nav.plants'|trans, url: '#' ~ theme ~ '-tab-nav', current: true},
+        {label: 'patterns.tab_nav.harvests'|trans, url: '#' ~ theme ~ '-empty-state', current: false},
+    ]" />
+</div>
+
 <div id="{{ theme }}-empty-state" class="flex scroll-mt-6 flex-col gap-3" data-test="empty-state" data-gallery-components="DesignSystem:EmptyState ui:Empty">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'patterns.empty.title'|trans }}</h3>
     <p class="text-sm text-muted-foreground">{{ 'patterns.empty.states'|trans }}</p>

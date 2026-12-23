@@ -1,0 +1,43 @@
+{% trans_default_domain 'access' for _self %}
+{#- The roles of a member or a group as `held`, a list of {role, group}, with the button that takes a directly assigned one back.
+    `route` and `parameters` name that action, `assign_url` the page that assigns another, `empty` the text without a role. -#}
+{%- set manages_roles = holds_permission('can_manage_roles') -%}
+<section class="flex flex-col gap-3" aria-labelledby="access-roles-heading" data-test="held-roles">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="access-roles-heading" class="text-lg font-semibold">{{ 'role.list.title'|trans }}</h2>
+        {%- if manages_roles -%}
+            <twig:ui:Button as="a" href="{{ assign_url }}" data-test="assign-roles">
+                <twig:ux:icon name="lucide:plus" aria-hidden="true" />
+                {{ 'assignment.role.title'|trans }}
+            </twig:ui:Button>
+        {%- endif -%}
+    </div>
+    {%- if held is empty -%}
+        <p class="text-muted-foreground" data-test="no-roles">{{ empty }}</p>
+    {%- else -%}
+        <ul class="flex flex-col divide-y rounded-lg border">
+            {%- for one in held -%}
+                {%- set role_name = one.role|role_name|trans -%}
+                <li class="flex min-h-12 flex-wrap items-center justify-between gap-2 px-4 py-2" data-test="held-role">
+                    <span class="min-w-0 break-words">
+                        {%- if manages_roles -%}
+                            <a href="{{ path('access_role', {tenant: tenant, role: one.role.id}) }}" class="font-medium underline underline-offset-4">{{ role_name }}</a>
+                        {%- else -%}
+                            <span class="font-medium">{{ role_name }}</span>
+                        {%- endif -%}
+                        {%- if one.group %} <span class="text-muted-foreground">{{ 'assignment.through.group'|trans({name: one.group.name}) }}</span>{% endif -%}
+                    </span>
+                    {%- if manages_roles and not one.group -%}
+                        <form method="post" action="{{ path(route, parameters|merge({tenant: tenant, role: one.role.id, from: 'assignee'})) }}" data-test="unassign-role" data-id="{{ one.role.id }}">
+                            <input type="hidden" name="role_assignment[_token]" value="{{ csrf_token('submit') }}">
+                            <twig:ui:Button type="submit" size="xs" variant="ghost">
+                                {{- 'assignment.unassign.submit'|trans -}}
+                                <span class="sr-only">{{ ' ' ~ role_name }}</span>
+                            </twig:ui:Button>
+                        </form>
+                    {%- endif -%}
+                </li>
+            {%- endfor -%}
+        </ul>
+    {%- endif -%}
+</section>

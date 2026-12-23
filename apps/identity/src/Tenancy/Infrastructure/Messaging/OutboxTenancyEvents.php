@@ -12,8 +12,10 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
+use Symfony\Component\Uid\Ulid;
 
 /**
  * The facts of the Tenancy module in the outbox of identity, on the topic identity.events.v1. An organization belongs
@@ -35,6 +37,8 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
     public const string GROUP_DELETED = 'identity.group.deleted.v1';
     public const string GROUP_MEMBER_ADDED = 'identity.group.member-added.v1';
     public const string GROUP_MEMBER_REMOVED = 'identity.group.member-removed.v1';
+    public const string ROLE_ASSIGNMENT_CREATED = 'identity.role-assignment.created.v1';
+    public const string ROLE_ASSIGNMENT_DELETED = 'identity.role-assignment.deleted.v1';
     public const string INVITATION_CREATED = 'identity.invitation.created.v1';
     public const string INVITATION_RESENT = 'identity.invitation.resent.v1';
     public const string INVITATION_REVOKED = 'identity.invitation.revoked.v1';
@@ -46,7 +50,7 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
     private const int CREATED = 1;
 
     /**
-     * The version of an organization admin its revocation, which removes it, gives it.
+     * The version that its removal gives an organization admin or the assignment of a role, which never change.
      */
     private const int REVOKED = 2;
 
@@ -125,6 +129,16 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
         $this->outbox->emitIn($member->tenantId(), self::GROUP_MEMBER_REMOVED, $member->group()->id(), $member->group()->version(), self::ofGroupMember($member));
     }
 
+    public function roleAssigned(RoleAssignment $assignment): void
+    {
+        $this->outbox->emitIn($assignment->tenantId(), self::ROLE_ASSIGNMENT_CREATED, $assignment->id(), self::CREATED, self::ofAssignment($assignment));
+    }
+
+    public function roleUnassigned(RoleAssignment $assignment): void
+    {
+        $this->outbox->emitIn($assignment->tenantId(), self::ROLE_ASSIGNMENT_DELETED, $assignment->id(), self::REVOKED, self::ofAssignment($assignment));
+    }
+
     public function invitationCreated(Invitation $invitation): void
     {
         $this->outbox->emitIn($invitation->tenantId(), self::INVITATION_CREATED, $invitation->id(), $invitation->version(), self::ofOpen($invitation));
@@ -175,6 +189,17 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
     private static function ofRole(Role $role): array
     {
         return ['permissions' => array_column($role->permissions(), 'value')];
+    }
+
+    /**
+     * @return array{roleId: string, userId: string}|array{roleId: string, groupId: string}
+     */
+    private static function ofAssignment(RoleAssignment $assignment): array
+    {
+        $assignee = $assignment->assignee();
+        $roleId = $assignment->role()->id()->toBase32();
+
+        return $assignee instanceof Ulid ? ['roleId' => $roleId, 'groupId' => $assignee->toBase32()] : ['roleId' => $roleId, 'userId' => $assignee->toRfc4122()];
     }
 
     /**

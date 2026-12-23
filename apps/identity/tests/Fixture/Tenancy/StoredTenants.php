@@ -13,6 +13,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
@@ -171,6 +172,27 @@ final class StoredTenants
             }
 
             return $group;
+        })->id();
+    }
+
+    /**
+     * Assigns the role of the tenant to a member of it, by the principal id, or to a group of it, committed as addOwner()
+     * commits a membership, without a tuple of OpenFGA.
+     */
+    public static function assignRole(ContainerInterface $container, Ulid $tenantId, Ulid $roleId, Uuid|Ulid $assignee): Ulid
+    {
+        $entityManager = $container->get('doctrine.orm.entity_manager');
+        Assert::assertInstanceOf(EntityManagerInterface::class, $entityManager);
+
+        return self::persistIn($container, $tenantId, static function (Tenant $tenant, DateTimeImmutable $now) use ($entityManager, $roleId, $assignee): RoleAssignment {
+            $role = $entityManager->getRepository(Role::class)->findOneBy(['tenant' => $tenant, 'id' => $roleId]);
+            $to = $assignee instanceof Ulid
+                ? $entityManager->getRepository(Group::class)->findOneBy(['tenant' => $tenant, 'id' => $assignee])
+                : $entityManager->getRepository(Membership::class)->findOneBy(['tenant' => $tenant, 'userId' => $assignee]);
+            Assert::assertInstanceOf(Role::class, $role);
+            Assert::assertNotNull($to);
+
+            return RoleAssignment::of($tenant, RoleAssignment::newId(), $role, $to, $now);
         })->id();
     }
 
