@@ -41,6 +41,8 @@ final readonly class Redaction
         '/\b((?:proxy-)?authorization|(?:set-)?cookie|(?:x-)?api-key)([ \t]*:(?!:)[ \t]*)[^\r\n]*/i' => '$1$2' . self::REDACTED,
         '/\b(bearer|basic)(\s+)(?!(?-i:[A-Z]?[a-z]+)(?![A-Za-z0-9._~+\/=-]))[A-Za-z0-9._~+\/-]{8,}=*/i' => '$1$2' . self::REDACTED,
         '/([?&#](?:code|state|session_state|password|client_secret|search|[A-Za-z0-9_.-]*token)=)[^&#\s"\'<>]*/i' => '$1' . self::REDACTED,
+        // The same in a URL that a parameter of another holds, encoded once or more, up to the end of that parameter.
+        '/(%(?:25)*(?:3F|26|23)(?:code|state|session_state|password|client_secret|search|[A-Za-z0-9_.-]*token)%(?:25)*3D)[^&#\s"\'<>]*/i' => '$1' . self::REDACTED,
     ];
 
     public function isSensitiveKey(int|string $key): bool
