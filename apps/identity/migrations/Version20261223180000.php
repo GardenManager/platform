@@ -26,12 +26,14 @@ final class Version20261223180000 extends AbstractMigration
         $this->change('idempotency_key', static fn(Table $table): Table => $table->edit()
             ->addColumn(Column::editor()->setUnquotedName('resource_id')->setTypeName(UlidType::NAME)->setNotNull(false)->create())
             ->addIndex(Index::editor()->setUnquotedName('idempotency_key_created_at')->setUnquotedColumnNames('created_at')->create())
+            ->addIndex(Index::editor()->setUnquotedName('idempotency_key_resource_id')->setUnquotedColumnNames('resource_id')->create())
             ->create());
     }
 
     public function down(Schema $schema): void
     {
         $this->change('idempotency_key', static fn(Table $table): Table => $table->edit()
+            ->dropIndexByUnquotedName('idempotency_key_resource_id')
             ->dropIndexByUnquotedName('idempotency_key_created_at')
             ->dropColumnByUnquotedName('resource_id')
             ->create());

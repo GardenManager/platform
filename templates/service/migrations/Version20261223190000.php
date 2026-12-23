@@ -37,7 +37,10 @@ final class Version20261223190000 extends AbstractMigration
                 Column::editor()->setUnquotedName('created_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->create(),
             )
             ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create())
-            ->setIndexes(Index::editor()->setUnquotedName('idempotency_key_created_at')->setUnquotedColumnNames('created_at')->create())
+            ->setIndexes(
+                Index::editor()->setUnquotedName('idempotency_key_created_at')->setUnquotedColumnNames('created_at')->create(),
+                Index::editor()->setUnquotedName('idempotency_key_resource_id')->setUnquotedColumnNames('resource_id')->create(),
+            )
             ->create();
         foreach ($this->platform->getCreateTableSQL($table) as $sql) {
             $this->addSql($sql);
