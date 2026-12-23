@@ -378,11 +378,11 @@ final class GroupClaimApiTest extends WebTestCase
         $this->client->disableReboot();
         $http = self::getContainer()->get(RecordingHttpClient::class);
         self::assertInstanceOf(RecordingHttpClient::class, $http);
-        $http->requests = [];
+        $before = count($http->requests);
 
         $this->login(['groups' => ['plots-prune', 'plots-water']]);
 
-        self::assertCount(1, array_filter($http->requests, static fn(array $request): bool => str_ends_with($request['url'], '/write')));
+        self::assertCount(1, array_filter(array_slice($http->requests, $before), static fn(array $request): bool => str_ends_with($request['url'], '/write')));
         self::assertTrue(TupleReads::holds(self::getContainer(), 'user:' . $this->member->toRfc4122(), 'member', sprintf('group:%s/%s', $this->tenant, $other)));
         self::assertTrue($this->holdsTheGroup());
     }
