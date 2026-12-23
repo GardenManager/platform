@@ -7,74 +7,77 @@ namespace GardenManager\E2e\Tests\Access;
 use GardenManager\E2e\Accessibility;
 use GardenManager\E2e\Environment;
 use GardenManager\E2e\Tests\Tenancy\TenancyTestCase;
+use Playwright\Locator\LocatorInterface;
 use Playwright\Page\PageInterface;
 
 /**
  * An owner of a tenant shares and hands over the ownership in the browser, while the other user is inside the tenant.
+ * Robin created the tenant at the sign-up, so they administer its organization and keep the tenant whatever their
+ * membership is; Sasha holds what their membership gives them.
  */
 final class OwnershipTest extends TenancyTestCase
 {
-    public function testAnOwnerMakesAMemberAnOwnerWhoThenTakesTheOwnershipAndTheFirstOwnerLeavesNothingBehind(): void
+    public function testAMemberMadeAnOwnerManagesTheTenantUntilTheyAreMadeAMemberAgain(): void
     {
-        [$owner, $member, $home] = $this->ownerAndMember();
-        $this->expect($this->settings($member))->toHaveCount(0);
+        [$robin, $sasha, $home] = $this->ownerAndMember();
+        $this->expect($this->settings($sasha))->toHaveCount(0);
 
-        $this->open($owner, $home, 'Sasha Example');
-        $this->testId($owner, 'promote-member')->click();
-        $this->expect($this->testId($owner, 'promote-member-dialog'))->toBeVisible();
-        $owner->locator('#promote_member_name')->fill('sasha');
-        $this->testId($owner, 'promote-member-confirm')->click();
-        $this->expect($owner->locator('#promote_member_name_error'))->toHaveExactText('This is not the name of the member. Type it as it is shown.');
-        $this->expect($this->testId($owner, 'promote-member-dialog'))->toBeVisible();
-        self::assertSame([], Accessibility::violations($owner));
-        $owner->locator('#promote_member_name')->fill('Sasha Example');
-        $this->testId($owner, 'promote-member-confirm')->click();
-        $this->toast($owner, 'The member is an owner now.');
-        $this->expect($this->testId($owner, 'membership'))->toHaveExactText('Owner');
+        $this->open($robin, $home, 'Sasha Example');
+        $this->testId($robin, 'promote-member')->click();
+        $this->expect($this->testId($robin, 'promote-member-dialog'))->toBeVisible();
+        $robin->locator('#promote_member_name')->fill('sasha');
+        $this->testId($robin, 'promote-member-confirm')->click();
+        $this->expect($robin->locator('#promote_member_name_error'))->toHaveExactText('This is not the name of the member. Type it as it is shown.');
+        $this->expect($this->testId($robin, 'promote-member-dialog'))->toBeVisible();
+        self::assertSame([], Accessibility::violations($robin));
+        $robin->locator('#promote_member_name')->fill('Sasha Example');
+        $this->testId($robin, 'promote-member-confirm')->click();
+        $this->toast($robin, 'The member is an owner now.');
+        $this->expect($this->testId($robin, 'membership'))->toHaveExactText('Owner');
 
-        $member->goto($home);
-        $this->settings($member)->click();
-        $member->waitForURL($home . '/settings');
-        $this->open($member, $home, 'Robin Example');
-        $this->testId($member, 'demote-owner')->click();
-        $this->testId($member, 'demote-owner-confirm')->click();
-        $this->toast($member, 'The owner is a member now.');
+        $sasha->goto($home);
+        $this->settings($sasha)->click();
+        $sasha->waitForURL($home . '/settings');
 
-        $owner->goto($home);
-        $this->expect($this->testId($owner, 'tenant-name'))->toBeVisible();
-        $this->expect($this->settings($owner))->toHaveCount(0);
+        $this->testId($robin, 'demote-owner')->click();
+        $this->testId($robin, 'demote-owner-confirm')->click();
+        $this->toast($robin, 'The owner is a member now.');
+        $sasha->goto($home);
+        $this->expect($this->testId($sasha, 'tenant-name'))->toBeVisible();
+        $this->expect($this->settings($sasha))->toHaveCount(0);
 
-        $member->goto($home . '/audit-log?resourceType=identity.membership&action=update');
-        $this->entries($member, 2);
-        $member->goto($home . '/audit-log?action=revoke');
-        $this->entries($member, 1);
+        $robin->goto($home . '/audit-log?resourceType=identity.membership&action=update');
+        $this->entries($robin, 2);
+        $robin->goto($home . '/audit-log?action=revoke');
+        $this->entries($robin, 1);
     }
 
-    public function testTheOnlyOwnerHandsTheTenantOverAndLeavesIt(): void
+    public function testTheOnlyOwnerHandsTheTenantOverAndTheNewOneHandsItBack(): void
     {
-        [$owner, $member, $home] = $this->ownerAndMember();
-        $this->open($owner, $home, 'Robin Example');
-        $this->testId($owner, 'demote-owner')->click();
-        $this->testId($owner, 'demote-owner-confirm')->click();
-        $this->toast($owner, 'This is the last owner of the tenant. Make someone else an owner first.');
+        [$robin, $sasha, $home] = $this->ownerAndMember();
+        $this->open($robin, $home, 'Robin Example');
+        $this->testId($robin, 'demote-owner')->click();
+        $this->testId($robin, 'demote-owner-confirm')->click();
+        $this->toast($robin, 'This is the last owner of the tenant. Make someone else an owner first.');
 
-        $this->open($owner, $home, 'Sasha Example');
-        $this->testId($owner, 'transfer-ownership')->click();
-        $this->expect($this->testId($owner, 'transfer-ownership-dialog'))->toBeVisible();
-        self::assertSame([], Accessibility::violations($owner));
-        $this->expect($owner->locator('#transfer_ownership_fromUserId option:checked'))->toHaveExactText('Robin Example');
-        $owner->locator('#transfer_ownership_name')->fill('Sasha Example');
-        $this->testId($owner, 'transfer-ownership-confirm')->click();
-        $owner->waitForURL($home);
-        $this->toast($owner, 'The ownership was transferred.');
-        $this->expect($this->settings($owner))->toHaveCount(0);
+        $this->open($robin, $home, 'Sasha Example');
+        $this->testId($robin, 'transfer-ownership')->click();
+        $this->expect($this->testId($robin, 'transfer-ownership-dialog'))->toBeVisible();
+        self::assertSame([], Accessibility::violations($robin));
+        $this->expect($robin->locator('#transfer_ownership_fromUserId option:checked'))->toHaveExactText('Robin Example');
+        $robin->locator('#transfer_ownership_name')->fill('Sasha Example');
+        $this->testId($robin, 'transfer-ownership-confirm')->click();
+        $this->toast($robin, 'The ownership was transferred.');
+        $this->expect($this->testId($robin, 'membership'))->toHaveExactText('Owner');
 
-        $this->open($member, $home, 'Robin Example');
-        $this->expect($this->testId($member, 'membership'))->toHaveExactText('Member');
-        $this->testId($member, 'remove-member')->click();
-        $this->testId($member, 'remove-confirm')->click();
-        $this->toast($member, 'The member no longer belongs to the tenant.');
-        $this->expect($this->testId($member, 'member-link'))->toHaveExactText('Sasha Example');
+        $this->open($sasha, $home, 'Robin Example');
+        $this->expect($this->testId($sasha, 'membership'))->toHaveExactText('Member');
+        $this->testId($sasha, 'transfer-ownership')->click();
+        $sasha->locator('#transfer_ownership_name')->fill('Robin Example');
+        $this->testId($sasha, 'transfer-ownership-confirm')->click();
+        $sasha->waitForURL($home);
+        $this->toast($sasha, 'The ownership was transferred.');
+        $this->expect($this->settings($sasha))->toHaveCount(0);
     }
 
     /**
@@ -99,7 +102,7 @@ final class OwnershipTest extends TenancyTestCase
         $page->waitForURL($home . '/members/*');
     }
 
-    private function settings(PageInterface $page): \Playwright\Locator\LocatorInterface
+    private function settings(PageInterface $page): LocatorInterface
     {
         return $this->testId($page, 'navigation')->getByRole('link', ['name' => 'Settings']);
     }

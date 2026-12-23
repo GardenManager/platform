@@ -113,7 +113,7 @@ owner:
     transfer:
         open: 'Transfer ownership'
         title: 'Transfer the ownership of {tenant} to {name}?'
-        description: '{name} gets every permission in the tenant at once. The replaced owner stays a member with their groups and roles and loses the permissions of an owner. Only an owner or an admin of the organization can undo it.'
+        description: '{name} gets every permission in the tenant at once. The replaced owner stays a member with their groups and roles and loses the permissions of an owner, unless they are an admin of the organization. Only an owner or an admin of the organization can undo it.'
         submit: 'Transfer ownership'
         success: 'The ownership was transferred.'
     demote:
