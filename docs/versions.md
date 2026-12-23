@@ -438,6 +438,28 @@ The implementing session chose: one table `role_assignment` for members and grou
 - `can_view_members` is computed in the model from the three permissions that a role gives, and an owner and an admin of the organization hold every permission without a role. An answer from the assignments alone would miss both, so `EffectivePermissions` repeats these rules of the model.
 - `HINT_REFRESH` overwrites changes that are not flushed, so the assignments are read before a command changes the groups or the membership they name.
 
+### Removing a member
+
+Verified on 2026-12-23 by `GM-30` with PostgreSQL 19.0, OpenFGA 1.23.1, Doctrine ORM 3.8 and Symfony 8.2.1.
+
+The owner decided on 2026-12-23 for GM-30:
+
+- `web` gets no consumer of `identity.membership.revoked.v1`, which the story asked for: it reads the permissions of the user in every request and keeps none, so there is nothing to evict;
+- the audit entry of each request of the member list, an acceptance criterion of the story, is left to GM-67, as that of the page of a member was for GM-41;
+- the `ETag` of the list, another criterion, is left out: since GM-48 an `ETag` is the version that guards a `PATCH`, and no service answers 304;
+- a member who administers the organization is removed like any other and keeps the tenant, and the dialog says so; a refusal was turned down;
+- only an owner of the tenant or an admin of its organization removes an owner;
+- whoever manages the members may remove themselves; a way to leave for everyone else is not built;
+- the open invitation for the address of the removed user is revoked, and the invitations that the user sent stay valid;
+- the dialog on the page of the member lists the first ten roles and groups, and the API asks for no confirmation;
+- the list has a search by name and email.
+
+The implementing session chose: the rows and not OpenFGA for who may remove an owner, read with the owners locked, so that of two owners who remove each other the second is refused; the facts of the groups and the assignments of a removed member besides that of the membership, as each has a projector of its own; a search as a part of the text in any case, without an index, since the query reads the memberships of one tenant and looks up a user record for each; and a 400 for a search together with another filter.
+
+- The names of the members are in `app_user`, an entity of the `User` module, which a DQL query of `Tenancy` cannot name without breaking the layer rules. The search is a DBAL query that names the table, as the foreign key of the membership does.
+- A `GET` form puts what was searched for into the URL, and Symfony's HTTP client and router log URLs at `info`. `Redaction` of `platform-observability` replaces the value of `search`. An access log of the proxy in front of `web` or `identity` still has it.
+- A deleted membership whose transaction is still open does not free its unique `(tenant_id, user_id)`, so a user who accepts an invitation meanwhile is still a member to the acceptance, a 409, and the invitation is revoked after it.
+
 ## Event contracts
 
 For GM-58 the owner chose a Messenger middleware inside the Doctrine command transaction and a check of the active tenant transaction. The checked command principal supplies the actor. Only an explicit trusted source may supply a represented user for a service. HTTP events carry the request span, other events carry the active span and emission fails without a valid span.
