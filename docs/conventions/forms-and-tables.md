@@ -84,6 +84,31 @@ The errors that Symfony Form makes itself are keys of `common` too: `validation.
 `validation.date`, `validation.time`, `validation.number`, `validation.choice` or `validation.invalid` for a value the
 form cannot read, chosen by the type of the field; the option `invalid_message` of a field is not used.
 
+### A creation that is sent twice
+
+A form that creates something has a hidden field with an idempotency key, which its controller makes when it renders the
+form, and sends it with the request. A form sent twice so creates one thing. After an answer that never arrived, the same
+form with other values is refused at the form with the text of `idempotency-key-reused`.
+
+### A change that someone else made meanwhile
+
+A form that changes something has the hidden field `SavedVersion::FIELD` with the `ETag` that the page was rendered
+with. When someone else changed the resource since then, the API answers 412 and `FormSubmission::view()` prepares the
+form that shows again: it keeps the entered values, shows the saved value at each field where it differs, and takes the
+saved version. The user compares and sends the form again, which replaces the saved values with theirs.
+
+```php
+$saved = function () use ($tenant, $group): SavedVersion {
+    $current = $this->api->group($tenant, $group);
+
+    return new SavedVersion($current->etag, ['name' => $current->name, 'description' => $current->description]);
+};
+
+return new Response($this->twig->render('access/group_edit.html.twig', ['form' => $this->submission->view($form, $saved)]), $this->submission->status($form));
+```
+
+Read the version for the form from the page the user saw: a controller never takes a fresh one for a submitted form.
+
 ### CSRF
 
 A form passes the CSRF check when the request comes from the origin of `web`: the stateless check of Symfony reads
@@ -91,8 +116,8 @@ A form passes the CSRF check when the request comes from the origin of `web`: th
 
 ### The template
 
-`form_row()` renders a field: its label, the control, the help and the errors, with `aria-describedby` on the control
-for the help and the errors, and `aria-invalid` when it has errors. `form_errors(form)` renders the errors of the form.
+`form_row()` renders a field: its label, the control, the help, the errors and the value someone else saved meanwhile, with
+`aria-describedby` on the control for them, and `aria-invalid` when it has errors. `form_errors(form)` renders the errors of the form.
 
 ```twig
 {{ form_start(form) }}

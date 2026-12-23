@@ -24,7 +24,7 @@ The token expires after 24 hours. If it expires unused, run the command with `--
 
 1. Authenticate with the cell's provider and complete the login hook (`POST /identity/v1/me/session`, also called by `web` at login).
 2. With the same user's bearer access token, send `POST /identity/v1/me/redeem-bootstrap-token` on the API host. The JSON body has one string field, `token`. Use a client that keeps it out of history and logs. Keep it out of the URL.
-3. Expect 204 with no body. A second request fails even with the same `Idempotency-Key`. An unknown, expired, replaced or spent token returns 400 `bootstrap-token-invalid`. A missing login record returns 404 `user-not-found`. A missing or rejected bearer token returns 401.
+3. Expect 204 with no body. A second request fails, also with an `Idempotency-Key`, which this endpoint ignores. An unknown, expired, replaced or spent token returns 400 `bootstrap-token-invalid`. A missing login record returns 404 `user-not-found`. A missing or rejected bearer token returns 401.
 
 Each principal has five attempts in a fixed one-minute window across replicas. On 429 `too-many-requests`, wait for the seconds in `Retry-After`. A failed limiter returns 503 and grants nothing.
 

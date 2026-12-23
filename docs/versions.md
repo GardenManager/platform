@@ -1193,6 +1193,31 @@ Decided by the owner on 2026-12-13 for `GM-31`: the idempotency keys are the cor
 - A personal organization that a concurrent sign-up inserted first stops the next insert of the same principal until that sign-up commits. The repository inserts it in a savepoint, as the login hook inserts the user record, and the loser answers the winner's organization.
 - The table of the idempotency keys is not mapped by an entity, so `make migrate-diff` would drop it; `schema_filter` leaves it out in `dev` only, because the test bootstrap drops the full database before it migrates and kept the table with the filter set in every environment.
 
+## Keys on every POST and versions on every PATCH
+
+Verified on 2026-12-23 by `GM-48` with api-platform 5.0.13, Doctrine DBAL 4.6.0 and PostgreSQL 19.0. `IdempotencyKeysTest` and `ConditionalRequestsTest` of `platform-api`, `ConcurrentChangeTest`, `ConcurrentIdempotencyKeyTest` and the API tests of `identity`, and `WriteRoutesTest` of `identity`, `audit` and the template pin the behaviour. [Repeated and concurrent writes](conventions/writes.md) describes it.
+
+The owner decided on 2026-12-23 for GM-48:
+
+- the key is required on every POST, over a key that is only accepted;
+- a request whose key another one holds waits for its answer, at most 3 s, and is a 409 after that, over a 409 at once and over a wait without an end;
+- the invitations take a key, and closing one erases its address from the recorded answers, over keeping it for the day, encrypting the answers and an exemption;
+- the login hook, the sign-up, the bootstrap token and the preview and the acceptance of an invitation are exempt, each with a reason;
+- an hourly command in a container or CronJob of its own purges the keys, over the outbox relay and over the requests themselves, which see their own tenant only; the retention stays 24 hours;
+- the `ETag` counts what the PATCH changes: a version and a GET for the tenant, a counter of its own for the name and the description of a group, and the version of a role;
+- after a 412 the form keeps the entered values beside the saved ones, and sending it again replaces them;
+- `PUT` and `DELETE` take neither header.
+
+The implementing session chose: both guards on every route without a declaration, so that a forgotten one is refused and not open; the exemptions by route name in the configuration, as those of the request transaction and the tenancy; the principal of `CurrentPrincipal`, with its kind, as the owner of a key, since the template authenticates no request, so `platform-api` no longer requires `symfony/security-core`; `If-Match: *` as missing, and a list or a weak tag as stale; the id of the answer's JSON object as the resource it is about; the `ETag` of an invitation too, although nothing patches one; and the names of the problem types.
+
+### Surprises
+
+- API Platform sets an `ETag` of its own on every GET, a hash of the body, unless `defaults.cache_headers.etag` is `false`. It would never match a version.
+- A private property of a resource whose class has a method of the same name is in the schema of the OpenAPI document, though not in the answer, until `#[ApiProperty(readable: false, writable: false)]` hides it.
+- `ContainerBuilder::hasExtension()` is false for every other bundle inside `loadExtension()`, which gets a container of its own; it answers in `prependExtension()` only.
+- `lock_timeout` bounds the wait of an INSERT for the transaction that inserted the same unique key. PostgreSQL answers SQLSTATE 55P03, for which DBAL 4.6.0 has no exception class of its own. `set_config('lock_timeout', …, true)` inside a savepoint is undone when the savepoint is rolled back, and stays when it is released.
+- `SELECT … FOR UPDATE` of one row queues its waiters on the lock of the tuple, which `pg_locks` shows as `tuple` for all but the first. A race test that counts the waiters locks the table instead.
+
 ## Memberships and the tenants of a user
 
 Verified on 2026-12-13 by `GM-38` with the lockfiles of `apps/identity` and `packages/platform-persistence`, on PHP 8.6.0 and PostgreSQL 19.0. `MembershipRowLevelSecurityTest`, `TenantRowLevelSecurityTest`, the API tests of `GET /v1/me/tenants`, of the creation of tenants and of the sign-up, `OpenApiContractTest`, `RequestTransactionTest` of `platform-persistence` and `make test-isolation` pin the behaviour.
