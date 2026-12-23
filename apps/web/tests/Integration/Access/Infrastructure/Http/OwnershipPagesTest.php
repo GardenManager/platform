@@ -245,7 +245,7 @@ final class OwnershipPagesTest extends WebTestCase
         $this->browser->submit($demote);
 
         self::assertResponseRedirects(self::MEMBERS, Response::HTTP_SEE_OTHER);
-        self::assertSame([['error', 'This user is no longer a member of the tenant.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+        self::assertSame([['error', 'The membership in the tenant has already ended.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
     }
 
     public function testTheDialogsShowOnlyToWhoManagesTheTenant(): void

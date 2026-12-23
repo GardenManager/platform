@@ -152,6 +152,30 @@ final class LeaveTenantControllerTest extends WebTestCase
         self::assertCount(1, $page->filter('form[data-test="rename-form"]'));
     }
 
+    public function testAnAdminOfTheOrganizationWhoLeftInAnotherTabReadsThatTheMembershipEnded(): void
+    {
+        StubGroupApi::administer(self::ALICE);
+        $form = $this->settings()->filter('form[data-test="leave-form"]')->form();
+        $this->leave();
+
+        $this->browser->submit($form);
+
+        self::assertResponseRedirects(self::SETTINGS, Response::HTTP_SEE_OTHER);
+        $page = $this->browser->followRedirect();
+        self::assertContains(['error', 'The membership in the tenant has already ended.'], FlashToasts::typesAndTitles($page));
+        self::assertCount(0, $page->filter('[data-test="leave-form"]'));
+    }
+
+    public function testAMembershipThatEndsWhileThePageLoadsLeavesNothingToLeave(): void
+    {
+        StubGroupApi::leaveTenant(self::ALICE);
+
+        $page = $this->settings();
+
+        self::assertStringStartsWith('You are not a member of North plots.', $page->filter('[data-test="membership-text"]')->text());
+        self::assertCount(0, $page->filter('[data-test="leave-form"]'));
+    }
+
     public function testARequestThatTheFormDidNotSendLeavesNothing(): void
     {
         $this->browser->request('POST', self::APP . self::LEAVE, server: ['HTTP_ORIGIN' => self::APP]);

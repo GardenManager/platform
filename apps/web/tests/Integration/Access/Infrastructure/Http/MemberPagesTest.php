@@ -174,7 +174,7 @@ final class MemberPagesTest extends WebTestCase
         StubGroupApi::leaveTenant(StubGroupApi::SAM);
         StubRoleApi::forget(StubGroupApi::SAM);
 
-        foreach ([[$assign, 'This user is no longer a member of the tenant.'], [$unassign, 'The role was already taken back.']] as [$action, $toast]) {
+        foreach ([[$assign, 'The membership in the tenant has already ended.'], [$unassign, 'The role was already taken back.']] as [$action, $toast]) {
             $this->browser->submit($action);
             self::assertResponseRedirects(self::MEMBERS, Response::HTTP_SEE_OTHER);
             self::assertSame([['error', $toast]], FlashToasts::typesAndTitles($this->browser->followRedirect()));
@@ -274,7 +274,7 @@ final class MemberPagesTest extends WebTestCase
         StubGroupApi::leaveTenant(StubGroupApi::SAM);
         $this->browser->submit($remove);
         self::assertResponseRedirects(self::MEMBERS, Response::HTTP_SEE_OTHER);
-        self::assertSame([['error', 'This user is no longer a member of the tenant.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+        self::assertSame([['error', 'The membership in the tenant has already ended.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
     }
 
     public function testTheRemovalShowsOnlyToWhoMayRemoveTheMember(): void

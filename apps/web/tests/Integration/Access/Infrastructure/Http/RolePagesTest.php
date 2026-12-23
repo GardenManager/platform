@@ -223,7 +223,7 @@ final class RolePagesTest extends WebTestCase
         StubRoleApi::forget(StubGroupApi::KIM);
 
         $this->browser->submit($assign);
-        self::assertSame([['error', 'This user is no longer a member of the tenant.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+        self::assertSame([['error', 'The membership in the tenant has already ended.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
         $this->browser->submit($unassign);
         self::assertResponseRedirects(self::ROLE, Response::HTTP_SEE_OTHER);
         self::assertSame([['error', 'The role was already taken back.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));

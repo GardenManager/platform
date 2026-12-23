@@ -23,9 +23,9 @@ use Symfony\Component\Translation\TranslatableMessage;
 use Twig\Environment;
 
 /**
- * The settings of the tenant of the URL: its name, and the membership of the user, which they end there. The form posts to the URL of its own tenant, so each tab renames
- * the tenant it shows. A name that someone else gave the tenant since the form was rendered stays, and the form then shows
- * it beside the entered one.
+ * The settings of the tenant of the URL: its name, and the membership of the user, which they end there. The form posts
+ * to the URL of its own tenant, so each tab renames the tenant it shows. A name that someone else gave the tenant since
+ * the form was rendered stays, and the form then shows it beside the entered one.
  */
 #[AsController]
 #[Route('/t/{tenant}/settings', name: 'tenancy_settings', methods: ['GET', 'POST'])]
