@@ -7,6 +7,7 @@ namespace GardenManager\Web\Access\Infrastructure\Http;
 use GardenManager\Platform\ApiClient\Pagination\CursorPage;
 use GardenManager\Web\Access\Application\View\AssignedRole;
 use GardenManager\Web\Access\Application\View\Group;
+use GardenManager\Web\Access\Application\View\GroupMember;
 use GardenManager\Web\Access\Application\View\Member;
 use GardenManager\Web\Access\Application\View\TenantMember;
 use GardenManager\Web\Access\Application\View\TenantMembers;
@@ -43,6 +44,16 @@ final class AccessAnswers
         }
 
         return new Member(Uuid::fromString($userId), $displayName, $email);
+    }
+
+    /**
+     * @param array<array-key, mixed> $item
+     */
+    public static function groupMember(string $path, array $item): GroupMember
+    {
+        $origin = $item['origin'] ?? null;
+
+        return new GroupMember(self::person($path, $item), is_string($origin) ? $origin : throw AccessClient::unexpected($path, 'a member of a group without the origin'));
     }
 
     /**

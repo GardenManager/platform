@@ -6,6 +6,8 @@ namespace GardenManager\Web\Access\Infrastructure\Http;
 
 use GardenManager\Web\Access\Application\Query\GroupApi;
 use GardenManager\Web\Access\Application\View\Group;
+use GardenManager\Web\Access\Application\View\GroupMember;
+use GardenManager\Web\Access\Application\View\GroupMembers;
 use GardenManager\Web\Access\Application\View\Groups;
 use GardenManager\Web\Access\Application\View\Member;
 use GardenManager\Web\Access\Application\View\Members;
@@ -61,14 +63,20 @@ final readonly class HttpGroupApi implements GroupApi, ResetInterface
         $this->api->changing()->request('DELETE', self::path($tenantId, $groupId), ['query' => $confirmed ? ['confirm' => 'true'] : []]);
     }
 
-    public function members(Ulid $tenantId, Ulid $groupId, ?string $cursor = null): Members
+    public function members(Ulid $tenantId, Ulid $groupId, ?string $cursor = null): GroupMembers
     {
-        return $this->people(self::path($tenantId, $groupId) . '/members', $cursor);
+        $path = self::path($tenantId, $groupId) . '/members';
+        $page = $this->api->page($path, $cursor);
+
+        return new GroupMembers(array_map(static fn(array $item): GroupMember => AccessAnswers::groupMember($path, $item), $page->items), $page->next, $page->previous);
     }
 
     public function candidates(Ulid $tenantId, Ulid $groupId, ?string $cursor = null): Members
     {
-        return $this->people(sprintf('v1/tenants/%s/members', $tenantId), $cursor, ['notInGroup' => (string) $groupId]);
+        $path = sprintf('v1/tenants/%s/members', $tenantId);
+        $page = $this->api->page($path, $cursor, ['notInGroup' => (string) $groupId]);
+
+        return new Members(array_map(static fn(array $item): Member => AccessAnswers::person($path, $item), $page->items), $page->next, $page->previous);
     }
 
     public function addMember(Ulid $tenantId, Ulid $groupId, Uuid $userId): void
@@ -84,16 +92,6 @@ final readonly class HttpGroupApi implements GroupApi, ResetInterface
     public function reset(): void
     {
         $this->api->reset();
-    }
-
-    /**
-     * @param array<string, string> $query
-     */
-    private function people(string $path, ?string $cursor, array $query = []): Members
-    {
-        $page = $this->api->page($path, $cursor, $query);
-
-        return new Members(array_map(static fn(array $item): Member => AccessAnswers::person($path, $item), $page->items), $page->next, $page->previous);
     }
 
     private static function path(Ulid $tenantId, ?Ulid $groupId = null): string

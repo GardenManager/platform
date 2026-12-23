@@ -51,6 +51,11 @@ member:
         label: Name
     email:
         label: Email
+    origin:
+        label: Added
+        manual: 'By hand'
+        claim: 'By the sign-in service'
+        claim_help: 'Who is removed here comes back at the next sign-in while the sign-in service still names them.'
     add:
         title: 'Add members'
         intro: 'These members of the tenant are not in {name} yet.'

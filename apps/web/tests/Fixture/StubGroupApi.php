@@ -33,6 +33,9 @@ final class StubGroupApi
     /** @var array<string, array{displayName: string|null, email: string|null}> by user id */
     private static array $people = [];
 
+    /** @var list<string> the user ids of the members whom the group claim put into a group */
+    private static array $claimed = [];
+
     private static ?string $lastOwner = null;
 
     /**
@@ -43,6 +46,7 @@ final class StubGroupApi
         self::$groups = [];
         self::$versions = [];
         self::$members = [];
+        self::$claimed = [];
         self::$lastOwner = null;
         self::add(self::GROUP_ID, 'Pruners', "Prune the orchard.\nIn winter.");
         self::$people = [
@@ -62,6 +66,15 @@ final class StubGroupApi
     public static function join(string ...$users): void
     {
         self::$members[self::GROUP_ID] = [...self::$members[self::GROUP_ID] ?? [], ...array_values($users)];
+    }
+
+    /**
+     * Puts the users into the group as the group claim of their tokens does.
+     */
+    public static function joinByClaim(string ...$users): void
+    {
+        self::join(...$users);
+        self::$claimed = [...self::$claimed, ...array_values($users)];
     }
 
     /**
@@ -164,7 +177,7 @@ final class StubGroupApi
         return match ($method) {
             'PUT' => self::put($group, $user),
             'DELETE' => self::take($group, $user),
-            default => self::page(self::people(self::$members[$group] ?? []), $cursor),
+            default => self::page(array_map(static fn(array $person): array => [...$person, 'origin' => in_array($person['userId'] ?? null, self::$claimed, true) ? 'claim' : 'manual'], self::people(self::$members[$group] ?? [])), $cursor),
         };
     }
 

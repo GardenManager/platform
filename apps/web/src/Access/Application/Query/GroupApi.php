@@ -6,6 +6,7 @@ namespace GardenManager\Web\Access\Application\Query;
 
 use GardenManager\Platform\ApiClient\Exception\ApiException;
 use GardenManager\Web\Access\Application\View\Group;
+use GardenManager\Web\Access\Application\View\GroupMembers;
 use GardenManager\Web\Access\Application\View\Groups;
 use GardenManager\Web\Access\Application\View\Members;
 use Symfony\Component\Uid\Ulid;
@@ -60,7 +61,7 @@ interface GroupApi
      *
      * @throws ApiException
      */
-    public function members(Ulid $tenantId, Ulid $groupId, ?string $cursor = null): Members;
+    public function members(Ulid $tenantId, Ulid $groupId, ?string $cursor = null): GroupMembers;
 
     /**
      * GET /v1/tenants/{tenantId}/members?notInGroup={groupId}: the first page of the members of the tenant who are not
