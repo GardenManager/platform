@@ -31,7 +31,7 @@ check() {
 }
 
 # Recreates identity with mappings of the claim groups to two new groups of the tenant of alice, and deletes the groups
-# also when a step fails.
+# also when a step fails, unless identity does not start with the mappings.
 check_group_claim() {
     claim_status=0
     if ! check --map-groups "$1" \
