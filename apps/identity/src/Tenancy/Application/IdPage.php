@@ -8,8 +8,8 @@ use Closure;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * A page of a list in the ascending order of its ids: the next page starts after $nextAfter, the previous one ends
- * before $previousBefore, each null when there is no such page.
+ * A page of a list in the order of its ids, ascending or descending as its two readers read it: the next page starts
+ * after $nextAfter, the previous one ends before $previousBefore, each null when there is no such page.
  *
  * @template T
  */
@@ -29,8 +29,8 @@ final readonly class IdPage
      *
      * @template I
      *
-     * @param Closure(?Ulid, int): list<I> $readAfter  the first items after an id, or from the first, in ascending order
-     * @param Closure(Ulid, int): list<I>  $readBefore the last items before an id, in descending order
+     * @param Closure(?Ulid, int): list<I> $readAfter  the first items after an id, or from the first, in the order of the list
+     * @param Closure(Ulid, int): list<I>  $readBefore the last items before an id, in the reverse order
      * @param Closure(I): Ulid             $id
      *
      * @return self<I>

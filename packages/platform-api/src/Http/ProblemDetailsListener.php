@@ -61,7 +61,16 @@ final readonly class ProblemDetailsListener
     public function problem(Throwable $exception): Problem
     {
         if ($exception instanceof ProblemException) {
-            return new Problem($exception->status(), $exception->type(), $exception->title(), $exception->getMessage());
+            $retryAfter = $exception->retryAfter();
+
+            return new Problem(
+                $exception->status(),
+                $exception->type(),
+                $exception->title(),
+                $exception->getMessage(),
+                $exception->extensions(),
+                null === $retryAfter ? [] : ['Retry-After' => (string) $retryAfter],
+            );
         }
         $violations = $this->violations($exception);
         if (null !== $violations) {

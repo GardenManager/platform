@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Infrastructure\Http;
 
 use GardenManager\Identity\Tenancy\Application\InvitationLimits;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationLimitReached;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
-use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 use Symfony\Component\RateLimiter\LimiterInterface;
 use Symfony\Component\RateLimiter\RateLimit;
 use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
@@ -16,7 +16,7 @@ use Symfony\Component\Uid\Uuid;
 use Throwable;
 
 /**
- * Counts in Valkey. An email over a limit is a 429 with Retry-After, and one that cannot be counted a 503.
+ * Counts in Valkey. An email over a limit is an InvitationLimitReached, and one that cannot be counted a 503.
  */
 final readonly class ValkeyInvitationLimits implements InvitationLimits
 {
@@ -43,7 +43,7 @@ final readonly class ValkeyInvitationLimits implements InvitationLimits
         if ([] !== $exceeded) {
             $retryAt = max(array_map(static fn(RateLimit $limit): int => $limit->getRetryAfter()->getTimestamp(), $exceeded));
 
-            throw new TooManyRequestsHttpException(max(1, $retryAt - $this->clock->now()->getTimestamp()), 'The user or the tenant sent too many invitations.');
+            throw InvitationLimitReached::until($retryAt - $this->clock->now()->getTimestamp());
         }
     }
 }

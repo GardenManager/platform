@@ -7,6 +7,7 @@ namespace GardenManager\Platform\ApiClient\Tests\Unit\Problem;
 use GardenManager\Platform\ApiClient\Problem\Problem;
 use GardenManager\Platform\ApiClient\Problem\Violation;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(Problem::class)]
@@ -29,6 +30,16 @@ final class ProblemTest extends TestCase
         self::assertSame('No record.', $problem->detail);
         self::assertSame([], $problem->violations);
         self::assertSame(['instance' => '/v1/me'], $problem->extensions);
+    }
+
+    #[TestWith(['60', 60])]
+    #[TestWith([null, null])]
+    #[TestWith(['Wed, 23 Dec 2026 10:00:00 GMT', null])]
+    #[TestWith(['-1', null])]
+    #[TestWith(['99999999999999999999', null])]
+    public function testReadsTheSecondsOfRetryAfter(?string $header, ?int $seconds): void
+    {
+        self::assertSame($seconds, Problem::fromMembers(429, [], $header)->retryAfter);
     }
 
     public function testAMissingOrMistypedMemberHasItsDefault(): void

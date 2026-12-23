@@ -92,6 +92,11 @@ final class InMemoryMembershipRepository implements MembershipRepository
         throw new LogicException('The memberships in memory know no names and no emails.');
     }
 
+    public function hasAddress(Ulid $tenantId, string $address): bool
+    {
+        throw new LogicException('The memberships in memory know no names and no emails.');
+    }
+
     public function remove(Membership $membership): void
     {
         $this->memberships = array_values(array_filter($this->memberships, static fn(Membership $kept): bool => $kept !== $membership));

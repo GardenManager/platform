@@ -13,9 +13,10 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Translation\TranslatableMessage;
+use Symfony\Contracts\Translation\TranslatableInterface;
 
 /**
- * What the pages of the members, the groups and the roles share: their URLs in the tenant of the page, their breadcrumbs,
+ * What the pages of the members, the invitations, the groups and the roles share: their URLs in the tenant of the page, their breadcrumbs,
  * and the redirect after a form, with a toast.
  */
 final readonly class AccessPages
@@ -85,7 +86,7 @@ final readonly class AccessPages
         return new RedirectResponse($url, Response::HTTP_SEE_OTHER);
     }
 
-    public static function toast(Request $request, string $type, TranslatableMessage $message): void
+    public static function toast(Request $request, string $type, TranslatableInterface $message): void
     {
         $session = $request->getSession();
         if ($session instanceof FlashBagAwareSessionInterface) {

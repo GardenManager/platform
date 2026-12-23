@@ -86,6 +86,12 @@ interface MembershipRepository
     public function matchingBefore(Ulid $tenantId, string $search, Ulid $before, int $limit): array;
 
     /**
+     * Whether a member of the tenant has the address in their user record, in any case; the address is in the form of
+     * Invitation::address().
+     */
+    public function hasAddress(Ulid $tenantId, string $address): bool;
+
+    /**
      * The tenants of which the user is a member, in the order of their ids. It reads outside every tenant, where the
      * policy shows the acting principal their own memberships only.
      *

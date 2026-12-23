@@ -150,6 +150,39 @@ final class PagesTest extends BrowserTestCase
         self::assertSame([], array_filter($found));
     }
 
+    public function testTheInvitationsOfATenantTheirFormAndTheirDialogHaveNoViolations(): void
+    {
+        $page = $this->newPage(TestUser::Alice);
+        $page->goto(Environment::app());
+        $this->testId($page, 'tenant-link')->first()->click();
+        $page->waitForURL(Environment::app('/t/*'));
+        $page->goto($page->url() . '/invitations?state=pending');
+        $this->expect($page->locator('#state_error'))->toBeVisible();
+        $found = ['refused filter' => Accessibility::violations($page)];
+
+        $this->testId($page, 'invite')->click();
+        $page->waitForURL(Environment::app('/t/*/invitations/new'));
+        $this->testId($page, 'invitation-submit')->click();
+        $this->expect($page->locator('#invitation_email_error'))->toBeVisible();
+        $found['refused form'] = Accessibility::violations($page);
+
+        $page->locator('#invitation_email')->fill(sprintf('invited-%s@example.com', bin2hex(random_bytes(8))));
+        $this->testId($page, 'invitation-submit')->click();
+        $page->waitForURL(Environment::app('/t/*/invitations'));
+        $this->expect($this->testId($page, 'toaster')->locator('[data-slot="toast"]'))->toHaveCount(1);
+        $found['invitations'] = Accessibility::violations($page);
+        $this->testId($page, 'revoke-invitation')->first()->click();
+        $this->expect($this->testId($page, 'revoke-dialog')->first())->toBeVisible();
+        $found['dialog'] = Accessibility::violations($page);
+        $this->testId($page, 'revoke-confirm')->first()->click();
+        $this->expect($this->testId($page, 'toaster'))->toContainText('The invitation was revoked.');
+        $page->goto(explode('?', $page->url())[0] . '?state=closed');
+        $this->expect($this->testId($page, 'invitation-status')->first())->toHaveExactText('Revoked');
+        $found['closed invitations'] = Accessibility::violations($page);
+
+        self::assertSame([], array_filter($found));
+    }
+
     public function testTheMembersAndTheRolesOfATenantTheirFormsAndTheirDialogHaveNoViolations(): void
     {
         $page = $this->newPage(TestUser::Alice);

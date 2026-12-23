@@ -92,6 +92,9 @@ A form that creates something has a hidden field with an idempotency key, which 
 form, and sends it with the request. A form sent twice so creates one thing. After an answer that never arrived, the same
 form with other values is refused at the form with the text of `idempotency-key-reused`.
 
+A button of a row whose repetition would do something twice, such as the one that sends an invitation again, carries a
+key too: the source of the table makes one for each row and button, and the page after the action has new ones.
+
 ### A change that someone else made meanwhile
 
 A form that changes something has the hidden field `SavedVersion::FIELD` with the `ETag` that the page was rendered

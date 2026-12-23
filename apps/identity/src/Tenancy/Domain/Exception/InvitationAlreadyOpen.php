@@ -9,12 +9,27 @@ use Symfony\Component\Uid\Ulid;
 
 final class InvitationAlreadyOpen extends ProblemException
 {
-    public static function of(Ulid $tenantId, Ulid $invitationId): self
+    private function __construct(Ulid $tenantId, private readonly Ulid $invitationId)
     {
-        return new self(
+        parent::__construct(
             sprintf('The tenant has the open invitation %s for this address; send that one again or revoke it.', $invitationId),
             ['tenant_id' => (string) $tenantId, 'invitation_id' => (string) $invitationId],
         );
+    }
+
+    public static function of(Ulid $tenantId, Ulid $invitationId): self
+    {
+        return new self($tenantId, $invitationId);
+    }
+
+    public function extensions(): array
+    {
+        return ['invitationId' => (string) $this->invitationId];
+    }
+
+    public function extensionSchema(): array
+    {
+        return ['invitationId' => ['type' => 'string', 'description' => 'The id of the open invitation.']];
     }
 
     public function type(): string

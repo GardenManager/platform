@@ -15,7 +15,9 @@ use GardenManager\Identity\Tenancy\Application\Dto\CreateInvitationInput;
 use GardenManager\Identity\Tenancy\Application\View\InvitationView;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationAlreadyOpen;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationClosed;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationLimitReached;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationNotFound;
+use GardenManager\Identity\Tenancy\Domain\Exception\InviteeAlreadyMember;
 use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
 use GardenManager\Platform\Api\Concurrency\Versioned;
 use Symfony\Component\Routing\Requirement\Requirement;
@@ -52,7 +54,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             input: CreateInvitationInput::class,
             read: false,
             processor: CreateInvitationProcessor::class,
-            extraProperties: ['problems' => [InvitationAlreadyOpen::class, ...GetCurrentUserQuery::PROBLEMS, 429, 503]],
+            extraProperties: ['problems' => [InvitationAlreadyOpen::class, InviteeAlreadyMember::class, InvitationLimitReached::class, ...GetCurrentUserQuery::PROBLEMS, 503]],
             name: 'create_invitation',
         ),
         new Post(
@@ -68,7 +70,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             input: false,
             read: false,
             processor: ResendInvitationProcessor::class,
-            extraProperties: ['problems' => [InvitationNotFound::class, InvitationClosed::class, ...GetCurrentUserQuery::PROBLEMS, 429, 503]],
+            extraProperties: ['problems' => [InvitationNotFound::class, InvitationClosed::class, InviteeAlreadyMember::class, InvitationLimitReached::class, ...GetCurrentUserQuery::PROBLEMS, 503]],
             name: 'resend_invitation',
         ),
         new Post(

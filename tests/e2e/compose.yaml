@@ -26,7 +26,7 @@ services:
       # The Jaeger query API of VictoriaTraces through the data source proxy of Grafana, for the anonymous viewer.
       TRACES_URL: https://grafana.gm.localtest.me/api/datasources/proxy/uid/victoria-traces
       E2E_ARTIFACTS: /artifacts
-      # For the calls of identity that web has no screen for, with an access token of the client web.
+      # For the calls of identity past web, with an access token of the client web.
       IDENTITY_API_URL: https://api.gm.localtest.me/identity
       OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}

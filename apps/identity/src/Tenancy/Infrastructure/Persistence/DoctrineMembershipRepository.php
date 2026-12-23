@@ -136,6 +136,17 @@ final readonly class DoctrineMembershipRepository implements MembershipRepositor
         return $this->withIds($tenantId, $query->fetchFirstColumn(), SortDirection::Descending);
     }
 
+    public function hasAddress(Ulid $tenantId, string $address): bool
+    {
+        $query = $this->withRecords($tenantId);
+
+        return false !== $query
+            ->andWhere($query->expr()->eq(sprintf('LOWER(u.email COLLATE %s)', self::CASE_MAPPING), ':address'))
+            ->setParameter('address', $address)
+            ->setMaxResults(1)
+            ->fetchOne();
+    }
+
     public function tenantIdsOf(Uuid $userId): array
     {
         /** @var list<string> $ids */
@@ -189,21 +200,29 @@ final readonly class DoctrineMembershipRepository implements MembershipRepositor
     }
 
     /**
-     * The ids of the memberships whose user record has the text in its name or its email. The record is an entity of the
-     * User module, so the query names its table, as the foreign key of the membership does.
+     * The ids of the memberships with their user records. The record is an entity of the User module, so the query names
+     * its table, as the foreign key of the membership does.
      */
-    private function matching(Ulid $tenantId, string $search): SqlQueryBuilder
+    private function withRecords(Ulid $tenantId): SqlQueryBuilder
     {
-        $query = $this->entityManager->getConnection()->createQueryBuilder();
-        $like = static fn(string $column): string => $query->expr()->like(sprintf('LOWER(%s COLLATE %s)', $column, self::CASE_MAPPING), sprintf('LOWER(:search COLLATE %s)', self::CASE_MAPPING), "'!'");
-
-        return $query
+        return $this->entityManager->getConnection()->createQueryBuilder()
             ->select('m.id')
             ->from('membership', 'm')
             ->innerJoin('m', 'app_user', 'u', 'u.principal_id = m.user_id')
             ->where('m.tenant_id = :tenantId')
+            ->setParameter('tenantId', $tenantId, UlidType::NAME);
+    }
+
+    /**
+     * The ids of the memberships whose user record has the text in its name or its email.
+     */
+    private function matching(Ulid $tenantId, string $search): SqlQueryBuilder
+    {
+        $query = $this->withRecords($tenantId);
+        $like = static fn(string $column): string => $query->expr()->like(sprintf('LOWER(%s COLLATE %s)', $column, self::CASE_MAPPING), sprintf('LOWER(:search COLLATE %s)', self::CASE_MAPPING), "'!'");
+
+        return $query
             ->andWhere($query->expr()->or($like('u.display_name'), $like('u.email')))
-            ->setParameter('tenantId', $tenantId, UlidType::NAME)
             ->setParameter('search', '%' . strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%');
     }
 

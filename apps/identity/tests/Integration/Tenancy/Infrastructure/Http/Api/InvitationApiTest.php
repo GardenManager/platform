@@ -242,7 +242,7 @@ final class InvitationApiTest extends WebTestCase
         $problem = $this->invite('JO@example.com');
 
         self::assertResponseStatusCodeSame(409);
-        self::assertSame(['type' => 'invitation-already-open', 'title' => 'Invitation already open', 'status' => 409, 'detail' => sprintf('The tenant has the open invitation %s for this address; send that one again or revoke it.', $id)], $problem);
+        self::assertSame(['type' => 'invitation-already-open', 'title' => 'Invitation already open', 'status' => 409, 'detail' => sprintf('The tenant has the open invitation %s for this address; send that one again or revoke it.', $id), 'invitationId' => $id], $problem);
         self::assertCount(1, InvitationEmailCommands::of($this->owner));
         self::assertStringNotContainsStringIgnoringCase('jo@example.com', implode("\n", array_map(static fn(array $record): string => 'debug' === ($record['level'] ?? null) ? '' : json_encode($record, JSON_THROW_ON_ERROR), CapturedLog::records())));
     }
@@ -318,31 +318,104 @@ final class InvitationApiTest extends WebTestCase
         self::assertSame(['pending'], array_column(TenancyRows::invitationsOf($this->tenant), 'status'));
     }
 
-    public function testListsTheInvitationsOldestFirstWithCursorsOfItsOwn(): void
+    public function testListsTheInvitationsNewestFirstWithTheirInvitersAndCursorsOfItsOwn(): void
     {
-        $add = fn(int $guest): string => (string) StoredTenants::addInvitation(self::getContainer(), $this->tenant, $this->owner, sprintf('guest-%d@example.com', $guest), InvitationToken::generate());
-        $ids = array_map($add, range(1, ListInvitationsQueryHandler::PAGE_SIZE));
-        $last = $add(ListInvitationsQueryHandler::PAGE_SIZE + 1);
-        self::call($this->client, 'POST', $this->invitations($ids[0], '/revoke'), $this->token);
+        $gone = Uuid::v4();
+        StoredTenants::storeUser(self::getContainer(), $gone);
+        $add = fn(int $guest): string => (string) StoredTenants::addInvitation(self::getContainer(), $this->tenant, 1 === $guest ? $gone : $this->owner, sprintf('guest-%d@example.com', $guest), InvitationToken::generate());
+        $oldest = $add(1);
+        $ids = array_reverse(array_map($add, range(2, ListInvitationsQueryHandler::PAGE_SIZE + 1)));
 
         $first = self::call($this->client, 'GET', $this->invitations(), $this->token);
 
         self::assertResponseStatusCodeSame(200);
         self::assertIsArray($first['items'] ?? null);
         self::assertSame($ids, array_column($first['items'], 'id'));
-        self::assertSame(['revoked', 'pending'], array_slice(array_column($first['items'], 'status'), 0, 2));
+        self::assertIsArray($first['items'][0] ?? null);
+        self::assertSame(['id', 'tenantId', 'email', 'status', 'inviterId', 'inviterName', 'inviterEmail', 'createdAt', 'expiresAt'], array_keys($first['items'][0]));
+        self::assertSame([$this->owner->toRfc4122(), 'Alex Gardener'], [$first['items'][0]['inviterId'] ?? null, $first['items'][0]['inviterName'] ?? null]);
         self::assertNull($first['previous'] ?? null);
         self::assertIsString($first['next'] ?? null);
         $second = self::call($this->client, 'GET', $this->invitations() . '?cursor=' . $first['next'], $this->token);
         self::assertIsArray($second['items'] ?? null);
-        self::assertSame([$last], array_column($second['items'], 'id'));
+        self::assertSame([[$oldest, $gone->toRfc4122(), null, null]], array_map(static fn(mixed $item): array => is_array($item) ? [$item['id'] ?? '', $item['inviterId'] ?? '', $item['inviterName'] ?? null, $item['inviterEmail'] ?? null] : [], $second['items']));
         self::assertNull($second['next'] ?? null);
         self::assertIsString($second['previous'] ?? null);
         self::assertSame($first, self::call($this->client, 'GET', $this->invitations() . '?cursor=' . $second['previous'], $this->token));
 
-        foreach ([IdCursor::after(RolesResource::LIST, Ulid::fromString($ids[0])), 'nonsense'] as $cursor) {
+        foreach ([IdCursor::after(RolesResource::LIST, Ulid::fromString($oldest)), 'nonsense'] as $cursor) {
             self::assertSame('cursor-invalid', self::call($this->client, 'GET', $this->invitations() . '?cursor=' . $cursor, $this->token)['type'] ?? null);
         }
+    }
+
+    public function testListsOnlyTheOpenOrTheClosedInvitationsAcrossTheirPages(): void
+    {
+        $add = fn(int $guest): string => (string) StoredTenants::addInvitation(self::getContainer(), $this->tenant, $this->owner, sprintf('guest-%d@example.com', $guest), InvitationToken::generate());
+        $oldest = $add(0);
+        $open = [$oldest, ...array_map($add, range(1, 25))];
+        $revoked = $this->inviteId('revoked@example.com');
+        $accepted = $this->inviteId('accepted@example.com');
+        $open = [...$open, ...array_map($add, range(26, ListInvitationsQueryHandler::PAGE_SIZE))];
+        TenancyRows::expireInvitation($oldest);
+        self::call($this->client, 'POST', $this->invitations($revoked, '/revoke'), $this->token);
+        $guest = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122());
+        self::startSession($this->client, $guest);
+        self::call($this->client, 'POST', '/v1/me/accept-invitation', $guest, ['token' => array_last(InvitationEmailCommands::of($this->owner))['token'] ?? '']);
+        self::assertResponseStatusCodeSame(200);
+
+        $first = $this->listed('open');
+        $second = $this->listed('open', $first['next']);
+        self::assertSame(array_reverse($open), [...array_keys($first['statuses']), ...array_keys($second['statuses'])]);
+        self::assertSame([$oldest => 'expired'], $second['statuses']);
+        self::assertSame(['pending'], array_values(array_unique($first['statuses'])));
+        self::assertNull($second['next']);
+        self::assertSame($first, $this->listed('open', $second['previous']));
+        self::assertSame(['statuses' => [$accepted => 'accepted', $revoked => 'revoked'], 'next' => null, 'previous' => null], $this->listed('closed'));
+
+        $all = self::call($this->client, 'GET', $this->invitations(), $this->token);
+        self::assertIsArray($all['items'] ?? null);
+        $statuses = array_column($all['items'], 'status', 'id');
+        self::assertSame(['accepted', 'revoked', 'pending'], [$statuses[$accepted] ?? null, $statuses[$revoked] ?? null, $statuses[$open[25]] ?? null], 'Without a state the list holds both.');
+
+        foreach (['pending', ''] as $state) {
+            $problem = self::call($this->client, 'GET', $this->invitations() . '?state=' . $state, $this->token);
+            self::assertResponseStatusCodeSame(422);
+            self::assertIsArray($problem['violations'] ?? null);
+            self::assertSame(['state'], array_column($problem['violations'], 'propertyPath'));
+        }
+    }
+
+    public function testTheAddressOfAMemberIsRefusedForANewInvitationAndForOneSentAgain(): void
+    {
+        $id = $this->inviteId('kim@example.com');
+        $member = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122(), ['email' => 'Kim@Example.com']);
+        self::startSession($this->client, $member);
+        $other = StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($member));
+        self::call($this->client, 'POST', $this->invitations($id, '/resend'), $this->token);
+        self::assertResponseStatusCodeSame(200);
+        StoredTenants::addMember(self::getContainer(), $this->tenant, AuthorizationTuples::principalOf($member));
+        self::startSession($this->client, $member);
+        $rows = TenancyRows::invitationsOf($this->tenant);
+        CapturedLog::clear();
+
+        foreach ([[$this->invitations(), ['email' => 'KIM@example.com']], [$this->invitations($id, '/resend'), null]] as [$path, $body]) {
+            $problem = self::call($this->client, 'POST', $path, $this->token, $body);
+
+            self::assertResponseStatusCodeSame(409);
+            self::assertSame(['type' => 'invitee-already-member', 'title' => 'Invitee already member', 'status' => 409, 'detail' => 'A member of the tenant has this address.'], $problem);
+        }
+        self::assertSame($rows, TenancyRows::invitationsOf($this->tenant));
+        self::assertCount(2, InvitationEmailCommands::of($this->owner));
+        self::assertStringNotContainsStringIgnoringCase('kim@example.com', implode("\n", array_map(static fn(array $record): string => 'debug' === ($record['level'] ?? null) ? '' : json_encode($record, JSON_THROW_ON_ERROR), CapturedLog::records())));
+
+        self::call($this->client, 'POST', $this->invitations($id, '/revoke'), $this->token);
+        self::assertResponseStatusCodeSame(200);
+        self::call($this->client, 'DELETE', sprintf('/v1/tenants/%s/members/%s', $this->tenant, AuthorizationTuples::principalOf($member)->toRfc4122()), $this->token);
+        self::assertResponseStatusCodeSame(204);
+        $this->invite('kim@example.com');
+        self::assertResponseStatusCodeSame(201);
+        self::call($this->client, 'POST', sprintf('/v1/tenants/%s/invitations', $other), $member, ['email' => 'jo@example.com']);
+        self::assertResponseStatusCodeSame(201);
     }
 
     public function testAUserOverTheLimitIsRefusedInEveryTenantWithTheTimeToWait(): void
@@ -420,6 +493,13 @@ final class InvitationApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(409);
         $this->invite('nobody');
         self::assertResponseStatusCodeSame(422);
+        $member = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122(), ['email' => 'kim@example.com']);
+        StoredTenants::addMember(self::getContainer(), $this->tenant, AuthorizationTuples::principalOf($member));
+        self::startSession($this->client, $member);
+        $theirs = (string) StoredTenants::addInvitation(self::getContainer(), $this->tenant, $this->owner, 'kim@example.com', InvitationToken::generate());
+        foreach ([[$this->invitations(), ['email' => 'kim@example.com']], [$this->invitations($theirs, '/resend'), null]] as [$path, $body]) {
+            self::assertSame('invitee-already-member', self::call($this->client, 'POST', $path, $this->token, $body)['type'] ?? null);
+        }
 
         self::call($this->client, 'POST', $this->invitations($id, '/resend'), $this->token);
         self::assertResponseStatusCodeSame(200);
@@ -537,6 +617,26 @@ final class InvitationApiTest extends WebTestCase
         return sprintf('/v1/tenants/%s/invitations', $this->tenant) . (null === $id ? '' : '/' . $id . $action);
     }
 
+    /**
+     * @return array{statuses: array<string, string>, next: string|null, previous: string|null} a page of the list, the statuses by the ids
+     */
+    private function listed(string $state, ?string $cursor = null): array
+    {
+        $page = self::call($this->client, 'GET', $this->invitations() . '?' . http_build_query(['state' => $state, 'cursor' => $cursor]), $this->token);
+        self::assertResponseStatusCodeSame(200);
+        self::assertIsArray($page['items'] ?? null);
+        $statuses = [];
+        foreach ($page['items'] as $item) {
+            self::assertIsArray($item);
+            self::assertIsString($item['id'] ?? null);
+            self::assertIsString($item['status'] ?? null);
+            $statuses[$item['id']] = $item['status'];
+        }
+        $cursors = array_map(static fn(mixed $cursor): ?string => is_string($cursor) ? $cursor : null, [$page['next'] ?? null, $page['previous'] ?? null]);
+
+        return ['statuses' => $statuses, 'next' => $cursors[0], 'previous' => $cursors[1]];
+    }
+
     private function limit(int $perUser = 100, int $perTenant = 100): void
     {
         $_SERVER['INVITATION_EMAILS_PER_USER_AND_HOUR'] = $_ENV['INVITATION_EMAILS_PER_USER_AND_HOUR'] = (string) $perUser;
@@ -549,7 +649,7 @@ final class InvitationApiTest extends WebTestCase
     {
         self::assertResponseStatusCodeSame(429);
         self::assertResponseHeaderSame('Content-Type', 'application/problem+json');
-        self::assertSame('too-many-requests', self::body($this->client)['type'] ?? null);
+        self::assertSame('invitation-limit-reached', self::body($this->client)['type'] ?? null);
         $wait = (int) $this->client->getResponse()->headers->get('Retry-After');
         self::assertGreaterThan($window - 120, $wait);
         self::assertLessThanOrEqual($window + 1, $wait);

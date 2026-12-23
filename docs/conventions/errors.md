@@ -69,6 +69,9 @@ final readonly class GardenProblemTypes implements ProblemTypes
 - The text is a key of the module's own domain, written for the user.
 - Without a presentation, the rule of the status applies: `plant-name-taken`, a 409, is a toast. `season-closed`
   shows as an error page, whose status follows the table above: 500 for a 409.
+- A text that depends on the occurrence, such as the wait of a limit, is a closure that makes it of the `Problem`, which
+  has the further members of the document (`extensions`) and the seconds of `Retry-After` (`retryAfter`):
+  `new ProblemType('invitation-limit-reached', self::limit(...))` of `AccessProblemTypes`.
 - A type belongs to one module. A type registered twice fails at the first failure that `web` presents.
 - The types that a shared package answers in every service API belong to the `Error` module, in
   `PlatformProblemTypes`, with texts of `error`: `event-too-large`, a 422 of the outbox, `idempotency-key-reused`, a 422,
@@ -84,6 +87,10 @@ final readonly class GardenProblemTypes implements ProblemTypes
   `tenant-owners-full` and `already-owner`, 409s, `tenant-owner-not-found`, a 404, and `owner-removal-not-allowed` and
   `ownership-change-not-allowed`, 403s, on the page of the member. A user who leaves the tenant on its settings gets
   `tenant-last-owner` and `membership-not-found` as the same toasts there. The page of a member itself is the 404 page for a user who is none, which `MemberPages` answers.
+- It registers the refusals of the invitations that a user manages, too: `invitation-already-open` and
+  `invitee-already-member`, 409s, show at the form, and as a toast for a button of the list, as `AccessAction` shows
+  every text that a module registered for a form; `invitation-closed`, a 409, `invitation-not-found`, a 404, and
+  `invitation-limit-reached`, a 429, are toasts.
 - The problems of a presented invitation, such as `invitation-expired`, and `already-member` are registered nowhere:
   `InvitationState` of the `Tenancy` module turns them into the states of the page `/invitation`, which keeps its own
   status, 410, 404 or 409.

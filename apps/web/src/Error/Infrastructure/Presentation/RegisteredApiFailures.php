@@ -45,11 +45,16 @@ final class RegisteredApiFailures implements ApiFailures
 
     public function of(ApiException $failure): ApiFailure
     {
-        $type = $failure instanceof ApiProblemException ? $this->types()[$failure->type()] ?? null : null;
+        $type = null;
+        $text = null;
+        if ($failure instanceof ApiProblemException) {
+            $type = $this->types()[$failure->type()] ?? null;
+            $text = $type?->messageFor($failure->problem);
+        }
         $presentation = $type->presentation ?? self::presentation($failure);
         $status = self::status($failure);
 
-        return new ApiFailure($presentation, $status, $type->message ?? self::message($presentation, $status), null !== $type);
+        return new ApiFailure($presentation, $status, $text ?? self::message($presentation, $status), null !== $type);
     }
 
     private static function presentation(ApiException $failure): Presentation

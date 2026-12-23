@@ -1,0 +1,26 @@
+{% trans_default_domain 'access' for _self %}
+{#- The button that revokes the `invitation`, a row of the list, and its dialog. -#}
+<twig:ui:Dialog id="{{ 'revoke-' ~ invitation.id|lower }}">
+    <twig:ui:Dialog:Trigger>
+        <twig:ui:Button size="xs" variant="ghost" {{ ...dialog_trigger_attrs }} data-test="revoke-invitation" data-invitation="{{ invitation.id }}">
+            {{- 'invitation.revoke.open'|trans -}}
+            <span class="sr-only">{{ ' ' ~ invitation.email }}</span>
+        </twig:ui:Button>
+    </twig:ui:Dialog:Trigger>
+    <twig:ui:Dialog:Content class="text-start whitespace-normal" data-test="revoke-dialog">
+        <twig:ui:Dialog:Header>
+            <twig:ui:Dialog:Title class="pe-8 leading-snug break-all">{{ 'invitation.revoke.title'|trans({email: invitation.email}) }}</twig:ui:Dialog:Title>
+            <twig:ui:Dialog:Description>{{ 'invitation.revoke.description'|trans }}</twig:ui:Dialog:Description>
+        </twig:ui:Dialog:Header>
+        <twig:ui:Dialog:Footer>
+            <twig:ui:Dialog:Close>
+                <twig:ui:Button variant="outline" {{ ...dialog_close_attrs }}>{{ 'invitation.revoke.cancel'|trans }}</twig:ui:Button>
+            </twig:ui:Dialog:Close>
+            <form method="post" action="{{ invitation.revokeUrl }}" data-test="revoke-form">
+                <input type="hidden" name="invitation_action[_token]" value="{{ csrf_token('submit') }}">
+                <input type="hidden" name="invitation_action[idempotencyKey]" value="{{ invitation.revokeKey }}">
+                <twig:ui:Button type="submit" variant="destructive" data-test="revoke-confirm">{{ 'invitation.revoke.submit'|trans }}</twig:ui:Button>
+            </form>
+        </twig:ui:Dialog:Footer>
+    </twig:ui:Dialog:Content>
+</twig:ui:Dialog>

@@ -85,7 +85,7 @@ final class MemberPagesTest extends WebTestCase
         self::assertSame([['Sam Moss', 'sam@example.com', 'Member'], ['kim@example.com', 'kim@example.com', 'Member']], $page->filter('tbody tr')->each(static fn(Crawler $row): array => $row->filter('td')->each(static fn(Crawler $cell): string => $cell->text())));
         self::assertSame(self::SAM, $page->filter('[data-test="member-link"]')->first()->attr('href'));
         self::assertSame(['Access'], $page->filter('[data-test="navigation"] a[aria-current="page"]')->each(static fn(Crawler $entry): string => $entry->text()));
-        self::assertSame([['Members', 'page'], ['Groups', null], ['Roles', null]], $page->filter('[data-test="access-tabs"] a')->each(static fn(Crawler $tab): array => [$tab->text(), $tab->attr('aria-current')]));
+        self::assertSame([['Members', 'page'], ['Invitations', null], ['Groups', null], ['Roles', null]], $page->filter('[data-test="access-tabs"] a')->each(static fn(Crawler $tab): array => [$tab->text(), $tab->attr('aria-current')]));
         $this->get(self::MEMBERS . '?cursor=page-9');
         self::assertResponseRedirects(self::MEMBERS, Response::HTTP_SEE_OTHER);
     }
@@ -161,7 +161,7 @@ final class MemberPagesTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSame(['Greeters'], $page->filter('[data-test="held-role"]')->each(static fn(Crawler $role): string => $role->text()));
         self::assertCount(0, $page->filter('[data-test="assign-roles"], [data-test="unassign-role"], [data-test="held-role"] a'));
-        self::assertSame(['Members'], $this->get(self::MEMBERS)->filter('[data-test="access-tabs"] a')->each(static fn(Crawler $tab): string => $tab->text()));
+        self::assertSame(['Members', 'Invitations'], $this->get(self::MEMBERS)->filter('[data-test="access-tabs"] a')->each(static fn(Crawler $tab): string => $tab->text()));
         $this->get(self::CANDIDATES);
         self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
     }

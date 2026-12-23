@@ -184,11 +184,11 @@ final class MemberApiTest extends WebTestCase
 
     public function testTheRecordedAnswerOfTheRevokedInvitationForgetsItsAddress(): void
     {
-        [, $samId] = $this->member('Sam Moss', 'sam@example.com');
         $key = Uuid::v4()->toRfc4122();
         $invite = fn(): array => self::call($this->client, 'POST', sprintf('/v1/tenants/%s/invitations', $this->tenant), $this->token, ['email' => 'sam@example.com'], ['Idempotency-Key' => $key]);
         self::assertSame('sam@example.com', $invite()['email'] ?? null);
         self::assertResponseStatusCodeSame(201);
+        [, $samId] = $this->member('Sam Moss', 'sam@example.com');
 
         self::call($this->client, 'DELETE', $this->members($samId), $this->token);
         self::assertResponseStatusCodeSame(204);

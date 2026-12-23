@@ -5,13 +5,14 @@ declare(strict_types=1);
 namespace GardenManager\Web\Access\Infrastructure\Presentation;
 
 use GardenManager\Web\Access\Application\View\AssignedRole;
+use GardenManager\Web\Access\Application\View\Invitation;
 use GardenManager\Web\Access\Application\View\PermissionSource;
 use GardenManager\Web\Access\Application\View\TenantMember;
 use Symfony\Component\Translation\TranslatableMessage;
 
 /**
  * The texts of what identity names by a value of its API: the default roles, the permissions of the catalog, the roles of
- * a membership and the sources of a permission. A value that web does not know yet shows as it is.
+ * a membership, the status of an invitation and the sources of a permission. A value that web does not know yet shows as it is.
  */
 final class AccessTexts
 {
@@ -63,6 +64,17 @@ final class AccessTexts
             'owner' => new TranslatableMessage('membership.role.owner', domain: 'access'),
             'member' => new TranslatableMessage('membership.role.member', domain: 'access'),
             default => self::verbatim($member->membership),
+        };
+    }
+
+    public static function invitationStatus(Invitation $invitation): TranslatableMessage
+    {
+        return match ($invitation->status) {
+            'pending' => new TranslatableMessage('invitation.status.pending', domain: 'access'),
+            'expired' => new TranslatableMessage('invitation.status.expired', domain: 'access'),
+            'accepted' => new TranslatableMessage('invitation.status.accepted', domain: 'access'),
+            'revoked' => new TranslatableMessage('invitation.status.revoked', domain: 'access'),
+            default => self::verbatim($invitation->status),
         };
     }
 
