@@ -44,6 +44,7 @@ tests:
           member: true
           admin: true
           can_view_tenant: true
+          can_view_members: true
           can_manage_tenant: true
           can_manage_members: true
           can_manage_groups: true
@@ -58,6 +59,7 @@ tests:
           member: true
           admin: false
           can_view_tenant: true
+          can_view_members: false
           can_manage_tenant: false
           can_manage_members: false
           can_manage_groups: false
@@ -72,6 +74,7 @@ tests:
           member: false
           admin: true
           can_view_tenant: true
+          can_view_members: true
           can_manage_tenant: true
           can_manage_members: true
           can_manage_groups: true
@@ -83,6 +86,7 @@ tests:
           member: false
           admin: true
           can_view_tenant: true
+          can_view_members: true
           can_manage_tenant: true
           can_manage_members: true
           can_manage_groups: true
@@ -124,6 +128,7 @@ tests:
           member: false
           admin: false
           can_view_tenant: false
+          can_view_members: false
           can_manage_tenant: false
           can_manage_members: false
           can_manage_groups: false
@@ -137,6 +142,7 @@ tests:
           member: false
           admin: false
           can_view_tenant: false
+          can_view_members: false
           can_manage_tenant: false
           can_manage_members: false
 
@@ -205,6 +211,7 @@ tests:
           member: false
           admin: false
           can_view_tenant: false
+          can_view_members: true
           can_manage_tenant: false
           can_manage_members: true
           can_manage_groups: true
@@ -216,6 +223,29 @@ tests:
           can_manage_groups: false
           can_manage_roles: false
 
+  - name: who manages the members, the groups or the roles of a tenant views its members
+    check:
+      - user: user:henry
+        object: tenant:a1
+        assertions:
+          can_view_members: true
+      - user: user:iris
+        object: tenant:a1
+        assertions:
+          can_view_members: true
+      - user: user:jack
+        object: tenant:a1
+        assertions:
+          can_view_members: true
+      - user: user:erin
+        object: tenant:a1
+        assertions:
+          can_view_members: false
+      - user: user:henry
+        object: tenant:b1
+        assertions:
+          can_view_members: false
+
   - name: an assignee of a role of tenant a1 gains no permission on tenant b1
     check:
       - user: user:frank
@@ -224,6 +254,7 @@ tests:
           member: false
           admin: false
           can_view_tenant: false
+          can_view_members: false
           can_manage_tenant: false
           can_manage_members: false
           can_manage_groups: false
@@ -232,6 +263,7 @@ tests:
         object: tenant:b1
         assertions:
           can_view_tenant: false
+          can_view_members: false
           can_manage_members: false
 
   - name: the owner of one tenant holds nothing on another

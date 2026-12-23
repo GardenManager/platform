@@ -193,6 +193,7 @@
               "file": "audit.fga"
             }
           },
+          "can_view_members": {},
           "can_view_tenant": {},
           "member": {
             "directly_related_user_types": [
@@ -298,6 +299,27 @@
               {
                 "computedUserset": {
                   "relation": "admin"
+                }
+              }
+            ]
+          }
+        },
+        "can_view_members": {
+          "union": {
+            "child": [
+              {
+                "computedUserset": {
+                  "relation": "can_manage_members"
+                }
+              },
+              {
+                "computedUserset": {
+                  "relation": "can_manage_groups"
+                }
+              },
+              {
+                "computedUserset": {
+                  "relation": "can_manage_roles"
                 }
               }
             ]
