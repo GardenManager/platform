@@ -3157,7 +3157,7 @@
                     {
                         "name": "id",
                         "in": "path",
-                        "description": "MyMembership identifier",
+                        "description": "The id of the tenant.",
                         "required": true,
                         "deprecated": false,
                         "schema": {

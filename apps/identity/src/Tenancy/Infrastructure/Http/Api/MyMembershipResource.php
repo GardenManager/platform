@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tenancy\Infrastructure\Http\Api;
 use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Delete;
 use ApiPlatform\OpenApi\Model\Operation;
+use ApiPlatform\OpenApi\Model\Parameter;
 use ApiPlatform\OpenApi\Model\Response;
 use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\TenantLastOwner;
@@ -30,6 +31,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             openapi: new Operation(
                 summary: 'Leave a tenant.',
                 description: 'The caller leaves every group of the tenant, loses every role in it and is refused at their next request of the tenant, unless they administer its organization; the open invitation for the address of their account is revoked. The last owner stays. A suspended tenant can be left, one that is being set up or deleted cannot. A tenant the caller is no member of and one that does not exist answer alike.',
+                parameters: [new Parameter('id', 'path', 'The id of the tenant.', true, schema: ['type' => 'string'])],
                 responses: [
                     204 => new Response('The caller is no member of the tenant.'),
                 ],
