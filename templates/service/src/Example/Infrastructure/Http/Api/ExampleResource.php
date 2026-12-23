@@ -9,6 +9,7 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\Post;
 use GardenManager\Skeleton\Example\Application\Dto\CreateExampleInput;
 use GardenManager\Skeleton\Example\Application\View\ExampleView;
+use GardenManager\Skeleton\Example\Domain\Exception\ExampleNotFound;
 use Symfony\Component\Routing\Requirement\Requirement;
 
 #[ApiResource(
@@ -19,6 +20,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             uriVariables: ['tenantId', 'id'],
             requirements: ['tenantId' => Requirement::ULID, 'id' => Requirement::ULID],
             provider: ExampleProvider::class,
+            extraProperties: ['problems' => [ExampleNotFound::class]],
         ),
         new Post(
             uriTemplate: '/tenants/{tenantId}/examples',

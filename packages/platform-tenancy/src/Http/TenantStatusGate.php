@@ -25,6 +25,9 @@ final readonly class TenantStatusGate
      */
     public const int PRIORITY = 5;
 
+    /** The problems of admit(). */
+    public const array PROBLEMS = [TenantNotFound::class, TenantProvisioning::class, TenantSuspended::class, TenantDeleting::class];
+
     public function __construct(
         private TenantContext $context,
         private TenantStatuses $statuses,

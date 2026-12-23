@@ -1,0 +1,33 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Audit\Tests\Integration\Http;
+
+use GardenManager\Platform\Api\Testing\OpenApiProblems;
+use GardenManager\Platform\Api\Testing\UndeclaredProblemListener;
+use PHPUnit\Framework\Attributes\CoversNothing;
+use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+
+/**
+ * Every operation of the exported OpenAPI document declares the problems of the shared packages, and every request of
+ * the tests fails for a problem that its operation does not declare.
+ */
+#[CoversNothing]
+final class DeclaredProblemsTest extends KernelTestCase
+{
+    public function testEveryOperationDeclaresTheSharedProblems(): void
+    {
+        $problems = OpenApiProblems::export(self::bootKernel());
+
+        self::assertNotSame([], $problems->all());
+        self::assertSame([], $problems->violations());
+    }
+
+    public function testTheProblemsOfTheTestsAreChecked(): void
+    {
+        self::bootKernel();
+
+        self::assertTrue(self::getContainer()->has(UndeclaredProblemListener::class));
+    }
+}

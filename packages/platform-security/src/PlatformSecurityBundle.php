@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Security;
 
+use GardenManager\Platform\Api\OpenApi\ProblemSource;
 use GardenManager\Platform\Security\AccessToken\ApiUserProvider;
 use GardenManager\Platform\Security\AccessToken\ConfiguredAccessTokenHandler;
+use GardenManager\Platform\Security\Http\AuthenticationProblems;
 use GardenManager\Platform\Security\Http\BearerChallenge;
 use GardenManager\Platform\Security\Oidc\OidcSettings;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -48,6 +50,7 @@ final class PlatformSecurityBundle extends AbstractBundle
             ->tag('kernel.reset', ['method' => 'reset'])
             ->tag('monolog.logger', ['channel' => 'security']);
         $services->set(ApiUserProvider::class)->args([service(PrincipalIdFactory::class)]);
+        $services->set(AuthenticationProblems::class)->tag(ProblemSource::TAG);
         $services->set(BearerChallenge::class)
             ->args([service('logger')])
             ->tag('monolog.logger', ['channel' => 'security']);

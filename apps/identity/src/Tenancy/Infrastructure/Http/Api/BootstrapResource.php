@@ -9,7 +9,8 @@ use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model\Operation;
 use ApiPlatform\OpenApi\Model\Response;
-use ArrayObject;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvalidBootstrapToken;
+use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use SensitiveParameter;
 
@@ -26,17 +27,11 @@ use SensitiveParameter;
                 description: 'Requires a login record. Each principal has five attempts per minute. Repeating a successful request fails even with the same idempotency key.',
                 responses: [
                     204 => new Response('The caller became the first operator.'),
-                    400 => new Response('The token is invalid, expired or already used.'),
-                    401 => new Response('Authentication is required.'),
-                    404 => new Response('The login hook has not created a user record.'),
-                    429 => new Response('Too many redemption attempts.', headers: new ArrayObject([
-                        'Retry-After' => ['description' => 'Seconds until the next attempt.', 'schema' => ['type' => 'integer', 'minimum' => 1]],
-                    ])),
-                    503 => new Response('The rate limiter is unavailable. No operator was granted.'),
                 ],
             ),
             output: false,
             processor: RedeemBootstrapTokenProcessor::class,
+            extraProperties: ['problems' => [...GetCurrentUserQuery::PROBLEMS, InvalidBootstrapToken::class, 429, 503]],
             name: 'redeem_bootstrap_token',
         ),
     ],

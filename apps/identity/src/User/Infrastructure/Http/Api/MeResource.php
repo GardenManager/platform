@@ -8,6 +8,7 @@ use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\Post;
 use GardenManager\Identity\User\Application\View\UserView;
+use GardenManager\Identity\User\Domain\Exception\UserNotFound;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 
 /**
@@ -20,6 +21,7 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
         new Get(
             uriTemplate: '/me',
             provider: MeProvider::class,
+            extraProperties: ['problems' => [UserNotFound::class]],
         ),
         new Post(
             uriTemplate: '/me/session',

@@ -30,6 +30,10 @@ final readonly class ProblemDetailsListener
     public const int PROBLEM_EXCEPTION_PRIORITY = 8;
     public const int PRIORITY = -64;
 
+    /** The problem of a failed validation. */
+    public const string VALIDATION_TYPE = 'validation-failed';
+    public const string VALIDATION_TITLE = 'Validation failed';
+
     /**
      * @param array<class-string, int> $exceptionStatus statuses of exceptions from other libraries, such as a serializer failure
      */
@@ -61,7 +65,7 @@ final readonly class ProblemDetailsListener
         }
         $violations = $this->violations($exception);
         if (null !== $violations) {
-            return new Problem(422, 'validation-failed', 'Validation failed', extensions: ['violations' => $violations]);
+            return new Problem(422, self::VALIDATION_TYPE, self::VALIDATION_TITLE, extensions: ['violations' => $violations]);
         }
         if ($exception instanceof HttpExceptionInterface) {
             /** @var array<string, list<string>|string> $headers */

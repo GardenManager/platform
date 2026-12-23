@@ -80,6 +80,7 @@ use Symfony\Component\Validator\Constraints as Assert;
                 ),
             ],
             strictQueryParameterValidation: true,
+            extraProperties: ['problems' => [400]],
             name: 'audit_entries',
         ),
     ],

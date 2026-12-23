@@ -9,10 +9,16 @@ use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model\Operation;
 use ApiPlatform\OpenApi\Model\RequestBody;
-use ApiPlatform\OpenApi\Model\Response;
 use ArrayObject;
 use GardenManager\Identity\Tenancy\Application\Dto\InvitationTokenInput;
+use GardenManager\Identity\Tenancy\Domain\Exception\AlreadyMember;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationAlreadyAccepted;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationExpired;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationNotFound;
+use GardenManager\Identity\Tenancy\Domain\Exception\InvitationRevoked;
+use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
+use GardenManager\Platform\Tenancy\Http\TenantStatusGate;
 
 /**
  * The tenant that the caller became a member of.
@@ -28,16 +34,19 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
             openapi: new Operation(
                 summary: 'Accept an invitation.',
                 description: self::DESCRIPTION,
-                responses: [
-                    403 => new Response(PresentedInvitationResource::SUSPENDED),
-                    404 => new Response(PresentedInvitationResource::UNKNOWN),
-                    409 => new Response('The caller is a member of the tenant already and the invitation stays open (`already-member`), or the tenant is not active yet (`tenant-provisioning`).'),
-                    410 => new Response(PresentedInvitationResource::GONE),
-                ],
                 requestBody: new RequestBody('The token of the link.', new ArrayObject(PresentedInvitationResource::BODY), true),
             ),
             input: InvitationTokenInput::class,
             processor: AcceptInvitationProcessor::class,
+            extraProperties: ['problems' => [
+                ...TenantStatusGate::PROBLEMS,
+                ...GetCurrentUserQuery::PROBLEMS,
+                InvitationNotFound::class,
+                InvitationExpired::class,
+                InvitationRevoked::class,
+                InvitationAlreadyAccepted::class,
+                AlreadyMember::class,
+            ]],
             name: 'accept_invitation',
         ),
     ],

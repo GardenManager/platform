@@ -9,6 +9,10 @@ use ApiPlatform\Metadata\Post;
 use DateTimeInterface;
 use GardenManager\Identity\Tenancy\Application\Dto\CreateOrganizationInput;
 use GardenManager\Identity\Tenancy\Application\View\OrganizationView;
+use GardenManager\Identity\Tenancy\Domain\Exception\EmailNotVerified;
+use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationCreationNotAllowed;
+use GardenManager\Identity\Tenancy\Domain\Exception\SelfSignUpDisabled;
+use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 
 /**
@@ -22,6 +26,7 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
             uriTemplate: '/organizations',
             input: CreateOrganizationInput::class,
             processor: CreateOrganizationProcessor::class,
+            extraProperties: ['problems' => [OrganizationCreationNotAllowed::class, EmailNotVerified::class, ...GetCurrentUserQuery::PROBLEMS]],
         ),
         new Post(
             uriTemplate: '/me/sign-up',
@@ -29,6 +34,7 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
             description: 'Creates the personal organization of the principal and its tenant, unless it has one, and answers the organization.',
             input: false,
             processor: SignUpProcessor::class,
+            extraProperties: ['problems' => [SelfSignUpDisabled::class, EmailNotVerified::class, ...GetCurrentUserQuery::PROBLEMS]],
             name: 'sign_up',
         ),
     ],

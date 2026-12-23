@@ -81,7 +81,8 @@ Without the lock two changes of the same version both pass. A `PATCH` that succe
 - `WriteRoutesTest` of a service fails for a `POST` that needs a key while `platform_api.idempotency` is off, for an
   exemption that names no `POST`, for a `PATCH` whose processor or controller takes no `ExpectedVersion`, and for a
   `PATCH` without a `GET` of its path that answers a `Versioned` resource.
-- The OpenAPI document gets the headers from the same rules, so no operation declares them.
+- The OpenAPI document gets the headers and the [problems](problem-responses.md) from the same rules, so no operation
+  declares them.
 - `ConcurrentChangeTest` and `ConcurrentIdempotencyKeyTest` of `identity` send the requests at the same time.
 
 ## In web

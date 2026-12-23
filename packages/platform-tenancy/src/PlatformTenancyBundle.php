@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Tenancy;
 
+use GardenManager\Platform\Api\OpenApi\ProblemSource;
 use GardenManager\Platform\Tenancy\DependencyInjection\LogTenantPass;
 use GardenManager\Platform\Tenancy\DependencyInjection\TenantMembershipPass;
 use GardenManager\Platform\Tenancy\DependencyInjection\TenantStatusesPass;
+use GardenManager\Platform\Tenancy\Http\TenantProblems;
 use GardenManager\Platform\Tenancy\Http\TenantResolver;
 use GardenManager\Platform\Tenancy\Http\TenantStatusGate;
 use GardenManager\Platform\Tenancy\Log\ContextTenantId;
@@ -132,6 +134,9 @@ final class PlatformTenancyBundle extends AbstractBundle
                 self::enabled($config['membership_gate'] ?? []) ? service(TenantMembership::class) : null,
             ])
             ->tag('kernel.event_listener', ['event' => 'kernel.request', 'priority' => TenantResolver::PRIORITY]);
+        $services->set(TenantProblems::class)
+            ->args([service(RouteTenancyTable::class), self::enabled($config['membership_gate'] ?? []), self::enabled($config['status_gate'] ?? [])])
+            ->tag(ProblemSource::TAG);
         $services->set(ContextTenantId::class)->args([service(TenantContext::class)]);
 
         $services->set(UnknownTenantStatuses::class);
