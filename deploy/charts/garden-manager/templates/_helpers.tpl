@@ -163,7 +163,7 @@ spec:
 - name: GROUP_CLAIM_NAME
   value: {{ required "cell.groupClaim.name is required" $claim.name | quote }}
 - name: GROUP_CLAIM_MAPPINGS
-  value: {{ $claim.mappings | toJson | replace "$(" "$$(" | quote }}
+  value: {{ $claim.mappings | toJson | replace "$" "$$" | quote }}
 {{- end }}
 
 {{- define "gm.kafkaEnv" -}}

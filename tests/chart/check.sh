@@ -169,8 +169,8 @@ expect 'the groups of the tenants follow no claim by default' \
     "$(printf '%s\n' "$manifests" | group_claim)"
 MAPPING='cell.groupClaim.mappings[0]'
 expect 'identity gets the mappings of the cell as JSON' \
-    "$(printf 'GROUP_CLAIM_ENABLED=true\nGROUP_CLAIM_NAME=roles\nGROUP_CLAIM_MAPPINGS=[{"group":"01JF3Q7X8Y9Z0A1B2C3D4E5G3C","tenant":"01ARZ3NDEKTSV4RRFFQ69G5FAV","value":"$$(PLOTS) \"north\""}]')" \
-    "$(render --set cell.groupClaim.enabled=true --set cell.groupClaim.name=roles --set "$MAPPING.value=\$(PLOTS) \"north\"" --set "$MAPPING.tenant=01ARZ3NDEKTSV4RRFFQ69G5FAV" --set "$MAPPING.group=01JF3Q7X8Y9Z0A1B2C3D4E5G3C" | group_claim)"
+    "$(printf 'GROUP_CLAIM_ENABLED=true\nGROUP_CLAIM_NAME=roles\nGROUP_CLAIM_MAPPINGS=[{"group":"01JF3Q7X8Y9Z0A1B2C3D4E5G3C","tenant":"01ARZ3NDEKTSV4RRFFQ69G5FAV","value":"$$(PLOTS) $$$$ \"north\""}]')" \
+    "$(render --set cell.groupClaim.enabled=true --set cell.groupClaim.name=roles --set "$MAPPING.value=\$(PLOTS) \$\$ \"north\"" --set "$MAPPING.tenant=01ARZ3NDEKTSV4RRFFQ69G5FAV" --set "$MAPPING.group=01JF3Q7X8Y9Z0A1B2C3D4E5G3C" | group_claim)"
 for wrong in "$MAPPING.value=:$MAPPING.value is required" "$MAPPING.tenant=north:$MAPPING.tenant is not a ULID" "$MAPPING.group=:$MAPPING.group is not a ULID"; do
     if output=$(run "$HELM" template garden-manager "$CHART" --values "$VALUES" --set images.tag="$TAG" --set "$MAPPING.value=plots" --set "$MAPPING.tenant=01ARZ3NDEKTSV4RRFFQ69G5FAV" --set "$MAPPING.group=01JF3Q7X8Y9Z0A1B2C3D4E5G3C" --set "${wrong%%:*}" 2>&1); then
         fail "the chart refuses ${wrong%%:*}"
