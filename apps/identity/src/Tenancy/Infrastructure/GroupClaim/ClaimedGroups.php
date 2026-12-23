@@ -31,8 +31,8 @@ use Throwable;
 final readonly class ClaimedGroups
 {
     /**
-     * @param float $seconds     no tenant begins after these, since web waits 5 s for the answer of a login
-     * @param int   $lockTimeout how long a tenant waits for each lock, in milliseconds
+     * @param float $seconds     no tenant begins after these; web waits 5 s for a login
+     * @param int   $lockTimeout how long the command waits for each lock, in milliseconds
      */
     public function __construct(
         private GroupClaimMappings $mappings,

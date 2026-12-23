@@ -308,6 +308,63 @@ final class GroupClaimApiTest extends WebTestCase
         self::assertFalse($this->holdsTheGroup());
     }
 
+    public function testAGrantThatOpenFgaDoesNotTakeIsWrittenAtTheNextLogin(): void
+    {
+        self::followGroupClaim(['plots-prune', $this->tenant, $this->group]);
+        $this->failWritesTo($this->group, new TransportException('OpenFGA is away.'));
+        $this->login(['groups' => ['plots-prune']]);
+        self::assertSame([$this->member->toRfc4122() => 'claim'], TenancyRows::originsOf($this->group));
+        self::assertFalse($this->holdsTheGroup());
+
+        $this->failWritesTo(null);
+        $this->login(['groups' => ['plots-prune']]);
+
+        self::assertTrue($this->holdsTheGroup());
+        self::assertSame([[1, 2]], array_map(static fn(array $row): array => [$row['member_count'], $row['version']], TenancyRows::groupsOf($this->tenant)));
+        self::assertCount(2, TenancyRows::eventsOfService('identity', $this->tenant));
+    }
+
+    public function testARevocationThatOpenFgaDoesNotTakeEndsTheRun(): void
+    {
+        [$other, $otherGroup] = $this->otherTenant();
+        self::followGroupClaim(['plots-prune', $this->tenant, $this->group], ['plots-prune', $other, $otherGroup]);
+        $this->login(['groups' => ['plots-prune']]);
+
+        $writes = 0;
+        $this->client->disableReboot();
+        $http = self::getContainer()->get(RecordingHttpClient::class);
+        self::assertInstanceOf(RecordingHttpClient::class, $http);
+        $http->before = static function (string $url) use (&$writes): void {
+            if (str_ends_with($url, '/write')) {
+                ++$writes;
+                throw new TransportException('OpenFGA is away.');
+            }
+        };
+        $this->login([]);
+
+        self::assertSame(1, $writes);
+        self::assertCount(2, [...array_values(TenancyRows::originsOf($this->group)), ...array_values(TenancyRows::originsOf($otherGroup))]);
+    }
+
+    public function testALoginDoesNotWaitLongForAGroupThatAnotherCommandHolds(): void
+    {
+        self::followGroupClaim(['plots-prune', $this->tenant, $this->group]);
+        $saved = [$_SERVER['GROUP_CLAIM_LOCK_TIMEOUT'] ?? null, $_ENV['GROUP_CLAIM_LOCK_TIMEOUT'] ?? null];
+        $_SERVER['GROUP_CLAIM_LOCK_TIMEOUT'] = $_ENV['GROUP_CLAIM_LOCK_TIMEOUT'] = '100';
+        try {
+            $start = microtime(true);
+            TenancyRows::whileLocked($this->group, fn() => $this->login(['groups' => ['plots-prune']]));
+            self::assertLessThan(15.0, microtime(true) - $start);
+        } finally {
+            [$_SERVER['GROUP_CLAIM_LOCK_TIMEOUT'], $_ENV['GROUP_CLAIM_LOCK_TIMEOUT']] = $saved;
+        }
+        self::assertSame([], TenancyRows::originsOf($this->group));
+        self::assertStringContainsString('could not follow the group claim', implode("\n", CapturedLog::messages()));
+
+        $this->login(['groups' => ['plots-prune']]);
+        self::assertSame([$this->member->toRfc4122() => 'claim'], TenancyRows::originsOf($this->group));
+    }
+
     public function testAFailureInOneTenantLeavesTheOthersToFollow(): void
     {
         [$other, $otherGroup] = $this->otherTenant();

@@ -40,12 +40,19 @@ final readonly class SyncClaimedGroupsCommandHandler
     ) {}
 
     /**
-     * Reads without a lock first, since most logins change nothing. A change locks the tenant, the membership and then
-     * the groups in the order of their ids, as every command that locks two of them, and decides again under the locks.
+     * Writes the tuples of the claimed members again, reads what changes without a lock and returns when nothing does. A
+     * change locks the tenant, the membership and then the groups in the order of their ids, as every command that locks
+     * two of them, and decides again under the locks.
      */
     public function __invoke(SyncClaimedGroupsCommand $command): void
     {
-        $changes = $this->changes($command);
+        $members = $this->members->ofUserInTenant($command->tenantId, $command->userId);
+        $claimed = self::byId($command->groupIds);
+        $standing = array_filter($members, static fn(GroupMember $member): bool => GroupMemberOrigin::Claim === $member->origin() && array_key_exists((string) $member->group()->id(), $claimed));
+        if ([] !== $standing) {
+            $this->access->grantAfterCommit(...array_values($standing));
+        }
+        $changes = self::changes($claimed, $members);
         if ([] === $changes) {
             return;
         }
@@ -70,7 +77,8 @@ final readonly class SyncClaimedGroupsCommandHandler
             $locked[$id] = $group;
         }
 
-        $this->apply($command, $membership, array_intersect_key($locked, $this->changes($command)));
+        $changes = self::changes($claimed, $this->members->ofUserInTenant($command->tenantId, $command->userId));
+        $this->apply($command, $membership, array_intersect_key($locked, $changes));
     }
 
     /**
@@ -109,12 +117,15 @@ final readonly class SyncClaimedGroupsCommandHandler
     /**
      * The claimed groups that the user is not in, and those that only an earlier claim put the user into.
      *
+     * @param array<string, Ulid> $claimed by id
+     * @param list<GroupMember>   $members the user in each of their groups
+     *
      * @return array<string, Ulid> by id
      */
-    private function changes(SyncClaimedGroupsCommand $command): array
+    private static function changes(array $claimed, array $members): array
     {
-        $changes = self::byId($command->groupIds);
-        foreach ($this->members->ofUserInTenant($command->tenantId, $command->userId) as $member) {
+        $changes = $claimed;
+        foreach ($members as $member) {
             $groupId = $member->group()->id();
             if (array_key_exists((string) $groupId, $changes)) {
                 unset($changes[(string) $groupId]);

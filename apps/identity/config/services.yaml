@@ -89,12 +89,11 @@ when@dev:
 when@test:
     services:
         <<: *isolation_probe
-        # Concurrent logins of a test wait for a lock of the test, on a machine under load.
         GardenManager\Identity\Tenancy\Infrastructure\GroupClaim\ClaimedGroups:
             autowire: true
             arguments:
                 $seconds: 60.0
-                $lockTimeout: 30000
+                $lockTimeout: '%env(int:GROUP_CLAIM_LOCK_TIMEOUT)%'
         GardenManager\Platform\Authz\Testing\RecordingHttpClient:
             decorates: platform_authz.http_client
             arguments: ['@.inner']

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 
+use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Tools\DsnParser;
 use PHPUnit\Framework\Assert;
@@ -86,6 +87,24 @@ final class TenancyRows
     {
         /** @var array<string, string> */
         return array_column(self::read('SELECT m.user_id, g.origin FROM group_member g JOIN membership m ON m.tenant_id = g.tenant_id AND m.id = g.membership_id WHERE g.group_id = ? ORDER BY g.id', [$groupId->toRfc4122()]), 'origin', 'user_id');
+    }
+
+    /**
+     * Runs $work while another session holds the row of the group, for 20 seconds at most.
+     *
+     * @param callable(): void $work
+     */
+    public static function whileLocked(Ulid $groupId, callable $work): void
+    {
+        $system = self::system();
+        $system->executeStatement("SET idle_in_transaction_session_timeout = '20s'");
+        $system->beginTransaction();
+        try {
+            $system->fetchOne('SELECT id FROM tenant_group WHERE id = ? FOR UPDATE', [$groupId->toRfc4122()]);
+            $work();
+        } finally {
+            $system->close();
+        }
     }
 
     /**
@@ -273,13 +292,19 @@ final class TenancyRows
      */
     private static function read(string $sql, array $parameters = []): array
     {
-        $url = $_SERVER['DATABASE_URL'] ?? null;
-        Assert::assertIsString($url);
-        $system = DriverManager::getConnection(new DsnParser(['postgresql' => 'pdo_pgsql'])->parse(str_replace('//identity_app:', '//identity_system:', $url)));
+        $system = self::system();
         try {
             return $system->fetchAllAssociative($sql, $parameters);
         } finally {
             $system->close();
         }
+    }
+
+    private static function system(): Connection
+    {
+        $url = $_SERVER['DATABASE_URL'] ?? null;
+        Assert::assertIsString($url);
+
+        return DriverManager::getConnection(new DsnParser(['postgresql' => 'pdo_pgsql'])->parse(str_replace('//identity_app:', '//identity_system:', $url)));
     }
 }
