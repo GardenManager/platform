@@ -6,7 +6,7 @@ namespace GardenManager\Platform\ApiClient\Problem;
 
 /**
  * An RFC 9457 problem as a service API answered it: the status of the response, the members type, title and detail,
- * the violations of a failed validation and every other member.
+ * the violations of a failed validation, every other member and the seconds of its Retry-After.
  */
 final readonly class Problem
 {
@@ -25,6 +25,7 @@ final readonly class Problem
         public ?string $detail = null,
         public array $violations = [],
         public array $extensions = [],
+        public ?int $retryAfter = null,
     ) {}
 
     /**
@@ -32,8 +33,9 @@ final readonly class Problem
      * a member of the wrong type counts as missing, and so does a violation without a property path or a message.
      *
      * @param array<array-key, mixed> $members
+     * @param string|null             $retryAfter the header of the response, of which only the form in seconds is read
      */
-    public static function fromMembers(int $status, array $members): self
+    public static function fromMembers(int $status, array $members, ?string $retryAfter = null): self
     {
         $type = $members['type'] ?? null;
         $title = $members['title'] ?? null;
@@ -61,6 +63,7 @@ final readonly class Problem
             is_string($detail) ? $detail : null,
             $violations,
             $extensions,
+            null !== $retryAfter && 1 === preg_match('/^[0-9]{1,9}$/D', $retryAfter) ? (int) $retryAfter : null,
         );
     }
 }

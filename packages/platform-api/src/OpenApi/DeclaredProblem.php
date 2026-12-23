@@ -16,13 +16,15 @@ use ReflectionClass;
 final readonly class DeclaredProblem
 {
     /**
-     * @param array<string, array{description: string, schema: array<string, mixed>}> $headers by name
+     * @param array<string, array{description: string, schema: array<string, mixed>}> $headers    by name
+     * @param array<string, array<string, mixed>>                                      $extensions the JSON Schema of each further member of the problem, by name
      */
     public function __construct(
         public int $status,
         public string $type,
         public string $title,
         public array $headers = [],
+        public array $extensions = [],
     ) {}
 
     /**
@@ -30,10 +32,10 @@ final readonly class DeclaredProblem
      */
     public static function of(string $class): self
     {
-        // type(), title() and status() are fixed per class, and the constructors differ.
+        // type(), title(), status() and extensionSchema() are fixed per class, and the constructors differ.
         $problem = new ReflectionClass($class)->newInstanceWithoutConstructor();
 
-        return new self($problem->status(), $problem->type(), $problem->title());
+        return new self($problem->status(), $problem->type(), $problem->title(), self::headersOf($problem->status()), $problem->extensionSchema());
     }
 
     /**
@@ -43,9 +45,7 @@ final readonly class DeclaredProblem
     {
         $problem = Problem::forStatus($status);
 
-        return new self($status, $problem->type, $problem->title, 429 === $status ? [
-            'Retry-After' => ['description' => 'The seconds until the next attempt.', 'schema' => ['type' => 'integer', 'minimum' => 1]],
-        ] : []);
+        return new self($status, $problem->type, $problem->title, self::headersOf($status));
     }
 
     /**
@@ -65,7 +65,7 @@ final readonly class DeclaredProblem
             throw new LogicException(sprintf('The problem type "%s" is declared as %d "%s" and as %d "%s".', $this->type, $this->status, $this->title, $other->status, $other->title));
         }
 
-        return new self($this->status, $this->type, $this->title, $this->headers + $other->headers);
+        return new self($this->status, $this->type, $this->title, $this->headers + $other->headers, $this->extensions + $other->extensions);
     }
 
     /**
@@ -89,8 +89,9 @@ final readonly class DeclaredProblem
                 'status' => ['type' => 'integer', 'const' => $this->status],
                 'detail' => ['type' => 'string'],
             ],
-            'required' => ['type', 'title', 'status'],
+            'required' => ['type', 'title', 'status', ...array_keys($this->extensions)],
         ];
+        $schema['properties'] += $this->extensions;
         if (ProblemDetailsListener::VALIDATION_TYPE === $this->type) {
             $schema['properties']['violations'] = [
                 'type' => 'array',
@@ -108,5 +109,15 @@ final readonly class DeclaredProblem
         }
 
         return $schema;
+    }
+
+    /**
+     * @return array<string, array{description: string, schema: array<string, mixed>}>
+     */
+    private static function headersOf(int $status): array
+    {
+        return 429 === $status ? [
+            'Retry-After' => ['description' => 'The seconds until the next attempt.', 'schema' => ['type' => 'integer', 'minimum' => 1]],
+        ] : [];
     }
 }

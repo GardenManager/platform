@@ -52,6 +52,11 @@ final readonly class UndeclaredProblemListener
                 ApiOperations::PROBLEMS,
             ));
         }
+        foreach (array_keys($declared->extensions) as $member) {
+            if (!isset($body[$member])) {
+                throw new LogicException(sprintf('The operation "%s" answered the problem "%s" without the member %s that it declares.', $operation->route, $type, $member));
+            }
+        }
         foreach (array_keys($declared->headers) as $header) {
             if (!$response->headers->has($header)) {
                 throw new LogicException(sprintf('The operation "%s" answered the problem "%s" without the header %s that it declares.', $operation->route, $type, $header));

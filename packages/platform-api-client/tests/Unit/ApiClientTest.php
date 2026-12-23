@@ -156,6 +156,16 @@ final class ApiClientTest extends TestCase
         self::assertSame($status, $exception->status());
     }
 
+    public function testAProblemKeepsTheSecondsOfRetryAfter(): void
+    {
+        $response = new MockResponse('{"type":"too-many-requests","title":"Too Many Requests"}', ['http_code' => 429, 'response_headers' => ['Content-Type' => Problem::CONTENT_TYPE, 'Retry-After' => '90']]);
+
+        $exception = $this->failure($this->client($response), 'v1/me');
+
+        self::assertInstanceOf(ApiClientError::class, $exception);
+        self::assertSame(90, $exception->problem->retryAfter);
+    }
+
     public function testTheMediaTypeOfAProblemIsReadWithoutItsParameters(): void
     {
         $response = new MockResponse('{"type":"user-not-found","title":"User not found","status":404}', [

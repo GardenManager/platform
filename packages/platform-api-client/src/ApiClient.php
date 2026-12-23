@@ -140,7 +140,7 @@ final readonly class ApiClient
             throw ApiTransportFailed::unexpectedResponse($method, $url, $status, 'without a problem document');
         }
 
-        throw ApiProblemException::of($method, $url, Problem::fromMembers($status, $members));
+        throw ApiProblemException::of($method, $url, Problem::fromMembers($status, $members, $headers['retry-after'][0] ?? null));
     }
 
     private static function isProblem(string $contentType): bool

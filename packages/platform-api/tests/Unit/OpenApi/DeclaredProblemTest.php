@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Api\Tests\Unit\OpenApi;
 
 use GardenManager\Platform\Api\OpenApi\DeclaredProblem;
+use GardenManager\Platform\Api\Tests\Fixture\PlantLimitReached;
 use GardenManager\Platform\Api\Tests\Fixture\PlantNotFound;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -19,6 +20,16 @@ final class DeclaredProblemTest extends TestCase
 
         self::assertSame([404, 'plant-not-found', 'PlantNotFoundProblem', []], [$problem->status, $problem->type, $problem->name(), $problem->headers]);
         self::assertSame(['type', 'title', 'status'], $problem->schema()['required'] ?? null);
+    }
+
+    public function testReadsTheFurtherMembersOfAProblemAndTheHeaderOfALimit(): void
+    {
+        $problem = DeclaredProblem::of(PlantLimitReached::class);
+
+        self::assertSame(['Retry-After'], array_keys($problem->headers));
+        self::assertSame(['type', 'title', 'status', 'plantId'], $problem->schema()['required'] ?? null);
+        self::assertSame(['type' => 'string'], ((array) ($problem->schema()['properties'] ?? []))['plantId'] ?? null);
+        self::assertSame($problem->schema(), new DeclaredProblem($problem->status, $problem->type, $problem->title)->merge($problem)->schema());
     }
 
     public function testAStatusIsTheProblemOfAnHttpException(): void

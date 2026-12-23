@@ -7,6 +7,7 @@ namespace GardenManager\Platform\Api\Tests\Unit\Http;
 use ApiPlatform\Validator\Exception\ValidationException;
 use GardenManager\Platform\Api\Http\Problem;
 use GardenManager\Platform\Api\Http\ProblemDetailsListener;
+use GardenManager\Platform\Api\Tests\Fixture\PlantLimitReached;
 use GardenManager\Platform\Api\Tests\Fixture\PlantNotFound;
 use GardenManager\Platform\Api\Tests\Fixture\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -36,6 +37,14 @@ final class ProblemDetailsListenerTest extends TestCase
         $problem = new ProblemDetailsListener(false)->problem(new PlantNotFound('Plant 7 does not exist.', ['plant' => 7]));
 
         self::assertEquals(new Problem(404, 'plant-not-found', 'Plant not found', 'Plant 7 does not exist.'), $problem);
+    }
+
+    public function testAProblemExceptionAddsItsMembersAndTheTimeOfTheNextAttempt(): void
+    {
+        $response = new ProblemDetailsListener(false)->problem(new PlantLimitReached('Too many plants.'))->toResponse();
+
+        self::assertSame('{"type":"plant-limit-reached","title":"Plant limit reached","status":429,"detail":"Too many plants.","plantId":"7"}', $response->getContent());
+        self::assertSame('60', $response->headers->get('Retry-After'));
     }
 
     /**

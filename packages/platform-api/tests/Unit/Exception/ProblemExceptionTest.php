@@ -24,6 +24,7 @@ final class ProblemExceptionTest extends TestCase
         self::assertSame('Plant 7 does not exist.', $problem->getMessage());
         self::assertSame(['plant' => 7], $problem->context());
         self::assertSame($previous, $problem->getPrevious());
+        self::assertSame([[], [], null], [$problem->extensions(), $problem->extensionSchema(), $problem->retryAfter()]);
     }
 
     public function testRefusesAStatusOutsideTheClientErrors(): void

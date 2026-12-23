@@ -51,6 +51,36 @@ abstract class ProblemException extends RuntimeException
     abstract public function status(): int;
 
     /**
+     * The members of the problem besides its type, title, status and detail, such as the id of the resource it names,
+     * for a client that acts on them. extensionSchema() describes each.
+     *
+     * @return array<string, int|string>
+     */
+    public function extensions(): array
+    {
+        return [];
+    }
+
+    /**
+     * The JSON Schema of each member of extensions(), the same for every occurrence.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public function extensionSchema(): array
+    {
+        return [];
+    }
+
+    /**
+     * The seconds until the next attempt may succeed, which the answer names in Retry-After. A problem with the status
+     * 429 always gives them.
+     */
+    public function retryAfter(): ?int
+    {
+        return null;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function context(): array
