@@ -16,6 +16,8 @@ use Playwright\Page\PageInterface;
  */
 final class InvitationsTest extends TenancyTestCase
 {
+    private const int LATE_SECONDS = 5;
+
     /** Submits the form of the page twice at the same time, as an impatient user does past the disabled button. */
     private const string SUBMIT_TWICE = <<<'JS'
         async () => {
@@ -77,10 +79,12 @@ final class InvitationsTest extends TenancyTestCase
 
         $owner->goto(Environment::app($list));
         $this->expect($this->testId($owner, 'invitation-email'))->toHaveExactText($email);
-        // A later email of the same relay and consumer shows that no other one is on its way.
+        // The email of the button was asked for last. The partitions of the topic have no order between them, so one of the
+        // form that is late gets a few seconds more; InvitationApiTest of identity counts the commands themselves.
         $this->testId($owner, 'resend-invitation')->locator('button')->click();
         $this->toast($owner, 'The invitation is on its way again.');
-        Invitations::linkTo($email, 2);
+        Invitations::linkInForce($tenant, $email);
+        sleep(self::LATE_SECONDS);
         self::assertCount(2, Invitations::emailsTo($email), 'The form sent one email, the button the other.');
     }
 

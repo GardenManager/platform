@@ -46,12 +46,38 @@ final class Invitations
             static fn(): ?string => ($messages = self::emailsTo($email)) !== [] && count($messages) >= $emails ? $messages[0] : null,
             static fn(int $seconds): string => sprintf('Fewer than %d emails to %s reached Mailpit within %d s.', $emails, $email, $seconds),
         );
+
+        return self::link($id);
+    }
+
+    /**
+     * The link in the email.
+     */
+    private static function link(string $id): string
+    {
         $text = self::mail('/api/v1/message/' . $id)['Text'] ?? null;
         if (!is_string($text) || 1 !== preg_match('#^' . preg_quote(Environment::app('/invitation?token='), '#') . '[A-Za-z0-9_-]{43}(?=\r?$)#m', $text, $link)) {
-            throw new \RuntimeException(sprintf('the email to %s has no link of an invitation', $email));
+            throw new \RuntimeException(sprintf('the email %s has no link of an invitation', $id));
         }
 
         return $link[0];
+    }
+
+    /**
+     * Waits for the email whose link the invitation takes, the one that was asked for last, and returns its link.
+     */
+    public static function linkInForce(string $tenantId, string $email): string
+    {
+        $database = IdentityStore::database();
+        $database->beginTransaction();
+        IdentityStore::run($database, "SELECT set_config('app.tenant_id', ?, true)", [IdentityStore::uuid($tenantId)]);
+        $hash = IdentityStore::run($database, 'SELECT token_hash FROM invitation WHERE email = ?', [$email])->fetchColumn();
+        $database->commit();
+
+        return Arrival::await(
+            static fn(): ?string => array_find(array_map(self::link(...), self::emailsTo($email)), static fn(string $link): bool => hash('sha256', explode('?token=', $link)[1] ?? '') === $hash),
+            static fn(int $seconds): string => sprintf('The email with the present link of the invitation of %s did not reach Mailpit within %d s.', $email, $seconds),
+        );
     }
 
     /**
