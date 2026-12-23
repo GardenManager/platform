@@ -10,7 +10,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
  * The groups of the tenant StubIdentityApi::TENANT_ID and the members of that tenant, which StubIdentityApi answers in
  * the kernel tests as identity does, two items a page: a user without can_manage_groups is refused, a name is given
  * once, a group takes in members of the tenant only, one with members is deleted only with confirm=true, and a change
- * names the version of the group that it was made on.
+ * names the version of the group that it was made on. lastOwner() makes a member the last owner.
  */
 final class StubGroupApi
 {
@@ -33,6 +33,8 @@ final class StubGroupApi
     /** @var array<string, array{displayName: string|null, email: string|null}> by user id */
     private static array $people = [];
 
+    private static ?string $lastOwner = null;
+
     /**
      * One group without members, in a tenant of three members, one of whom has neither a name nor an email.
      */
@@ -41,6 +43,7 @@ final class StubGroupApi
         self::$groups = [];
         self::$versions = [];
         self::$members = [];
+        self::$lastOwner = null;
         self::add(self::GROUP_ID, 'Pruners', "Prune the orchard.\nIn winter.");
         self::$people = [
             self::SAM => ['displayName' => 'Sam Moss', 'email' => 'sam@example.com'],
@@ -68,6 +71,43 @@ final class StubGroupApi
     {
         unset(self::$people[$user]);
         self::$members = array_map(static fn(array $members): array => array_values(array_diff($members, [$user])), self::$members);
+    }
+
+    public static function joinTenant(string $user, string $name): void
+    {
+        self::$people[$user] = ['displayName' => $name, 'email' => null];
+    }
+
+    public static function lastOwner(string $user): void
+    {
+        self::$lastOwner = $user;
+    }
+
+    public static function removeFromTenant(string $user): MockResponse
+    {
+        if (!isset(self::$people[$user])) {
+            return self::problem(404, 'membership-not-found');
+        }
+        if ($user === self::$lastOwner) {
+            return self::problem(409, 'tenant-last-owner');
+        }
+        self::leaveTenant($user);
+        StubRoleApi::forget($user);
+
+        return new MockResponse('', ['http_code' => 204]);
+    }
+
+    /**
+     * The members whose name or email has the text, or all of them; one with a control character is refused.
+     */
+    public static function found(mixed $search, ?string $cursor): MockResponse
+    {
+        $search = is_string($search) ? $search : '';
+        if (1 === preg_match('/[[:cntrl:]]/', $search)) {
+            return StubIdentityApi::problem(422, ['type' => 'validation-failed', 'title' => 'Validation failed', 'status' => 422, 'violations' => [['propertyPath' => 'search', 'code' => null, 'message' => 'The search has a control character.']]]);
+        }
+
+        return self::page(self::people(array_keys(array_filter(self::$people, static fn(array $person): bool => '' === $search || str_contains(mb_strtolower($person['displayName'] . "\n" . $person['email']), mb_strtolower($search))))), $cursor);
     }
 
     /**
@@ -218,7 +258,7 @@ final class StubGroupApi
      */
     public static function people(array $users): array
     {
-        return array_map(static fn(string $user): array => ['userId' => $user, ...self::$people[$user] ?? ['displayName' => null, 'email' => null], 'role' => 'member'], $users);
+        return array_map(static fn(string $user): array => ['userId' => $user, ...self::$people[$user] ?? ['displayName' => null, 'email' => null], 'role' => $user === self::$lastOwner ? 'owner' : 'member'], $users);
     }
 
     /**

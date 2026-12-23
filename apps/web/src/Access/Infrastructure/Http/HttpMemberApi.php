@@ -30,11 +30,11 @@ final readonly class HttpMemberApi implements MemberApi, ResetInterface
         $this->api = new AccessClient($client);
     }
 
-    public function members(Ulid $tenantId, ?string $cursor = null): TenantMembers
+    public function members(Ulid $tenantId, ?string $cursor = null, ?string $search = null): TenantMembers
     {
         $path = sprintf('v1/tenants/%s/members', $tenantId);
 
-        return AccessAnswers::tenantMembers($path, $this->api->page($path, $cursor));
+        return AccessAnswers::tenantMembers($path, $this->api->page($path, $cursor, null === $search ? [] : ['search' => $search]));
     }
 
     public function member(Ulid $tenantId, Uuid $userId): MemberAccess
@@ -44,9 +44,15 @@ final readonly class HttpMemberApi implements MemberApi, ResetInterface
 
         return new MemberAccess(
             AccessAnswers::tenantMember($path, $member),
+            array_map(static fn(array $group): AssignedGroup => self::group($path, $group), AccessAnswers::objects($path, $member['groups'] ?? null)),
             array_map(static fn(array $held): HeldRole => self::held($path, $held), AccessAnswers::objects($path, $member['roles'] ?? null)),
             array_map(static fn(array $held): HeldPermission => self::permission($path, $held), AccessAnswers::objects($path, $member['permissions'] ?? null)),
         );
+    }
+
+    public function remove(Ulid $tenantId, Uuid $userId): void
+    {
+        $this->api->changing()->request('DELETE', sprintf('v1/tenants/%s/members/%s', $tenantId, $userId->toRfc4122()));
     }
 
     public function reset(): void
@@ -63,13 +69,16 @@ final readonly class HttpMemberApi implements MemberApi, ResetInterface
         if (null === $group) {
             return new HeldRole(AccessAnswers::role($path, $held['role'] ?? null), null);
         }
+
+        return new HeldRole(AccessAnswers::role($path, $held['role'] ?? null), self::group($path, $group));
+    }
+
+    private static function group(string $path, mixed $group): AssignedGroup
+    {
         $id = is_array($group) ? AccessAnswers::id($group['id'] ?? null) : null;
         $name = is_array($group) ? $group['name'] ?? null : null;
 
-        return new HeldRole(
-            AccessAnswers::role($path, $held['role'] ?? null),
-            null !== $id && is_string($name) ? new AssignedGroup($id, $name) : throw AccessClient::unexpected($path, 'a group that is not {id, name}'),
-        );
+        return null !== $id && is_string($name) ? new AssignedGroup($id, $name) : throw AccessClient::unexpected($path, 'a group that is not {id, name}');
     }
 
     /**

@@ -160,6 +160,10 @@ final class PagesTest extends BrowserTestCase
         $page->waitForURL(Environment::app('/t/*/members'));
         $found = ['members' => Accessibility::violations($page)];
         $members = $page->url();
+        $page->locator('#search')->fill('nobody');
+        $this->testId($page, 'search-submit')->click();
+        $this->expect($this->testId($page, 'members'))->toContainText('No member found');
+        $found['a search without a match'] = Accessibility::violations($page);
 
         $this->testId($page, 'access-tabs')->getByRole('link', ['name' => 'Roles'])->click();
         $page->waitForURL(Environment::app('/t/*/roles'));
@@ -185,6 +189,11 @@ final class PagesTest extends BrowserTestCase
         $this->testId($page, 'member-link')->first()->click();
         $this->expect($this->testId($page, 'held-role')->first())->toBeVisible();
         $found['member'] = Accessibility::violations($page);
+        $this->testId($page, 'remove-member')->click();
+        $this->expect($this->testId($page, 'remove-dialog'))->toBeVisible();
+        $found['dialog of the removal'] = Accessibility::violations($page);
+        $page->keyboard()->press('Escape');
+        $this->expect($this->testId($page, 'remove-dialog'))->toBeHidden();
         $this->testId($page, 'assign-roles')->click();
         $this->expect($this->testId($page, 'assign-role')->first())->toBeVisible();
         $found['roles of a member'] = Accessibility::violations($page);

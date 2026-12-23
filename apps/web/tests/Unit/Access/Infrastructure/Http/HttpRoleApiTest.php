@@ -120,17 +120,21 @@ final class HttpRoleApiTest extends TestCase
         $named = ['id' => self::ROLE, 'name' => 'Greeters', 'defaultRole' => null];
         $through = ['id' => self::GROUP, 'name' => 'Pruners'];
         $api = new HttpMemberApi($this->client(static fn(string $path): array => str_ends_with($path, self::USER)
-            ? [...self::PERSON, 'roles' => [['role' => $named, 'group' => $through], ['role' => $named, 'group' => null]], 'permissions' => [['permission' => 'can_view_tenant', 'sources' => [['type' => 'member', 'role' => null, 'group' => null], ['type' => 'role', 'role' => $named, 'group' => $through]]]]]
+            ? [...self::PERSON, 'groups' => [$through], 'roles' => [['role' => $named, 'group' => $through], ['role' => $named, 'group' => null]], 'permissions' => [['permission' => 'can_view_tenant', 'sources' => [['type' => 'member', 'role' => null, 'group' => null], ['type' => 'role', 'role' => $named, 'group' => $through]]]]]
             : ['items' => [self::PERSON], 'next' => 'a1', 'previous' => null]));
         $member = new TenantMember(new Member($user, 'Sam Moss', null), 'member');
         $held = new HeldRole(new AssignedRole($role, 'Greeters', null), new AssignedGroup($group, 'Pruners'));
 
         self::assertEquals(new TenantMembers([$member], 'a1'), $api->members($tenant));
-        self::assertEquals(new MemberAccess($member, [$held, new HeldRole(new AssignedRole($role, 'Greeters', null), null)], [new HeldPermission('can_view_tenant', [new PermissionSource('member'), new PermissionSource('role', $held)])]), $api->member($tenant, $user));
+        $api->members($tenant, 'a1', 'moss & co');
+        self::assertEquals(new MemberAccess($member, [new AssignedGroup($group, 'Pruners')], [$held, new HeldRole(new AssignedRole($role, 'Greeters', null), null)], [new HeldPermission('can_view_tenant', [new PermissionSource('member'), new PermissionSource('role', $held)])]), $api->member($tenant, $user));
         $api->member($tenant, $user);
         $api->reset();
         $api->member($tenant, $user);
-        self::assertSame(['members', 'members/' . self::USER, 'members/' . self::USER], $this->paths());
+        $api->remove($tenant, $user);
+        $api->member($tenant, $user);
+        self::assertSame(['members', 'members?search=moss%20%26%20co&cursor=a1', ...array_fill(0, 3, 'members/' . self::USER)], $this->paths());
+        self::assertContains(['DELETE', 'members/' . self::USER, ''], $this->requests);
     }
 
     /**

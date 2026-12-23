@@ -110,8 +110,9 @@ final class StubRoleApi
         $without = is_string($query['withoutRole'] ?? null) ? $query['withoutRole'] : null;
 
         return match (true) {
+            'members' === $list && 'DELETE' === $method => $may('can_manage_members') ? StubGroupApi::removeFromTenant($id) : StubGroupApi::problem(403, 'permission-denied'),
             'members' === $list && '' !== $id => $may('can_view_members') ? self::member($id) : StubGroupApi::problem(403, 'permission-denied'),
-            'members' === $list && null === $without && !isset($query['notInGroup']) => $may('can_view_members') ? StubGroupApi::page(StubGroupApi::people(StubGroupApi::tenantMembers()), $cursor) : StubGroupApi::problem(403, 'permission-denied'),
+            'members' === $list && null === $without && !isset($query['notInGroup']) => $may('can_view_members') ? StubGroupApi::found($query['search'] ?? null, $cursor) : StubGroupApi::problem(403, 'permission-denied'),
             'groups' === $list && 'roles' === $below => $may('can_manage_groups') ? StubGroupApi::json(['roles' => array_map(self::named(...), self::rolesOf($id))]) : StubGroupApi::problem(403, 'permission-denied'),
             'roles' !== $list && null === $without => null,
             !$may('can_manage_roles') => StubGroupApi::problem(403, 'permission-denied'),
@@ -177,8 +178,10 @@ final class StubRoleApi
             return StubGroupApi::problem(404, 'membership-not-found');
         }
         $held = array_map(static fn(string $role): array => ['role' => self::named($role), 'group' => null], self::rolesOf($user));
+        $groups = [];
         foreach (StubGroupApi::groups() as $group) {
             if (in_array($user, StubGroupApi::membersOf($group['id']), true)) {
+                $groups[] = ['id' => $group['id'], 'name' => $group['name']];
                 array_push($held, ...array_map(static fn(string $role): array => ['role' => self::named($role), 'group' => ['id' => $group['id'], 'name' => $group['name']]], self::rolesOf($group['id'])));
             }
         }
@@ -195,7 +198,7 @@ final class StubRoleApi
             }
         }
 
-        return StubGroupApi::json([...StubGroupApi::people([$user])[0] ?? [], 'roles' => $held, 'permissions' => $permissions]);
+        return StubGroupApi::json([...StubGroupApi::people([$user])[0] ?? [], 'groups' => $groups, 'roles' => $held, 'permissions' => $permissions]);
     }
 
     /**

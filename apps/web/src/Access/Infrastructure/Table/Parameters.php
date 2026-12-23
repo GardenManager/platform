@@ -8,7 +8,7 @@ use LogicException;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * The ids that a page gives a table of the groups as its parameters.
+ * The ids that a page gives a table of the Access module as its parameters.
  */
 final class Parameters
 {
