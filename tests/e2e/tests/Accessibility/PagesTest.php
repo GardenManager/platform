@@ -194,11 +194,6 @@ final class PagesTest extends BrowserTestCase
         $found['dialog of the ownership'] = Accessibility::violations($page);
         $page->keyboard()->press('Escape');
         $this->expect($this->testId($page, 'demote-owner-dialog'))->toBeHidden();
-        $this->testId($page, 'remove-member')->click();
-        $this->expect($this->testId($page, 'remove-dialog'))->toBeVisible();
-        $found['dialog of the removal'] = Accessibility::violations($page);
-        $page->keyboard()->press('Escape');
-        $this->expect($this->testId($page, 'remove-dialog'))->toBeHidden();
         $this->testId($page, 'assign-roles')->click();
         $this->expect($this->testId($page, 'assign-role')->first())->toBeVisible();
         $found['roles of a member'] = Accessibility::violations($page);

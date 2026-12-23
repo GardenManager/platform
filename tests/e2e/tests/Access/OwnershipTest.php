@@ -20,7 +20,7 @@ final class OwnershipTest extends TenancyTestCase
     public function testAMemberMadeAnOwnerManagesTheTenantUntilTheyAreMadeAMemberAgain(): void
     {
         [$robin, $sasha, $home] = $this->ownerAndMember();
-        $this->expect($this->settings($sasha))->toHaveCount(0);
+        $this->expect($this->access($sasha))->toHaveCount(0);
 
         $this->open($robin, $home, 'Sasha Example');
         $this->testId($robin, 'promote-member')->click();
@@ -36,15 +36,15 @@ final class OwnershipTest extends TenancyTestCase
         $this->expect($this->testId($robin, 'membership'))->toHaveExactText('Owner');
 
         $sasha->goto($home);
-        $this->settings($sasha)->click();
-        $sasha->waitForURL($home . '/settings');
+        $this->access($sasha)->click();
+        $sasha->waitForURL($home . '/members');
 
         $this->testId($robin, 'demote-owner')->click();
         $this->testId($robin, 'demote-owner-confirm')->click();
         $this->toast($robin, 'The owner is a member now.');
         $sasha->goto($home);
         $this->expect($this->testId($sasha, 'tenant-name'))->toBeVisible();
-        $this->expect($this->settings($sasha))->toHaveCount(0);
+        $this->expect($this->access($sasha))->toHaveCount(0);
 
         $robin->goto($home . '/audit-log?resourceType=identity.membership&action=update');
         $this->entries($robin, 2);
@@ -77,7 +77,7 @@ final class OwnershipTest extends TenancyTestCase
         $this->testId($sasha, 'transfer-ownership-confirm')->click();
         $sasha->waitForURL($home);
         $this->toast($sasha, 'The ownership was transferred.');
-        $this->expect($this->settings($sasha))->toHaveCount(0);
+        $this->expect($this->access($sasha))->toHaveCount(0);
     }
 
     /**
@@ -102,8 +102,8 @@ final class OwnershipTest extends TenancyTestCase
         $page->waitForURL($home . '/members/*');
     }
 
-    private function settings(PageInterface $page): LocatorInterface
+    private function access(PageInterface $page): LocatorInterface
     {
-        return $this->testId($page, 'navigation')->getByRole('link', ['name' => 'Settings']);
+        return $this->testId($page, 'navigation')->getByRole('link', ['name' => 'Access']);
     }
 }

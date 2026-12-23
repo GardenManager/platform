@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\E2e\Tests\Access;
 
+use GardenManager\E2e\Accessibility;
 use GardenManager\E2e\Environment;
 use GardenManager\E2e\Tests\Tenancy\TenancyTestCase;
 
@@ -37,6 +38,7 @@ final class MembersTest extends TenancyTestCase
         $this->testId($owner, 'done')->click();
         $this->testId($owner, 'remove-member')->click();
         $this->expect($this->testId($owner, 'lost-roles'))->toContainText('Auditor');
+        self::assertSame([], Accessibility::violations($owner));
         $this->testId($owner, 'remove-confirm')->click();
         $owner->waitForURL($home . '/members');
         $this->toast($owner, 'The member no longer belongs to the tenant.');
@@ -73,8 +75,10 @@ final class MembersTest extends TenancyTestCase
         $this->expect($this->testId($member, 'remove-member'))->toHaveCount(0);
         $member->goto($home . '/members');
         $this->testId($member, 'member-link')->getByText('Sasha Example')->click();
-        $this->testId($member, 'remove-member')->click();
-        $this->testId($member, 'remove-confirm')->click();
+        $this->testId($member, 'leave-link')->click();
+        $member->waitForURL($home . '/settings#membership');
+        $this->testId($member, 'leave-tenant')->click();
+        $this->testId($member, 'leave-confirm')->click();
 
         $member->waitForURL(Environment::app('/'));
         $this->toast($member, 'You left');
