@@ -149,7 +149,7 @@ final class AuditedTenancyTest extends WebTestCase
         $tenantId = $this->tenant();
 
         $this->recordedSpans()->clear();
-        $this->rename($tenantId, 'South plots', '"2"');
+        $this->rename($tenantId, 'South plots', '"1"');
         self::assertResponseStatusCodeSame(200);
 
         $events = array_slice($this->audit(), 4);
@@ -163,7 +163,7 @@ final class AuditedTenancyTest extends WebTestCase
             'after' => (object) ['name' => AuditEmitter::MASKED],
         ], $renamed);
         self::assertStringNotContainsString('plots', $events[0]['payload']);
-        $this->rename($tenantId, 'South plots', '"3"');
+        $this->rename($tenantId, 'South plots', '"2"');
         self::assertResponseStatusCodeSame(200);
         self::assertCount(5, $this->audit());
     }
@@ -177,7 +177,7 @@ final class AuditedTenancyTest extends WebTestCase
         FailAfterTenantInsert::$armed = false;
         $tenantId = $this->tenant();
 
-        $this->rename($tenantId, ' ', '"2"');
+        $this->rename($tenantId, ' ', '"1"');
         self::assertResponseStatusCodeSame(422);
 
         self::assertSame(['identity.tenant', 'identity.membership', 'identity.role', 'identity.role'], array_map(static fn(array $event): mixed => self::object($event['event']->data ?? null)->resourceType, $this->audit()));

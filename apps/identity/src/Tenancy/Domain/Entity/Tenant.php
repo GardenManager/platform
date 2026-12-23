@@ -94,7 +94,8 @@ final class Tenant
             return;
         }
         $this->name = $name;
-        $this->touch($now);
+        ++$this->version;
+        $this->updatedAt = $now;
     }
 
     public function tenantId(): Ulid
@@ -118,7 +119,7 @@ final class Tenant
     }
 
     /**
-     * Grows with every change of the name or the status, from 1.
+     * Grows with every change of the name, from 1, and not with the status, which no PATCH changes.
      */
     public function version(): int
     {
@@ -144,12 +145,6 @@ final class Tenant
             throw TenantStatusTransitionNotAllowed::of($this->tenantId, $this->status, $target);
         }
         $this->status = $target;
-        $this->touch($now);
-    }
-
-    private function touch(DateTimeImmutable $now): void
-    {
-        ++$this->version;
         $this->updatedAt = $now;
     }
 }
