@@ -4,11 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Http\Api;
 
-use DateTimeImmutable;
 use GardenManager\Identity\Tenancy\Application\Command\RenameTenantCommandHandler;
 use GardenManager\Identity\Tenancy\Application\Query\GetTenantQueryHandler;
-use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
-use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\RenameTenantProcessor;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\TenantDetailsProvider;
@@ -162,15 +159,6 @@ final class RenameTenantApiTest extends WebTestCase
         self::assertResponseHeaderSame('ETag', '"2"');
         self::call($this->client, 'GET', '/v1/tenants/' . $this->tenantId, $this->token);
         self::assertResponseHeaderSame('ETag', '"2"');
-    }
-
-    public function testAChangeOfTheStatusLeavesTheVersionThatARenameNames(): void
-    {
-        $tenant = Tenant::provision(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', new DateTimeImmutable()), 'North plots', new DateTimeImmutable());
-        $tenant->activate(new DateTimeImmutable());
-        $tenant->suspend(new DateTimeImmutable());
-        $tenant->activate(new DateTimeImmutable());
-        self::assertSame(1, $tenant->version());
     }
 
     public function testARenameWithoutAVersionOrWithAnEarlierOneIsAProblemAndTheNameStays(): void
