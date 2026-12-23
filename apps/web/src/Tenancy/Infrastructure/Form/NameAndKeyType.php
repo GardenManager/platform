@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Tenancy\Infrastructure\Form;
 
+use GardenManager\Web\DesignSystem\Application\View\SavedVersion;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
@@ -12,8 +13,8 @@ use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Translation\TranslatableMessage;
 
 /**
- * The name of what a form creates or renames and, for a creation, the idempotency key the form was rendered with, so
- * that sending it twice creates one. The labels come from the options.
+ * The name of what a form creates or renames, with what the form was rendered with: for a creation the idempotency key,
+ * so that sending it twice creates one, and for a change the version it was made on. The labels come from the options.
  *
  * @extends AbstractType<array<string, mixed>>
  */
@@ -28,9 +29,7 @@ final class NameAndKeyType extends AbstractType
             'help' => $options['name_help'] ?? null,
             'attr' => ['maxlength' => self::MAX_NAME_LENGTH, 'autocomplete' => 'off'],
         ]);
-        if (true === ($options['idempotent'] ?? false)) {
-            $builder->add('idempotencyKey', HiddenType::class, ['label' => false]);
-        }
+        $builder->add(true === ($options['idempotent'] ?? false) ? 'idempotencyKey' : SavedVersion::FIELD, HiddenType::class, ['label' => false]);
     }
 
     public function configureOptions(OptionsResolver $resolver): void

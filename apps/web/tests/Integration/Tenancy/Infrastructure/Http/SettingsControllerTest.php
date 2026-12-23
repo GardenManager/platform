@@ -61,7 +61,7 @@ final class SettingsControllerTest extends WebTestCase
         $form = $page->filter('form[data-test="rename-form"]');
         self::assertSame('/t/' . StubIdentityApi::TENANT_ID . '/settings', $form->attr('action'));
         self::assertSame('North plots', $form->filter('input#tenant_name')->attr('value'));
-        self::assertSame(['tenant[name]', 'tenant[_token]'], $form->filter('input')->each(static fn(Crawler $input): string => (string) $input->attr('name')));
+        self::assertSame(['tenant[name]', 'tenant[version]', 'tenant[_token]'], $form->filter('input')->each(static fn(Crawler $input): string => (string) $input->attr('name')));
         self::assertSame(
             [['North plots', '/t/' . StubIdentityApi::TENANT_ID], ['Settings', null]],
             $page->filter('[data-test="breadcrumbs"] li[data-slot="breadcrumb-item"]')->each(static fn(Crawler $item): array => [trim($item->text()), $item->filter('a')->count() > 0 ? $item->filter('a')->attr('href') : null]),
@@ -80,6 +80,7 @@ final class SettingsControllerTest extends WebTestCase
         self::assertSame(['PATCH', StubIdentityApi::BASE_URI . 'v1/tenants/' . StubIdentityApi::TENANT_ID], [$patch['method'], $patch['url']]);
         self::assertSame(['application/merge-patch+json'], $patch['headers']['content-type'] ?? null);
         self::assertSame(['name' => 'North allotments'], json_decode($patch['body'], true));
+        self::assertSame(['"2"'], $patch['headers']['if-match'] ?? null);
         $page = $this->browser->followRedirect();
         self::assertSame([['success', 'The tenant was renamed.']], FlashToasts::typesAndTitles($page));
         self::assertSame('North allotments', $page->filter('input#tenant_name')->attr('value'));
@@ -88,15 +89,37 @@ final class SettingsControllerTest extends WebTestCase
 
     public function testFormsOfTwoTenantsSubmittedAlternatelyEachRenameTheirOwnTenant(): void
     {
-        $north = $this->settings(StubIdentityApi::TENANT_ID)->filter('form[data-test="rename-form"]')->form();
-        $south = $this->settings(self::SOUTH)->filter('form[data-test="rename-form"]')->form();
+        foreach (['1', '2'] as $round) {
+            $north = $this->settings(StubIdentityApi::TENANT_ID)->filter('form[data-test="rename-form"]')->form();
+            $south = $this->settings(self::SOUTH)->filter('form[data-test="rename-form"]')->form();
 
-        foreach ([[$north, 'North 1'], [$south, 'South 1'], [$north, 'North 2'], [$south, 'South 2']] as [$form, $name]) {
-            $this->browser->submit($form, ['tenant[name]' => $name]);
-            self::assertResponseStatusCodeSame(Response::HTTP_SEE_OTHER);
+            foreach ([[$north, 'North'], [$south, 'South']] as [$form, $name]) {
+                $this->browser->submit($form, ['tenant[name]' => $name . ' ' . $round]);
+                self::assertResponseStatusCodeSame(Response::HTTP_SEE_OTHER);
+            }
         }
 
         self::assertSame(['North 2', 'South 2'], array_column(StubIdentityApi::currentTenants(), 'name'));
+    }
+
+    public function testANameThatSomeoneElseGaveMeanwhileShowsBesideTheEnteredOneUntilItIsSavedAgain(): void
+    {
+        $form = $this->settings(StubIdentityApi::TENANT_ID)->filter('form[data-test="rename-form"]')->form();
+        StubIdentityApi::renameMeanwhile(StubIdentityApi::TENANT_ID, 'North orchard');
+
+        $page = $this->browser->submit($form, ['tenant[name]' => 'North allotments']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+        self::assertSame('North orchard', array_column(StubIdentityApi::currentTenants(), 'name')[0] ?? null);
+        self::assertStringContainsString('Someone else changed this in the meantime.', $page->filter('form[data-test="rename-form"] [data-test="form-errors"]')->text());
+        self::assertSame('North allotments', $page->filter('input#tenant_name')->attr('value'));
+        self::assertSame('Saved value: North orchard', $page->filter('#tenant_name_saved')->text());
+        self::assertStringContainsString('tenant_name_saved', (string) $page->filter('input#tenant_name')->attr('aria-describedby'));
+
+        $this->browser->submit($page->filter('form[data-test="rename-form"]')->form());
+
+        self::assertResponseStatusCodeSame(Response::HTTP_SEE_OTHER);
+        self::assertSame('North allotments', array_column(StubIdentityApi::currentTenants(), 'name')[0]);
     }
 
     public function testAViolationShowsAtTheName(): void

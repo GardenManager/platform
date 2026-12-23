@@ -1,10 +1,13 @@
+{%- trans_default_domain 'design_system' for _self -%}
 {%- props
-    ## string The id of the control, which the label names; its help is <id>_help and its errors <id>_error.
+    ## string The id of the control, which the label names; its help is <id>_help, its errors <id>_error and its saved value <id>_saved.
     id,
     ## string|false|null The translated label; false or null renders none.
     label = null,
     ## string|null The translated help text below the control.
     help = null,
+    ## string|null The value that is saved now, when someone else changed it while the user edited it.
+    saved = null,
     ## list<string> The translated errors of the field.
     errors = [],
     ## bool Marks the label as required.
@@ -14,8 +17,8 @@
     ## 'vertical'|'horizontal' Horizontal puts the control before its label, as for a checkbox.
     orientation = 'vertical'
 -%}
-{#- The frame of a form field: the label, the control of the content block, the help and the errors. The control
-    carries aria-describedby with <id>_help and <id>_error, and aria-invalid when there are errors. -#}
+{#- The frame of a form field: the label, the control of the content block, the help, the errors and the saved value. The
+    control carries aria-describedby with <id>_help, <id>_error and <id>_saved, and aria-invalid when there are errors. -#}
 {%- set field_label -%}
     {%- if label is not same as(false) and label is not null -%}
         <twig:ui:Field:Label for="{{ id }}">
@@ -29,6 +32,11 @@
         <twig:ui:Field:Description id="{{ id }}_help">{{ help }}</twig:ui:Field:Description>
     {%- endif -%}
     <twig:ui:Field:Error id="{{ id }}_error" :errors="errors" />
+    {%- if saved is not null -%}
+        <twig:ui:Field:Description id="{{ id }}_saved" class="whitespace-pre-line text-foreground" data-test="saved-value">
+            {{- saved == '' ? 'form.saved.empty'|trans : 'form.saved.value'|trans({value: saved}) -}}
+        </twig:ui:Field:Description>
+    {%- endif -%}
 {%- endset -%}
 <twig:ui:Field
     :orientation="orientation"

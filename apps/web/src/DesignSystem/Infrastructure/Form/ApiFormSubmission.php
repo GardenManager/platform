@@ -6,14 +6,17 @@ namespace GardenManager\Web\DesignSystem\Infrastructure\Form;
 
 use GardenManager\Platform\ApiClient\Attribute\HandlesApiFailures;
 use GardenManager\Platform\ApiClient\Exception\ApiException;
+use GardenManager\Platform\ApiClient\Exception\ApiPreconditionFailed;
 use GardenManager\Platform\ApiClient\Exception\ApiProblemException;
 use GardenManager\Platform\ApiClient\Exception\ApiUnauthenticated;
 use GardenManager\Web\DesignSystem\Application\Query\FormSubmission;
+use GardenManager\Web\DesignSystem\Application\View\SavedVersion;
 use GardenManager\Web\Error\Application\Query\ApiFailures;
 use GardenManager\Web\Error\Application\View\ApiFailure;
 use GardenManager\Web\Error\Application\View\Presentation;
 use Symfony\Component\Form\FormError;
 use Symfony\Component\Form\FormInterface;
+use Symfony\Component\Form\FormView;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
@@ -97,6 +100,46 @@ final readonly class ApiFormSubmission implements FormSubmission
             $message instanceof TranslatableMessage ? $message->getMessage() : null,
             cause: $failure,
         );
+    }
+
+    public function view(FormInterface $form, callable $saved): FormView
+    {
+        $view = $form->createView();
+        if (!$this->isStale($form)) {
+            return $view;
+        }
+        $current = $saved();
+        $view[SavedVersion::FIELD]->vars['value'] = $current->etag;
+        foreach ($current->values as $field => $value) {
+            $entered = $view[$field]->vars['value'] ?? null;
+            if (self::text($value) !== self::text(is_string($entered) ? $entered : '')) {
+                $view[$field]->vars['saved'] = $value;
+            }
+        }
+
+        return $view;
+    }
+
+    /**
+     * @param FormInterface<mixed> $form
+     */
+    private function isStale(FormInterface $form): bool
+    {
+        foreach ($form->getErrors() as $error) {
+            if ($error->getCause() instanceof ApiPreconditionFailed) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * A value as the services store it, without the line breaks of a browser and the space around it.
+     */
+    private static function text(string $value): string
+    {
+        return trim(str_replace("\r\n", "\n", $value));
     }
 
     public function status(FormInterface $form): int

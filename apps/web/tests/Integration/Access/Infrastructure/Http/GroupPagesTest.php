@@ -118,6 +118,7 @@ final class GroupPagesTest extends WebTestCase
 
         self::assertResponseRedirects(self::GROUPS . '/' . StubGroupApi::CREATED_GROUP_ID, Response::HTTP_SEE_OTHER);
         self::assertSame(['name' => 'Waterers', 'description' => 'In summer.'], json_decode(StubIdentityApi::lastRequest()['body'], true));
+        self::assertSame([$page->filter('input#group_idempotencyKey')->attr('value')], StubIdentityApi::lastRequest()['headers']['idempotency-key'] ?? null);
         $page = $this->browser->followRedirect();
         self::assertSame([['success', 'The group was created.']], FlashToasts::typesAndTitles($page));
         self::assertSame(['Waterers', 'In summer.', 'No members'], [$page->filter('main h1')->text(), $page->filter('[data-test="group-description"]')->text(), $page->filter('[data-test="member-count"]')->text()]);
@@ -163,9 +164,42 @@ final class GroupPagesTest extends WebTestCase
 
         self::assertResponseRedirects(self::GROUP, Response::HTTP_SEE_OTHER);
         self::assertSame(['application/merge-patch+json'], StubIdentityApi::lastRequest()['headers']['content-type'] ?? null);
+        self::assertSame(['"1"'], StubIdentityApi::lastRequest()['headers']['if-match'] ?? null);
         $page = $this->browser->followRedirect();
         self::assertSame([['success', 'The group was saved.']], FlashToasts::typesAndTitles($page));
         self::assertSame(['Orchard', 'No description'], [$page->filter('main h1')->text(), $page->filter('[data-test="group-description"]')->text()]);
+    }
+
+    public function testAGroupThatSomeoneElseChangedMeanwhileKeepsTheirValuesUntilTheFormIsSentAgain(): void
+    {
+        $form = $this->get(self::GROUP . '/edit')->filter('form[data-test="group-form"]')->form();
+        StubGroupApi::add(StubGroupApi::GROUP_ID, '<b>Orchard</b>', "Prune the orchard.\nIn winter.");
+
+        $page = $this->browser->submit($form, ['group[name]' => 'Cutters', 'group[description]' => "Prune the orchard.\r\nIn winter."]);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+        self::assertSame(['<b>Orchard</b>'], array_column(StubGroupApi::groups(), 'name'));
+        self::assertStringContainsString('Someone else changed this in the meantime.', $page->filter('[data-test="form-errors"]')->text());
+        self::assertSame(['Cutters', 'Saved value: <b>Orchard</b>'], [$page->filter('#group_name')->attr('value'), $page->filter('#group_name_saved')->text()]);
+        self::assertCount(1, $page->filter('[data-test="saved-value"]'), 'The description is the saved one.');
+
+        StubGroupApi::add(StubGroupApi::GROUP_ID, 'Orchard', '');
+        $page = $this->browser->submit($page->filter('form[data-test="group-form"]')->form());
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+        self::assertSame('The saved value is empty.', $page->filter('#group_description_saved')->text());
+
+        $this->browser->submit($page->filter('form[data-test="group-form"]')->form());
+        self::assertResponseRedirects(self::GROUP, Response::HTTP_SEE_OTHER);
+        self::assertSame(['Cutters'], array_column(StubGroupApi::groups(), 'name'));
+    }
+
+    public function testAFormWithoutItsVersionChangesNothing(): void
+    {
+        $form = $this->get(self::GROUP . '/edit')->filter('form[data-test="group-form"]')->form();
+
+        $this->browser->submit($form, ['group[name]' => 'Cutters', 'group[version]' => '']);
+
+        self::assertSame(['Pruners'], array_column(StubGroupApi::groups(), 'name'));
     }
 
     public function testAGroupShowsItsMembersByWhatTellsThemApart(): void

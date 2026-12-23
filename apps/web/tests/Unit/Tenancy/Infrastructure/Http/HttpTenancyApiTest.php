@@ -7,6 +7,7 @@ namespace GardenManager\Web\Tests\Unit\Tenancy\Infrastructure\Http;
 use GardenManager\Platform\ApiClient\Exception\ApiTransportFailed;
 use GardenManager\Web\Tenancy\Application\View\MyTenant;
 use GardenManager\Web\Tenancy\Application\View\MyTenants;
+use GardenManager\Web\Tenancy\Application\View\TenantDetails;
 use GardenManager\Web\Tenancy\Infrastructure\Http\HttpTenancyApi;
 use GardenManager\Web\Tenancy\Infrastructure\Http\UserTenants;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -20,6 +21,7 @@ use Symfony\Component\Uid\Ulid;
 #[CoversClass(UserTenants::class)]
 #[CoversClass(MyTenant::class)]
 #[CoversClass(MyTenants::class)]
+#[CoversClass(TenantDetails::class)]
 final class HttpTenancyApiTest extends TestCase
 {
     private const string BASE_URI = 'https://api.test/identity/';
@@ -70,7 +72,7 @@ final class HttpTenancyApiTest extends TestCase
         $api->myTenants();
         $api->createTenant(Ulid::fromString(self::SOUTH), 'North plots', '');
         $api->myTenants();
-        $api->renameTenant(Ulid::fromString(self::NORTH), 'North allotments');
+        $api->renameTenant(Ulid::fromString(self::NORTH), '"1"', 'North allotments');
         $api->myTenants();
         $api->createOrganization('Riverside', 'key-1');
         $api->myTenants();
@@ -89,12 +91,38 @@ final class HttpTenancyApiTest extends TestCase
         }, self::BASE_URI));
 
         self::assertTrue(Ulid::fromString(self::NORTH)->equals($api->createOrganization('Riverside', 'key-1')));
-        self::assertTrue(Ulid::fromString(self::NORTH)->equals($api->createTenant(Ulid::fromString(self::SOUTH), 'North plots', '')));
+        self::assertTrue(Ulid::fromString(self::NORTH)->equals($api->createTenant(Ulid::fromString(self::SOUTH), 'North plots', 'key-2')));
 
         self::assertSame([
             ['POST', self::BASE_URI . 'v1/organizations', '{"name":"Riverside"}', ['Idempotency-Key: key-1']],
-            ['POST', self::BASE_URI . 'v1/organizations/' . self::SOUTH . '/tenants', '{"name":"North plots"}', []],
+            ['POST', self::BASE_URI . 'v1/organizations/' . self::SOUTH . '/tenants', '{"name":"North plots"}', ['Idempotency-Key: key-2']],
         ], $requests);
+    }
+
+    public function testReadsATenantWithItsEtagWhichARenameSendsBack(): void
+    {
+        $requests = [];
+        $api = new HttpTenancyApi(new MockHttpClient(static function (string $method, string $url, array $options) use (&$requests): JsonMockResponse {
+            $headers = is_array($options['normalized_headers'] ?? null) ? $options['normalized_headers'] : [];
+            $requests[] = [$method, $url, $options['body'] ?? null, $headers['if-match'] ?? []];
+
+            return new JsonMockResponse(['id' => self::NORTH, 'name' => 'North plots'], ['response_headers' => ['ETag' => '"3"']]);
+        }, self::BASE_URI));
+
+        $tenant = $api->tenant(Ulid::fromString(self::NORTH));
+        self::assertEquals(new TenantDetails('North plots', '"3"'), $tenant);
+        $api->renameTenant(Ulid::fromString(self::NORTH), $tenant->etag, 'North allotments');
+
+        self::assertSame(['PATCH', self::BASE_URI . 'v1/tenants/' . self::NORTH, '{"name":"North allotments"}', ['If-Match: "3"']], $requests[1] ?? null);
+    }
+
+    public function testATenantWithoutANameIsATransportFailure(): void
+    {
+        $api = new HttpTenancyApi(new MockHttpClient(new JsonMockResponse(['id' => self::NORTH], ['response_headers' => ['ETag' => '"3"']]), self::BASE_URI));
+
+        $this->expectException(ApiTransportFailed::class);
+
+        $api->tenant(Ulid::fromString(self::NORTH));
     }
 
     public function testACreationWithoutTheIdOfWhatItCreatedIsATransportFailure(): void

@@ -21,6 +21,9 @@
             :errors="['patterns.fields.taken_error'|trans]"
             required
         />
+        <twig:DesignSystem:Field id="{{ theme }}-name-changed" :label="'plant.name.label'|trans" :saved="'patterns.fields.saved_value'|trans">
+            <twig:ui:Input id="{{ theme }}-name-changed" name="name_changed" value="{{ 'patterns.fields.taken_value'|trans }}" aria-describedby="{{ theme }}-name-changed_saved" />
+        </twig:DesignSystem:Field>
         <twig:DesignSystem:Field:Textarea id="{{ theme }}-notes" name="notes" :label="'plant.notes.label'|trans" rows="3" />
         <twig:DesignSystem:Field:Select
             id="{{ theme }}-zone"

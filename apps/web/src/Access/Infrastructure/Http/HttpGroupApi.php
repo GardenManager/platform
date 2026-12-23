@@ -47,24 +47,23 @@ final class HttpGroupApi implements GroupApi, ResetInterface
     {
         $path = self::path($tenantId, $groupId);
 
-        return self::item('GET', $path, $this->api->request('GET', $path));
+        $group = $this->api->item($path);
+
+        return self::item('GET', $path, $group->members, $group->etag);
     }
 
-    public function create(Ulid $tenantId, string $name, string $description): Ulid
+    public function create(Ulid $tenantId, string $name, string $description, string $idempotencyKey): Ulid
     {
         $this->last = null;
         $path = self::path($tenantId);
 
-        return self::item('POST', $path, $this->api->request('POST', $path, ['json' => ['name' => $name, 'description' => $description]]))->id;
+        return self::item('POST', $path, $this->api->create($path, $idempotencyKey, ['name' => $name, 'description' => $description]))->id;
     }
 
-    public function change(Ulid $tenantId, Ulid $groupId, string $name, string $description): void
+    public function change(Ulid $tenantId, Ulid $groupId, string $etag, string $name, string $description): void
     {
         $this->last = null;
-        $this->api->request('PATCH', self::path($tenantId, $groupId), [
-            'body' => json_encode(['name' => $name, 'description' => $description], JSON_THROW_ON_ERROR),
-            'headers' => ['Content-Type' => 'application/merge-patch+json'],
-        ]);
+        $this->api->change(self::path($tenantId, $groupId), $etag, ['name' => $name, 'description' => $description]);
     }
 
     public function delete(Ulid $tenantId, Ulid $groupId, bool $confirmed): void
@@ -144,7 +143,7 @@ final class HttpGroupApi implements GroupApi, ResetInterface
     /**
      * @param array<string, mixed> $item
      */
-    private static function item(string $method, string $path, array $item): Group
+    private static function item(string $method, string $path, array $item, string $etag = ''): Group
     {
         $id = $item['id'] ?? null;
         $name = $item['name'] ?? null;
@@ -154,7 +153,7 @@ final class HttpGroupApi implements GroupApi, ResetInterface
             throw ApiTransportFailed::unexpectedResponse($method, $path, 'POST' === $method ? 201 : 200, 'with a group that is not {id, name, description, memberCount}');
         }
 
-        return new Group(Ulid::fromString($id), $name, $description, $memberCount);
+        return new Group(Ulid::fromString($id), $name, $description, $memberCount, $etag);
     }
 
     /**

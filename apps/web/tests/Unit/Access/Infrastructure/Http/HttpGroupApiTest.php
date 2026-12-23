@@ -26,11 +26,15 @@ final class HttpGroupApiTest extends TestCase
     private const string TENANT = '01JF3Q7X8Y9Z0A1B2C3D4E5F6G';
     private const string GROUP = '01JF3Q7X8Y9Z0A1B2C3D4E5G1A';
     private const string USER = '7c1f4a52-93d6-5e08-b1a7-2f6d8c0e4b39';
+    private const string ETAG = '"4"';
     private const array ITEM = ['id' => self::GROUP, 'tenantId' => self::TENANT, 'name' => 'Pruners', 'description' => 'In winter.', 'memberCount' => 2];
     private const array PERSON = ['userId' => self::USER, 'displayName' => 'Sam Moss', 'email' => null, 'role' => 'member'];
 
     /** @var list<array{string, string, string}> the method, the path below the base URI and the body of each request */
     private array $requests = [];
+
+    /** @var list<string> the idempotency keys and the versions that the requests name */
+    private array $guards = [];
 
     public function testReadsTheGroupsAndTheirMembersPageByPage(): void
     {
@@ -44,7 +48,7 @@ final class HttpGroupApiTest extends TestCase
         [$tenantId, $groupId] = [Ulid::fromString(self::TENANT), Ulid::fromString(self::GROUP)];
 
         self::assertEquals(new Groups([$group], null, 'b0'), $api->groups($tenantId, 'a0'));
-        self::assertEquals($group, $api->group($tenantId, $groupId));
+        self::assertEquals(new Group($groupId, 'Pruners', 'In winter.', 2, self::ETAG), $api->group($tenantId, $groupId));
         self::assertEquals($people, $api->members($tenantId, $groupId));
         self::assertEquals($people, $api->members($tenantId, $groupId, 'a1'));
 
@@ -75,8 +79,8 @@ final class HttpGroupApiTest extends TestCase
         $api = $this->api(static fn(string $path): array => self::ITEM);
         [$tenantId, $groupId, $user] = [Ulid::fromString(self::TENANT), Ulid::fromString(self::GROUP), Uuid::fromString(self::USER)];
 
-        self::assertTrue($api->create($tenantId, 'Pruners', 'In winter.')->equals($groupId));
-        $api->change($tenantId, $groupId, 'Orchard', '');
+        self::assertTrue($api->create($tenantId, 'Pruners', 'In winter.', 'key-1')->equals($groupId));
+        $api->change($tenantId, $groupId, self::ETAG, 'Orchard', '');
         $api->addMember($tenantId, $groupId, $user);
         $api->removeMember($tenantId, $groupId, $user);
         $api->delete($tenantId, $groupId, false);
@@ -92,6 +96,7 @@ final class HttpGroupApiTest extends TestCase
             ['DELETE', $group, ''],
             ['DELETE', $group . '?confirm=true', ''],
         ], $this->requests);
+        self::assertSame(['Idempotency-Key: key-1', 'If-Match: "4"'], $this->guards);
     }
 
     /**
@@ -129,10 +134,17 @@ final class HttpGroupApiTest extends TestCase
             $path = substr($url, strlen(self::BASE_URI));
             $body = $options['body'] ?? '';
             $this->requests[] = [$method, $path, is_string($body) ? $body : '?'];
+            $headers = is_array($options['normalized_headers'] ?? null) ? $options['normalized_headers'] : [];
+            foreach (['idempotency-key', 'if-match'] as $name) {
+                $line = is_array($headers[$name] ?? null) ? $headers[$name][0] ?? null : null;
+                if (is_string($line)) {
+                    $this->guards[] = $line;
+                }
+            }
 
             return in_array($method, ['PUT', 'DELETE'], true)
                 ? new MockResponse('', ['http_code' => 204])
-                : new JsonMockResponse($answer($path), ['http_code' => 'POST' === $method ? 201 : 200]);
+                : new JsonMockResponse($answer($path), ['http_code' => 'POST' === $method ? 201 : 200, 'response_headers' => ['ETag' => self::ETAG]]);
         }, self::BASE_URI));
     }
 }

@@ -40,6 +40,54 @@ final readonly class ApiClient
     }
 
     /**
+     * GETs one resource with its ETag. A success without one is an ApiTransportFailed.
+     *
+     * @param string $url relative to the base URI of the client, without a leading slash to keep its path
+     *
+     * @throws ApiException
+     */
+    public function item(string $url): VersionedItem
+    {
+        [$url, $status, $object, $etag] = $this->exchange('GET', $url, []);
+
+        return new VersionedItem($object, $etag ?? throw ApiTransportFailed::unexpectedResponse('GET', $url, $status, 'without an ETag'));
+    }
+
+    /**
+     * POSTs the JSON object with an idempotency key, with which a repetition gets the first answer again.
+     *
+     * @param string               $url  relative to the base URI of the client, without a leading slash to keep its path
+     * @param array<string, mixed> $json
+     *
+     * @return array<string, mixed> the JSON object of the answer
+     *
+     * @throws ApiException
+     */
+    public function create(string $url, string $idempotencyKey, array $json): array
+    {
+        return $this->request('POST', $url, ['json' => (object) $json, 'headers' => ['Idempotency-Key' => $idempotencyKey]]);
+    }
+
+    /**
+     * PATCHes the fields as a JSON merge patch of the version that the ETag names; a later one is an
+     * ApiPreconditionFailed.
+     *
+     * @param string               $url    relative to the base URI of the client, without a leading slash to keep its path
+     * @param array<string, mixed> $fields
+     *
+     * @return array<string, mixed> the JSON object of the answer
+     *
+     * @throws ApiException
+     */
+    public function change(string $url, string $etag, array $fields): array
+    {
+        return $this->request('PATCH', $url, [
+            'body' => json_encode((object) $fields, JSON_THROW_ON_ERROR),
+            'headers' => ['Content-Type' => 'application/merge-patch+json', 'If-Match' => $etag],
+        ]);
+    }
+
+    /**
      * GETs one page of a list: the answer is a JSON object {items, next, previous} as CursorPage reads it. A success
      * with any other body is an ApiTransportFailed.
      *
@@ -58,7 +106,7 @@ final readonly class ApiClient
     /**
      * @param array<mixed> $options
      *
-     * @return array{string, int, array<string, mixed>} the effective URL, the status and the JSON object of a success
+     * @return array{string, int, array<string, mixed>, string|null} the effective URL, the status, the JSON object and the ETag of a success
      *
      * @throws ApiException
      */
@@ -75,7 +123,8 @@ final readonly class ApiClient
             $location = $response->getInfo('url');
             $url = is_string($location) && '' !== $location ? $location : $url;
             $status = $response->getStatusCode();
-            $contentType = $response->getHeaders(false)['content-type'][0] ?? '';
+            $headers = $response->getHeaders(false);
+            $contentType = $headers['content-type'][0] ?? '';
             $content = $response->getContent(false);
         } catch (TransportExceptionInterface $exception) {
             throw ApiTransportFailed::transport($method, $url, $exception);
@@ -84,7 +133,7 @@ final readonly class ApiClient
         if ($status >= 200 && $status < 300) {
             $object = '' === $content ? [] : self::object($content);
 
-            return [$url, $status, $object ?? throw ApiTransportFailed::unexpectedResponse($method, $url, $status, 'with a body that is not a JSON object')];
+            return [$url, $status, $object ?? throw ApiTransportFailed::unexpectedResponse($method, $url, $status, 'with a body that is not a JSON object'), $headers['etag'][0] ?? null];
         }
         $members = $status >= 400 && self::isProblem($contentType) ? self::object($content) : null;
         if (null === $members) {
