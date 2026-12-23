@@ -24,4 +24,21 @@ final class RecordingHttpClientTest extends TestCase
         $client->request('GET', 'http://openfga:8080/healthz');
         self::assertSame([['method' => 'GET', 'url' => 'http://openfga:8080/healthz', 'json' => null]], $client->requests);
     }
+
+    public function testRunsWhatATestGivesItWithEachRequestBeforeItIsSent(): void
+    {
+        $sent = [];
+        $client = new RecordingHttpClient(new MockHttpClient(static function () use (&$sent): MockResponse {
+            $sent[] = 'sent';
+
+            return new MockResponse();
+        }));
+        $client->before = static function (string $url, mixed $json) use (&$sent): void {
+            $sent[] = [$url, $json];
+        };
+
+        $client->request('POST', 'http://openfga:8080/stores/x/write', ['json' => ['writes' => []]]);
+
+        self::assertSame([['http://openfga:8080/stores/x/write', ['writes' => []]], 'sent'], $sent);
+    }
 }

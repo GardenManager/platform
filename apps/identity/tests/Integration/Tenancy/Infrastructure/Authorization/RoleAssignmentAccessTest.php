@@ -12,13 +12,19 @@ use GardenManager\Identity\Tenancy\Application\Command\AddGroupMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Command\AssignRoleToGroupCommand;
 use GardenManager\Identity\Tenancy\Application\Command\AssignRoleToMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Command\ChangeRoleCommand;
+use GardenManager\Identity\Tenancy\Application\Command\CreateGroupCommand;
+use GardenManager\Identity\Tenancy\Application\Command\CreateRoleCommand;
 use GardenManager\Identity\Tenancy\Application\Command\DeleteGroupCommand;
 use GardenManager\Identity\Tenancy\Application\Command\UnassignRoleFromGroupCommand;
 use GardenManager\Identity\Tenancy\Application\Command\UnassignRoleFromMemberCommand;
 use GardenManager\Identity\Tenancy\Application\MembershipRemoval;
 use GardenManager\Identity\Tenancy\Application\RoleAccess;
+use GardenManager\Identity\Tenancy\Application\TenancyAccess;
+use GardenManager\Identity\Tenancy\Domain\Entity\Group;
+use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
+use GardenManager\Identity\Tenancy\Domain\Persistence\MembershipRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\RoleAssignmentRepository;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\AccessTupleWriter;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\OpenFgaGroupAccess;
@@ -30,6 +36,7 @@ use GardenManager\Identity\Tests\Fixture\Tenancy\RemoveMembershipProbeCommand;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Authz\Exception\OpenFgaUnavailable;
+use GardenManager\Platform\Authz\Testing\RecordingHttpClient;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Message\Command;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
@@ -211,25 +218,76 @@ final class RoleAssignmentAccessTest extends KernelTestCase
         self::assertSame([true, false, true], array_map($holds, ['can_manage_members', 'can_manage_roles', 'can_view_audit_log']));
     }
 
-    public function testARevocationWaitsForAGrantThatIsBeingWritten(): void
+    /**
+     * Every row whose access a command grants inside a tenant: while the tuples are on their way to OpenFGA, no other
+     * command can remove or change it.
+     */
+    public function testARevocationWaitsUntilTheTuplesOfTheGrantAreWritten(): void
     {
-        $id = StoredTenants::assignRole(self::getContainer(), $this->tenant, $this->role, $this->member);
-        $assignments = self::getContainer()->get(RoleAssignmentRepository::class);
-        self::assertInstanceOf(RoleAssignmentRepository::class, $assignments);
+        $waterers = StoredTenants::addGroup(self::getContainer(), $this->tenant, 'Waterers');
+        $ofRole = ['id' => $this->role->toRfc4122()];
+        $created = Role::newId();
+        $founded = Group::newId();
+        $membership = function (): void {
+            [$memberships, $access] = [self::getContainer()->get(MembershipRepository::class), self::getContainer()->get(TenancyAccess::class)];
+            self::assertInstanceOf(MembershipRepository::class, $memberships);
+            self::assertInstanceOf(TenancyAccess::class, $access);
+            $member = $memberships->ofUser($this->tenant, $this->member);
+            self::assertNotNull($member);
+            $access->grantAfterCommit($member);
+        };
+
+        foreach ([
+            'an assignment to a member' => [new AssignRoleToMemberCommand($this->owner, $this->tenant, $this->role, $this->member), 'role_assignment', ['role_id' => $this->role->toRfc4122()]],
+            'an assignment to a group' => [new AssignRoleToGroupCommand($this->owner, $this->tenant, $this->role, $this->group), 'role_assignment', ['group_id' => $this->group->toRfc4122()]],
+            'a member of a group' => [new AddGroupMemberCommand($this->owner, $this->tenant, $waterers, $this->member), 'group_member', ['group_id' => $waterers->toRfc4122()]],
+            'a permission of a role' => [new ChangeRoleCommand($this->owner, $this->tenant, $this->role, 1, null, ['can_manage_members', 'can_view_audit_log']), 'role', $ofRole],
+            'a new role' => [new CreateRoleCommand($this->owner, $this->tenant, $created, 'Readers', ['can_view_audit_log']), 'role', ['id' => $created->toRfc4122()]],
+            'a new group' => [new CreateGroupCommand($this->owner, $this->tenant, $founded, 'Diggers', ''), 'tenant_group', ['id' => $founded->toRfc4122()]],
+            'a membership' => [$membership, 'membership', ['user_id' => $this->member->toRfc4122(), 'tenant_id' => $this->tenant->toRfc4122()]],
+        ] as $grant => [$work, $table, $row]) {
+            self::assertSame(['55P03'], $this->revocationsWhileWriting($work, $table, $row), $grant);
+        }
+    }
+
+    /**
+     * Grants, and at each write of tuples to OpenFGA tries to lock the row for its removal on another connection.
+     *
+     * @param Command|(callable(): void) $grant
+     * @param array<string, string>      $row
+     *
+     * @return list<string|null> the SQLSTATE of each try, null for one that got the lock
+     */
+    private function revocationsWhileWriting(Command|callable $grant, string $table, array $row): array
+    {
+        $client = self::getContainer()->get(RecordingHttpClient::class);
+        self::assertInstanceOf(RecordingHttpClient::class, $client);
         $system = $this->system();
-        $sqlState = null;
-
-        self::assertNull($this->inTenant(function () use ($assignments, $id, $system, &$sqlState): void {
-            self::assertNotNull($assignments->findForShare($this->tenant, $id));
-            $system->executeStatement("SET lock_timeout = '200ms'");
-            try {
-                $system->delete('role_assignment', ['id' => $id->toRfc4122()]);
-            } catch (DriverException $refused) {
-                $sqlState = $refused->getSQLState();
+        $system->executeStatement("SET lock_timeout = '200ms'");
+        $tries = [];
+        $client->before = static function (string $url, mixed $json) use ($system, $table, $row, &$tries): void {
+            if (!str_ends_with($url, '/write') || !is_array($json) || !isset($json['writes'])) {
+                return;
             }
-        }));
+            try {
+                $locked = $system->createQueryBuilder()->select('1')->from($table)->forUpdate();
+                foreach ($row as $column => $value) {
+                    $locked->andWhere(sprintf('%s = %s', $column, $locked->createNamedParameter($value)));
+                }
+                self::assertNotSame([], $locked->fetchFirstColumn(), 'The row to lock is there.');
+                $tries[] = null;
+            } catch (DriverException $refused) {
+                $tries[] = $refused->getSQLState();
+            }
+        };
+        try {
+            self::assertNull($grant instanceof Command ? $this->dispatch($grant) : $this->inTenant($grant));
+        } finally {
+            $client->before = null;
+            $system->close();
+        }
 
-        self::assertSame('55P03', $sqlState, 'The row stays locked until the tuple is written.');
+        return $tries;
     }
 
     private function ofTenant(): string
