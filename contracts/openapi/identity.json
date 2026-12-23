@@ -3612,6 +3612,637 @@
                 ]
             }
         },
+        "/v1/tenants/{tenantId}/owners/{userId}": {
+            "put": {
+                "operationId": "promote_member",
+                "tags": [
+                    "Owner"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The user is an owner of the tenant.",
+                        "links": {}
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Ownership change not allowed, or Permission denied, or Tenant access revoked, or Tenant suspended.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/OwnershipChangeNotAllowedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantAccessRevokedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "ownership-change-not-allowed": "#/components/schemas/OwnershipChangeNotAllowedProblem",
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem",
+                                            "tenant-access-revoked": "#/components/schemas/TenantAccessRevokedProblem",
+                                            "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Membership not found, or Not Found, or Tenant not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/MembershipNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "membership-not-found": "#/components/schemas/MembershipNotFoundProblem",
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "409": {
+                        "description": "Tenant owners full, or Tenant provisioning.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantOwnersFullProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-owners-full": "#/components/schemas/TenantOwnersFullProblem",
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/TenantDeletingProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Make a member an owner of the tenant.",
+                "description": "The member, by the principal id, holds every permission of the tenant from their next request on and may demote and remove every other owner; one who is an owner already changes nothing. A tenant has at most 10 owners. Only an owner of the tenant or an admin of its organization may do it.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Owner identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "description": "Owner identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            },
+            "delete": {
+                "operationId": "demote_owner",
+                "tags": [
+                    "Owner"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The user is a member of the tenant and no owner."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Ownership change not allowed, or Permission denied, or Tenant access revoked, or Tenant suspended.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/OwnershipChangeNotAllowedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantAccessRevokedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "ownership-change-not-allowed": "#/components/schemas/OwnershipChangeNotAllowedProblem",
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem",
+                                            "tenant-access-revoked": "#/components/schemas/TenantAccessRevokedProblem",
+                                            "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Membership not found, or Not Found, or Tenant not found, or Tenant owner not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/MembershipNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantOwnerNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "membership-not-found": "#/components/schemas/MembershipNotFoundProblem",
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem",
+                                            "tenant-owner-not-found": "#/components/schemas/TenantOwnerNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "409": {
+                        "description": "Last owner of the tenant, or Tenant provisioning.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantLastOwnerProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-last-owner": "#/components/schemas/TenantLastOwnerProblem",
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/TenantDeletingProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Make an owner a member of the tenant.",
+                "description": "The owner, by the principal id, stays a member with their groups and roles and loses the permissions of an owner from their next request on, unless they administer the organization. The last owner stays. Only an owner of the tenant or an admin of its organization may do it; an owner may demote themselves.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Owner identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "description": "Owner identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            }
+        },
+        "/v1/tenants/{tenantId}/transfer-ownership": {
+            "post": {
+                "operationId": "transfer_ownership",
+                "tags": [
+                    "Owner"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The ownership moved to the member.",
+                        "headers": {
+                            "Idempotency-Replayed": {
+                                "description": "Set when the answer is that of the first request with the key.",
+                                "schema": {
+                                    "type": "string",
+                                    "enum": [
+                                        "true"
+                                    ]
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "400": {
+                        "description": "Bad Request, or Invalid idempotency key, or Idempotency key missing.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/BadRequestProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/IdempotencyKeyInvalidProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/IdempotencyKeyMissingProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "bad-request": "#/components/schemas/BadRequestProblem",
+                                            "idempotency-key-invalid": "#/components/schemas/IdempotencyKeyInvalidProblem",
+                                            "idempotency-key-missing": "#/components/schemas/IdempotencyKeyMissingProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Ownership change not allowed, or Permission denied, or Tenant access revoked, or Tenant suspended.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/OwnershipChangeNotAllowedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantAccessRevokedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "ownership-change-not-allowed": "#/components/schemas/OwnershipChangeNotAllowedProblem",
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem",
+                                            "tenant-access-revoked": "#/components/schemas/TenantAccessRevokedProblem",
+                                            "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Membership not found, or Not Found, or Tenant not found, or Tenant owner not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/MembershipNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantOwnerNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "membership-not-found": "#/components/schemas/MembershipNotFoundProblem",
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem",
+                                            "tenant-owner-not-found": "#/components/schemas/TenantOwnerNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "409": {
+                        "description": "Already an owner, or Request in progress, or Tenant provisioning.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/AlreadyOwnerProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/IdempotencyKeyInProgressProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "already-owner": "#/components/schemas/AlreadyOwnerProblem",
+                                            "idempotency-key-in-progress": "#/components/schemas/IdempotencyKeyInProgressProblem",
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/TenantDeletingProblem"
+                    },
+                    "415": {
+                        "$ref": "#/components/responses/UnsupportedMediaTypeProblem"
+                    },
+                    "422": {
+                        "description": "Idempotency key reused, or Validation failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/ValidationFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "idempotency-key-reused": "#/components/schemas/IdempotencyKeyReusedProblem",
+                                            "validation-failed": "#/components/schemas/ValidationFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Transfer the ownership of the tenant.",
+                "description": "The member of toUserId becomes an owner and the owner of fromUserId a member, who keeps their groups and roles, both or neither. The last owner may be replaced. Only an owner of the tenant or an admin of its organization may do it, for any owner.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Owner identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "description": "A new key of the client for this request, such as a UUID. For 24 hours a repetition with the same key and body gets the first answer again; one with another body is a 422 idempotency-key-reused problem, one whose first request is still running a 409 idempotency-key-in-progress problem, and a request without a key a 400 idempotency-key-missing problem.",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 255
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ],
+                "requestBody": {
+                    "description": "The owner and who replaces them, by their principal ids.",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "fromUserId": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                    },
+                                    "toUserId": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                    }
+                                },
+                                "required": [
+                                    "fromUserId",
+                                    "toUserId"
+                                ]
+                            }
+                        }
+                    },
+                    "required": true
+                }
+            }
+        },
+        "/v1/tenants/{tenantId}/owners": {
+            "get": {
+                "operationId": "owners",
+                "tags": [
+                    "Owners"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Owners resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Owners"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Permission denied, or Tenant access revoked, or Tenant suspended.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantAccessRevokedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem",
+                                            "tenant-access-revoked": "#/components/schemas/TenantAccessRevokedProblem",
+                                            "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found, or Tenant not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/TenantDeletingProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Retrieves a Owners resource.",
+                "description": "Retrieves a Owners resource.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "Owners identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            }
+        },
         "/v1/me/preview-invitation": {
             "post": {
                 "operationId": "preview_invitation",
@@ -6571,6 +7202,48 @@
                     }
                 }
             },
+            "Owners": {
+                "type": "object",
+                "description": "Every owner of the tenant with their name and email, in the order they joined it, for an owner and an admin of the organization.",
+                "required": [
+                    "owners"
+                ],
+                "properties": {
+                    "owners": {
+                        "type": "array",
+                        "maxItems": 10,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "userId": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "description": "The principal id of the user."
+                                },
+                                "displayName": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "description": "The name the provider last asserted."
+                                },
+                                "email": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "description": "The email the provider last asserted."
+                                }
+                            },
+                            "required": [
+                                "userId",
+                                "displayName",
+                                "email"
+                            ]
+                        }
+                    }
+                }
+            },
             "PresentedInvitation": {
                 "type": "object",
                 "description": "What the token of an invitation invites the caller to. It is a POST so that no URL holds the token, and changes nothing.",
@@ -6901,6 +7574,31 @@
                     "title": {
                         "type": "string",
                         "const": "Already a member"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "const": 409
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
+                    "status"
+                ]
+            },
+            "AlreadyOwnerProblem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "already-owner"
+                    },
+                    "title": {
+                        "type": "string",
+                        "const": "Already an owner"
                     },
                     "status": {
                         "type": "integer",
@@ -7616,6 +8314,31 @@
                     "status"
                 ]
             },
+            "OwnershipChangeNotAllowedProblem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "ownership-change-not-allowed"
+                    },
+                    "title": {
+                        "type": "string",
+                        "const": "Ownership change not allowed"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "const": 403
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
+                    "status"
+                ]
+            },
             "PermissionDeniedProblem": {
                 "type": "object",
                 "properties": {
@@ -7956,6 +8679,56 @@
                     "status": {
                         "type": "integer",
                         "const": 404
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
+                    "status"
+                ]
+            },
+            "TenantOwnerNotFoundProblem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "tenant-owner-not-found"
+                    },
+                    "title": {
+                        "type": "string",
+                        "const": "Tenant owner not found"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "const": 404
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
+                    "status"
+                ]
+            },
+            "TenantOwnersFullProblem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "tenant-owners-full"
+                    },
+                    "title": {
+                        "type": "string",
+                        "const": "Tenant owners full"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "const": 409
                     },
                     "detail": {
                         "type": "string"
@@ -8472,6 +9245,14 @@
         {
             "name": "Organization",
             "description": "Resource 'Organization' operations."
+        },
+        {
+            "name": "Owner",
+            "description": "Resource 'Owner' operations."
+        },
+        {
+            "name": "Owners",
+            "description": "Resource 'Owners' operations."
         },
         {
             "name": "PresentedInvitation",

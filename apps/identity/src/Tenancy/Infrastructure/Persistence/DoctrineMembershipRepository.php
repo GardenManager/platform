@@ -53,18 +53,17 @@ final readonly class DoctrineMembershipRepository implements MembershipRepositor
     public function ownersOfTenantForUpdate(Ulid $tenantId): array
     {
         /** @var list<Membership> */
-        return $this->entityManager->createQueryBuilder()
-            ->select('m')
-            ->from(Membership::class, 'm')
-            ->where('IDENTITY(m.tenant) = :tenantId')
-            ->andWhere('m.role = :role')
-            ->setParameter('tenantId', $tenantId, UlidType::NAME)
-            ->setParameter('role', MembershipRole::Owner->value)
-            ->orderBy('m.id')
+        return $this->owners($tenantId)
             ->getQuery()
             ->setLockMode(LockMode::PESSIMISTIC_WRITE)
             ->setHint(Query::HINT_REFRESH, true)
             ->getResult();
+    }
+
+    public function ownersOfTenant(Ulid $tenantId): array
+    {
+        /** @var list<Membership> */
+        return $this->owners($tenantId)->getQuery()->getResult();
     }
 
     public function ofUser(Ulid $tenantId, Uuid $userId): ?Membership
@@ -222,6 +221,18 @@ final readonly class DoctrineMembershipRepository implements MembershipRepositor
             ->orderBy('m.id', $order)
             ->getQuery()
             ->getResult();
+    }
+
+    private function owners(Ulid $tenantId): QueryBuilder
+    {
+        return $this->entityManager->createQueryBuilder()
+            ->select('m')
+            ->from(Membership::class, 'm')
+            ->where('IDENTITY(m.tenant) = :tenantId')
+            ->andWhere('m.role = :role')
+            ->setParameter('tenantId', $tenantId, UlidType::NAME)
+            ->setParameter('role', MembershipRole::Owner->value)
+            ->orderBy('m.id');
     }
 
     private function membership(Ulid $tenantId, Uuid $userId): QueryBuilder

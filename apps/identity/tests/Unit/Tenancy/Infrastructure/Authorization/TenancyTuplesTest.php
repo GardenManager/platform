@@ -63,6 +63,17 @@ final class TenancyTuplesTest extends TestCase
         );
     }
 
+    public function testTheTuplesOfTheOtherRolesOfAMembershipAreThoseItsRowDoesNotGrant(): void
+    {
+        $now = new DateTimeImmutable('2026-12-23 22:00:00+00:00');
+        $tenant = Tenant::provisionActive(Ulid::fromString(self::TENANT), Organization::create(Ulid::fromString(self::ORGANIZATION), 'Riverside Allotments', $now), 'North plots', $now);
+        $user = Uuid::fromString(self::USER);
+        $relations = static fn(Membership $membership): array => array_map(static fn(TupleKey $tuple): string => $tuple->toString(), TenancyTuples::ofOtherRoles($membership));
+
+        self::assertSame([sprintf('tenant:%s#member@user:%s', self::TENANT, self::USER)], $relations(Membership::owner($tenant, Membership::newId(), $user, $now)));
+        self::assertSame([sprintf('tenant:%s#owner@user:%s', self::TENANT, self::USER)], $relations(Membership::member($tenant, Membership::newId(), $user, $now)));
+    }
+
     public function testAnAssignmentGrantsTheRoleToItsMemberOrToTheMembersOfItsGroup(): void
     {
         $now = new DateTimeImmutable('2026-12-23 16:00:00+00:00');

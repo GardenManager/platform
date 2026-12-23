@@ -55,9 +55,24 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
 
     public function revokeNow(Membership|OrganizationAdmin|GroupMember|RoleAssignment ...$rows): void
     {
-        $tuples = array_map(TenancyTuples::of(...), array_values($rows));
+        $tuples = [];
+        foreach ($rows as $row) {
+            array_push($tuples, TenancyTuples::of($row), ...($row instanceof Membership ? TenancyTuples::ofOtherRoles($row) : []));
+        }
         $this->entityManager->flush();
         $this->tuples->write([], $tuples);
+    }
+
+    public function promoteAfterCommit(Membership $owner): void
+    {
+        $this->writer->writeAfterCommit([TenancyTuples::of($owner)], fn(): array => $this->standing($owner), replaced: TenancyTuples::ofOtherRoles($owner));
+    }
+
+    public function demoteNow(Membership $member): void
+    {
+        $this->entityManager->flush();
+        $this->tuples->write([TenancyTuples::of($member)]);
+        $this->tuples->write([], TenancyTuples::ofOtherRoles($member));
     }
 
     public function syncTenant(Ulid $tenantId): AccessRepair

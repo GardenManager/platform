@@ -71,6 +71,18 @@ final class TenancyTuples
         return new TupleKey((string) Principal::user($userId), $relation, self::tenant($tenantId));
     }
 
+    /**
+     * The tuples of every role that the membership has not got.
+     *
+     * @return list<TupleKey>
+     */
+    public static function ofOtherRoles(Membership $membership): array
+    {
+        $others = array_filter(MembershipRole::cases(), static fn(MembershipRole $role): bool => $role !== $membership->role());
+
+        return array_map(static fn(MembershipRole $role): TupleKey => self::ofMembership($membership->tenantId(), $membership->userId(), $role), array_values($others));
+    }
+
     public static function ofOrganizationAdmin(Ulid $organizationId, Uuid $userId): TupleKey
     {
         return new TupleKey((string) Principal::user($userId), 'admin', self::organization($organizationId));

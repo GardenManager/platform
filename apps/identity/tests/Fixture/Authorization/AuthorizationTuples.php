@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Fixture\Authorization;
 
+use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Platform\Authz\OpenFgaClient;
 use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
@@ -47,6 +48,11 @@ final class AuthorizationTuples
     {
         $user = $assignee instanceof Ulid ? sprintf('group:%s/%s#member', $tenantId, $assignee) : (string) Principal::user($assignee);
         self::write($container, new TupleKey($user, 'assignee', sprintf('role:%s/%s', $tenantId, $roleId)));
+    }
+
+    public static function rolePermission(ContainerInterface $container, Ulid $tenantId, Ulid $roleId, RolePermission $permission): void
+    {
+        self::write($container, new TupleKey(sprintf('role:%s/%s#assignee', $tenantId, $roleId), $permission->value, (string) new ObjectReference('tenant', $tenantId)));
     }
 
     /**

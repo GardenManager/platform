@@ -12,7 +12,7 @@ use GardenManager\Identity\Tenancy\Application\MembershipRemoval;
 use GardenManager\Identity\Tenancy\Application\Query\ListTenantMembersQueryHandler;
 use GardenManager\Identity\Tenancy\Application\TenantMembers;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
-use GardenManager\Identity\Tenancy\Domain\Policy\OwnerRemovalPolicy;
+use GardenManager\Identity\Tenancy\Domain\Policy\OwnershipPolicy;
 use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationToken;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\MembersProvider;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\RemoveMemberProcessor;
@@ -38,7 +38,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(RemoveMemberProcessor::class)]
 #[CoversClass(MembershipRemoval::class)]
 #[CoversClass(InvitationRevocation::class)]
-#[CoversClass(OwnerRemovalPolicy::class)]
+#[CoversClass(OwnershipPolicy::class)]
 #[CoversClass(MembersProvider::class)]
 #[CoversClass(ListTenantMembersQueryHandler::class)]
 #[CoversClass(TenantMembers::class)]

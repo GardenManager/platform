@@ -14,6 +14,7 @@ use GardenManager\Identity\Tenancy\Infrastructure\Messaging\GroupCreatedProjecto
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\GroupDeletedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\GroupMemberAddedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\GroupMemberRemovedProjector;
+use GardenManager\Identity\Tenancy\Infrastructure\Messaging\MembershipChangedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\MembershipCreatedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\MembershipRevokedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OrganizationAdminGrantedProjector;
@@ -61,6 +62,7 @@ use Throwable;
 #[CoversClass(OrganizationCreatedProjector::class)]
 #[CoversClass(TenantCreatedProjector::class)]
 #[CoversClass(MembershipCreatedProjector::class)]
+#[CoversClass(MembershipChangedProjector::class)]
 #[CoversClass(MembershipRevokedProjector::class)]
 #[CoversClass(OrganizationAdminGrantedProjector::class)]
 #[CoversClass(OrganizationAdminRevokedProjector::class)]
@@ -250,6 +252,7 @@ final class AccessProjectionTest extends WebTestCase
         self::assertInstanceOf(OrganizationCreatedProjector::class, $handlers->for(OutboxTenancyEvents::ORGANIZATION_CREATED));
         self::assertInstanceOf(TenantCreatedProjector::class, $handlers->for(OutboxTenancyEvents::TENANT_CREATED));
         self::assertInstanceOf(MembershipCreatedProjector::class, $handlers->for(OutboxTenancyEvents::MEMBERSHIP_CREATED));
+        self::assertInstanceOf(MembershipChangedProjector::class, $handlers->for(OutboxTenancyEvents::MEMBERSHIP_CHANGED));
         self::assertInstanceOf(MembershipRevokedProjector::class, $handlers->for(OutboxTenancyEvents::MEMBERSHIP_REVOKED));
         self::assertInstanceOf(OrganizationAdminGrantedProjector::class, $handlers->for(OutboxTenancyEvents::ORGANIZATION_ADMIN_GRANTED));
         self::assertInstanceOf(OrganizationAdminRevokedProjector::class, $handlers->for(OutboxTenancyEvents::ORGANIZATION_ADMIN_REVOKED));
@@ -358,6 +361,31 @@ final class AccessProjectionTest extends WebTestCase
 
         self::assertSame($before, TupleReads::of(self::getContainer(), 'tenant:' . $tenant));
         self::assertFalse(TupleReads::holds(self::getContainer(), $member, 'can_view_tenant', 'tenant:' . $tenant));
+    }
+
+    public function testTheEventOfAChangedMembershipMakesItsTuplesWhatItsRoleGrants(): void
+    {
+        $client = self::createClient();
+        [$token, , $principalId] = self::user();
+        [, $member, $memberId] = self::user();
+        self::startSession($client, $token);
+        [, $tenant] = $this->signUp($client, $token);
+        StoredTenants::addMember(self::getContainer(), Ulid::fromString($tenant), $memberId);
+        $openFga = self::getContainer()->get(OpenFgaClient::class);
+        self::assertInstanceOf(OpenFgaClient::class, $openFga);
+        [$asOwner, $asMember] = [new TupleKey($member, 'owner', 'tenant:' . $tenant), new TupleKey($member, 'member', 'tenant:' . $tenant)];
+
+        foreach (['PUT' => [$asOwner, $asMember], 'DELETE' => [$asMember, $asOwner]] as $method => [$granted, $other]) {
+            self::call($client, $method, sprintf('/v1/tenants/%s/owners/%s', $tenant, $memberId->toRfc4122()), $token);
+            self::assertResponseStatusCodeSame(204);
+            $after = TupleReads::of(self::getContainer(), 'tenant:' . $tenant);
+            self::assertSame([true, false], [in_array($granted->toString(), $after, true), in_array($other->toString(), $after, true)], $method);
+            $openFga->write([$other], [$granted]);
+
+            self::assertSame(ProcessOutcome::Handled, $this->consume(self::lastRecordOf($principalId, OutboxTenancyEvents::MEMBERSHIP_CHANGED)));
+
+            self::assertSame($after, TupleReads::of(self::getContainer(), 'tenant:' . $tenant), $method);
+        }
     }
 
     public function testTheEventsOfAnAssignmentMakeTheAssigneesOfTheRoleWhatItsRowsGrant(): void

@@ -118,6 +118,23 @@ final class StoredTenants
     }
 
     /**
+     * Makes the user an admin of the organization of the tenant, with the tuple of OpenFGA.
+     */
+    public static function addOrganizationAdmin(ContainerInterface $container, Ulid $tenantId, Uuid $admin): void
+    {
+        self::storeUser($container, $admin);
+        $entityManager = $container->get('doctrine.orm.entity_manager');
+        Assert::assertInstanceOf(EntityManagerInterface::class, $entityManager);
+        $granted = self::persistIn($container, $tenantId, static function (Tenant $tenant, DateTimeImmutable $now) use ($entityManager, $admin): OrganizationAdmin {
+            $organization = $entityManager->find(Organization::class, $tenant->organizationId());
+            Assert::assertInstanceOf(Organization::class, $organization);
+
+            return OrganizationAdmin::granted($organization, OrganizationAdmin::newId(), $admin, $now);
+        });
+        AuthorizationTuples::organizationAdmin($container, $granted->organizationId(), $admin);
+    }
+
+    /**
      * Adds an owner membership of the user to the tenant, committed in the tenant's own transaction with the audit
      * events of a command of the service test, and the tuple of OpenFGA that makes the user its owner.
      */

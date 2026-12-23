@@ -42,6 +42,11 @@ final class InMemoryMembershipRepository implements MembershipRepository
         return $owners;
     }
 
+    public function ownersOfTenant(Ulid $tenantId): array
+    {
+        return $this->ownersOfTenantForUpdate($tenantId);
+    }
+
     public function ofUser(Ulid $tenantId, Uuid $userId): ?Membership
     {
         return $this->ofUserForUpdate($tenantId, $userId);

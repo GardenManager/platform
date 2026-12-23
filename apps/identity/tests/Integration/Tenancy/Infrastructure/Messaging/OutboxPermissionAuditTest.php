@@ -14,6 +14,7 @@ use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Audit\AccessAuditEmitter;
+use GardenManager\Platform\Audit\AuditEmitter;
 use GardenManager\Platform\Messaging\Testing\EventContract;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
 use OpenTelemetry\API\Trace\SpanKind;
@@ -218,6 +219,34 @@ final class OutboxPermissionAuditTest extends WebTestCase
             'relation' => 'owner',
             'object' => 'tenant:' . $tenant,
         ], $this->assertChange($changes[0], $tenant, $subject, $this->serverTraceparent())->data);
+    }
+
+    public function testEachChangeOfAnOwnerRecordsTheChangedRoleAndTheGrantOrTheRevocationOfTheOwnerOnly(): void
+    {
+        $tenant = StoredTenants::create(self::getContainer(), owner: self::principalIdOf($this->subject));
+        $member = self::principalIdOf(Uuid::v4()->toRfc4122());
+        StoredTenants::addMember(self::getContainer(), $tenant, $member);
+        $owner = sprintf('/v1/tenants/%s/owners/%s', $tenant, $member->toRfc4122());
+
+        foreach (['PUT' => ['grant', 'member', 'owner'], 'DELETE' => ['revoke', 'owner', 'member']] as $method => [$change, $before, $after]) {
+            $seen = count(TenancyRows::eventsOf(self::principalIdOf($this->subject), 'audit.events.v1'));
+            [, $traceparent] = $this->traced($method, $owner);
+
+            $written = array_slice(TenancyRows::eventsOf(self::principalIdOf($this->subject), 'audit.events.v1'), $seen);
+            self::assertEqualsCanonicalizing([AccessAuditEmitter::PERMISSION_CHANGED, AuditEmitter::TYPE], array_column($written, 'type'), $method);
+            foreach ($written as $row) {
+                if (AccessAuditEmitter::PERMISSION_CHANGED === $row['type']) {
+                    self::assertEquals((object) ['change' => $change, 'subject' => 'user:' . $member->toRfc4122(), 'relation' => 'owner', 'object' => 'tenant:' . $tenant], $this->assertChange($row, $tenant, $this->subject, $traceparent)->data);
+
+                    continue;
+                }
+                $event = json_decode($row['payload'], true, flags: JSON_THROW_ON_ERROR);
+                self::assertIsArray($event);
+                self::assertSame('user:' . self::principalIdOf($this->subject)->toRfc4122(), $event['actor'] ?? null);
+                self::assertIsArray($event['data'] ?? null);
+                self::assertSame(['update', 'identity.membership', ['role' => $before], ['role' => $after]], [$event['data']['action'] ?? null, $event['data']['resourceType'] ?? null, $event['data']['before'] ?? null, $event['data']['after'] ?? null]);
+            }
+        }
     }
 
     public function testACommandThatRollsBackRecordsNoPermissionChange(): void

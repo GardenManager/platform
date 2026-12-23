@@ -43,6 +43,18 @@ final class RecordedTenancyAccess implements TenancyAccess
         }
     }
 
+    public function promoteAfterCommit(Membership $owner): void
+    {
+        $this->granted[] = TenancyTuples::of($owner)->toString();
+    }
+
+    public function demoteNow(Membership $member): void
+    {
+        foreach (TenancyTuples::ofOtherRoles($member) as $tuple) {
+            $this->revoked[] = $tuple->toString();
+        }
+    }
+
     public function syncTenant(Ulid $tenantId): AccessRepair
     {
         throw new LogicException('A handler of the unit tests syncs no tenant.');
