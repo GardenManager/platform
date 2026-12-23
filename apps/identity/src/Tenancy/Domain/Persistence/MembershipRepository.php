@@ -46,19 +46,20 @@ interface MembershipRepository
 
     /**
      * The first $limit memberships of the tenant in ascending order of their ids after $after, or from the first; with
-     * $notInGroup, only those of users who are not in that group.
+     * $notInGroup, only those of users who are not in that group, with $withoutRole only those that the role is not
+     * assigned to.
      *
      * @return list<Membership>
      */
-    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit, ?Ulid $notInGroup = null): array;
+    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit, ?Ulid $notInGroup = null, ?Ulid $withoutRole = null): array;
 
     /**
      * The last $limit memberships of the tenant before $before, in descending order of their ids; with $notInGroup, only
-     * those of users who are not in that group.
+     * those of users who are not in that group, with $withoutRole only those that the role is not assigned to.
      *
      * @return list<Membership>
      */
-    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit, ?Ulid $notInGroup = null): array;
+    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit, ?Ulid $notInGroup = null, ?Ulid $withoutRole = null): array;
 
     public function remove(Membership $membership): void;
 }

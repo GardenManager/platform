@@ -10,6 +10,7 @@ use GardenManager\Platform\Authz\Exception\OpenFgaException;
 use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Authz\TupleStore;
 use GardenManager\Platform\Persistence\TenantTransaction;
+use GardenManager\Platform\Tenancy\TenantContext;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -21,16 +22,21 @@ final readonly class AccessTupleWriter
     public function __construct(
         private TupleStore $tuples,
         private TenantTransaction $transaction,
+        private TenantContext $context,
         private LoggerInterface $logger,
     ) {}
 
     /**
-     * Writes the tuples once the transaction commits, and then runs $afterwards; a write that fails is logged.
+     * Writes the tuples once the transaction commits, and then runs $afterwards; a write that fails is logged. Inside a
+     * tenant it writes only what $standing still grants, in a second transaction that holds the locks of its rows until
+     * the tuples are written: a command that revokes them meanwhile waits and deletes the tuples, and what one revoked
+     * before is not written. Outside every tenant a command only grants the access of rows that it creates itself.
      *
-     * @param list<TupleKey>       $grants
-     * @param (Closure(): void)|null $afterwards
+     * @param list<TupleKey>            $grants
+     * @param Closure(): list<TupleKey> $standing what the rows of the grants grant now, the rows locked for share
+     * @param (Closure(): void)|null    $afterwards
      */
-    public function writeAfterCommit(array $grants, ?Closure $afterwards = null): void
+    public function writeAfterCommit(array $grants, Closure $standing, ?Closure $afterwards = null): void
     {
         if ([] === $grants) {
             return;
@@ -38,17 +44,19 @@ final readonly class AccessTupleWriter
         foreach ($grants as $grant) {
             TenancyTuples::assertOneTenant($grant);
         }
-        $this->transaction->afterCommit(function () use ($grants, $afterwards): void {
+        $inTenant = null !== $this->context->current();
+        $this->transaction->afterCommit(function () use ($grants, $standing, $afterwards, $inTenant): void {
             try {
-                $this->tuples->write($grants);
+                $inTenant ? $this->transaction->run(fn() => $this->tuples->write(self::common($grants, $standing()))) : $this->tuples->write($grants);
             } catch (OpenFgaException $exception) {
                 $this->logger->warning('The access that a command granted was not written to OpenFGA; the projector of identity writes it from the outbox.', [
                     'tuples' => array_map(static fn(TupleKey $tuple): string => $tuple->toString(), $grants),
                     'exception' => $exception,
                 ]);
-            }
-            if (null !== $afterwards) {
-                $afterwards();
+            } finally {
+                if (null !== $afterwards) {
+                    $afterwards();
+                }
             }
         });
     }
@@ -79,5 +87,18 @@ final readonly class AccessTupleWriter
         $this->tuples->write(array_values($missing), array_values($owned));
 
         return new AccessRepair(count($missing), count($owned));
+    }
+
+    /**
+     * @param list<TupleKey> $grants
+     * @param list<TupleKey> $standing
+     *
+     * @return list<TupleKey> the grants that still stand
+     */
+    private static function common(array $grants, array $standing): array
+    {
+        $granted = array_map(static fn(TupleKey $tuple): string => $tuple->toString(), $standing);
+
+        return array_values(array_filter($grants, static fn(TupleKey $tuple): bool => in_array($tuple->toString(), $granted, true)));
     }
 }

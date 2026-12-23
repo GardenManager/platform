@@ -156,12 +156,34 @@ final class OpenApiContractTest extends KernelTestCase
         self::assertSame(['userId', 'displayName', 'email'], $item('GroupMembers')['required'] ?? null);
         self::assertSame(['userId', 'displayName', 'email', 'role'], $item('Members')['required'] ?? null);
         self::assertSame(['tenantId', 'id', 'confirm'], array_column($this->member($this->member($group, 'delete'), 'parameters'), 'name'));
-        self::assertSame(['tenantId', 'cursor', 'notInGroup'], array_column($this->member($this->member($this->member($paths, '/v1/tenants/{tenantId}/members'), 'get'), 'parameters'), 'name'));
+        self::assertSame(['tenantId', 'cursor', 'notInGroup', 'withoutRole'], array_column($this->member($this->member($this->member($paths, '/v1/tenants/{tenantId}/members'), 'get'), 'parameters'), 'name'));
         foreach (['put' => '409', 'delete' => '404'] as $method => $status) {
             $responses = $this->member($this->member($member, $method), 'responses');
             self::assertArrayHasKey('204', $responses);
             self::assertArrayHasKey($status, $responses);
         }
+    }
+
+    public function testTheDocumentDescribesTheAssignmentsOfTheRolesAndTheAccessOfAMember(): void
+    {
+        $paths = $this->member($this->committed(), 'paths');
+        $schemas = $this->member($this->member($this->committed(), 'components'), 'schemas');
+        $parameters = fn(string $path): array => array_column($this->member($this->member($this->member($paths, $path), 'get'), 'parameters'), 'name');
+        $properties = fn(string $schema): array => $this->member($this->member($schemas, $schema), 'properties');
+
+        self::assertSame(['tenantId', 'cursor', 'unassignedToMember', 'unassignedToGroup'], $parameters('/v1/tenants/{tenantId}/roles'));
+        self::assertSame(['tenantId', 'cursor', 'withoutRole'], $parameters('/v1/tenants/{tenantId}/groups'));
+        self::assertSame(['tenantId', 'roleId', 'cursor'], $parameters('/v1/tenants/{tenantId}/roles/{roleId}/assignees'));
+        foreach (['members/{userId}', 'groups/{groupId}'] as $assignee) {
+            $assignment = $this->member($paths, '/v1/tenants/{tenantId}/roles/{roleId}/' . $assignee);
+            foreach (['put' => ['204', '404', '409'], 'delete' => ['204', '404']] as $method => $statuses) {
+                self::assertSame([], array_diff($statuses, array_map(strval(...), array_keys($this->member($this->member($assignment, $method), 'responses')))));
+            }
+        }
+        self::assertSame(['items', 'memberCount', 'groupCount', 'next', 'previous'], array_keys($properties('RoleAssignees')));
+        self::assertSame(['userId', 'displayName', 'email', 'role', 'roles', 'permissions'], array_keys($properties('Member')));
+        $permission = $this->member($this->member($this->member($properties('Member'), 'permissions'), 'items'), 'properties');
+        self::assertSame(TenantPermissionCatalog::PERMISSIONS, $this->member($permission, 'permission')['enum'] ?? null);
     }
 
     /**

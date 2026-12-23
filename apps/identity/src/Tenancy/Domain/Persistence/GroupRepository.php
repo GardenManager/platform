@@ -38,18 +38,20 @@ interface GroupRepository
     public function ofUserForUpdate(Ulid $tenantId, Uuid $userId): array;
 
     /**
-     * The first $limit groups of the tenant in ascending order of their ids after $after, or from the first.
+     * The first $limit groups of the tenant in ascending order of their ids after $after, or from the first;
+     * with $withoutRole, only those that the role is not assigned to.
      *
      * @return list<Group>
      */
-    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit): array;
+    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit, ?Ulid $withoutRole = null): array;
 
     /**
-     * The last $limit groups of the tenant before $before, in descending order of their ids.
+     * The last $limit groups of the tenant before $before, in descending order of their ids; with
+     * $withoutRole, only those that the role is not assigned to.
      *
      * @return list<Group>
      */
-    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit): array;
+    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit, ?Ulid $withoutRole = null): array;
 
     public function remove(Group $group): void;
 }

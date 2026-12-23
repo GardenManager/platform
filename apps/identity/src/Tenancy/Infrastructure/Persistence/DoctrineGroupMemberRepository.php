@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Infrastructure\Persistence;
 
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Query;
 use Doctrine\ORM\QueryBuilder;
 use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Persistence\GroupMemberRepository;
@@ -32,6 +34,22 @@ final readonly class DoctrineGroupMemberRepository implements GroupMemberReposit
             ->andWhere('s.userId = :userId')
             ->setParameter('userId', $userId, UuidType::NAME)
             ->getQuery()
+            ->getOneOrNullResult();
+    }
+
+    public function findForShare(Ulid $tenantId, Ulid $memberId): ?GroupMember
+    {
+        /** @var GroupMember|null */
+        return $this->entityManager->createQueryBuilder()
+            ->select('m')
+            ->from(GroupMember::class, 'm')
+            ->where('IDENTITY(m.tenant) = :tenantId')
+            ->andWhere('m.id = :memberId')
+            ->setParameter('tenantId', $tenantId, UlidType::NAME)
+            ->setParameter('memberId', $memberId, UlidType::NAME)
+            ->getQuery()
+            ->setLockMode(LockMode::PESSIMISTIC_READ)
+            ->setHint(Query::HINT_REFRESH, true)
             ->getOneOrNullResult();
     }
 

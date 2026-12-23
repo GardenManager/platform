@@ -12,6 +12,7 @@ use GardenManager\Identity\Tenancy\Application\View\TenantMembersView;
 use GardenManager\Identity\Tenancy\Application\View\TenantMemberView;
 use GardenManager\Identity\Tenancy\Domain\Enum\MembershipRole;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupNotFound;
+use GardenManager\Identity\Tenancy\Domain\Exception\RoleNotFound;
 use Symfony\Component\Routing\Requirement\Requirement;
 use Symfony\Component\Validator\Constraints as Assert;
 
@@ -40,8 +41,14 @@ use Symfony\Component\Validator\Constraints as Assert;
                     required: false,
                     constraints: [new Assert\NotBlank(allowNull: true), new Assert\Regex('/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/D')],
                 ),
+                'withoutRole' => new QueryParameter(
+                    schema: ['type' => 'string', 'pattern' => '^[0-7][0-9A-HJKMNP-TV-Z]{25}$'],
+                    description: 'The id of a role of the tenant: only the members that it is not assigned to themselves, for who manages roles; not together with notInGroup.',
+                    required: false,
+                    constraints: [new Assert\NotBlank(allowNull: true), new Assert\Regex('/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/D')],
+                ),
             ],
-            extraProperties: ['problems' => [GroupNotFound::class]],
+            extraProperties: ['problems' => [GroupNotFound::class, RoleNotFound::class, 400]],
             name: 'members',
         ),
     ],

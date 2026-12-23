@@ -7,24 +7,21 @@ namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 use GardenManager\Identity\Tenancy\Application\AccessRepair;
 use GardenManager\Identity\Tenancy\Application\RoleAccess;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
-use GardenManager\Identity\Tenancy\Domain\ValueObject\RoleAssignees;
+use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use LogicException;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * What a handler did with the access of roles, in order, each with the principal and the permissions; a sync is
- * refused.
+ * What a handler did with the access of roles, in order, each with the principal and the permissions or the tuple
+ * of the assignment; a sync is refused.
  */
 final class RecordedRoleAccess implements RoleAccess
 {
     /** @var list<array{string, string, list<string>}> */
     private array $recorded = [];
-
-    public function __construct(
-        private readonly RoleAssignees $assignees = new RoleAssignees(0, 0),
-    ) {}
 
     public function grantAfterCommit(Principal $actor, Role $role, array $permissions): void
     {
@@ -41,9 +38,16 @@ final class RecordedRoleAccess implements RoleAccess
         $this->record('remove', $actor, $role->permissions());
     }
 
-    public function assigneesOf(Role $role): RoleAssignees
+    public function assignAfterCommit(Principal $actor, RoleAssignment $assignment): void
     {
-        return $this->assignees;
+        $this->recorded[] = ['assign', (string) $actor, [TenancyTuples::of($assignment)->toString()]];
+    }
+
+    public function unassignNow(Principal $actor, RoleAssignment ...$assignments): void
+    {
+        foreach ($assignments as $assignment) {
+            $this->recorded[] = ['unassign', (string) $actor, [TenancyTuples::of($assignment)->toString()]];
+        }
     }
 
     public function syncRole(Ulid $tenantId, Ulid $roleId): AccessRepair

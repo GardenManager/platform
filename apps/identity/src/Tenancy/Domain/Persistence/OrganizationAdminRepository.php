@@ -7,11 +7,14 @@ namespace GardenManager\Identity\Tenancy\Domain\Persistence;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 #[TenantLess(reason: 'An organization admin is not tenant data: the organization owns tenants.')]
 interface OrganizationAdminRepository
 {
     public function add(OrganizationAdmin $admin): void;
+
+    public function ofUser(Ulid $organizationId, Uuid $userId): ?OrganizationAdmin;
 
     /**
      * The admins of the organization, their rows locked for share until the transaction ends, so that none is removed

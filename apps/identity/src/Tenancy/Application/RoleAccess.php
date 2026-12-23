@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Application;
 
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
-use GardenManager\Identity\Tenancy\Domain\ValueObject\RoleAssignees;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use Symfony\Component\Uid\Ulid;
 
@@ -40,13 +40,19 @@ interface RoleAccess
     public function removeNow(Principal $actor, Role $role): void;
 
     /**
-     * The users and groups the role is assigned to, as the datastore of the tuples has them.
+     * Writes the assignment of a role once the transaction of the command commits, unless another command revoked it
+     * meanwhile.
      */
-    public function assigneesOf(Role $role): RoleAssignees;
+    public function assignAfterCommit(Principal $actor, RoleAssignment $assignment): void;
 
     /**
-     * Makes the tuples of the role itself, its tenant and its assignees, what its row grants, the row locked for share
-     * until the transaction ends. It runs inside the tenant; the permissions of the role are tuples of the tenant.
+     * Deletes the assignments that a command removed at once, before the commit, after it wrote their removal.
+     */
+    public function unassignNow(Principal $actor, RoleAssignment ...$assignments): void;
+
+    /**
+     * Makes the tuples of the role itself, its tenant and its assignees, what its row and its assignments grant, the
+     * rows locked for share until the transaction ends. It runs inside the tenant; the permissions of the role are tuples of the tenant.
      */
     public function syncRole(Ulid $tenantId, Ulid $roleId): AccessRepair;
 }

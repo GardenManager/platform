@@ -11,6 +11,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
 use LogicException;
@@ -35,7 +36,7 @@ final class RecordedTenancyAccess implements TenancyAccess
         }
     }
 
-    public function revokeNow(Membership|OrganizationAdmin|GroupMember ...$rows): void
+    public function revokeNow(Membership|OrganizationAdmin|GroupMember|RoleAssignment ...$rows): void
     {
         foreach ($rows as $row) {
             $this->revoked[] = TenancyTuples::of($row)->toString();

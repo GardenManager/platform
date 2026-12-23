@@ -8,10 +8,10 @@ use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\Tenancy\Application\AccessRepair;
 use GardenManager\Identity\Tenancy\Application\RoleAccess;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
+use GardenManager\Identity\Tenancy\Domain\Persistence\RoleAssignmentRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\RoleRepository;
-use GardenManager\Identity\Tenancy\Domain\ValueObject\RoleAssignees;
 use GardenManager\Platform\Authz\Checker\RecentAuthorizationWrites;
-use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Authz\TupleStore;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Persistence\TenantTransaction;
@@ -19,8 +19,9 @@ use Symfony\Component\Uid\Ulid;
 
 /**
  * The tuples of the roles in OpenFGA, under the locks of OpenFgaTenancyAccess. The tuples of a permission name the
- * assignees of the role and no user, so the principal of the command, who may be one, is recorded as having changed its
- * access itself: once the transaction commits, since the request still answers by the permission it was checked for.
+ * assignees of the role and no user, and those of a group its members, so the principal of the command, who may be one,
+ * is recorded as having changed its access itself: once the transaction commits, since the request still answers by the
+ * permission it was checked for.
  */
 final readonly class OpenFgaRoleAccess implements RoleAccess
 {
@@ -28,6 +29,7 @@ final readonly class OpenFgaRoleAccess implements RoleAccess
         private TupleStore $tuples,
         private AccessTupleWriter $writer,
         private RoleRepository $roles,
+        private RoleAssignmentRepository $assignments,
         private EntityManagerInterface $entityManager,
         private TenantTransaction $transaction,
         private RecentAuthorizationWrites $recentWrites,
@@ -37,6 +39,11 @@ final readonly class OpenFgaRoleAccess implements RoleAccess
     {
         $this->writer->writeAfterCommit(
             TenancyTuples::rolePermissions($role->tenantId(), $role->id(), $permissions),
+            function () use ($role): array {
+                $current = $this->roles->findForShare($role->tenantId(), $role->id());
+
+                return null === $current ? [] : TenancyTuples::ofRole($current);
+            },
             fn() => $this->recentWrites->record($actor),
         );
     }
@@ -61,18 +68,36 @@ final readonly class OpenFgaRoleAccess implements RoleAccess
         $this->transaction->afterCommit(fn() => $this->recentWrites->record($actor));
     }
 
-    public function assigneesOf(Role $role): RoleAssignees
+    public function assignAfterCommit(Principal $actor, RoleAssignment $assignment): void
     {
-        $assignees = $this->tuples->ofObject(TenancyTuples::role($role->tenantId(), $role->id()), 'assignee');
-        $users = count(array_filter($assignees, static fn(TupleKey $tuple): bool => str_starts_with($tuple->user, 'user:')));
+        $this->writer->writeAfterCommit(
+            [TenancyTuples::of($assignment)],
+            function () use ($assignment): array {
+                $current = $this->assignments->findForShare($assignment->tenantId(), $assignment->id());
 
-        return new RoleAssignees($users, count($assignees) - $users);
+                return null === $current ? [] : [TenancyTuples::of($current)];
+            },
+            fn() => $this->recentWrites->record($actor),
+        );
+    }
+
+    public function unassignNow(Principal $actor, RoleAssignment ...$assignments): void
+    {
+        if ([] === $assignments) {
+            return;
+        }
+        $this->entityManager->flush();
+        $this->tuples->write([], array_map(TenancyTuples::of(...), array_values($assignments)));
+        $this->transaction->afterCommit(fn() => $this->recentWrites->record($actor));
     }
 
     public function syncRole(Ulid $tenantId, Ulid $roleId): AccessRepair
     {
         $actual = $this->tuples->ofObject(TenancyTuples::role($tenantId, $roleId));
-        $expected = null === $this->roles->findForShare($tenantId, $roleId) ? [] : [TenancyTuples::tenantOfRole($tenantId, $roleId)];
+        $expected = null === $this->roles->findForShare($tenantId, $roleId) ? [] : [
+            TenancyTuples::tenantOfRole($tenantId, $roleId),
+            ...array_map(TenancyTuples::of(...), $this->assignments->ofRoleForShare($tenantId, $roleId)),
+        ];
 
         return $this->writer->repair($expected, $actual);
     }

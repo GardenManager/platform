@@ -255,8 +255,10 @@ final class RoleApiTest extends WebTestCase
     {
         $role = $this->createRole('Volunteers', ['can_manage_members', 'can_view_audit_log']);
         [$assignee, $assigneeId] = $this->member();
-        AuthorizationTuples::assignee(self::getContainer(), $this->tenant, Ulid::fromString($role), $assigneeId);
-        AuthorizationTuples::assignee(self::getContainer(), $this->tenant, Ulid::fromString($role), new Ulid());
+        foreach ([$assigneeId, StoredTenants::addGroup(self::getContainer(), $this->tenant, 'Pruners')] as $assigned) {
+            StoredTenants::assignRole(self::getContainer(), $this->tenant, Ulid::fromString($role), $assigned);
+            AuthorizationTuples::assignee(self::getContainer(), $this->tenant, Ulid::fromString($role), $assigned);
+        }
         self::assertContains('can_view_audit_log', $this->permissionsOf($assignee));
 
         foreach (['', '?confirm=false'] as $unconfirmed) {

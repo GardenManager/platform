@@ -14,8 +14,8 @@ use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Tenancy\TenantContext;
 
 /**
- * DELETE /v1/tenants/{tenantId}/groups/{id}: deletes a group of the tenant of the URL, one with members only
- * with confirm=true.
+ * DELETE /v1/tenants/{tenantId}/groups/{id}: deletes a group of the tenant of the URL, one that has members
+ * or holds a role only with confirm=true.
  *
  * @implements ProcessorInterface<mixed, null>
  */

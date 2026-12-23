@@ -13,6 +13,8 @@ use GardenManager\Identity\Tenancy\Application\View\RoleView;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryGroupRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryMembershipRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryRoleRepository;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use InvalidArgumentException;
@@ -79,7 +81,7 @@ final class ListRolesQueryHandlerTest extends TestCase
 
     private function page(?Ulid $after = null, ?Ulid $before = null): RolesView
     {
-        return new ListRolesQueryHandler($this->roles, 2)(new ListRolesQuery(Principal::user(Uuid::v4()), $this->tenant->tenantId(), $after, $before));
+        return new ListRolesQueryHandler($this->roles, new InMemoryMembershipRepository(), new InMemoryGroupRepository(), 2)(new ListRolesQuery(Principal::user(Uuid::v4()), $this->tenant->tenantId(), $after, $before));
     }
 
     private function add(Tenant $tenant, string $name): Role

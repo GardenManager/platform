@@ -9,6 +9,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
 use Doctrine\ORM\QueryBuilder;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Persistence\RoleRepository;
 use SortDirection;
 use Symfony\Bridge\Doctrine\Types\UlidType;
@@ -56,9 +57,9 @@ final readonly class DoctrineRoleRepository implements RoleRepository
             ->getResult();
     }
 
-    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit): array
+    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit, ?Ulid $unassignedToMembership = null, ?Ulid $unassignedToGroup = null): array
     {
-        $query = $this->ofTenant($tenantId)->orderBy('r.id', SortDirection::Ascending)->setMaxResults($limit);
+        $query = $this->listed($tenantId, $unassignedToMembership, $unassignedToGroup)->orderBy('r.id', SortDirection::Ascending)->setMaxResults($limit);
         if (null !== $after) {
             $query->andWhere('r.id > :after')->setParameter('after', $after, UlidType::NAME);
         }
@@ -67,10 +68,10 @@ final readonly class DoctrineRoleRepository implements RoleRepository
         return $query->getQuery()->getResult();
     }
 
-    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit): array
+    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit, ?Ulid $unassignedToMembership = null, ?Ulid $unassignedToGroup = null): array
     {
         /** @var list<Role> */
-        return $this->ofTenant($tenantId)
+        return $this->listed($tenantId, $unassignedToMembership, $unassignedToGroup)
             ->andWhere('r.id < :before')
             ->setParameter('before', $before, UlidType::NAME)
             ->orderBy('r.id', SortDirection::Descending)
@@ -82,6 +83,28 @@ final readonly class DoctrineRoleRepository implements RoleRepository
     public function remove(Role $role): void
     {
         $this->entityManager->remove($role);
+    }
+
+    /**
+     * The roles of the tenant, or those that are assigned to neither the membership nor the group.
+     */
+    private function listed(Ulid $tenantId, ?Ulid $membershipId, ?Ulid $groupId): QueryBuilder
+    {
+        $query = $this->ofTenant($tenantId);
+        foreach (['membership' => $membershipId, 'group' => $groupId] as $assignee => $id) {
+            if (null === $id) {
+                continue;
+            }
+            $assignments = $this->entityManager->createQueryBuilder()
+                ->select('1')
+                ->from(RoleAssignment::class, 'a_' . $assignee)
+                ->where(sprintf('IDENTITY(a_%s.tenant) = IDENTITY(r.tenant)', $assignee))
+                ->andWhere(sprintf("IDENTITY(a_%s.role, 'id') = r.id", $assignee))
+                ->andWhere(sprintf('IDENTITY(a_%1$s.%1$s, \'id\') = :%1$s', $assignee));
+            $query->andWhere($query->expr()->not($query->expr()->exists($assignments->getDQL())))->setParameter($assignee, $id, UlidType::NAME);
+        }
+
+        return $query;
     }
 
     private function role(Ulid $tenantId, Ulid $roleId): QueryBuilder

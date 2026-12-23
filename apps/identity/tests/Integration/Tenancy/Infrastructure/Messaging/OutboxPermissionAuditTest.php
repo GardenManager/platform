@@ -153,6 +153,35 @@ final class OutboxPermissionAuditTest extends WebTestCase
         ], [['grant', $sam], ['grant', $jo], ['revoke', $sam], ['grant', $sam], ['revoke', $jo], ['revoke', $sam]]), $data);
     }
 
+    public function testEachAssignmentOfARoleIsAGrantOfTheRoleAndARevocationWhenItGoesOrItsGroupOrTheRoleDoes(): void
+    {
+        $organization = self::createOrganization($this->client, $this->token);
+        self::assertIsString($organization['id'] ?? null);
+        $tenant = self::createTenant($this->client, $this->token, $organization['id']);
+        self::assertIsString($tenant['id'] ?? null);
+        $uri = sprintf('/v1/tenants/%s', $tenant['id']);
+        $role = self::call($this->client, 'POST', $uri . '/roles', $this->token, ['name' => 'Volunteers']);
+        $group = self::call($this->client, 'POST', $uri . '/groups', $this->token, ['name' => 'Pruners']);
+        self::assertIsString($role['id'] ?? null);
+        self::assertIsString($group['id'] ?? null);
+        $jo = self::principalIdOf($this->subject)->toRfc4122();
+        $toMember = sprintf('%s/roles/%s/members/%s', $uri, $role['id'], $jo);
+
+        foreach ([['PUT', $toMember], ['PUT', $toMember], ['DELETE', $toMember], ['PUT', sprintf('%s/roles/%s/groups/%s', $uri, $role['id'], $group['id'])], ['DELETE', $uri . '/groups/' . $group['id'] . '?confirm=true'], ['PUT', $toMember], ['DELETE', $uri . '/roles/' . $role['id'] . '?confirm=true']] as [$method, $path]) {
+            self::call($this->client, $method, $path, $this->token);
+            self::assertResponseStatusCodeSame(204);
+        }
+
+        $data = array_map(fn(array $change): mixed => $this->assertChange($change, Ulid::fromString($tenant['id']), $this->subject, $change['traceparent'])->data, array_slice($this->changesOf($this->subject), 6));
+        [$user, $members] = ['user:' . $jo, sprintf('group:%s/%s#member', $tenant['id'], $group['id'])];
+        self::assertEquals(array_map(static fn(array $change): stdClass => (object) [
+            'change' => $change[0],
+            'subject' => $change[1],
+            'relation' => 'assignee',
+            'object' => sprintf('role:%s/%s', $tenant['id'], $role['id']),
+        ], [['grant', $user], ['revoke', $user], ['grant', $members], ['revoke', $members], ['grant', $user], ['revoke', $user]]), $data);
+    }
+
     public function testASignUpRecordsTheGrantOfTheOwnerAndTheDefaultRolesOfItsTenantAndNotTheAdminOfItsOrganization(): void
     {
         [, $traceparent] = $this->traced('POST', '/v1/me/sign-up');

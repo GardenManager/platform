@@ -11,6 +11,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
@@ -58,6 +59,25 @@ final class TenancyTuplesTest extends TestCase
                 $group,
                 $group->admit(GroupMember::newId(), Membership::member($tenant, Membership::newId(), $user, $now), $now),
             ]),
+        );
+    }
+
+    public function testAnAssignmentGrantsTheRoleToItsMemberOrToTheMembersOfItsGroup(): void
+    {
+        $now = new DateTimeImmutable('2026-12-23 16:00:00+00:00');
+        $tenant = Tenant::provisionActive(Ulid::fromString(self::TENANT), Organization::create(Ulid::fromString(self::ORGANIZATION), 'Riverside Allotments', $now), 'North plots', $now);
+        $role = Role::custom($tenant, Ulid::fromString(self::ROLE), 'Volunteers', [], $now);
+        $group = Group::create($tenant, Ulid::fromString('01KCF8Y6K2V4N9R7T5W3X1Z0AF'), 'Pruners', '', $now);
+
+        self::assertSame(
+            [
+                'role:01KCF8Y6K2V4N9R7T5W3X1Z0AB/01KCF8Y6K2V4N9R7T5W3X1Z0AD#assignee@user:cec7633c-828d-5577-8a4a-bbc0cc5aacfe',
+                'role:01KCF8Y6K2V4N9R7T5W3X1Z0AB/01KCF8Y6K2V4N9R7T5W3X1Z0AD#assignee@group:01KCF8Y6K2V4N9R7T5W3X1Z0AB/01KCF8Y6K2V4N9R7T5W3X1Z0AF#member',
+            ],
+            array_map(
+                static fn(Membership|Group $assignee): string => TenancyTuples::of(RoleAssignment::of($tenant, RoleAssignment::newId(), $role, $assignee, $now))->toString(),
+                [Membership::member($tenant, Membership::newId(), Uuid::fromString(self::USER), $now), $group],
+            ),
         );
     }
 

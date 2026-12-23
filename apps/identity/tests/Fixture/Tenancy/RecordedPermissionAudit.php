@@ -8,6 +8,7 @@ use GardenManager\Identity\Tenancy\Application\PermissionAudit;
 use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
 
 /**
@@ -40,6 +41,16 @@ final class RecordedPermissionAudit implements PermissionAudit
         foreach (TenancyTuples::rolePermissions($role->tenantId(), $role->id(), $permissions) as $tuple) {
             $this->recorded[] = ['revoke', $tuple->toString()];
         }
+    }
+
+    public function assigned(RoleAssignment $assignment): void
+    {
+        $this->recorded[] = ['grant', TenancyTuples::of($assignment)->toString()];
+    }
+
+    public function unassigned(RoleAssignment $assignment): void
+    {
+        $this->recorded[] = ['revoke', TenancyTuples::of($assignment)->toString()];
     }
 
     public function joinedGroup(GroupMember $member): void

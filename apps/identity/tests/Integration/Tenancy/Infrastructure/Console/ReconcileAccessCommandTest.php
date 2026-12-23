@@ -117,6 +117,27 @@ final class ReconcileAccessCommandTest extends KernelTestCase
         self::assertSame(['missing' => 0, 'surplus' => 0], $this->reconcile()[1]);
     }
 
+    public function testTheAssigneesOfARoleAreMadeWhatItsAssignmentsGrant(): void
+    {
+        $member = Uuid::v4();
+        $tenant = StoredTenants::create(self::getContainer(), owner: $member);
+        $role = StoredTenants::addRole(self::getContainer(), $tenant, 'Volunteers', []);
+        $group = StoredTenants::addGroup(self::getContainer(), $tenant, 'Pruners');
+        StoredTenants::assignRole(self::getContainer(), $tenant, $role, $member);
+        StoredTenants::assignRole(self::getContainer(), $tenant, $role, $group);
+        $object = sprintf('role:%s/%s', $tenant, $role);
+        $assignees = [new TupleKey(sprintf('group:%s/%s#member', $tenant, $group), 'assignee', $object), new TupleKey('user:' . $member->toRfc4122(), 'assignee', $object)];
+        $expected = [...array_map(static fn(TupleKey $tuple): string => $tuple->toString(), $assignees), sprintf('%s#tenant@tenant:%s', $object, $tenant)];
+
+        self::assertSame(Command::SUCCESS, $this->reconcile()[0]->getStatusCode());
+        self::assertSame($expected, TupleReads::of(self::getContainer(), $object), 'Assignments stored without their tuples get them.');
+        self::assertSame(['missing' => 0, 'surplus' => 0], $this->reconcile()[1], 'The assignees of a role stay.');
+
+        self::client()->write([new TupleKey('user:' . Uuid::v4()->toRfc4122(), 'assignee', $object), new TupleKey(sprintf('group:%s/%s#member', $tenant, new Ulid()), 'assignee', $object)], $assignees);
+        self::assertSame(['missing' => 2, 'surplus' => 2], $this->reconcile()[1]);
+        self::assertSame($expected, TupleReads::of(self::getContainer(), $object));
+    }
+
     public function testATupleOfARoleThatNamesNoTenantOrNoIdInItsCanonicalFormIsDeleted(): void
     {
         $this->reconcile();

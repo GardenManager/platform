@@ -9,6 +9,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\MembershipRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
@@ -26,8 +27,7 @@ use Symfony\Component\Uid\Uuid;
 final class TenancyTuples
 {
     /**
-     * The relations of each type whose tuples identity owns, besides the permissions of RolePermission on a tenant. No
-     * row assigns a role to anyone yet, so a sync deletes every assignee it finds.
+     * The relations of each type whose tuples identity owns, besides the permissions of RolePermission on a tenant.
      */
     public const array OWNED = [
         'group' => ['tenant', 'member'],
@@ -41,13 +41,14 @@ final class TenancyTuples
      */
     private const array TENANT_SCOPED = ['role', 'group'];
 
-    public static function of(Tenant|Membership|OrganizationAdmin|Group|GroupMember $row): TupleKey
+    public static function of(Tenant|Membership|OrganizationAdmin|Group|GroupMember|RoleAssignment $row): TupleKey
     {
         return match (true) {
             $row instanceof Tenant => self::ofTenant($row->tenantId(), $row->organizationId()),
             $row instanceof Membership => self::ofMembership($row->tenantId(), $row->userId(), $row->role()),
             $row instanceof OrganizationAdmin => self::ofOrganizationAdmin($row->organizationId(), $row->userId()),
             $row instanceof Group => self::tenantOfGroup($row->tenantId(), $row->id()),
+            $row instanceof RoleAssignment => self::ofRoleAssignment($row->tenantId(), $row->role()->id(), $row->assignee()),
             default => self::ofGroupMember($row->tenantId(), $row->group()->id(), $row->userId()),
         };
     }
@@ -129,6 +130,20 @@ final class TenancyTuples
     public static function ofGroupMember(Ulid $tenantId, Ulid $groupId, Uuid $userId): TupleKey
     {
         return new TupleKey((string) Principal::user($userId), 'member', self::group($tenantId, $groupId));
+    }
+
+    /**
+     * A member of the tenant, by the principal id, or the members of a group of it, by the id of the group, as assignees
+     * of the role.
+     */
+    public static function ofRoleAssignment(Ulid $tenantId, Ulid $roleId, Uuid|Ulid $assignee): TupleKey
+    {
+        return new TupleKey($assignee instanceof Ulid ? self::groupMembers($tenantId, $assignee) : (string) Principal::user($assignee), 'assignee', self::role($tenantId, $roleId));
+    }
+
+    public static function groupMembers(Ulid $tenantId, Ulid $groupId): string
+    {
+        return self::group($tenantId, $groupId) . '#member';
     }
 
     public static function group(Ulid $tenantId, Ulid $groupId): string

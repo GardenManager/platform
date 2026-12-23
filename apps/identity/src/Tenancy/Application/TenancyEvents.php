@@ -11,6 +11,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 
 /**
@@ -41,6 +42,9 @@ interface TenancyEvents
      */
     public function roleChanged(Role $role): void;
 
+    /**
+     * The role is gone, and its assignments with it.
+     */
     public function roleDeleted(Role $role): void;
 
     public function groupCreated(Group $group): void;
@@ -58,6 +62,16 @@ interface TenancyEvents
     public function groupMemberAdded(GroupMember $member): void;
 
     public function groupMemberRemoved(GroupMember $member): void;
+
+    /**
+     * A role was assigned to a member of the tenant or to a group.
+     */
+    public function roleAssigned(RoleAssignment $assignment): void;
+
+    /**
+     * The assignment is gone, and the role stays: it was taken back, or its member or its group is gone.
+     */
+    public function roleUnassigned(RoleAssignment $assignment): void;
 
     public function invitationCreated(Invitation $invitation): void;
 

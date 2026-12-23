@@ -19,6 +19,8 @@ use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OrganizationAdminGra
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OrganizationAdminRevokedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OrganizationCreatedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OutboxTenancyEvents;
+use GardenManager\Identity\Tenancy\Infrastructure\Messaging\RoleAssignmentCreatedProjector;
+use GardenManager\Identity\Tenancy\Infrastructure\Messaging\RoleAssignmentDeletedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\RoleChangedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\RoleCreatedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\RoleDeletedProjector;
@@ -66,6 +68,8 @@ use Throwable;
 #[CoversClass(RoleCreatedProjector::class)]
 #[CoversClass(RoleChangedProjector::class)]
 #[CoversClass(RoleDeletedProjector::class)]
+#[CoversClass(RoleAssignmentCreatedProjector::class)]
+#[CoversClass(RoleAssignmentDeletedProjector::class)]
 #[CoversClass(SyncRoleAccessCommandHandler::class)]
 #[CoversClass(SyncTenantAccessCommandHandler::class)]
 #[CoversClass(SyncOrganizationAccessCommandHandler::class)]
@@ -252,6 +256,8 @@ final class AccessProjectionTest extends WebTestCase
         self::assertInstanceOf(GroupDeletedProjector::class, $handlers->for(OutboxTenancyEvents::GROUP_DELETED));
         self::assertInstanceOf(GroupMemberAddedProjector::class, $handlers->for(OutboxTenancyEvents::GROUP_MEMBER_ADDED));
         self::assertInstanceOf(GroupMemberRemovedProjector::class, $handlers->for(OutboxTenancyEvents::GROUP_MEMBER_REMOVED));
+        self::assertInstanceOf(RoleAssignmentCreatedProjector::class, $handlers->for(OutboxTenancyEvents::ROLE_ASSIGNMENT_CREATED));
+        self::assertInstanceOf(RoleAssignmentDeletedProjector::class, $handlers->for(OutboxTenancyEvents::ROLE_ASSIGNMENT_DELETED));
     }
 
     public function testTheEventsOfARoleMakeItsTuplesWhatItsRowGrants(): void
@@ -325,6 +331,38 @@ final class AccessProjectionTest extends WebTestCase
         $openFga->write([$ofTenant, $member]);
         self::assertSame(ProcessOutcome::Handled, $this->consume(self::lastRecordOf($principalId, OutboxTenancyEvents::GROUP_DELETED)));
         self::assertSame([], TupleReads::of(self::getContainer(), $object));
+    }
+
+    public function testTheEventsOfAnAssignmentMakeTheAssigneesOfTheRoleWhatItsRowsGrant(): void
+    {
+        $client = self::createClient();
+        [$token, $user, $principalId] = self::user();
+        self::startSession($client, $token);
+        [, $tenant] = $this->signUp($client, $token);
+        $openFga = self::getContainer()->get(OpenFgaClient::class);
+        self::assertInstanceOf(OpenFgaClient::class, $openFga);
+        $role = self::call($client, 'POST', sprintf('/v1/tenants/%s/roles', $tenant), $token, ['name' => 'Volunteers']);
+        $group = self::call($client, 'POST', sprintf('/v1/tenants/%s/groups', $tenant), $token, ['name' => 'Pruners']);
+        self::assertIsString($role['id'] ?? null);
+        self::assertIsString($group['id'] ?? null);
+        $object = sprintf('role:%s/%s', $tenant, $role['id']);
+        $ofTenant = sprintf('%s#tenant@tenant:%s', $object, $tenant);
+
+        foreach ([['members/' . $principalId->toRfc4122(), $user], ['groups/' . $group['id'], sprintf('group:%s/%s#member', $tenant, $group['id'])]] as [$assignee, $subject]) {
+            $path = sprintf('/v1/tenants/%s/roles/%s/%s', $tenant, $role['id'], $assignee);
+            $tuple = new TupleKey($subject, 'assignee', $object);
+            self::call($client, 'PUT', $path, $token);
+            self::assertResponseStatusCodeSame(204);
+            $openFga->write(deletes: [$tuple]);
+            self::assertSame(ProcessOutcome::Handled, $this->consume(self::lastRecordOf($principalId, OutboxTenancyEvents::ROLE_ASSIGNMENT_CREATED)));
+            self::assertSame([$tuple->toString(), $ofTenant], TupleReads::of(self::getContainer(), $object), 'The projector wrote what a failed write left missing.');
+
+            self::call($client, 'DELETE', $path, $token);
+            self::assertResponseStatusCodeSame(204);
+            $openFga->write([$tuple]);
+            self::assertSame(ProcessOutcome::Handled, $this->consume(self::lastRecordOf($principalId, OutboxTenancyEvents::ROLE_ASSIGNMENT_DELETED)));
+            self::assertSame([$ofTenant], TupleReads::of(self::getContainer(), $object), 'A tuple without a row is deleted.');
+        }
     }
 
     public function testTheEventsOfAGrantedAndARevokedAdminMakeTheTuplesOfTheOrganizationWhatItsAdminsGrant(): void

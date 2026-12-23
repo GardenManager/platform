@@ -9,7 +9,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The principal id of the user in the URL of an organization admin or of a member of a group.
+ * The principal id of the user in the URL of an organization admin or of a member of a tenant, a group or a role.
  */
 final class UserVariable
 {

@@ -126,7 +126,7 @@ final class GroupAccessTest extends KernelTestCase
 
         foreach ([
             static fn(TenancyAccess $access, GroupAccess $groups, Group $group, GroupMember $member) => $access->revokeNow($member),
-            static fn(TenancyAccess $access, GroupAccess $groups, Group $group, GroupMember $member) => $groups->removeNow($group),
+            fn(TenancyAccess $access, GroupAccess $groups, Group $group, GroupMember $member) => $groups->removeNow($this->owner, $group),
         ] as $revoke) {
             self::assertInstanceOf(OpenFgaUnavailable::class, $this->inTenant(function () use ($revoke): void {
                 $container = self::getContainer();

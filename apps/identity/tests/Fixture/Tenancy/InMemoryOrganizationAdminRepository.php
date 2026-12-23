@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Persistence\OrganizationAdminRepository;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 final class InMemoryOrganizationAdminRepository implements OrganizationAdminRepository
 {
@@ -18,6 +19,11 @@ final class InMemoryOrganizationAdminRepository implements OrganizationAdminRepo
     public function add(OrganizationAdmin $admin): void
     {
         $this->admins[] = $admin;
+    }
+
+    public function ofUser(Ulid $organizationId, Uuid $userId): ?OrganizationAdmin
+    {
+        return array_find($this->ofOrganizationForShare($organizationId), static fn(OrganizationAdmin $admin): bool => $admin->userId()->equals($userId));
     }
 
     public function ofOrganizationForShare(Ulid $organizationId): array

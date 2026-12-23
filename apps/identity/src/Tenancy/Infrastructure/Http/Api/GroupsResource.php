@@ -10,7 +10,9 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\QueryParameter;
 use GardenManager\Identity\Tenancy\Application\View\GroupsView;
 use GardenManager\Identity\Tenancy\Domain\Entity\Group;
+use GardenManager\Identity\Tenancy\Domain\Exception\RoleNotFound;
 use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Validator\Constraints as Assert;
 
 /**
  * A page of the groups of the tenant of the URL, with the opaque cursors of the next and the previous page, null at the
@@ -31,7 +33,14 @@ use Symfony\Component\Routing\Requirement\Requirement;
                     description: 'The next or previous cursor of a page; the first page without it.',
                     required: false,
                 ),
+                'withoutRole' => new QueryParameter(
+                    schema: ['type' => 'string', 'pattern' => '^[0-7][0-9A-HJKMNP-TV-Z]{25}$'],
+                    description: 'The id of a role of the tenant: only the groups that it is not assigned to, for who manages roles.',
+                    required: false,
+                    constraints: [new Assert\NotBlank(allowNull: true), new Assert\Regex('/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/D')],
+                ),
             ],
+            extraProperties: ['problems' => [RoleNotFound::class]],
             name: 'groups',
         ),
     ],

@@ -208,7 +208,7 @@ final class BootstrapApiTest extends WebTestCase
     {
         self::assertSame('identity_test', $this->owner->getDatabase());
         // Other tests may already have committed users and organizations in the randomized suite.
-        $this->owner->executeStatement('TRUNCATE group_member, tenant_group, invitation, role, membership, tenant, organization_admin, organization, app_user, cell_bootstrap, bootstrap_audit, idempotency_key');
+        $this->owner->executeStatement('TRUNCATE role_assignment, group_member, tenant_group, invitation, role, membership, tenant, organization_admin, organization, app_user, cell_bootstrap, bootstrap_audit, idempotency_key');
         $_SERVER['CELL_NAMESPACE'] = $_ENV['CELL_NAMESPACE'] = '';
         $token = $this->issue();
         $namespace = $this->cell()['cell_namespace'];

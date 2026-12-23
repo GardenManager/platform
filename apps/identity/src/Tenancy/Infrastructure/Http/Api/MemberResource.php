@@ -1,0 +1,120 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GardenManager\Identity\Tenancy\Infrastructure\Http\Api;
+
+use ApiPlatform\Metadata\ApiProperty;
+use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Get;
+use GardenManager\Identity\Tenancy\Application\TenantPermissionCatalog;
+use GardenManager\Identity\Tenancy\Application\View\HeldPermissionView;
+use GardenManager\Identity\Tenancy\Application\View\HeldRoleView;
+use GardenManager\Identity\Tenancy\Application\View\PermissionSourceView;
+use GardenManager\Identity\Tenancy\Application\View\TenantMemberAccessView;
+use GardenManager\Identity\Tenancy\Domain\Enum\MembershipRole;
+use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
+use Symfony\Component\Routing\Requirement\Requirement;
+
+/**
+ * A member of the tenant of the URL with the roles it holds and its permissions with the source of each.
+ */
+#[ApiResource(
+    shortName: 'Member',
+    operations: [
+        new Get(
+            uriTemplate: '/tenants/{tenantId}/members/{userId}',
+            uriVariables: ['tenantId', 'userId'],
+            requirements: ['tenantId' => Requirement::ULID, 'userId' => Requirement::UUID],
+            description: 'A member of the tenant, by the principal id, with the roles and the permissions it holds and where each comes from, for who manages members, groups or roles.',
+            provider: MemberProvider::class,
+            extraProperties: ['problems' => [MembershipNotFound::class]],
+            name: 'member',
+        ),
+    ],
+    normalizationContext: ['skip_null_values' => false],
+)]
+final readonly class MemberResource
+{
+    public const array GROUP = [
+        'type' => ['object', 'null'],
+        'description' => 'The group through which the member holds the role, null for a role assigned to the member itself.',
+        'properties' => ['id' => ['type' => 'string'], 'name' => ['type' => 'string']],
+        'required' => ['id', 'name'],
+    ];
+
+    /**
+     * @param list<array{role: array{id: string, name: string|null, defaultRole: string|null}, group: array{id: string, name: string}|null}>                                                                                 $roles
+     * @param list<array{permission: string, sources: list<array{type: string, role: array{id: string, name: string|null, defaultRole: string|null}|null, group: array{id: string, name: string}|null}>}> $permissions
+     */
+    public function __construct(
+        #[ApiProperty(required: true, description: 'The principal id of the user.', schema: ['type' => 'string', 'format' => 'uuid'])]
+        public string $userId,
+        #[ApiProperty(required: true, description: 'The name the provider last asserted.')]
+        public ?string $displayName,
+        #[ApiProperty(required: true, description: 'The email the provider last asserted.', schema: ['type' => ['string', 'null']])]
+        public ?string $email,
+        #[ApiProperty(required: true, description: 'The role of the membership.', schema: ['type' => 'string', 'enum' => [MembershipRole::Owner->value, MembershipRole::Member->value]])]
+        public string $role,
+        #[ApiProperty(required: true, description: 'The roles the member holds, in the order they were assigned; a role is there once for each way the member holds it.', schema: [
+            'type' => 'array',
+            'items' => ['type' => 'object', 'properties' => ['role' => GroupRolesResource::ROLE, 'group' => self::GROUP], 'required' => ['role', 'group']],
+        ])]
+        public array $roles,
+        #[ApiProperty(required: true, description: 'The permissions the member holds, in the order of the catalog, each with every source of it.', schema: [
+            'type' => 'array',
+            'items' => [
+                'type' => 'object',
+                'properties' => [
+                    'permission' => ['type' => 'string', 'enum' => TenantPermissionCatalog::PERMISSIONS],
+                    'sources' => [
+                        'type' => 'array',
+                        'minItems' => 1,
+                        'items' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'type' => [
+                                    'type' => 'string',
+                                    'description' => 'The membership of the tenant, its ownership, the administration of its organization, or a role.',
+                                    'enum' => [PermissionSourceView::MEMBER, PermissionSourceView::OWNER, PermissionSourceView::ORGANIZATION_ADMIN, PermissionSourceView::ROLE],
+                                ],
+                                'role' => ['type' => ['object', 'null'], 'description' => 'The role of a source of the type role, else null.'] + GroupRolesResource::ROLE,
+                                'group' => self::GROUP,
+                            ],
+                            'required' => ['type', 'role', 'group'],
+                        ],
+                    ],
+                ],
+                'required' => ['permission', 'sources'],
+            ],
+        ])]
+        public array $permissions,
+    ) {}
+
+    public static function fromView(TenantMemberAccessView $view): self
+    {
+        return new self(
+            $view->member->userId->toRfc4122(),
+            $view->member->displayName,
+            $view->member->email,
+            $view->member->role,
+            array_map(static fn(HeldRoleView $held): array => ['role' => GroupRolesResource::role($held->role), 'group' => self::group($held)], $view->roles),
+            array_map(static fn(HeldPermissionView $held): array => [
+                'permission' => $held->permission,
+                'sources' => array_map(static fn(PermissionSourceView $source): array => [
+                    'type' => $source->type,
+                    'role' => null === $source->role ? null : GroupRolesResource::role($source->role->role),
+                    'group' => null === $source->role ? null : self::group($source->role),
+                ], $held->sources),
+            ], $view->permissions),
+        );
+    }
+
+    /**
+     * @return array{id: string, name: string}|null
+     */
+    private static function group(HeldRoleView $held): ?array
+    {
+        return null === $held->groupId || null === $held->groupName ? null : ['id' => (string) $held->groupId, 'name' => $held->groupName];
+    }
+}

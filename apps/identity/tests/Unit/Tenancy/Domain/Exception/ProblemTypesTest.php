@@ -21,6 +21,8 @@ use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationAdminNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationCreationNotAllowed;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationLastAdmin;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationNotFound;
+use GardenManager\Identity\Tenancy\Domain\Exception\RoleAssignmentNotFound;
+use GardenManager\Identity\Tenancy\Domain\Exception\RoleFull;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleInUse;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleLocked;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleNameTaken;
@@ -51,6 +53,8 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(RoleLocked::class)]
 #[CoversClass(RoleNameTaken::class)]
 #[CoversClass(RoleInUse::class)]
+#[CoversClass(RoleFull::class)]
+#[CoversClass(RoleAssignmentNotFound::class)]
 #[CoversClass(InvitationNotFound::class)]
 #[CoversClass(InvitationAlreadyOpen::class)]
 #[CoversClass(InvitationClosed::class)]
@@ -135,10 +139,13 @@ final class ProblemTypesTest extends TestCase
                 ['role-locked', 'Default role', 409, 'Role 01KCF8Y6K2V4N9R7T5W3X1Z0AD is the default role auditor of the tenant, which can be neither changed nor deleted.'],
                 ['role-name-taken', 'Role name taken', 409, 'Another role of the tenant is named "Volunteers".'],
                 ['role-in-use', 'Role in use', 409, 'Role 01KCF8Y6K2V4N9R7T5W3X1Z0AD is assigned to 3 user(s) and 1 group(s), who would lose its permissions; confirm=true deletes it with its assignments.'],
+                ['role-full', 'Role full', 409, 'Role 01KCF8Y6K2V4N9R7T5W3X1Z0AD is assigned to 1000 members and groups, the most a role takes; assign it to a group and add members to that.'],
+                ['role-assignment-not-found', 'Role assignment not found', 404, 'Role 01KCF8Y6K2V4N9R7T5W3X1Z0AD is not assigned to user cec7633c-828d-5577-8a4a-bbc0cc5aacfe.'],
+                ['role-assignment-not-found', 'Role assignment not found', 404, 'Role 01KCF8Y6K2V4N9R7T5W3X1Z0AD is not assigned to group 01KCF8Y6K2V4N9R7T5W3X1Z0AE.'],
             ],
             array_map(
                 static fn($problem): array => [$problem->type(), $problem->title(), $problem->status(), $problem->getMessage()],
-                [RoleNotFound::withId($tenant, $role), RoleLocked::of($tenant, $role, DefaultRole::Auditor), RoleNameTaken::of($tenant, 'Volunteers'), RoleInUse::by($tenant, $role, new RoleAssignees(3, 1))],
+                [RoleNotFound::withId($tenant, $role), RoleLocked::of($tenant, $role, DefaultRole::Auditor), RoleNameTaken::of($tenant, 'Volunteers'), RoleInUse::by($tenant, $role, new RoleAssignees(3, 1)), RoleFull::of($tenant, $role), RoleAssignmentNotFound::toUser($tenant, $role, Uuid::fromString('cec7633c-828d-5577-8a4a-bbc0cc5aacfe')), RoleAssignmentNotFound::toGroup($tenant, $role, Ulid::fromString('01KCF8Y6K2V4N9R7T5W3X1Z0AE'))],
             ),
         );
         self::assertSame(['tenant_id' => (string) $tenant, 'role_id' => (string) $role, 'users' => 3, 'groups' => 1], RoleInUse::by($tenant, $role, new RoleAssignees(3, 1))->context());
@@ -154,16 +161,16 @@ final class ProblemTypesTest extends TestCase
             [
                 ['group-not-found', 'Group not found', 404, 'Group 01KCF8Y6K2V4N9R7T5W3X1Z0AD does not exist in tenant 01KCF8Y6K2V4N9R7T5W3X1Z0AB.'],
                 ['group-name-taken', 'Group name taken', 409, 'Another group of the tenant is named "Pruners".'],
-                ['group-in-use', 'Group in use', 409, 'Group 01KCF8Y6K2V4N9R7T5W3X1Z0AD has 3 member(s); confirm=true deletes it with its memberships.'],
+                ['group-in-use', 'Group in use', 409, 'Group 01KCF8Y6K2V4N9R7T5W3X1Z0AD has 3 member(s) and holds 2 role(s); confirm=true deletes it with its memberships and the assignments of its roles.'],
                 ['group-full', 'Group full', 409, 'Group 01KCF8Y6K2V4N9R7T5W3X1Z0AD has 1000 members, the most a group takes in.'],
                 ['group-member-not-found', 'Group member not found', 404, 'User cec7633c-828d-5577-8a4a-bbc0cc5aacfe is not in group 01KCF8Y6K2V4N9R7T5W3X1Z0AD.'],
             ],
             array_map(
                 static fn($problem): array => [$problem->type(), $problem->title(), $problem->status(), $problem->getMessage()],
-                [GroupNotFound::withId($tenant, $group), GroupNameTaken::of($tenant, 'Pruners'), GroupInUse::by($tenant, $group, 3), GroupFull::of($tenant, $group), GroupMemberNotFound::ofUser($tenant, $group, $user)],
+                [GroupNotFound::withId($tenant, $group), GroupNameTaken::of($tenant, 'Pruners'), GroupInUse::by($tenant, $group, 3, 2), GroupFull::of($tenant, $group), GroupMemberNotFound::ofUser($tenant, $group, $user)],
             ),
         );
-        self::assertSame(['tenant_id' => (string) $tenant, 'group_id' => (string) $group, 'members' => 3], GroupInUse::by($tenant, $group, 3)->context());
+        self::assertSame(['tenant_id' => (string) $tenant, 'group_id' => (string) $group, 'members' => 3, 'roles' => 2], GroupInUse::by($tenant, $group, 3, 2)->context());
     }
 
     public function testTheProblemsOfAnInvitationNameItAndNeverItsAddress(): void

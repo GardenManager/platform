@@ -10,6 +10,7 @@ use Doctrine\ORM\Query;
 use Doctrine\ORM\QueryBuilder;
 use GardenManager\Identity\Tenancy\Domain\Entity\Group;
 use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
+use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Persistence\GroupRepository;
 use SortDirection;
 use Symfony\Bridge\Doctrine\Types\UlidType;
@@ -70,9 +71,9 @@ final readonly class DoctrineGroupRepository implements GroupRepository
             ->getResult();
     }
 
-    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit): array
+    public function ofTenantAfter(Ulid $tenantId, ?Ulid $after, int $limit, ?Ulid $withoutRole = null): array
     {
-        $query = $this->ofTenant($tenantId)->orderBy('g.id', SortDirection::Ascending)->setMaxResults($limit);
+        $query = $this->listed($tenantId, $withoutRole)->orderBy('g.id', SortDirection::Ascending)->setMaxResults($limit);
         if (null !== $after) {
             $query->andWhere('g.id > :after')->setParameter('after', $after, UlidType::NAME);
         }
@@ -81,10 +82,10 @@ final readonly class DoctrineGroupRepository implements GroupRepository
         return $query->getQuery()->getResult();
     }
 
-    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit): array
+    public function ofTenantBefore(Ulid $tenantId, Ulid $before, int $limit, ?Ulid $withoutRole = null): array
     {
         /** @var list<Group> */
-        return $this->ofTenant($tenantId)
+        return $this->listed($tenantId, $withoutRole)
             ->andWhere('g.id < :before')
             ->setParameter('before', $before, UlidType::NAME)
             ->orderBy('g.id', SortDirection::Descending)
@@ -96,6 +97,25 @@ final readonly class DoctrineGroupRepository implements GroupRepository
     public function remove(Group $group): void
     {
         $this->entityManager->remove($group);
+    }
+
+    /**
+     * The groups of the tenant, or those that the role is not assigned to.
+     */
+    private function listed(Ulid $tenantId, ?Ulid $withoutRole): QueryBuilder
+    {
+        $query = $this->ofTenant($tenantId);
+        if (null === $withoutRole) {
+            return $query;
+        }
+        $assignments = $this->entityManager->createQueryBuilder()
+            ->select('1')
+            ->from(RoleAssignment::class, 'a')
+            ->where('IDENTITY(a.tenant) = IDENTITY(g.tenant)')
+            ->andWhere("IDENTITY(a.group, 'id') = g.id")
+            ->andWhere("IDENTITY(a.role, 'id') = :roleId");
+
+        return $query->andWhere($query->expr()->not($query->expr()->exists($assignments->getDQL())))->setParameter('roleId', $withoutRole, UlidType::NAME);
     }
 
     private function group(Ulid $tenantId, Ulid $groupId): QueryBuilder

@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use GardenManager\Identity\Tenancy\Application\IdPage;
 use GardenManager\Identity\Tenancy\Application\Query\ListGroupsQuery;
 use GardenManager\Identity\Tenancy\Application\Query\ListGroupsQueryHandler;
+use GardenManager\Identity\Tenancy\Application\TenantGroups;
 use GardenManager\Identity\Tenancy\Application\View\GroupsView;
 use GardenManager\Identity\Tenancy\Application\View\GroupView;
 use GardenManager\Identity\Tenancy\Domain\Entity\Group;
@@ -79,7 +80,7 @@ final class ListGroupsQueryHandlerTest extends TestCase
 
     private function page(?Ulid $after = null, ?Ulid $before = null): GroupsView
     {
-        return new ListGroupsQueryHandler($this->groups, 2)(new ListGroupsQuery(Principal::user(Uuid::v4()), $this->tenant->tenantId(), $after, $before));
+        return new ListGroupsQueryHandler(new TenantGroups($this->groups, 2))(new ListGroupsQuery(Principal::user(Uuid::v4()), $this->tenant->tenantId(), $after, $before));
     }
 
     private function add(Tenant $tenant, string $name): Group

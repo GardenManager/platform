@@ -10,8 +10,8 @@ use GardenManager\Platform\Cqrs\Message\Command;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Deletes a group, and with it what its members may do through it. A group with members needs $confirmed, by which the
- * principal says it knows that they lose it.
+ * Deletes a group, and with it what its members may do through it. A group that has members or holds a role
+ * needs $confirmed, by which the principal says it knows what goes along.
  */
 #[RequiresPermission('can_manage_groups', accessChange: true)]
 final readonly class DeleteGroupCommand implements Command
