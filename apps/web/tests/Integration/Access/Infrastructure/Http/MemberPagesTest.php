@@ -262,7 +262,7 @@ final class MemberPagesTest extends WebTestCase
 
         $this->browser->submit($remove);
         self::assertResponseRedirects(self::SAM, Response::HTTP_SEE_OTHER);
-        self::assertSame([['error', 'This is the last owner of the tenant. The tenant needs another owner before this one can go.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+        self::assertSame([['error', 'This is the last owner of the tenant. Make someone else an owner first.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
 
         StubIdentityApi::answer('DELETE', $url, StubGroupApi::problem(403, 'owner-removal-not-allowed'));
         $this->browser->submit($remove);

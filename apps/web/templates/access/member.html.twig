@@ -14,9 +14,12 @@
                     <twig:ui:Badge variant="outline" data-test="membership">{{ member.member|membership_name|trans }}</twig:ui:Badge>
                 </div>
             </div>
-            {%- if holds_permission('can_manage_members') and (member.member.membership != 'owner' or holds_permission('can_manage_tenant')) -%}
-                {{ include('access/_remove_member.html.twig', {member: member, tenant: tenant, self: self, form: remove_form}, with_context: false) }}
-            {%- endif -%}
+            <div class="flex flex-wrap gap-2">
+                {{ include('access/_ownership.html.twig', {member: member, tenant: tenant, self: self, signed_in_owns: signed_in_owns, promote_form: promote_form, transfer_form: transfer_form, demote_form: demote_form, open: open}, with_context: false) }}
+                {%- if holds_permission('can_manage_members') and (member.member.membership != 'owner' or holds_permission('can_manage_tenant')) -%}
+                    {{ include('access/_remove_member.html.twig', {member: member, tenant: tenant, self: self, form: remove_form}, with_context: false) }}
+                {%- endif -%}
+            </div>
         </header>
         {{ include('access/_held_roles.html.twig', {
             held: member.roles,

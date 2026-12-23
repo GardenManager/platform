@@ -215,7 +215,7 @@ final class StubIdentityApi
             'PATCH' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})$#', $path, $tenant) => self::rename($tenant[1], $name, $headers['if-match'][0] ?? ''),
             'GET' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})$#', $path, $tenant) => self::tenant($tenant[1]),
             'GET' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})/me/permissions$#', $path, $tenant) => self::permissionsIn($tenant[1]),
-            default => StubRoleApi::answer($method, $path, $query, is_array($json) ? $json : [], self::$permissions, $headers['if-match'][0] ?? '') ?? StubGroupApi::answer($method, $path, $query, is_array($json) ? $json : [], in_array('can_manage_groups', self::$permissions, true), $headers['if-match'][0] ?? '') ?? self::problem(404, ['type' => 'not-found', 'title' => 'Not Found', 'status' => 404]),
+            default => StubGroupApi::ownership($method, $path, is_array($json) ? $json : [], in_array('can_manage_tenant', self::$permissions, true)) ?? StubRoleApi::answer($method, $path, $query, is_array($json) ? $json : [], self::$permissions, $headers['if-match'][0] ?? '') ?? StubGroupApi::answer($method, $path, $query, is_array($json) ? $json : [], in_array('can_manage_groups', self::$permissions, true), $headers['if-match'][0] ?? '') ?? self::problem(404, ['type' => 'not-found', 'title' => 'Not Found', 'status' => 404]),
         };
     }
 
