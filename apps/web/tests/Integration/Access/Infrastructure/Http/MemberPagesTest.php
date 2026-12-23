@@ -157,6 +157,33 @@ final class MemberPagesTest extends WebTestCase
         self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
     }
 
+    public function testAnActionOnAMemberWhoLeftMeanwhileReturnsToTheMembersWithAToast(): void
+    {
+        StubRoleApi::assign(StubRoleApi::ROLE_ID, StubGroupApi::SAM);
+        $assign = $this->get(self::CANDIDATES)->filter('form[data-test="assign-role"]')->first()->form();
+        $unassign = $this->get(self::SAM)->filter('form[data-test="unassign-role"]')->form();
+        StubGroupApi::leaveTenant(StubGroupApi::SAM);
+        StubRoleApi::forget(StubGroupApi::SAM);
+
+        foreach ([[$assign, 'This user is no longer a member of the tenant.'], [$unassign, 'The role was already taken back.']] as [$action, $toast]) {
+            $this->browser->submit($action);
+            self::assertResponseRedirects(self::MEMBERS, Response::HTTP_SEE_OTHER);
+            self::assertSame([['error', $toast]], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+        }
+    }
+
+    public function testARoleThatWasTakenBackMeanwhileStaysOnThePageOfTheMember(): void
+    {
+        StubRoleApi::assign(StubRoleApi::ROLE_ID, StubGroupApi::SAM);
+        $unassign = $this->get(self::SAM)->filter('form[data-test="unassign-role"]')->form();
+        StubRoleApi::forget(StubGroupApi::SAM);
+
+        $this->browser->submit($unassign);
+
+        self::assertResponseRedirects(self::SAM, Response::HTTP_SEE_OTHER);
+        self::assertSame([['error', 'The role was already taken back.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+    }
+
     public function testAUserWhoIsNoMemberIsTheNotFoundPage(): void
     {
         $unknown = self::MEMBERS . '/11111111-93d6-5e08-b1a7-2f6d8c0e4b39';

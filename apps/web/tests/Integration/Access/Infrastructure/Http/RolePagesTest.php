@@ -230,7 +230,7 @@ final class RolePagesTest extends WebTestCase
 
         StubIdentityApi::answer('PUT', sprintf('%sv1/tenants/%s/roles/%s/members/%s', StubIdentityApi::BASE_URI, StubIdentityApi::TENANT_ID, StubRoleApi::ROLE_ID, StubGroupApi::KIM), StubIdentityApi::problem(409, ['type' => 'role-full', 'title' => 'Role full', 'status' => 409]));
         $this->browser->submit($this->get(self::ROLE . '/members/assign')->filter(sprintf('form[data-id="%s"]', StubGroupApi::KIM))->form());
-        self::assertSame([['error', 'The role is assigned to as many members and groups as it can be. Add the member to one of its groups instead.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+        self::assertSame([['error', 'The role is assigned to as many members and groups as it can be. Take it from one of them first, or add members to a group that has it.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
     }
 
     public function testTheDialogNamesWhoAndWhatUsesTheRoleAndItsConfirmationDeletesIt(): void

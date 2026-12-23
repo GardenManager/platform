@@ -29,13 +29,26 @@ final readonly class MemberPages
     /**
      * @throws NotFoundHttpException when the user is no member of the tenant
      */
-    #[HandlesApiFailures(reason: 'A user who is no member is a toast after an action, and here the page that does not exist.')]
     public function get(string $user): MemberAccess
+    {
+        return $this->find($user) ?? throw new NotFoundHttpException('The user is no member of the tenant.');
+    }
+
+    /**
+     * The URL of a page about the member, after an action that was refused: the list once the user is no member any more.
+     */
+    public function whileMember(string $user, string $url): string
+    {
+        return null === $this->find($user) ? $this->list() : $url;
+    }
+
+    #[HandlesApiFailures(reason: 'A user who is no member is a toast after an action, and for a page about the member the page that does not exist.')]
+    private function find(string $user): ?MemberAccess
     {
         try {
             return $this->api->member($this->tenant->get()->id, Uuid::fromString($user));
-        } catch (ApiNotFound $unknown) {
-            throw new NotFoundHttpException('The user is no member of the tenant.', $unknown);
+        } catch (ApiNotFound) {
+            return null;
         }
     }
 

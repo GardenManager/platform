@@ -31,6 +31,7 @@ final readonly class UnassignRoleController
         private RoleApi $api,
         private CurrentTenant $tenant,
         private AccessPages $access,
+        private MemberPages $members,
     ) {}
 
     public function __invoke(Request $request, string $role, ?string $user = null, ?string $group = null): Response
@@ -41,10 +42,11 @@ final readonly class UnassignRoleController
         };
         $done = $this->action->done($this->forms->createNamed(RoleAssignmentType::NAME, RoleAssignmentType::class), $request, $unassign);
         [$route, $parameters, $permission] = AssigneeOfRoute::isOrigin($request) ? $assignee->page() : ['access_role', ['role' => $role], 'can_manage_roles'];
+        $url = $this->access->stillAllowed($permission, $this->access->url($route, $parameters));
 
         return $this->access->redirect(
             $request,
-            $this->access->stillAllowed($permission, $this->access->url($route, $parameters)),
+            !$done && null !== $user && AssigneeOfRoute::isOrigin($request) ? $this->members->whileMember($user, $url) : $url,
             $done ? new TranslatableMessage('assignment.unassign.success', domain: 'access') : null,
         );
     }

@@ -31,6 +31,7 @@ final readonly class AssignRoleController
         private RoleApi $api,
         private CurrentTenant $tenant,
         private AccessPages $access,
+        private MemberPages $members,
     ) {}
 
     public function __invoke(Request $request, string $role, ?string $user = null, ?string $group = null): Response
@@ -42,10 +43,11 @@ final readonly class AssignRoleController
         $done = $this->action->done($this->forms->createNamed(RoleAssignmentType::NAME, RoleAssignmentType::class), $request, $assign);
         [$route, $parameters] = AssigneeOfRoute::isOrigin($request) ? $assignee->candidatesOf() : $assignee->candidatesFor($role);
         $cursor = AccessPages::cursor($request);
+        $url = $this->access->url($route, [...$parameters, ...(null === $cursor ? [] : ['cursor' => $cursor])]);
 
         return $this->access->redirect(
             $request,
-            $this->access->url($route, [...$parameters, ...(null === $cursor ? [] : ['cursor' => $cursor])]),
+            !$done && null !== $user && AssigneeOfRoute::isOrigin($request) ? $this->members->whileMember($user, $url) : $url,
             $done ? new TranslatableMessage('assignment.assign.success', domain: 'access') : null,
         );
     }

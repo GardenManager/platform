@@ -180,5 +180,5 @@ problem:
     role_name_taken: 'Another role already has this name.'
     role_locked: 'A default role can be neither changed nor deleted.'
     role_in_use: 'The role is assigned to someone now. Check who has it, then delete the role again.'
-    role_full: 'The role is assigned to as many members and groups as it can be. Add the member to one of its groups instead.'
+    role_full: 'The role is assigned to as many members and groups as it can be. Take it from one of them first, or add members to a group that has it.'
     assignment_not_found: 'The role was already taken back.'
