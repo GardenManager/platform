@@ -42,6 +42,9 @@ identity:
   invitationEmails:
     perUserAndHour: 20
     perTenantAndDay: 100
+  idempotencyPurge:
+    # The purge of the idempotency keys past their 24 hours.
+    schedule: "7 * * * *"
   resources: *php
 
 audit:

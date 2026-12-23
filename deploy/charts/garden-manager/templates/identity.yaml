@@ -92,3 +92,41 @@ spec:
           resources:
             requests: {cpu: 20m, memory: 96Mi}
             limits: {memory: 256Mi}
+---
+# Deletes the idempotency keys past their retention, with the answers they recorded, as the system role.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: identity-idempotency-purge
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" "identity-idempotency-purge") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" 1 | nindent 4 }}
+spec:
+  schedule: {{ $identity.idempotencyPurge.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            {{- include "gm.selector" (dict "root" $root "name" "identity-idempotency-purge") | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          {{- include "gm.podSecurity" $root | nindent 10 }}
+          containers:
+            - name: purge
+              image: {{ include "gm.image" (dict "root" $root "app" "identity") }}
+              imagePullPolicy: {{ .Values.images.pullPolicy }}
+              command: [php, bin/console, idempotency:purge]
+              {{- include "gm.containerSecurity" $root | nindent 14 }}
+              env:
+                {{- include "gm.serviceEnv" (dict "root" $root "service" "identity") | nindent 16 }}
+                {{- include "gm.databaseEnv" (dict "service" "identity" "role" "system" "env" "DATABASE_SYSTEM_URL") | nindent 16 }}
+              resources:
+                requests: {cpu: 20m, memory: 96Mi}
+                limits: {memory: 256Mi}
