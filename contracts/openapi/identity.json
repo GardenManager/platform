@@ -1714,7 +1714,7 @@
                         }
                     },
                     "404": {
-                        "description": "Not Found, or Tenant not found.",
+                        "description": "Not Found, or Tenant not found, or User not found.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -1724,13 +1724,17 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/UserNotFoundProblem"
                                         }
                                     ],
                                     "discriminator": {
                                         "propertyName": "type",
                                         "mapping": {
                                             "not-found": "#/components/schemas/NotFoundProblem",
-                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem",
+                                            "user-not-found": "#/components/schemas/UserNotFoundProblem"
                                         }
                                     }
                                 }
@@ -2082,7 +2086,7 @@
                         }
                     },
                     "404": {
-                        "description": "Invitation not found, or Not Found, or Tenant not found.",
+                        "description": "Invitation not found, or Not Found, or Tenant not found, or User not found.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -2095,6 +2099,9 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/UserNotFoundProblem"
                                         }
                                     ],
                                     "discriminator": {
@@ -2102,7 +2109,8 @@
                                         "mapping": {
                                             "invitation-not-found": "#/components/schemas/InvitationNotFoundProblem",
                                             "not-found": "#/components/schemas/NotFoundProblem",
-                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem",
+                                            "user-not-found": "#/components/schemas/UserNotFoundProblem"
                                         }
                                     }
                                 }

@@ -16,12 +16,31 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 #[CoversNothing]
 final class DeclaredProblemsTest extends KernelTestCase
 {
+    /** The operations whose messages require no permission. */
+    private const array WITHOUT_PERMISSION = [
+        'GET /v1/me',
+        'GET /v1/me/tenants',
+        'GET /v1/permissions',
+        'GET /v1/tenants/{tenantId}/me/permissions',
+        'POST /v1/me/accept-invitation',
+        'POST /v1/me/preview-invitation',
+        'POST /v1/me/redeem-bootstrap-token',
+        'POST /v1/me/session',
+        'POST /v1/me/sign-up',
+        'POST /v1/organizations',
+    ];
+
     public function testEveryOperationDeclaresTheSharedProblems(): void
     {
         $problems = OpenApiProblems::export(self::bootKernel());
 
         self::assertNotSame([], $problems->all());
         self::assertSame([], $problems->violations());
+    }
+
+    public function testEveryOtherOperationDeclaresThatThePermissionIsDenied(): void
+    {
+        self::assertSame(self::WITHOUT_PERMISSION, OpenApiProblems::export(self::bootKernel())->without('permission-denied'));
     }
 
     public function testTheProblemsOfTheTestsAreChecked(): void

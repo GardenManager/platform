@@ -34,33 +34,11 @@ final class SharedProblemsTest extends WebTestCase
     private const string GROUPS = '/v1/tenants/{tenantId}/groups';
     private const string GROUP = self::GROUPS . '/{id}';
 
-    /** The operations whose messages require no permission. */
-    private const array WITHOUT_PERMISSION = [
-        'GET /v1/me',
-        'GET /v1/me/tenants',
-        'GET /v1/permissions',
-        'GET /v1/tenants/{tenantId}/me/permissions',
-        'POST /v1/me/accept-invitation',
-        'POST /v1/me/preview-invitation',
-        'POST /v1/me/redeem-bootstrap-token',
-        'POST /v1/me/session',
-        'POST /v1/me/sign-up',
-        'POST /v1/organizations',
-    ];
-
     private KernelBrowser $client;
 
     protected function setUp(): void
     {
         $this->client = self::createClient();
-    }
-
-    public function testEveryOtherOperationDeclaresThatThePermissionIsDenied(): void
-    {
-        $without = array_keys(array_filter($this->problems()->all(), static fn(array $problems): bool => !isset($problems['permission-denied'])));
-        sort($without);
-
-        self::assertSame(self::WITHOUT_PERMISSION, $without);
     }
 
     public function testEveryOperationAnswersTheDeclaredProblemWithoutAToken(): void

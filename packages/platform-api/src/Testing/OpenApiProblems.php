@@ -7,6 +7,7 @@ namespace GardenManager\Platform\Api\Testing;
 use GardenManager\Platform\Api\Concurrency\ConditionalRequests;
 use GardenManager\Platform\Api\Http\Problem;
 use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
+use GardenManager\Platform\Api\OpenApi\RequestProblems;
 use LogicException;
 use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
@@ -21,7 +22,8 @@ final readonly class OpenApiProblems
     /** The path under which the gates of platform-tenancy answer. */
     private const string TENANT_PATH = '/v1/tenants/{tenantId}';
 
-    private const array TENANT = ['tenant-access-revoked', 'tenant-suspended', 'tenant-not-found', 'tenant-provisioning', 'tenant-deleting'];
+    private const array TENANT = ['tenant-access-revoked', 'tenant-suspended', 'tenant-not-found', 'tenant-provisioning', 'tenant-deleting', 'service-unavailable'];
+    private const array BODY = ['bad-request', 'unsupported-media-type'];
     private const array KEY = ['idempotency-key-missing', 'idempotency-key-invalid', 'idempotency-key-reused', 'idempotency-key-in-progress'];
     private const array VERSION = ['if-match-missing', 'version-stale'];
 
@@ -62,8 +64,19 @@ final readonly class OpenApiProblems
     }
 
     /**
-     * What each operation lacks of the problems that every operation, every tenant-scoped one, every one with an
-     * Idempotency-Key and every one with an If-Match answers.
+     * @return list<string> the operations that do not declare the problem, in order
+     */
+    public function without(string $type): array
+    {
+        $operations = array_keys(array_filter($this->all(), static fn(array $problems): bool => !isset($problems[$type])));
+        sort($operations);
+
+        return $operations;
+    }
+
+    /**
+     * What each operation lacks of the shared problems that its path, its body, its parameters and its headers show. The
+     * document does not show which operation requires a permission or validates its input.
      *
      * @return array<string, string> by operation
      */
@@ -72,15 +85,20 @@ final readonly class OpenApiProblems
         $violations = [];
         $all = $this->all();
         foreach ($this->operations() as $name => $operation) {
-            $headers = array_column(is_array($operation['parameters'] ?? null) ? $operation['parameters'] : [], 'name');
+            $parameters = array_column(is_array($operation['parameters'] ?? null) ? $operation['parameters'] : [], 'name');
             $path = substr($name, (int) strpos($name, ' ') + 1);
-            $keyed = in_array(IdempotencyKeys::HEADER, $headers, true);
-            $missing = array_values(array_diff([
+            $keyed = in_array(IdempotencyKeys::HEADER, $parameters, true);
+            $missing = array_values(array_diff(array_unique([
                 'unauthenticated',
+                'not-acceptable',
+                ...str_contains($path, '{') ? ['not-found'] : [],
+                ...isset($operation['requestBody']) ? self::BODY : [],
+                ...in_array(RequestProblems::CURSOR, $parameters, true) ? ['cursor-invalid'] : [],
+                ...isset($all[$name]['permission-denied']) ? ['service-unavailable'] : [],
                 ...self::TENANT_PATH === $path || str_starts_with($path, self::TENANT_PATH . '/') ? self::TENANT : [],
                 ...$keyed ? self::KEY : [],
-                ...in_array(ConditionalRequests::HEADER, $headers, true) ? self::VERSION : [],
-            ], array_keys($all[$name] ?? [])));
+                ...in_array(ConditionalRequests::HEADER, $parameters, true) ? self::VERSION : [],
+            ]), array_keys($all[$name] ?? [])));
             $responses = self::member($operation, 'responses');
             if (!isset($responses['default'])) {
                 $missing[] = 'the default response';

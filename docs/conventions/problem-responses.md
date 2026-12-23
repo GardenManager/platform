@@ -19,7 +19,9 @@ new Patch(
 
 - An entry is a class of `ProblemException`, whose type, title and status the document takes, or the status of an HTTP
   exception, such as `429` or `503` of a limit in Valkey. A 429 declares its `Retry-After`.
-- List what the handlers throw, also through an entity, a policy or a query they ask.
+- List what the handlers throw, also through an entity, a policy, a service or a query they ask, also when only rows and
+  tuples that differ provoke it. Leave out what no request can provoke, such as `NotAUser`: no request carries a service
+  yet, and the change that lets one in declares it.
 - A problem of another module comes from the message its handler asks, because the exceptions of a module are not part
   of its API: the message lists them in a constant, and the operation adds `...GetCurrentUserQuery::PROBLEMS`.
 - An operation that enters a tenant outside the tenant prefix, as accepting an invitation does, adds
@@ -59,9 +61,10 @@ A shared package that answers another problem adds a `ProblemSource` of `platfor
 
 ## The checks
 
-- `DeclaredProblemsTest` of a service fails for an operation without the shared problems of its kind.
+- `DeclaredProblemsTest` of a service fails for an operation that lacks a shared problem its path, body, parameters or
+  headers call for, and for one without `permission-denied` that the test does not name in `WITHOUT_PERMISSION`. The
+  document does not show what is validated, so a missing `validation-failed` shows only when a test provokes it.
 - In the test environment `UndeclaredProblemListener` compares every problem that an operation answers with those it
   declares, and fails the test for any other. So a test that provokes a problem also proves that it is declared. It
   finds neither a problem that no test provokes nor one that is declared and never answered.
-- `SharedProblemsTest` of `identity` provokes the shared problems and validates the answers against the document. It also
-  names the operations that require no permission.
+- `SharedProblemsTest` of `identity` provokes the shared problems and validates the answers against the document.
