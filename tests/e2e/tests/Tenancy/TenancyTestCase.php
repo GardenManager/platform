@@ -104,6 +104,11 @@ abstract class TenancyTestCase extends BrowserTestCase
         );
     }
 
+    protected function toast(PageInterface $page, string $text): void
+    {
+        $this->expect($this->testId($page, 'toaster')->locator('[data-slot="toast"]')->last())->toContainText($text);
+    }
+
     protected static function address(): string
     {
         return sprintf('invited-%s@example.com', bin2hex(random_bytes(8)));

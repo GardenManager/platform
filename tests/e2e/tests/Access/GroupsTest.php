@@ -6,7 +6,6 @@ namespace GardenManager\E2e\Tests\Access;
 
 use GardenManager\E2e\Environment;
 use GardenManager\E2e\Tests\Tenancy\TenancyTestCase;
-use Playwright\Page\PageInterface;
 
 /**
  * The groups of a tenant in the browser, from the invitation of a member to the entries of the audit log.
@@ -22,7 +21,9 @@ final class GroupsTest extends TenancyTestCase
         $member->waitForURL(Environment::app('/t/' . $tenant));
 
         $groups = Environment::app('/t/' . $tenant . '/groups');
-        $this->testId($owner, 'navigation')->getByRole('link', ['name' => 'Groups'])->click();
+        $this->testId($owner, 'navigation')->getByRole('link', ['name' => 'Access'])->click();
+        $owner->waitForURL(Environment::app('/t/' . $tenant . '/members'));
+        $this->testId($owner, 'access-tabs')->getByRole('link', ['name' => 'Groups'])->click();
         $owner->waitForURL($groups);
         $this->testId($owner, 'create-group')->click();
         $owner->waitForURL($groups . '/new');
@@ -44,7 +45,7 @@ final class GroupsTest extends TenancyTestCase
 
         $member->goto($group);
         $this->expect($this->testId($member, 'error-page'))->toHaveAttribute('data-status', '403');
-        $this->expect($this->testId($member, 'navigation')->getByRole('link', ['name' => 'Groups']))->toHaveCount(0);
+        $this->expect($this->testId($member, 'navigation')->getByRole('link', ['name' => 'Access']))->toHaveCount(0);
 
         $owner->getByRole('button', ['name' => 'Remove Sasha Example'])->click();
         $this->toast($owner, 'The member is no longer in the group.');
@@ -66,10 +67,5 @@ final class GroupsTest extends TenancyTestCase
             $owner->goto($log . '&action=' . $action);
             $this->entries($owner, $count);
         }
-    }
-
-    private function toast(PageInterface $page, string $text): void
-    {
-        $this->expect($this->testId($page, 'toaster')->locator('[data-slot="toast"]')->last())->toContainText($text);
     }
 }

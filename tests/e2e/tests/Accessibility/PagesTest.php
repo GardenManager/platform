@@ -105,7 +105,9 @@ final class PagesTest extends BrowserTestCase
         $page->goto(Environment::app());
         $this->testId($page, 'tenant-link')->first()->click();
         $page->waitForURL(Environment::app('/t/*'));
-        $this->testId($page, 'navigation')->getByRole('link', ['name' => 'Groups'])->click();
+        $this->testId($page, 'navigation')->getByRole('link', ['name' => 'Access'])->click();
+        $page->waitForURL(Environment::app('/t/*/members'));
+        $this->testId($page, 'access-tabs')->getByRole('link', ['name' => 'Groups'])->click();
         $page->waitForURL(Environment::app('/t/*/groups'));
         $found = ['groups' => Accessibility::violations($page)];
 
@@ -134,6 +136,56 @@ final class PagesTest extends BrowserTestCase
         $found['dialog'] = Accessibility::violations($page);
         $this->testId($page, 'delete-confirm')->click();
         $page->waitForURL(Environment::app('/t/*/groups'));
+
+        self::assertSame([], array_filter($found));
+    }
+
+    public function testTheMembersAndTheRolesOfATenantTheirFormsAndTheirDialogHaveNoViolations(): void
+    {
+        $page = $this->newPage(TestUser::Alice);
+        $page->goto(Environment::app());
+        $this->testId($page, 'tenant-link')->first()->click();
+        $page->waitForURL(Environment::app('/t/*'));
+        $this->testId($page, 'navigation')->getByRole('link', ['name' => 'Access'])->click();
+        $page->waitForURL(Environment::app('/t/*/members'));
+        $found = ['members' => Accessibility::violations($page)];
+        $members = $page->url();
+
+        $this->testId($page, 'access-tabs')->getByRole('link', ['name' => 'Roles'])->click();
+        $page->waitForURL(Environment::app('/t/*/roles'));
+        $found['roles'] = Accessibility::violations($page);
+        $roles = $page->url();
+        $this->testId($page, 'create-role')->click();
+        $page->waitForURL($roles . '/new');
+        $this->testId($page, 'role-submit')->click();
+        $this->expect($page->locator('#role_name_error'))->toBeVisible();
+        $found['refused form'] = Accessibility::violations($page);
+
+        $page->locator('#role_name')->fill('Greeters ' . bin2hex(random_bytes(6)));
+        $page->locator('#role_can_manage_members')->check();
+        $this->testId($page, 'role-submit')->click();
+        $this->expect($this->testId($page, 'assignee-count'))->toHaveExactText('0 members, 0 groups');
+        $role = $page->url();
+        $this->testId($page, 'assign-members')->click();
+        $page->waitForURL($role . '/members/assign');
+        $this->testId($page, 'assign-role')->first()->locator('button')->click();
+        $this->expect($this->testId($page, 'toaster')->locator('[data-slot="toast"]'))->toHaveCount(1);
+        $found['candidates'] = Accessibility::violations($page);
+        $page->goto($members);
+        $this->testId($page, 'member-link')->first()->click();
+        $this->expect($this->testId($page, 'held-role')->first())->toBeVisible();
+        $found['member'] = Accessibility::violations($page);
+        $this->testId($page, 'assign-roles')->click();
+        $this->expect($this->testId($page, 'assign-role')->first())->toBeVisible();
+        $found['roles of a member'] = Accessibility::violations($page);
+
+        $page->goto($role);
+        $found['role'] = Accessibility::violations($page);
+        $this->testId($page, 'delete-role')->click();
+        $this->expect($this->testId($page, 'delete-dialog'))->toBeVisible();
+        $found['dialog'] = Accessibility::violations($page);
+        $this->testId($page, 'delete-confirm')->click();
+        $page->waitForURL($roles);
 
         self::assertSame([], array_filter($found));
     }
