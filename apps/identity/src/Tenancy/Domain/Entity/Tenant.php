@@ -33,6 +33,9 @@ final class Tenant
         private string $name,
         #[ORM\Column(type: Types::STRING, length: 16, enumType: TenantStatus::class)]
         private TenantStatus $status,
+        #[ORM\Column(type: Types::INTEGER, options: ['default' => 1])]
+        #[Audit\Exclude]
+        private int $version,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
         private DateTimeImmutable $createdAt,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
@@ -47,7 +50,7 @@ final class Tenant
 
     public static function provision(Ulid $tenantId, Organization $organization, string $name, DateTimeImmutable $now): self
     {
-        return new self($tenantId, $organization, $name, TenantStatus::Provisioning, $now, $now);
+        return new self($tenantId, $organization, $name, TenantStatus::Provisioning, 1, $now, $now);
     }
 
     /**
@@ -91,7 +94,7 @@ final class Tenant
             return;
         }
         $this->name = $name;
-        $this->updatedAt = $now;
+        $this->touch($now);
     }
 
     public function tenantId(): Ulid
@@ -114,6 +117,14 @@ final class Tenant
         return $this->status;
     }
 
+    /**
+     * Grows with every change of the name or the status, from 1.
+     */
+    public function version(): int
+    {
+        return $this->version;
+    }
+
     public function createdAt(): DateTimeImmutable
     {
         return $this->createdAt;
@@ -133,6 +144,12 @@ final class Tenant
             throw TenantStatusTransitionNotAllowed::of($this->tenantId, $this->status, $target);
         }
         $this->status = $target;
+        $this->touch($now);
+    }
+
+    private function touch(DateTimeImmutable $now): void
+    {
+        ++$this->version;
         $this->updatedAt = $now;
     }
 }

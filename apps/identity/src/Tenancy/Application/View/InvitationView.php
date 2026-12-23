@@ -26,12 +26,13 @@ final readonly class InvitationView
         public Uuid $inviterId,
         public DateTimeImmutable $createdAt,
         public DateTimeImmutable $expiresAt,
+        public int $version,
     ) {}
 
     public static function of(Invitation $invitation, DateTimeImmutable $now): self
     {
         $expired = InvitationStatus::Pending === $invitation->status() && $invitation->expiresAt() <= $now;
 
-        return new self($invitation->id(), $invitation->tenantId(), $invitation->email(), $expired ? self::EXPIRED : $invitation->status()->value, $invitation->inviterId(), $invitation->createdAt(), $invitation->expiresAt());
+        return new self($invitation->id(), $invitation->tenantId(), $invitation->email(), $expired ? self::EXPIRED : $invitation->status()->value, $invitation->inviterId(), $invitation->createdAt(), $invitation->expiresAt(), $invitation->version());
     }
 }

@@ -21,3 +21,6 @@ api_platform:
     enable_scalar: false
     defaults:
         stateless: true
+        # The ETag is the version of a resource, which platform-api sets, not a hash of the answer.
+        cache_headers:
+            etag: false

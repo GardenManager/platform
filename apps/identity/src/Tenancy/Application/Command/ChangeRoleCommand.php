@@ -25,6 +25,7 @@ final readonly class ChangeRoleCommand implements Command
         public Principal $principal,
         public Ulid $tenantId,
         public Ulid $roleId,
+        public int $expectedVersion,
         #[Assert\Sequentially([new Assert\NotBlank(allowNull: true, normalizer: 'trim'), new Assert\Length(max: 255), new Assert\Regex(Role::NAME)])]
         public ?string $name,
         #[Assert\Unique]

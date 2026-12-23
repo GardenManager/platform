@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Fixture\Http;
 
+use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
 use GardenManager\Platform\Authz\Testing\RecordingHttpClient;
 use PHPUnit\Framework\Assert;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * Requests to the API of a kernel browser, with a bearer access token when one is given, a JSON body and headers, and
@@ -15,8 +17,10 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 trait ApiRequests
 {
     /**
-     * @param array<string, mixed>|null $json
-     * @param array<string, string>     $headers
+     * A POST gets an idempotency key of its own unless the headers name one; null sends none.
+     *
+     * @param array<string, mixed>|null  $json
+     * @param array<string, string|null> $headers
      *
      * @return array<array-key, mixed>
      */
@@ -29,8 +33,10 @@ trait ApiRequests
         if (null !== $json) {
             $server['CONTENT_TYPE'] = 'application/json';
         }
-        foreach ($headers as $name => $value) {
-            $server['HTTP_' . strtoupper(str_replace('-', '_', $name))] = $value;
+        foreach ($headers + ('POST' === $method ? [IdempotencyKeys::HEADER => Uuid::v4()->toRfc4122()] : []) as $name => $value) {
+            if (null !== $value) {
+                $server['HTTP_' . strtoupper(str_replace('-', '_', $name))] = $value;
+            }
         }
         $client->request($method, $uri, server: $server, content: null === $json ? null : json_encode($json, JSON_THROW_ON_ERROR));
 
@@ -38,19 +44,19 @@ trait ApiRequests
     }
 
     /**
-     * A PATCH of the fields as a JSON merge patch.
+     * A PATCH of the fields as a JSON merge patch, with the ETag as its If-Match; null sends none.
      *
      * @param array<string, mixed> $fields
      *
      * @return array<array-key, mixed>
      */
-    private static function patch(KernelBrowser $client, string $uri, string $accessToken, array $fields): array
+    private static function patch(KernelBrowser $client, string $uri, string $accessToken, array $fields, ?string $etag = '"1"'): array
     {
         $client->request('PATCH', $uri, server: [
             'HTTP_ACCEPT' => 'application/json',
             'HTTP_AUTHORIZATION' => 'Bearer ' . $accessToken,
             'CONTENT_TYPE' => 'application/merge-patch+json',
-        ], content: json_encode((object) $fields, JSON_THROW_ON_ERROR));
+        ] + (null === $etag ? [] : ['HTTP_IF_MATCH' => $etag]), content: json_encode((object) $fields, JSON_THROW_ON_ERROR));
 
         return self::body($client);
     }
@@ -58,8 +64,8 @@ trait ApiRequests
     /**
      * POST /v1/organizations, which makes the principal of the token the admin of the new organization.
      *
-     * @param array<string, mixed>  $json
-     * @param array<string, string> $headers
+     * @param array<string, mixed>       $json
+     * @param array<string, string|null> $headers
      *
      * @return array<array-key, mixed>
      */
@@ -72,8 +78,8 @@ trait ApiRequests
      * POST /v1/organizations/{organizationId}/tenants, which makes the principal of the token the owner of the new
      * tenant.
      *
-     * @param array<string, mixed>  $json
-     * @param array<string, string> $headers
+     * @param array<string, mixed>       $json
+     * @param array<string, string|null> $headers
      *
      * @return array<array-key, mixed>
      */

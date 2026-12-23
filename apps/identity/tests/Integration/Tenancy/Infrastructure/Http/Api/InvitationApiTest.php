@@ -153,6 +153,56 @@ final class InvitationApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(201);
     }
 
+    public function testARepeatedInvitationOrResendSendsNoSecondEmailAndKeepsTheLink(): void
+    {
+        $key = ['Idempotency-Key' => Uuid::v4()->toRfc4122()];
+        $invitation = $this->invite('jo@example.com', $key);
+        self::assertIsString($invitation['id'] ?? null);
+        self::assertSame($invitation, $this->invite('jo@example.com', $key));
+        self::assertResponseStatusCodeSame(201);
+        self::assertResponseHeaderSame('Idempotency-Replayed', 'true');
+        self::assertCount(1, InvitationEmailCommands::of($this->owner));
+
+        $key = ['Idempotency-Key' => Uuid::v4()->toRfc4122()];
+        $resent = self::call($this->client, 'POST', $this->invitations($invitation['id'], '/resend'), $this->token, null, $key);
+        self::assertSame($resent, self::call($this->client, 'POST', $this->invitations($invitation['id'], '/resend'), $this->token, null, $key));
+
+        $emails = InvitationEmailCommands::of($this->owner);
+        self::assertCount(2, $emails);
+        self::assertSame([hash('sha256', $emails[1]['token'])], array_column(TenancyRows::invitationsOf($this->tenant), 'token_hash'));
+    }
+
+    public function testClosingAnInvitationErasesItsAddressFromTheRecordedAnswersAndKeepsTheirKeysUsed(): void
+    {
+        $guest = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122(), ['name' => 'Kim Example']);
+        self::startSession($this->client, $guest);
+        foreach (['revoke', 'accept'] as $close) {
+            $address = $close . '.secret@example.com';
+            $key = ['Idempotency-Key' => Uuid::v4()->toRfc4122()];
+            $invitation = $this->invite($address, $key);
+            self::assertIsString($invitation['id'] ?? null);
+            self::call($this->client, 'POST', $this->invitations($invitation['id'], '/resend'), $this->token);
+            self::assertStringContainsString($address, TenancyRows::everything()['idempotency_key'] ?? '');
+
+            if ('revoke' === $close) {
+                self::call($this->client, 'POST', $this->invitations($invitation['id'], '/revoke'), $this->token);
+            } else {
+                $emails = InvitationEmailCommands::of($this->owner);
+                self::call($this->client, 'POST', '/v1/me/accept-invitation', $guest, ['token' => array_last($emails)['token'] ?? '']);
+            }
+            self::assertResponseStatusCodeSame(200);
+
+            self::assertStringNotContainsString($address, TenancyRows::everything()['idempotency_key'] ?? '', $close);
+            $repeated = $this->invite($address, $key);
+            self::assertSame([$invitation['id'], $invitation['createdAt'] ?? null], [$repeated['id'] ?? null, $repeated['createdAt'] ?? null]);
+            self::assertArrayHasKey('email', $repeated);
+            self::assertNull($repeated['email']);
+            self::assertResponseStatusCodeSame(201);
+        }
+        self::assertCount(2, TenancyRows::invitationsOf($this->tenant));
+        self::assertCount(4, InvitationEmailCommands::of($this->owner));
+    }
+
     #[TestWith(['resend'])]
     #[TestWith(['revoke'])]
     public function testAClosedInvitationIsAConflictAndNothingIsSent(string $action): void
@@ -403,12 +453,10 @@ final class InvitationApiTest extends WebTestCase
         $logs = RecordedLogs::start();
         try {
             $answers = [];
-            // An answer recorded under a key would keep the address.
-            $key = static fn(): array => ['Idempotency-Key' => Uuid::v4()->toRfc4122()];
-            $id = $this->inviteId('jo.secret@example.com', $key());
+            $id = $this->inviteId('jo.secret@example.com');
             $answers[] = (string) $this->client->getResponse();
             foreach (['/resend', '/revoke'] as $action) {
-                self::call($this->client, 'POST', $this->invitations($id, $action), $this->token, null, $key());
+                self::call($this->client, 'POST', $this->invitations($id, $action), $this->token);
                 self::assertResponseStatusCodeSame(200);
                 $answers[] = (string) $this->client->getResponse();
             }

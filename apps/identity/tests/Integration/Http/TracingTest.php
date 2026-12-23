@@ -54,7 +54,7 @@ final class TracingTest extends WebTestCase
         $servers = array_values(array_filter($spans, static fn(SpanDataInterface $span): bool => SpanKind::KIND_SERVER === $span->getKind()));
         self::assertCount(1, $servers);
         $server = $servers[0];
-        self::assertSame('POST _api_/me/session_post', $server->getName());
+        self::assertSame('POST start_session', $server->getName());
         self::assertSame(self::TRACE_ID, $server->getTraceId());
         self::assertSame(self::PARENT_ID, $server->getParentSpanId());
         self::assertTrue($server->getParentContext()->isRemote());

@@ -110,6 +110,7 @@ final class AccessProjectionTest extends WebTestCase
             'HTTP_ACCEPT' => 'application/json',
             'HTTP_AUTHORIZATION' => 'Bearer ' . $token,
             'CONTENT_TYPE' => 'application/merge-patch+json',
+            'HTTP_IF_MATCH' => '"2"',
         ], content: '{"name":"South plots"}');
 
         self::assertResponseStatusCodeSame(200);

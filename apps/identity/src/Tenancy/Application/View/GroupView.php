@@ -15,10 +15,11 @@ final readonly class GroupView
         public string $name,
         public string $description,
         public int $memberCount,
+        public int $revision,
     ) {}
 
     public static function of(Group $group): self
     {
-        return new self($group->id(), $group->tenantId(), $group->name(), $group->description(), $group->memberCount());
+        return new self($group->id(), $group->tenantId(), $group->name(), $group->description(), $group->memberCount(), $group->revision());
     }
 }

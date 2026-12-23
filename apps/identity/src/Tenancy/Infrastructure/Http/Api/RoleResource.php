@@ -18,6 +18,7 @@ use ArrayObject;
 use GardenManager\Identity\Tenancy\Application\Dto\ChangeRoleInput;
 use GardenManager\Identity\Tenancy\Application\Dto\CreateRoleInput;
 use GardenManager\Identity\Tenancy\Application\View\RoleView;
+use GardenManager\Platform\Api\Concurrency\Versioned;
 use Symfony\Component\Routing\Requirement\Requirement;
 use Symfony\Component\Validator\Constraints as Assert;
 
@@ -102,7 +103,7 @@ use Symfony\Component\Validator\Constraints as Assert;
     ],
     normalizationContext: ['skip_null_values' => false],
 )]
-final readonly class RoleResource
+final readonly class RoleResource implements Versioned
 {
     /**
      * @param list<string> $permissions
@@ -118,10 +119,17 @@ final readonly class RoleResource
         public ?string $defaultRole,
         #[ApiProperty(required: true, description: 'The permissions the role holds, in the order of the catalog.', schema: RolesResource::PERMISSIONS)]
         public array $permissions,
+        #[ApiProperty(readable: false, writable: false)]
+        private int $version,
     ) {}
 
     public static function fromView(RoleView $view): self
     {
-        return new self((string) $view->id, (string) $view->tenantId, $view->name, $view->defaultRole, $view->permissions);
+        return new self((string) $view->id, (string) $view->tenantId, $view->name, $view->defaultRole, $view->permissions, $view->version);
+    }
+
+    public function version(): int
+    {
+        return $this->version;
     }
 }

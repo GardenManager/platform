@@ -39,7 +39,7 @@ final class ConcurrentIdempotencyKeyTest extends KernelTestCase
 
         $answers = self::race($connection, $transaction, static fn(Connection $connection): int|string => $connection->insert(IdempotencyStore::TABLE, [
             'id' => new Ulid()->toRfc4122(),
-            'principal' => self::principalIdOf($subject)->toRfc4122(),
+            'principal' => 'user:' . self::principalIdOf($subject)->toRfc4122(),
             'idempotency_key' => $key,
             'fingerprint' => str_repeat('0', 64),
             'created_at' => '2026-12-13 09:00:00+00',

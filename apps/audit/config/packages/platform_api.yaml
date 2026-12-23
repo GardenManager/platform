@@ -2,3 +2,8 @@ platform_api:
     exception_status:
         # A query parameter that an operation with strict query parameter validation does not declare.
         ApiPlatform\State\Exception\ParameterNotSupportedException: 400
+
+when@test:
+    platform_api:
+        routes_without_idempotency_key:
+            outbox_probe: 'A probe of the tests.'

@@ -103,8 +103,8 @@ final class OutboxTenancyEventsTest extends WebTestCase
 
         [$group, $created] = $this->traced('POST', $groups, ['name' => 'Pruners', 'description' => 'In winter.']);
         $id = $this->id($group);
-        foreach (['Orchard', 'Orchard'] as $name) {
-            self::patch($this->client, $groups . '/' . $id, $this->token, ['name' => $name]);
+        foreach (['"1"' => 'Orchard', '"2"' => 'Orchard'] as $etag => $name) {
+            self::patch($this->client, $groups . '/' . $id, $this->token, ['name' => $name], $etag);
             self::assertResponseStatusCodeSame(200);
         }
         foreach (['PUT', 'PUT', 'DELETE', 'PUT'] as $method) {
@@ -141,9 +141,9 @@ final class OutboxTenancyEventsTest extends WebTestCase
         $id = $this->id($role);
         self::patch($this->client, $roles . '/' . $id, $this->token, ['permissions' => ['can_manage_groups', 'can_view_audit_log']]);
         self::assertResponseStatusCodeSame(200);
-        self::patch($this->client, $roles . '/' . $id, $this->token, ['name' => 'Helpers']);
+        self::patch($this->client, $roles . '/' . $id, $this->token, ['name' => 'Helpers'], '"2"');
         self::assertResponseStatusCodeSame(200);
-        self::patch($this->client, $roles . '/' . $id, $this->token, ['name' => 'Helpers', 'permissions' => ['can_view_audit_log', 'can_manage_groups']]);
+        self::patch($this->client, $roles . '/' . $id, $this->token, ['name' => 'Helpers', 'permissions' => ['can_view_audit_log', 'can_manage_groups']], '"3"');
         self::assertResponseStatusCodeSame(200);
         [, $deleted] = $this->traced('DELETE', $roles . '/' . $id);
 

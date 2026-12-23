@@ -9,6 +9,7 @@ use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantAccess;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
+use GardenManager\Platform\Api\Concurrency\ConditionalRequests;
 use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
@@ -43,6 +44,31 @@ final class OpenApiContractTest extends KernelTestCase
             self::assertSame([IdempotencyKeys::HEADER], $headers, sprintf('POST %s takes an idempotency key', $path));
         }
         self::assertArrayHasKey('200', $this->member($this->post('/v1/me/sign-up'), 'responses'));
+    }
+
+    public function testEveryPostDocumentsItsKeyAndEveryPatchItsVersion(): void
+    {
+        $exempt = ['/v1/me/session', '/v1/me/sign-up', '/v1/me/redeem-bootstrap-token', '/v1/me/preview-invitation', '/v1/me/accept-invitation'];
+        $keyed = 0;
+        foreach ($this->member($this->committed(), 'paths') as $path => $item) {
+            self::assertIsArray($item);
+            foreach (['post' => IdempotencyKeys::HEADER, 'patch' => ConditionalRequests::HEADER] as $method => $header) {
+                if (!isset($item[$method])) {
+                    continue;
+                }
+                $operation = $this->member($item, $method);
+                $parameters = array_filter(is_array($operation['parameters'] ?? null) ? $operation['parameters'] : [], static fn(mixed $parameter): bool => is_array($parameter) && 'header' === ($parameter['in'] ?? null));
+                self::assertSame(in_array($path, $exempt, true) ? [] : [[$header, true]], array_map(static fn(array $parameter): array => [$parameter['name'] ?? null, $parameter['required'] ?? null], array_values($parameters)), sprintf('%s %s', $method, $path));
+                ++$keyed;
+            }
+            if (isset($item['patch'])) {
+                foreach (['get', 'patch'] as $method) {
+                    self::assertSame(['ETag'], array_keys($this->member($this->member($this->member($this->member($item, $method), 'responses'), '200'), 'headers')), sprintf('%s %s', $method, $path));
+                }
+            }
+        }
+        self::assertSame(15, $keyed);
+        self::assertSame(['Idempotency-Replayed', 'ETag'], array_keys($this->member($this->member($this->member($this->post('/v1/tenants/{tenantId}/groups'), 'responses'), '201'), 'headers')));
     }
 
     public function testBootstrapAcceptsAWriteOnlyTokenAndReturnsNoContent(): void

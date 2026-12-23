@@ -54,6 +54,9 @@ final class Group
         #[ORM\Column(type: Types::INTEGER)]
         #[Audit\Exclude]
         private int $version,
+        #[ORM\Column(type: Types::INTEGER, options: ['default' => 1])]
+        #[Audit\Exclude]
+        private int $revision,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
         private DateTimeImmutable $createdAt,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
@@ -71,7 +74,7 @@ final class Group
      */
     public static function create(Tenant $tenant, Ulid $id, string $name, string $description, DateTimeImmutable $now): self
     {
-        return new self($tenant, $id, $name, $description, 0, 1, $now, $now);
+        return new self($tenant, $id, $name, $description, 0, 1, 1, $now, $now);
     }
 
     /**
@@ -89,6 +92,7 @@ final class Group
 
         $this->name = $name;
         $this->description = $description;
+        ++$this->revision;
         $this->touch($now);
 
         return true;
@@ -154,6 +158,14 @@ final class Group
     public function version(): int
     {
         return $this->version;
+    }
+
+    /**
+     * Grows with every change of the name or the description, from 1, and not with the members.
+     */
+    public function revision(): int
+    {
+        return $this->revision;
     }
 
     public function createdAt(): DateTimeImmutable

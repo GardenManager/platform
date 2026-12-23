@@ -18,6 +18,7 @@ use ArrayObject;
 use GardenManager\Identity\Tenancy\Application\Dto\ChangeGroupInput;
 use GardenManager\Identity\Tenancy\Application\Dto\CreateGroupInput;
 use GardenManager\Identity\Tenancy\Application\View\GroupView;
+use GardenManager\Platform\Api\Concurrency\Versioned;
 use Symfony\Component\Routing\Requirement\Requirement;
 use Symfony\Component\Validator\Constraints as Assert;
 
@@ -100,7 +101,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
     ],
 )]
-final readonly class GroupResource
+final readonly class GroupResource implements Versioned
 {
     public function __construct(
         #[ApiProperty(required: true)]
@@ -113,10 +114,17 @@ final readonly class GroupResource
         public string $description,
         #[ApiProperty(required: true)]
         public int $memberCount,
+        #[ApiProperty(readable: false, writable: false)]
+        private int $version,
     ) {}
 
     public static function fromView(GroupView $view): self
     {
-        return new self((string) $view->id, (string) $view->tenantId, $view->name, $view->description, $view->memberCount);
+        return new self((string) $view->id, (string) $view->tenantId, $view->name, $view->description, $view->memberCount, $view->revision);
+    }
+
+    public function version(): int
+    {
+        return $this->version;
     }
 }

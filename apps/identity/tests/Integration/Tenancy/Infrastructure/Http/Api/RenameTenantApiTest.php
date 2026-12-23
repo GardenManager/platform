@@ -8,6 +8,7 @@ use GardenManager\Identity\Tenancy\Application\Command\RenameTenantCommandHandle
 use GardenManager\Identity\Tenancy\Application\Query\GetTenantQueryHandler;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\RenameTenantProcessor;
+use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\TenantDetailsProvider;
 use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
@@ -23,19 +24,22 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * PATCH /v1/tenants/{tenantId}, inside the tenant of the URL, with access tokens of the stub provider; the GET of the
- * same URL is not exposed.
+ * GET and PATCH /v1/tenants/{tenantId}, inside the tenant of the URL, with access tokens of the stub provider.
  */
 #[CoversClass(RenameTenantProcessor::class)]
 #[CoversClass(RenameTenantCommandHandler::class)]
 #[CoversClass(GetTenantQueryHandler::class)]
+#[CoversClass(TenantDetailsProvider::class)]
 final class RenameTenantApiTest extends WebTestCase
 {
     use ApiRequests;
     use RecordsSpans;
     use SelfSignUp;
 
-    private const string MERGE_PATCH = 'application/merge-patch+json';
+    /**
+     * The ETag of a new tenant, which was provisioned and then activated.
+     */
+    private const string CREATED = '"2"';
 
     private KernelBrowser $client;
     private string $token;
@@ -147,17 +151,34 @@ final class RenameTenantApiTest extends WebTestCase
         self::assertSame('tenant-suspended', $problem['type'] ?? null);
     }
 
-    public function testTheTenantCannotBeRead(): void
+    public function testAMemberReadsTheTenantWithTheVersionThatAChangeNames(): void
     {
-        $problem = self::call($this->client, 'GET', '/v1/tenants/' . $this->tenantId, $this->token);
+        $tenant = self::call($this->client, 'GET', '/v1/tenants/' . $this->tenantId, $this->token);
 
-        self::assertResponseStatusCodeSame(404);
-        self::assertSame('not-found', $problem['type'] ?? null);
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame(['id' => $this->tenantId, 'organizationId' => $this->organizationId, 'name' => 'North plots', 'status' => 'active'], $tenant);
+        self::assertResponseHeaderSame('ETag', self::CREATED);
+        $this->rename($this->tenantId, ['name' => 'South plots']);
+        self::assertResponseHeaderSame('ETag', '"3"');
+        self::call($this->client, 'GET', '/v1/tenants/' . $this->tenantId, $this->token);
+        self::assertResponseHeaderSame('ETag', '"3"');
+    }
+
+    public function testARenameWithoutAVersionOrWithAnEarlierOneIsAProblemAndTheNameStays(): void
+    {
+        $this->rename($this->tenantId, ['name' => 'South plots']);
+        foreach ([[null, 428, 'if-match-missing'], ['*', 428, 'if-match-missing'], [self::CREATED, 412, 'version-stale']] as [$etag, $status, $type]) {
+            $problem = $this->rename($this->tenantId, ['name' => 'Lost plots'], $etag);
+
+            self::assertResponseStatusCodeSame($status);
+            self::assertSame($type, $problem['type'] ?? null);
+        }
+        self::assertSame('South plots', TenancyRows::tenantsOf(Ulid::fromString($this->organizationId)->toRfc4122())[0]['name'] ?? null);
     }
 
     public function testAPlainJsonBodyIsAnUnsupportedMediaType(): void
     {
-        self::call($this->client, 'PATCH', '/v1/tenants/' . $this->tenantId, $this->token, ['name' => 'South plots']);
+        self::call($this->client, 'PATCH', '/v1/tenants/' . $this->tenantId, $this->token, ['name' => 'South plots'], ['If-Match' => self::CREATED]);
 
         self::assertResponseStatusCodeSame(415);
     }
@@ -167,14 +188,8 @@ final class RenameTenantApiTest extends WebTestCase
      *
      * @return array<array-key, mixed>
      */
-    private function rename(string $tenantId, array $patch): array
+    private function rename(string $tenantId, array $patch, ?string $etag = self::CREATED): array
     {
-        $this->client->request('PATCH', '/v1/tenants/' . $tenantId, server: [
-            'HTTP_ACCEPT' => 'application/json',
-            'HTTP_AUTHORIZATION' => 'Bearer ' . $this->token,
-            'CONTENT_TYPE' => self::MERGE_PATCH,
-        ], content: json_encode((object) $patch, JSON_THROW_ON_ERROR));
-
-        return self::body($this->client);
+        return self::patch($this->client, '/v1/tenants/' . $tenantId, $this->token, $patch, $etag);
     }
 }

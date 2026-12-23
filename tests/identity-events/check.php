@@ -128,7 +128,7 @@ function post(string $path, string $accessToken, string $traceparent, ?array $js
         CURLOPT_TIMEOUT => 30,
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => null === $json ? '' : json_encode($json, JSON_THROW_ON_ERROR),
-        CURLOPT_HTTPHEADER => ['Accept: application/json', 'Content-Type: application/json', 'Authorization: Bearer ' . $accessToken, 'traceparent: ' . $traceparent],
+        CURLOPT_HTTPHEADER => ['Accept: application/json', 'Content-Type: application/json', 'Authorization: Bearer ' . $accessToken, 'traceparent: ' . $traceparent, 'Idempotency-Key: ' . bin2hex(random_bytes(16))],
     ]);
     $answer = curl_exec($curl);
     expect(is_string($answer), sprintf('POST %s failed: %s', $path, curl_error($curl)));
