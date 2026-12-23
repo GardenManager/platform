@@ -42,7 +42,7 @@ final readonly class MemberPage
      */
     public function render(MemberAccess $member, ?FormInterface $refused = null): Response
     {
-        $isOwner = 'owner' === $member->member->membership;
+        $isOwner = self::owns($member);
         $changesOwners = $this->permissions->holds('can_manage_tenant');
         $again = static fn(string $name): ?FormInterface => $refused?->getName() === $name ? $refused : null;
 
@@ -63,16 +63,23 @@ final readonly class MemberPage
     /**
      * The answer to a form that was not accepted: the page with its dialog open, when the form has an error to show; after
      * a refusal of the API, which is a toast, a redirect to the page, or to the list once the user is no member any more.
+     * When the page has the dialog no more, a toast says why.
      *
      * @param FormInterface<array<string, mixed>|null> $form
      */
     public function again(Request $request, MemberAccess $member, FormInterface $form): Response
     {
-        if (count($form->getErrors(true)) > 0) {
+        $gone = match (true) {
+            self::owns($member) => new TranslatableMessage('problem.already_owner', domain: 'access'),
+            !$this->permissions->holds('can_manage_tenant') => new TranslatableMessage('problem.ownership_change', domain: 'access'),
+            default => null,
+        };
+        $hasErrors = count($form->getErrors(true)) > 0;
+        if ($hasErrors && null === $gone) {
             return $this->render($member, $form);
         }
-        if (!$form->isSubmitted()) {
-            AccessPages::toast($request, 'error', new TranslatableMessage('action.refused', domain: 'access'));
+        if ($hasErrors || !$form->isSubmitted()) {
+            AccessPages::toast($request, 'error', $gone ?? new TranslatableMessage('action.refused', domain: 'access'));
         }
 
         return $this->access->redirect($request, $this->pages->whileMember($member->member->person->userId->toRfc4122(), $this->pages->member($member)));
@@ -107,6 +114,11 @@ final readonly class MemberPage
             TransferOwnershipType::OWNER => $this->signedInOwner() ?? (1 === count($owners) ? $owners[0] : null),
             TransferOwnershipType::KEY => Uuid::v4()->toRfc4122(),
         ], ['owners' => $owners, 'member' => $member->member->person->name()]);
+    }
+
+    private static function owns(MemberAccess $member): bool
+    {
+        return 'owner' === $member->member->membership;
     }
 
     private function signedInOwner(): ?Member

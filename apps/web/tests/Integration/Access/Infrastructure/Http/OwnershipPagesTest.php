@@ -112,17 +112,19 @@ final class OwnershipPagesTest extends WebTestCase
         self::assertSame([StubGroupApi::SAM], StubGroupApi::owners());
         $sent = array_values(array_filter(StubIdentityApi::requests(), static fn(array $request): bool => str_ends_with($request['url'], '/transfer-ownership')));
         self::assertCount(1, $sent);
+        self::assertSame($form->getValues()['transfer_ownership[idempotencyKey]'] ?? null, $sent[0]['headers']['idempotency-key'][0] ?? null);
         self::assertSame([['success', 'The ownership was transferred.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
     }
 
     public function testAnAdminOfTheOrganizationChoosesWhichOfSeveralOwnersIsReplaced(): void
     {
         StubGroupApi::leaveTenant(self::ALICE);
+        StubGroupApi::joinTenant(StubGroupApi::KIM, 'Kim Reed', 'kim@example.com');
         StubGroupApi::own(StubGroupApi::KIM, StubGroupApi::LEE);
         $page = $this->get(self::SAM);
         self::assertStringEndsWith('An owner can demote and remove every other owner.', $page->filter('[data-test="promote-member-dialog"] [data-slot="dialog-description"]')->text());
         $form = $page->filter('form[data-test="transfer-ownership-form"]')->form(['transfer_ownership[name]' => 'Sam Moss']);
-        self::assertSame(['Choose an owner', 'kim@example.com', StubGroupApi::LEE], $page->filter('#transfer_ownership_fromUserId option')->each(static fn(Crawler $option): string => $option->text()));
+        self::assertSame(['Choose an owner', 'Kim Reed (kim@example.com)', StubGroupApi::LEE], $page->filter('#transfer_ownership_fromUserId option')->each(static fn(Crawler $option): string => $option->text()));
         self::assertSame('', $form->getValues()['transfer_ownership[fromUserId]'] ?? null);
 
         $form->setValues(['transfer_ownership[fromUserId]' => StubGroupApi::KIM]);
@@ -133,6 +135,44 @@ final class OwnershipPagesTest extends WebTestCase
 
         StubGroupApi::own(StubGroupApi::KIM);
         self::assertSame(StubGroupApi::KIM, $this->get(self::SAM)->filter('#transfer_ownership_fromUserId option[selected]')->attr('value'), 'The only owner is chosen.');
+    }
+
+    public function testARefusedFormWhoseDialogIsGoneIsAToastOnThePageOfTheMember(): void
+    {
+        StubGroupApi::own(StubGroupApi::KIM);
+        $page = $this->get(self::SAM);
+        $promote = $page->filter('form[data-test="promote-member-form"]')->form(['promote_member[name]' => 'Sam']);
+        $transfer = $page->filter('form[data-test="transfer-ownership-form"]')->form(['transfer_ownership[name]' => 'Sam Moss']);
+        $this->browser->submit($transfer);
+        $this->browser->followRedirect();
+        self::assertSame([StubGroupApi::SAM], StubGroupApi::owners());
+
+        foreach ([$promote, $transfer] as $late) {
+            $this->browser->submit($late);
+            self::assertResponseRedirects(self::SAM, Response::HTTP_SEE_OTHER);
+            self::assertSame([['error', 'This member is an owner already.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+        }
+
+        StubGroupApi::own(StubGroupApi::KIM);
+        StubIdentityApi::permissions(['can_view_tenant', 'can_view_members']);
+        $this->browser->submit($promote);
+        self::assertResponseRedirects(self::SAM, Response::HTTP_SEE_OTHER);
+        self::assertSame([['error', 'Only an owner or an admin of the organization can change who owns the tenant.']], FlashToasts::typesAndTitles($this->browser->followRedirect()));
+    }
+
+    public function testATransferFromSomeoneWhoIsNoOwnerAnyMoreShowsTheOwnersThereAre(): void
+    {
+        StubGroupApi::own(StubGroupApi::KIM, StubGroupApi::LEE);
+        $form = $this->get(self::SAM)->filter('form[data-test="transfer-ownership-form"]')->form(['transfer_ownership[name]' => 'Sam Moss', 'transfer_ownership[fromUserId]' => StubGroupApi::KIM]);
+        StubGroupApi::own(StubGroupApi::LEE);
+
+        $this->browser->submit($form);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+        $page = $this->browser->getCrawler();
+        self::assertCount(1, $page->filter('#transfer_ownership_fromUserId_error'));
+        self::assertSame(['Choose an owner', StubGroupApi::LEE], $page->filter('#transfer_ownership_fromUserId option')->each(static fn(Crawler $option): string => $option->text()));
+        self::assertSame([StubGroupApi::LEE], StubGroupApi::owners());
     }
 
     public function testATransferWithoutAnOwnerIsRefusedAtItsField(): void

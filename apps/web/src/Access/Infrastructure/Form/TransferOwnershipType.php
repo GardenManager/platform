@@ -31,7 +31,7 @@ final class TransferOwnershipType extends AbstractType
                 'label' => new TranslatableMessage('owner.replaced.label', domain: 'access'),
                 'choices' => $options['owners'] ?? [],
                 'choice_value' => static fn(?Member $owner): string => $owner?->userId->toRfc4122() ?? '',
-                'choice_label' => static fn(Member $owner): string => $owner->name(),
+                'choice_label' => static fn(Member $owner): string => in_array($owner->email, [null, '', $owner->name()], true) ? $owner->name() : sprintf('%s (%s)', $owner->name(), $owner->email),
                 'placeholder' => new TranslatableMessage('owner.replaced.placeholder', domain: 'access'),
             ])
             ->add('name', ConfirmedNameType::class, ['member' => $options['member'] ?? null])

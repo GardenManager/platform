@@ -87,9 +87,9 @@ final class StubGroupApi
         self::$members = array_map(static fn(array $members): array => array_values(array_diff($members, [$user])), self::$members);
     }
 
-    public static function joinTenant(string $user, string $name): void
+    public static function joinTenant(string $user, string $name, ?string $email = null): void
     {
-        self::$people[$user] = ['displayName' => $name, 'email' => null];
+        self::$people[$user] = ['displayName' => $name, 'email' => $email];
     }
 
     public static function lastOwner(string $user): void
