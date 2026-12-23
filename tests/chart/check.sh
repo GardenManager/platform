@@ -162,6 +162,26 @@ expect 'only the consumer of notification holds the private key' \
     'notification-consumer' \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.. | select(has("secretKeyRef")) | .secretKeyRef.name == "notification-private-key") | .metadata.name' | sort -u)"
 
+printf '\n== Group claim\n'
+group_claim() { yq -N 'select(.kind == "Deployment" and .metadata.name == "identity") | .spec.template.spec.containers[].env[] | select(.name | test("^GROUP_CLAIM_")) | .name + "=" + .value'; }
+expect 'the groups of the tenants follow no claim by default' \
+    "$(printf 'GROUP_CLAIM_ENABLED=false\nGROUP_CLAIM_NAME=groups\nGROUP_CLAIM_MAPPINGS=[]')" \
+    "$(printf '%s\n' "$manifests" | group_claim)"
+MAPPING='cell.groupClaim.mappings[0]'
+expect 'identity gets the mappings of the cell as JSON' \
+    "$(printf 'GROUP_CLAIM_ENABLED=true\nGROUP_CLAIM_NAME=roles\nGROUP_CLAIM_MAPPINGS=[{"group":"01JF3Q7X8Y9Z0A1B2C3D4E5G3C","tenant":"01ARZ3NDEKTSV4RRFFQ69G5FAV","value":"$$(PLOTS) \"north\""}]')" \
+    "$(render --set cell.groupClaim.enabled=true --set cell.groupClaim.name=roles --set "$MAPPING.value=\$(PLOTS) \"north\"" --set "$MAPPING.tenant=01ARZ3NDEKTSV4RRFFQ69G5FAV" --set "$MAPPING.group=01JF3Q7X8Y9Z0A1B2C3D4E5G3C" | group_claim)"
+for wrong in "$MAPPING.value=:$MAPPING.value is required" "$MAPPING.tenant=north:$MAPPING.tenant is not a ULID" "$MAPPING.group=:$MAPPING.group is not a ULID"; do
+    if output=$(run "$HELM" template garden-manager "$CHART" --values "$VALUES" --set images.tag="$TAG" --set "$MAPPING.value=plots" --set "$MAPPING.tenant=01ARZ3NDEKTSV4RRFFQ69G5FAV" --set "$MAPPING.group=01JF3Q7X8Y9Z0A1B2C3D4E5G3C" --set "${wrong%%:*}" 2>&1); then
+        fail "the chart refuses ${wrong%%:*}"
+    elif printf '%s\n' "$output" | grep -qF "${wrong#*:}"; then
+        ok "the chart refuses ${wrong%%:*}: ${wrong#*:}"
+    else
+        fail "the chart refuses ${wrong%%:*}, naming it"
+        printf '%s\n' "$output" | tail -n 3 | sed 's/^/      /'
+    fi
+done
+
 # secret_links <routers>: starts Traefik with an access log and the routers of web as a JSON object, and prints the
 # paths it logs of requests with and without a token; an empty log says that nothing was routed.
 secret_links() {
