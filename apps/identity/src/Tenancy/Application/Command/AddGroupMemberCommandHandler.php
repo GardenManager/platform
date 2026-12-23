@@ -8,6 +8,7 @@ use GardenManager\Identity\Tenancy\Application\PermissionAudit;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
 use GardenManager\Identity\Tenancy\Application\TenancyEvents;
 use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
+use GardenManager\Identity\Tenancy\Domain\Enum\GroupMemberOrigin;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
 use GardenManager\Identity\Tenancy\Domain\Persistence\GroupMemberRepository;
@@ -34,7 +35,8 @@ final readonly class AddGroupMemberCommandHandler
 
     /**
      * Adds the member with the tenant, the membership and then the group locked, the order of every command that locks
-     * two of them. For a user who is in the group already it only writes the tuple again.
+     * two of them. A user whom a claim put into the group stays in it as one added by hand, which the audit log records
+     * as another grant; for any other user who is in the group already it only writes the tuple again.
      */
     public function __invoke(AddGroupMemberCommand $command): void
     {
@@ -47,9 +49,11 @@ final readonly class AddGroupMemberCommandHandler
 
         $member = $this->members->ofUser($command->tenantId, $command->groupId, $command->userId);
         if (null === $member) {
-            $member = $group->admit(GroupMember::newId(), $membership, $this->clock->now());
+            $member = $group->admit(GroupMember::newId(), $membership, GroupMemberOrigin::Manual, $this->clock->now());
             $this->members->add($member);
             $this->events->groupMemberAdded($member);
+            $this->audit->joinedGroup($member);
+        } elseif ($member->keepByHand()) {
             $this->audit->joinedGroup($member);
         }
         $this->access->grantAfterCommit($member);

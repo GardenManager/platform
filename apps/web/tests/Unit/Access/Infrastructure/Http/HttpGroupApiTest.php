@@ -6,9 +6,10 @@ namespace GardenManager\Web\Tests\Unit\Access\Infrastructure\Http;
 
 use GardenManager\Platform\ApiClient\Exception\ApiTransportFailed;
 use GardenManager\Web\Access\Application\View\Group;
+use GardenManager\Web\Access\Application\View\GroupMember;
+use GardenManager\Web\Access\Application\View\GroupMembers;
 use GardenManager\Web\Access\Application\View\Groups;
 use GardenManager\Web\Access\Application\View\Member;
-use GardenManager\Web\Access\Application\View\Members;
 use GardenManager\Web\Access\Infrastructure\Http\HttpGroupApi;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -28,7 +29,7 @@ final class HttpGroupApiTest extends TestCase
     private const string USER = '7c1f4a52-93d6-5e08-b1a7-2f6d8c0e4b39';
     private const string ETAG = '"4"';
     private const array ITEM = ['id' => self::GROUP, 'tenantId' => self::TENANT, 'name' => 'Pruners', 'description' => 'In winter.', 'memberCount' => 2];
-    private const array PERSON = ['userId' => self::USER, 'displayName' => 'Sam Moss', 'email' => null, 'role' => 'member'];
+    private const array PERSON = ['userId' => self::USER, 'displayName' => 'Sam Moss', 'email' => null, 'role' => 'member', 'origin' => 'claim'];
 
     /** @var list<array{string, string, string}> the method, the path below the base URI and the body of each request */
     private array $requests = [];
@@ -39,7 +40,7 @@ final class HttpGroupApiTest extends TestCase
     public function testReadsTheGroupsAndTheirMembersPageByPage(): void
     {
         $group = new Group(Ulid::fromString(self::GROUP), 'Pruners', 'In winter.', 2);
-        $people = new Members([new Member(Uuid::fromString(self::USER), 'Sam Moss', null)], 'a1');
+        $people = new GroupMembers([new GroupMember(new Member(Uuid::fromString(self::USER), 'Sam Moss', null), 'claim')], 'a1');
         $api = $this->api(static fn(string $path): array => match (true) {
             str_contains($path, 'members') => ['items' => [self::PERSON], 'next' => 'a1', 'previous' => null],
             str_ends_with($path, self::GROUP) => self::ITEM,
@@ -105,7 +106,7 @@ final class HttpGroupApiTest extends TestCase
     public static function answersOfAnotherShape(): iterable
     {
         $group = static fn(HttpGroupApi $api, Ulid $tenant, Ulid $group): Group => $api->group($tenant, $group);
-        $members = static fn(HttpGroupApi $api, Ulid $tenant, Ulid $group): Members => $api->members($tenant, $group);
+        $members = static fn(HttpGroupApi $api, Ulid $tenant, Ulid $group): GroupMembers => $api->members($tenant, $group);
         yield 'a group with an id that is no ULID' => [[...self::ITEM, 'id' => 'pruners'], $group];
         yield 'a group without a name' => [array_diff_key(self::ITEM, ['name' => 0]), $group];
         yield 'a group without its number of members' => [[...self::ITEM, 'memberCount' => '2'], $group];

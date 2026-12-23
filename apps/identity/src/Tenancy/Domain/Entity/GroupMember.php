@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tenancy\Domain\Entity;
 use DateTimeImmutable;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
+use GardenManager\Identity\Tenancy\Domain\Enum\GroupMemberOrigin;
 use GardenManager\Platform\Audit\Attribute as Audit;
 use InvalidArgumentException;
 use Symfony\Component\Uid\Ulid;
@@ -37,6 +38,8 @@ final class GroupMember
         #[ORM\JoinColumn(name: 'tenant_id', referencedColumnName: 'tenant_id', nullable: false)]
         #[ORM\JoinColumn(name: 'membership_id', referencedColumnName: 'id', nullable: false)]
         private Membership $membership,
+        #[ORM\Column(type: Types::STRING, length: 16, enumType: GroupMemberOrigin::class, options: ['default' => GroupMemberOrigin::Manual->value])]
+        private GroupMemberOrigin $origin,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
         private DateTimeImmutable $createdAt,
     ) {}
@@ -49,13 +52,13 @@ final class GroupMember
     /**
      * The member that Group::admit() takes in.
      */
-    public static function of(Tenant $tenant, Ulid $id, Group $group, Membership $membership, DateTimeImmutable $now): self
+    public static function of(Tenant $tenant, Ulid $id, Group $group, Membership $membership, GroupMemberOrigin $origin, DateTimeImmutable $now): self
     {
         if (!$group->tenantId()->equals($tenant->tenantId()) || !$membership->tenantId()->equals($tenant->tenantId())) {
             throw new InvalidArgumentException('A group takes in members of its own tenant only.');
         }
 
-        return new self($tenant, $id, $group, $membership, $now);
+        return new self($tenant, $id, $group, $membership, $origin, $now);
     }
 
     public function tenantId(): Ulid
@@ -79,6 +82,26 @@ final class GroupMember
     public function userId(): Uuid
     {
         return $this->membership->userId();
+    }
+
+    public function origin(): GroupMemberOrigin
+    {
+        return $this->origin;
+    }
+
+    /**
+     * Makes the member one that was added by hand, whom a group claim takes out no more.
+     *
+     * @return bool whether the origin changed
+     */
+    public function keepByHand(): bool
+    {
+        if (GroupMemberOrigin::Manual === $this->origin) {
+            return false;
+        }
+        $this->origin = GroupMemberOrigin::Manual;
+
+        return true;
     }
 
     public function createdAt(): DateTimeImmutable

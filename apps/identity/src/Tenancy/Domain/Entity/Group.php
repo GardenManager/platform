@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tenancy\Domain\Entity;
 use DateTimeImmutable;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
+use GardenManager\Identity\Tenancy\Domain\Enum\GroupMemberOrigin;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupFull;
 use GardenManager\Platform\Audit\Attribute as Audit;
 use Symfony\Component\Uid\Ulid;
@@ -103,12 +104,12 @@ final class Group
      *
      * @throws GroupFull
      */
-    public function admit(Ulid $id, Membership $membership, DateTimeImmutable $now): GroupMember
+    public function admit(Ulid $id, Membership $membership, GroupMemberOrigin $origin, DateTimeImmutable $now): GroupMember
     {
         if ($this->memberCount >= self::MAX_MEMBERS) {
             throw GroupFull::of($this->tenantId(), $this->id);
         }
-        $member = GroupMember::of($this->tenant, $id, $this, $membership, $now);
+        $member = GroupMember::of($this->tenant, $id, $this, $membership, $origin, $now);
         ++$this->memberCount;
         $this->touch($now);
 

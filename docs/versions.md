@@ -461,6 +461,30 @@ The implementing session chose: the rows and not OpenFGA for who may remove an o
 - `LOWER()` follows the `LC_CTYPE` of the database, which is `en_US.utf8` in the image of development and `C` in a cluster of CloudNativePG without a locale in its `initdb`, where it leaves every letter outside ASCII as it is. The search names the builtin collation `pg_c_utf8`, which every UTF-8 database has.
 - A deleted membership whose transaction is still open does not free its unique `(tenant_id, user_id)`, so a user who accepts an invitation meanwhile is still a member to the acceptance, a 409, and the invitation is revoked after it.
 
+### Groups of a claim
+
+Verified on 2026-12-23 by `GM-50` with PostgreSQL 19.0, OpenFGA 1.23.1, Doctrine ORM 3.8 and Symfony 8.2.1, and by `make test-conformance` against Authentik 2026.11 and Ory Hydra v26.2.0. [Follow a group claim](runbooks/cell-deployment.md#follow-a-group-claim) is the guide for the operator of a cell.
+
+The owner decided on 2026-12-23 for GM-50:
+
+- the mapping is configuration of the cell in environment variables that the chart renders; a mounted file and a table with a command were turned down;
+- a mapping names the tenant and the group by their ids;
+- a mapped group may hold any role, the administrator's included, as for GM-32 and GM-41;
+- a missing or empty claim means no groups, and a claim that `_claim_names` places elsewhere, or that is neither a text nor a list, changes nothing;
+- a login goes through when its groups fail, and the next one tries again;
+- a member of a group has one origin, and by hand wins over the claim; adding a member of the claim by hand has an entry of its own in the audit log;
+- a member of the claim may be removed by hand and comes back at the next login; the API and `web` show the origin;
+- a mapping that is gone takes its members out at their next login, and the feature off leaves them;
+- the login is often enough, and accepting an invitation follows the claim too, which the story did not ask for;
+- the service is the actor in the audit log, without `onbehalfof` and without the origin in the events.
+
+The implementing session chose: the event `UserSignedIn` of the `User` module, which `Tenancy` listens to, since `Tenancy` depends on `User` and not the other way; the work after the commit of the login hook, through `TenantTransaction::afterCommit()`, in a transaction for each tenant, since row-level security shows a tenant only to a transaction that began inside it; every tenant of the user and not only the mapped ones, so that a mapping that is gone is noticed; a first read without a lock, as most logins change nothing; the tuples of the claimed members written again at each login, so that the next one repairs a grant that OpenFGA did not take, at the cost of a second transaction and one Write for each tenant in which the claim keeps the user in a group, and of checks that read the datastore for 10 s after the login; 2 s after which no further tenant begins and 500 ms for each lock, within the 5 s that `web` waits, also in the second transaction that writes the grants, to which `AccessTupleWriter` passes on the `lock_timeout` of the first, so that a row held for longer leaves every tuple of that login in the tenant to the next one; an end after the first revocation that OpenFGA does not take; the command with the ids of the groups, so that no value of the claim reaches a message, an event or a log line; and the check of the mappings as a part of `/health/ready`.
+
+- Symfony hands every claim to the user provider, of a JWT as of the userinfo answer, `_claim_names` included, so `ApiUser` reads both the same way.
+- A user without groups has an empty list at Authentik. Keycloak has been reported to send an empty object, which PHP decodes to the same empty list. Hydra sends what the consent session holds.
+- Entra ID leaves the claim out above 200 groups and names it in `_claim_names` ([limits](https://learn.microsoft.com/en-us/entra/identity/users/directory-service-limits-restrictions), read on 2026-12-23). Okta documents a limit of 100 groups ([article](https://support.okta.com/help/s/article/how-to-exceed-the-100-groups-limitation-on-a-claim)); neither was tried.
+- Kubernetes expands `$(NAME)` in the value of an environment variable and makes one `$` of `$$`, so the chart doubles every `$` of the mappings.
+
 ## Event contracts
 
 For GM-58 the owner chose a Messenger middleware inside the Doctrine command transaction and a check of the active tenant transaction. The checked command principal supplies the actor. Only an explicit trusted source may supply a represented user for a service. HTTP events carry the request span, other events carry the active span and emission fails without a valid span.
@@ -1730,7 +1754,7 @@ Decided by the owner on 2026-12-17 for `GM-127`: the check gets the tenant of Hy
 
 ### Time
 
-`make test-conformance` on a running stack: 71 to 111 s for both profiles, the restore and the cross-provider check, 62 s before it covered `audit`; 45 to 69 s for `provider=hydra` alone, also right after another run. On a stack it starts from nothing, the first start of Authentik included, about 5 minutes.
+`make test-conformance` on a running stack, before it covered the group claim: 71 to 111 s for both profiles, the restore and the cross-provider check, 62 s before it covered `audit`; 45 to 69 s for `provider=hydra` alone, also right after another run. On a stack it starts from nothing, the first start of Authentik included, about 5 minutes.
 
 ## End-to-end tests
 

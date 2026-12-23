@@ -2,7 +2,8 @@
 # make test-conformance: tests/conformance/check-conformance.sh <profile>...
 # Starts web, identity, audit and the mock provider, then for each profile in tests/conformance/profiles recreates web,
 # identity and audit with its environment, empties the discovery cache of web and runs
-# tests/conformance/check-conformance.php against them. Restores the three as `make up` starts them, empties the cache
+# tests/conformance/check-conformance.php against them, then recreates identity with a mapping of the group claim and
+# checks the groups of two more logins. Restores the three as `make up` starts them, empties the cache
 # again, checks that identity and audit then refuse the tokens of the other providers and accept their own, and removes
 # the mock provider, also when a step fails. Run from the repository root.
 
@@ -27,6 +28,20 @@ start_apps() {
 check() {
     compose --profile core run --rm --no-deps -T --user "$(id -u):$(id -g)" --volume "$handover:/handover" \
         conformance-check php /tests/conformance/check-conformance.php "$@"
+}
+
+# Recreates identity with mappings of the claim groups to two new groups of the tenant of alice, and deletes the groups
+# also when a step fails, unless identity does not start with the mappings.
+check_group_claim() {
+    claim_status=0
+    if ! check --map-groups "$1" \
+        || ! GROUP_CLAIM_ENABLED=true GROUP_CLAIM_NAME=groups GROUP_CLAIM_MAPPINGS=$(cat "$handover/group-claim-mappings") \
+            compose --profile core up --detach --wait --no-deps --force-recreate identity \
+        || ! check --group-claim "$1"; then
+        claim_status=1
+    fi
+    check --delete-groups "$1" || claim_status=1
+    return "$claim_status"
 }
 
 for profile in "$@"; do
@@ -57,7 +72,7 @@ for profile in "$@"; do
         # shellcheck disable=SC1090
         . "./tests/conformance/profiles/$profile.env"
         set +a
-        start_apps && check "$profile"
+        start_apps && check "$profile" && check_group_claim "$profile"
     ) || status=1
 done
 

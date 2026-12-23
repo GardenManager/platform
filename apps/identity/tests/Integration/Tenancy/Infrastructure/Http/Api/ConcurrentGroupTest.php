@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use GardenManager\Identity\Tenancy\Application\Command\AddGroupMemberCommandHandler;
 use GardenManager\Identity\Tenancy\Application\Command\CreateGroupCommandHandler;
 use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
+use GardenManager\Identity\Tests\Fixture\Authorization\TupleReads;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\ConcurrentCallers;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
@@ -117,6 +118,25 @@ final class ConcurrentGroupTest extends WebTestCase
 
         self::assertSame([1, 204], [$blocked, $answer['status']], $answer['output']);
         self::assertSame($group->toRfc4122(), $locked, 'A command that holds the tenant gets the group, as a change of its name does.');
+    }
+
+    public function testAnAdditionByHandWritesItsTupleHoweverLongAnotherCommandHoldsTheMember(): void
+    {
+        [$subject, $tenant] = $this->ownedGroup();
+        $owner = AuthorizationTuples::principalOf(StubOidcProvider::accessToken($subject));
+        $group = StoredTenants::addGroup(self::getContainer(), $tenant, 'Waterers', $owner);
+
+        [$blocked, $answer] = $this->whileInTheTenant(
+            $tenant,
+            static fn(Connection $connection): mixed => $connection->fetchOne('SELECT id FROM group_member FOR UPDATE'),
+            [sprintf('/v1/tenants/%s/groups/%s/members/%s', $tenant, $group, $owner->toRfc4122()), $subject],
+            static function (): void {
+                usleep(1_000_000);
+            },
+        );
+
+        self::assertSame([1, 204], [$blocked, $answer['status']], $answer['output']);
+        self::assertTrue(TupleReads::holds(self::getContainer(), 'user:' . $owner->toRfc4122(), 'member', sprintf('group:%s/%s', $tenant, $group)));
     }
 
     /**

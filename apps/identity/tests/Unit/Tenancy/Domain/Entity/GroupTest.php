@@ -10,6 +10,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tenancy\Domain\Enum\GroupMemberOrigin;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupFull;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -60,13 +61,26 @@ final class GroupTest extends TestCase
         $user = Uuid::v4();
         $id = GroupMember::newId();
 
-        $member = $group->admit($id, Membership::member($this->tenant, Membership::newId(), $user, $this->created), $this->later);
+        $member = $group->admit($id, Membership::member($this->tenant, Membership::newId(), $user, $this->created), GroupMemberOrigin::Manual, $this->later);
 
         self::assertSame([$id, $group, $user, $this->later], [$member->id(), $member->group(), $member->userId(), $member->createdAt()]);
         self::assertTrue($member->tenantId()->equals($this->tenant->tenantId()));
         self::assertSame([1, 2, $this->later], [$group->memberCount(), $group->version(), $group->updatedAt()]);
         $group->dismiss($this->later);
         self::assertSame([0, 3], [$group->memberCount(), $group->version()]);
+    }
+
+    public function testAMemberOfAClaimWhoIsAddedByHandStaysOneAddedByHand(): void
+    {
+        $group = $this->group();
+        $member = $group->admit(GroupMember::newId(), Membership::member($this->tenant, Membership::newId(), Uuid::v4(), $this->created), GroupMemberOrigin::Claim, $this->later);
+        self::assertSame(GroupMemberOrigin::Claim, $member->origin());
+
+        self::assertTrue($member->keepByHand());
+        self::assertFalse($member->keepByHand());
+
+        self::assertSame(GroupMemberOrigin::Manual, $member->origin());
+        self::assertSame(2, $group->version());
     }
 
     public function testAFullGroupTakesInNobodyUntilSomebodyLeaves(): void
@@ -92,7 +106,7 @@ final class GroupTest extends TestCase
         $group = $this->group();
 
         try {
-            $group->admit(GroupMember::newId(), Membership::member($this->tenant(), Membership::newId(), Uuid::v4(), $this->created), $this->later);
+            $group->admit(GroupMember::newId(), Membership::member($this->tenant(), Membership::newId(), Uuid::v4(), $this->created), GroupMemberOrigin::Manual, $this->later);
             self::fail('The group took in a member of another tenant.');
         } catch (InvalidArgumentException) {
             self::assertSame([0, 1], [$group->memberCount(), $group->version()]);
@@ -101,7 +115,7 @@ final class GroupTest extends TestCase
 
     private function admit(Group $group): void
     {
-        $group->admit(GroupMember::newId(), Membership::member($this->tenant, Membership::newId(), Uuid::v4(), $this->created), $this->later);
+        $group->admit(GroupMember::newId(), Membership::member($this->tenant, Membership::newId(), Uuid::v4(), $this->created), GroupMemberOrigin::Manual, $this->later);
     }
 
     private function group(): Group

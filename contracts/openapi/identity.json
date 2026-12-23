@@ -1213,7 +1213,7 @@
                     }
                 },
                 "summary": "Put a member of the tenant into the group.",
-                "description": "The user, by the principal id, gains what the group gives its members; a user who is in the group already changes nothing.",
+                "description": "The user, by the principal id, gains what the group gives its members; a user who is in the group already stays in it as one added by hand.",
                 "parameters": [
                     {
                         "name": "tenantId",
@@ -5911,12 +5911,21 @@
                                         "null"
                                     ],
                                     "description": "The email the provider last asserted."
+                                },
+                                "origin": {
+                                    "type": "string",
+                                    "enum": [
+                                        "manual",
+                                        "claim"
+                                    ],
+                                    "description": "manual for a member added by hand, claim for one that the group claim of their access token put into the group, who leaves it at the first login without the value."
                                 }
                             },
                             "required": [
                                 "userId",
                                 "displayName",
-                                "email"
+                                "email",
+                                "origin"
                             ]
                         }
                     },

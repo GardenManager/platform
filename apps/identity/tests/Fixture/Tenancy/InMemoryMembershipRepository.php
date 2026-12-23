@@ -115,6 +115,14 @@ final class InMemoryMembershipRepository implements MembershipRepository
         return $this->memberships;
     }
 
+    public function tenantIdsOf(Uuid $userId): array
+    {
+        $tenants = array_map(static fn(Membership $membership): Ulid => $membership->tenantId(), array_values(array_filter($this->memberships, static fn(Membership $membership): bool => $membership->userId()->equals($userId))));
+        usort($tenants, static fn(Ulid $a, Ulid $b): int => $a->toString() <=> $b->toString());
+
+        return $tenants;
+    }
+
     /**
      * @return list<string> the tenants in which the user has a membership, as canonical ULIDs
      */

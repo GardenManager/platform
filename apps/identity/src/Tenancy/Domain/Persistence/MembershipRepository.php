@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Domain\Persistence;
 
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
+use GardenManager\Platform\Tenancy\Attribute\CrossTenant;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
@@ -76,6 +77,15 @@ interface MembershipRepository
      * @return list<Membership>
      */
     public function matchingBefore(Ulid $tenantId, string $search, Ulid $before, int $limit): array;
+
+    /**
+     * The tenants of which the user is a member, in the order of their ids. It reads outside every tenant, where the
+     * policy shows the acting principal their own memberships only.
+     *
+     * @return list<Ulid>
+     */
+    #[CrossTenant(reason: 'A login finds the tenants of its user.')]
+    public function tenantIdsOf(Uuid $userId): array;
 
     public function remove(Membership $membership): void;
 }

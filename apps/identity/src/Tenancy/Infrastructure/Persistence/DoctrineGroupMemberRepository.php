@@ -37,6 +37,22 @@ final readonly class DoctrineGroupMemberRepository implements GroupMemberReposit
             ->getOneOrNullResult();
     }
 
+    public function ofUserInTenant(Ulid $tenantId, Uuid $userId): array
+    {
+        /** @var list<GroupMember> */
+        return $this->entityManager->createQueryBuilder()
+            ->select('m')
+            ->from(GroupMember::class, 'm')
+            ->join('m.membership', 's')
+            ->where('IDENTITY(m.tenant) = :tenantId')
+            ->andWhere('s.userId = :userId')
+            ->setParameter('tenantId', $tenantId, UlidType::NAME)
+            ->setParameter('userId', $userId, UuidType::NAME)
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+    }
+
     public function findForShare(Ulid $tenantId, Ulid $memberId): ?GroupMember
     {
         /** @var GroupMember|null */

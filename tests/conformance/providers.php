@@ -6,6 +6,8 @@ declare(strict_types=1);
 // this file knows the providers; web, identity and audit know nothing but the settings of their profile.
 
 const USER = 'alice';
+// The value of the claim groups that claimGroup() gives and takes.
+const GROUP_VALUE = 'conformance-group-claim';
 const SCOPE = 'openid profile email offline_access';
 
 /**
@@ -60,7 +62,12 @@ interface Provider
     public function tokenOfAnotherClient(): ?string;
 
     /**
-     * Removes what prepare() and the tokens left at the provider.
+     * Lets the claim groups of the later tokens of alice hold GROUP_VALUE, or not.
+     */
+    public function claimGroup(bool $held): void;
+
+    /**
+     * Removes what prepare(), claimGroup() and the tokens left at the provider.
      */
     public function cleanUp(): void;
 }
@@ -249,9 +256,20 @@ final class AuthentikProvider implements Provider
         return text($this->codeFlow(self::OTHER_CLIENT, $secret, $this->base), 'access_token');
     }
 
+    public function claimGroup(bool $held): void
+    {
+        foreach (lookup($this->api, '/api/v3/core/groups/?name=' . GROUP_VALUE) as $group) {
+            $this->api->delete(sprintf('/api/v3/core/groups/%s/', is_array($group) ? (string) field($group, 'pk') : '?'));
+        }
+        if ($held) {
+            $this->api->post('/api/v3/core/groups/', ['name' => GROUP_VALUE, 'users' => [field(one($this->api, '/api/v3/core/users/?username=' . USER), 'pk')]]);
+        }
+    }
+
     public function cleanUp(): void
     {
         $this->restoreValidity();
+        $this->claimGroup(false);
         foreach (lookup($this->api, '/api/v3/core/applications/?slug=' . self::OTHER_CLIENT) as $application) {
             $this->api->delete(sprintf('/api/v3/core/applications/%s/', is_array($application) ? text($application, 'slug') : '?'));
         }
@@ -304,6 +322,9 @@ final class HydraProvider implements Provider
 
     private readonly string $admin;
 
+    /** @var array{groups?: list<string>} */
+    private array $groups = [];
+
     public function __construct()
     {
         $this->admin = env('HYDRA_ADMIN_URL');
@@ -327,7 +348,7 @@ final class HydraProvider implements Provider
 
     public function signIn(string $authorizationRequest): string
     {
-        return $this->authorize($authorizationRequest, self::CLAIMS);
+        return $this->authorize($authorizationRequest, [...self::CLAIMS, ...$this->groups]);
     }
 
     public function subject(): string
@@ -371,6 +392,11 @@ final class HydraProvider implements Provider
     public function tokenOfAnotherClient(): null
     {
         return null;
+    }
+
+    public function claimGroup(bool $held): void
+    {
+        $this->groups = $held ? ['groups' => ['another-group', GROUP_VALUE]] : [];
     }
 
     public function cleanUp(): void {}

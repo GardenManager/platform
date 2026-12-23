@@ -144,6 +144,28 @@ spec:
   value: none
 {{- end }}
 
+{{/* The group claim of the cell for identity, which checks the mappings again when it starts: the root context. */}}
+{{- define "gm.groupClaimEnv" -}}
+{{- $claim := .Values.cell.groupClaim -}}
+{{- $ulid := "^[0-7][0-9A-HJKMNP-TV-Z]{25}$" -}}
+{{- range $index, $mapping := $claim.mappings -}}
+{{- if not (and (kindIs "map" $mapping) (kindIs "string" $mapping.value) $mapping.value) -}}
+{{- fail (printf "cell.groupClaim.mappings[%d].value is required, as a string" $index) -}}
+{{- end -}}
+{{- range $field := list "tenant" "group" -}}
+{{- if not (regexMatch $ulid (toString (get $mapping $field))) -}}
+{{- fail (printf "cell.groupClaim.mappings[%d].%s is not a ULID" $index $field) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+- name: GROUP_CLAIM_ENABLED
+  value: {{ $claim.enabled | quote }}
+- name: GROUP_CLAIM_NAME
+  value: {{ required "cell.groupClaim.name is required" $claim.name | quote }}
+- name: GROUP_CLAIM_MAPPINGS
+  value: {{ $claim.mappings | toJson | replace "$" "$$" | quote }}
+{{- end }}
+
 {{- define "gm.kafkaEnv" -}}
 - name: KAFKA_BROKERS
   value: kafka-kafka-bootstrap:9092

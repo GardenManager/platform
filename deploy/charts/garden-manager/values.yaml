@@ -6,6 +6,13 @@ cell:
   # Required: the UUID that every principal id derives from; never change it once users signed in.
   namespace: ""
   selfSignup: true
+  # The groups of the tenants follow a claim of the access tokens at each login.
+  groupClaim:
+    enabled: false
+    name: groups
+    # A list of {value: <value of the claim>, tenant: <ULID>, group: <ULID>}. A login takes a user out of the groups
+    # that no mapping names any more, so an empty list with enabled: true takes back every group the claim gave.
+    mappings: []
 
 images:
   registry: ghcr.io/gardenmanager

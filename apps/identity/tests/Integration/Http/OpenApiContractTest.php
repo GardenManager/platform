@@ -153,7 +153,7 @@ final class OpenApiContractTest extends KernelTestCase
         $member = $this->member($paths, '/v1/tenants/{tenantId}/groups/{groupId}/members/{userId}');
 
         self::assertSame(array_keys($this->member($this->member($schemas, 'Group'), 'properties')), $item('Groups')['required'] ?? null);
-        self::assertSame(['userId', 'displayName', 'email'], $item('GroupMembers')['required'] ?? null);
+        self::assertSame(['userId', 'displayName', 'email', 'origin'], $item('GroupMembers')['required'] ?? null);
         self::assertSame(['userId', 'displayName', 'email', 'role'], $item('Members')['required'] ?? null);
         self::assertSame(['tenantId', 'id', 'confirm'], array_column($this->member($this->member($group, 'delete'), 'parameters'), 'name'));
         self::assertSame(['tenantId', 'cursor', 'notInGroup', 'withoutRole', 'search'], array_column($this->member($this->member($this->member($paths, '/v1/tenants/{tenantId}/members'), 'get'), 'parameters'), 'name'));

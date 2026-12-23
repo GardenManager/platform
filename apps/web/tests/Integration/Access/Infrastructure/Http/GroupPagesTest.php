@@ -217,6 +217,20 @@ final class GroupPagesTest extends WebTestCase
         self::assertSame([[StubGroupApi::LEE, '']], self::people($this->get(self::GROUP . '?cursor=page-1')));
     }
 
+    public function testAGroupTellsTheMembersOfTheGroupClaimFromThoseAddedByHand(): void
+    {
+        StubGroupApi::join(StubGroupApi::SAM);
+        StubGroupApi::joinByClaim(StubGroupApi::KIM);
+
+        $page = $this->get(self::GROUP);
+
+        self::assertSame([
+            ['manual', 'By hand'],
+            ['claim', 'By the sign-in service Who is removed here comes back at the next sign-in while the sign-in service still names them.'],
+        ], $page->filter('[data-test="member-origin"]')->each(static fn(Crawler $origin): array => [$origin->attr('data-origin'), $origin->text()]));
+        self::assertSame(['Remove Sam Moss', 'Remove kim@example.com'], $page->filter('form[data-test="remove-member"] button')->each(static fn(Crawler $button): string => $button->text()));
+    }
+
     public function testAMemberIsChosenFromThoseWhoAreNotInTheGroupAndTakenOutAgain(): void
     {
         StubGroupApi::join(StubGroupApi::KIM);

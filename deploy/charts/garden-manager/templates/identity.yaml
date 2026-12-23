@@ -31,6 +31,7 @@ spec:
             {{- include "gm.frankenphp" $identity | nindent 12 }}
             - name: SELF_SIGNUP
               value: {{ .Values.cell.selfSignup | quote }}
+            {{- include "gm.groupClaimEnv" . | nindent 12 }}
             - name: WEB_BASE_URL
               value: https://{{ required "web.host is required" .Values.web.host }}
             - name: NOTIFICATION_PUBLIC_KEY

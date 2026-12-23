@@ -58,6 +58,18 @@
                 </twig:ui:Button>
             </div>
             <twig:DesignSystem:DataTable source="access.group_members" :parameters="{tenant: tenant.id ~ '', group: group.id ~ ''}" data-test="members">
+                <twig:block name="cell">
+                    {%- if column.name != 'origin' -%}
+                        {{ row[column.name] }}
+                    {%- elseif row.byClaim -%}
+                        <div class="flex flex-col items-start gap-1" data-test="member-origin" data-origin="claim">
+                            <twig:ui:Badge variant="secondary">{{ 'member.origin.claim'|trans }}</twig:ui:Badge>
+                            <span class="max-w-prose text-sm whitespace-normal text-muted-foreground">{{ 'member.origin.claim_help'|trans }}</span>
+                        </div>
+                    {%- else -%}
+                        <span data-test="member-origin" data-origin="manual">{{ 'member.origin.manual'|trans }}</span>
+                    {%- endif -%}
+                </twig:block>
                 <twig:block name="row_actions">
                     <form method="post" action="{{ row.actionUrl }}" data-test="remove-member" data-user="{{ row.userId }}">
                         <input type="hidden" name="group_member[_token]" value="{{ csrf_token('submit') }}">

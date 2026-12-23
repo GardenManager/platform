@@ -15,6 +15,8 @@ use GardenManager\Identity\Tenancy\Application\Command\DeleteGroupCommand;
 use GardenManager\Identity\Tenancy\Application\Command\DeleteGroupCommandHandler;
 use GardenManager\Identity\Tenancy\Application\Command\RemoveGroupMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RemoveGroupMemberCommandHandler;
+use GardenManager\Identity\Tenancy\Application\Command\SyncClaimedGroupsCommand;
+use GardenManager\Identity\Tenancy\Application\Command\SyncClaimedGroupsCommandHandler;
 use GardenManager\Identity\Tenancy\Application\GroupMemberRemoval;
 use GardenManager\Identity\Tenancy\Application\RoleAssignmentRemoval;
 use GardenManager\Identity\Tenancy\Domain\Entity\Group;
@@ -25,6 +27,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
+use GardenManager\Identity\Tenancy\Domain\Enum\GroupMemberOrigin;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupFull;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupInUse;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupMemberNotFound;
@@ -47,8 +50,10 @@ use GardenManager\Platform\Tenancy\Exception\TenantNotFound;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use ReflectionClass;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 use Throwable;
 
@@ -57,6 +62,7 @@ use Throwable;
 #[CoversClass(DeleteGroupCommandHandler::class)]
 #[CoversClass(AddGroupMemberCommandHandler::class)]
 #[CoversClass(RemoveGroupMemberCommandHandler::class)]
+#[CoversClass(SyncClaimedGroupsCommandHandler::class)]
 #[CoversClass(GroupMemberRemoval::class)]
 final class GroupCommandHandlersTest extends TestCase
 {
@@ -146,6 +152,83 @@ final class GroupCommandHandlersTest extends TestCase
         self::assertSame([$this->tuple($group, $user), $this->tuple($group, $user)], $this->access->granted());
     }
 
+    public function testAMemberOfAClaimWhoIsAddedByHandIsRecordedAndGrantedAgainAndStaysAsOneAddedByHand(): void
+    {
+        $group = $this->addGroup('Pruners');
+        $user = $this->addToGroup($group, GroupMemberOrigin::Claim);
+
+        $this->join(new AddGroupMemberCommand($this->actor, $this->tenant->tenantId(), $group->id(), $user));
+
+        self::assertSame([GroupMemberOrigin::Manual], $this->originsOf($group));
+        self::assertSame([[], [['grant', $this->tuple($group, $user)]], [$this->tuple($group, $user)]], [$this->events->recorded(), $this->audit->recorded(), $this->access->granted()]);
+        $this->follow($user);
+        self::assertSame([GroupMemberOrigin::Manual], $this->originsOf($group));
+    }
+
+    public function testAMemberJoinsTheClaimedGroupsAndLeavesThoseThatTheClaimNoLongerNames(): void
+    {
+        [$pruners, $waterers, $growers] = [$this->addGroup('Pruners'), $this->addGroup('Waterers'), $this->addGroup('Growers')];
+        $user = $this->addToGroup($pruners, GroupMemberOrigin::Claim);
+
+        $this->follow($user, $waterers, $growers, $waterers);
+
+        self::assertSame([[], [GroupMemberOrigin::Claim], [GroupMemberOrigin::Claim]], [$this->originsOf($pruners), $this->originsOf($waterers), $this->originsOf($growers)]);
+        self::assertEqualsCanonicalizing([['group.member-removed', (string) $pruners->id()], ['group.member-added', (string) $waterers->id()], ['group.member-added', (string) $growers->id()]], $this->events->recorded());
+        self::assertEqualsCanonicalizing([['revoke', $this->tuple($pruners, $user)], ['grant', $this->tuple($waterers, $user)], ['grant', $this->tuple($growers, $user)]], $this->audit->recorded());
+        self::assertSame([$this->tuple($pruners, $user)], $this->access->revoked());
+        self::assertEqualsCanonicalizing([$this->tuple($waterers, $user), $this->tuple($growers, $user)], $this->access->granted());
+
+        $this->follow($user, $waterers, $growers);
+        self::assertCount(3, $this->events->recorded(), 'A claim that names the same groups changes nothing.');
+    }
+
+    public function testAMemberAddedByHandStaysOneWithAndWithoutTheClaim(): void
+    {
+        $group = $this->addGroup('Pruners');
+        $user = $this->addToGroup($group);
+
+        $this->follow($user, $group);
+        $this->follow($user);
+
+        self::assertSame([GroupMemberOrigin::Manual], $this->originsOf($group));
+        self::assertSame([[], [], [], []], [$this->events->recorded(), $this->audit->recorded(), $this->access->granted(), $this->access->revoked()]);
+    }
+
+    public function testTheClaimPutsNobodyWithoutAMembershipIntoAGroup(): void
+    {
+        $group = $this->addGroup('Pruners');
+
+        $this->follow(Uuid::v4(), $group);
+
+        self::assertSame([[], []], [$this->members->all(), $this->events->recorded()]);
+    }
+
+    public function testAFullGroupAndOneThatDoesNotExistKeepNobodyOutOfTheOthers(): void
+    {
+        [$full, $waterers] = [$this->addGroup('Pruners'), $this->addGroup('Waterers')];
+        for ($member = 0; $member < Group::MAX_MEMBERS; ++$member) {
+            $full->admit(GroupMember::newId(), Membership::member($this->tenant, Membership::newId(), Uuid::v4(), new DateTimeImmutable(self::NOW)), GroupMemberOrigin::Manual, new DateTimeImmutable(self::NOW));
+        }
+        $gone = Group::create($this->tenant, Group::newId(), 'Gone', '', new DateTimeImmutable(self::NOW));
+        $user = $this->addMember();
+
+        $this->follow($user, $full, $gone, $waterers);
+
+        self::assertSame([['group.member-added', (string) $waterers->id()]], $this->events->recorded());
+        self::assertSame([$this->tuple($waterers, $user)], $this->access->granted());
+    }
+
+    public function testATenantThatIsNotActiveKeepsItsGroups(): void
+    {
+        $group = $this->addGroup('Pruners');
+        $user = $this->addToGroup($group, GroupMemberOrigin::Claim);
+        $this->tenant->suspend(new DateTimeImmutable(self::NOW));
+
+        $this->follow($user);
+
+        self::assertSame([[GroupMemberOrigin::Claim], []], [$this->originsOf($group), $this->events->recorded()]);
+    }
+
     public function testWhoIsNoMemberOfTheTenantAndTooManyMembersAreRefused(): void
     {
         $group = $this->addGroup('Pruners');
@@ -156,7 +239,7 @@ final class GroupCommandHandlersTest extends TestCase
             $this->assertRefused(MembershipNotFound::class, fn() => $this->join(new AddGroupMemberCommand($this->actor, $tenantId, $group->id(), $stranger)));
         }
         for ($members = 0; $members < Group::MAX_MEMBERS; ++$members) {
-            $group->admit(GroupMember::newId(), Membership::member($this->tenant, Membership::newId(), Uuid::v4(), new DateTimeImmutable(self::NOW)), new DateTimeImmutable(self::NOW));
+            $group->admit(GroupMember::newId(), Membership::member($this->tenant, Membership::newId(), Uuid::v4(), new DateTimeImmutable(self::NOW)), GroupMemberOrigin::Manual, new DateTimeImmutable(self::NOW));
         }
         $this->assertRefused(GroupFull::class, fn() => $this->join(new AddGroupMemberCommand($this->actor, $tenantId, $group->id(), $this->addMember())));
         self::assertSame([], $this->members->all());
@@ -292,6 +375,21 @@ final class GroupCommandHandlersTest extends TestCase
         new RemoveGroupMemberCommandHandler($this->groups, new GroupMemberRemoval($this->members, $this->events, $this->audit, new MockClock(self::NOW)), $this->access)($command);
     }
 
+    private function follow(Uuid $user, Group ...$groups): void
+    {
+        new SyncClaimedGroupsCommandHandler($this->tenants, $this->memberships, $this->groups, $this->members, new GroupMemberRemoval($this->members, $this->events, $this->audit, new MockClock(self::NOW)), new MockClock(self::NOW), $this->events, $this->access, $this->audit, new NullLogger())(
+            new SyncClaimedGroupsCommand(Principal::service('identity'), $this->tenant->tenantId(), $user, array_map(static fn(Group $group): Ulid => $group->id(), array_values($groups))),
+        );
+    }
+
+    /**
+     * @return list<GroupMemberOrigin>
+     */
+    private function originsOf(Group $group): array
+    {
+        return array_map(static fn(GroupMember $member): GroupMemberOrigin => $member->origin(), $this->members->ofGroup($group->tenantId(), $group->id()));
+    }
+
     private function addTenant(): Tenant
     {
         $now = new DateTimeImmutable(self::NOW);
@@ -317,11 +415,11 @@ final class GroupCommandHandlersTest extends TestCase
         return $group;
     }
 
-    private function addToGroup(Group $group): Uuid
+    private function addToGroup(Group $group, GroupMemberOrigin $origin = GroupMemberOrigin::Manual): Uuid
     {
         $membership = $this->memberships->ofUser($this->tenant->tenantId(), $user = $this->addMember());
         self::assertNotNull($membership);
-        $this->members->add($group->admit(GroupMember::newId(), $membership, new DateTimeImmutable(self::NOW)));
+        $this->members->add($group->admit(GroupMember::newId(), $membership, $origin, new DateTimeImmutable(self::NOW)));
 
         return $user;
     }
