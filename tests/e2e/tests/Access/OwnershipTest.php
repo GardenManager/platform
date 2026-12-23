@@ -64,7 +64,7 @@ final class OwnershipTest extends TenancyTestCase
         $this->testId($robin, 'transfer-ownership')->click();
         $this->expect($this->testId($robin, 'transfer-ownership-dialog'))->toBeVisible();
         self::assertSame([], Accessibility::violations($robin));
-        $this->expect($robin->locator('#transfer_ownership_fromUserId option:checked'))->toHaveExactText('Robin Example');
+        $this->expect($robin->locator('#transfer_ownership_fromUserId option:checked'))->toContainText('Robin Example (');
         $robin->locator('#transfer_ownership_name')->fill('Sasha Example');
         $this->testId($robin, 'transfer-ownership-confirm')->click();
         $this->toast($robin, 'The ownership was transferred.');
