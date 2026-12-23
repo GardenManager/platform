@@ -55,7 +55,7 @@ final readonly class CreateGroupController
             );
         }
 
-        if (!$this->permissions->holds('can_manage_groups')) {
+        if (!$form->isSubmitted() && !$this->permissions->holds('can_manage_groups')) {
             throw new AccessDeniedHttpException('The user may not manage the groups of the tenant.');
         }
 

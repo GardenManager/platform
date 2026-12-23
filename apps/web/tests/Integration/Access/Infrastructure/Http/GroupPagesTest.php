@@ -141,6 +141,18 @@ final class GroupPagesTest extends WebTestCase
         self::assertSame('This value is too long.', $page->filter('#group_description_error')->text());
     }
 
+    public function testATakenNameKeepsTheFormWhileThePermissionsCannotBeRead(): void
+    {
+        $form = $this->get(self::GROUPS . '/new')->filter('form[data-test="group-form"]')->form();
+        StubIdentityApi::answer('GET', StubIdentityApi::myPermissions(StubIdentityApi::TENANT_ID), StubIdentityApi::problem(503, ['type' => 'service-unavailable', 'title' => 'Service unavailable', 'status' => 503]));
+
+        $page = $this->browser->submit($form, ['group[name]' => 'Pruners', 'group[description]' => 'Kept.']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+        self::assertStringContainsString('Another group already has this name.', $page->filter('form[data-test="group-form"]')->text());
+        self::assertSame('Kept.', $page->filter('#group_description')->text());
+    }
+
     public function testEditsTheNameAndTheDescription(): void
     {
         $page = $this->get(self::GROUP . '/edit');
