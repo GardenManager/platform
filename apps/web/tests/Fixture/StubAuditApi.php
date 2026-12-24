@@ -15,12 +15,12 @@ use Symfony\Component\Uid\Ulid;
  * whose violation names the parameter, and a foreign cursor with a 400 cursor-invalid. answer() replaces the answer of
  * the list of a tenant. It records every request it receives.
  *
- * @phpstan-type Entry array{id: string, occurredAt: string, actor: string, onBehalfOf: string|null, action: string, resourceType: string, resourceId: string, before: array<string, mixed>|null, after: array<string, mixed>|null, traceId: string}
+ * @phpstan-type Entry array{id: string, occurredAt: string, actor: string, onBehalfOf: string|null, action: string, resourceType: string, resourceId: string|null, before: array<string, mixed>|null, after: array<string, mixed>|null, traceId: string}
  */
 final class StubAuditApi
 {
     public const string BASE_URI = 'https://api.test/audit/';
-    private const array PARAMETERS = ['actor', 'action', 'resourceType', 'resourceId', 'from', 'to', 'limit', 'cursor'];
+    private const array PARAMETERS = ['actor', 'action', 'kind', 'resourceType', 'resourceId', 'from', 'to', 'limit', 'cursor'];
 
     /** @var array<string, list<Entry>> the items by tenant */
     private static array $entries = [];
@@ -49,7 +49,7 @@ final class StubAuditApi
     /**
      * Adds an entry to the log of $tenant; $entry overrides the members of a creation of a tenant by a user.
      *
-     * @param array{id?: string, occurredAt?: string, actor?: string, onBehalfOf?: string|null, action?: string, resourceType?: string, resourceId?: string, before?: array<string, mixed>|null, after?: array<string, mixed>|null, traceId?: string} $entry
+     * @param array{id?: string, occurredAt?: string, actor?: string, onBehalfOf?: string|null, action?: string, resourceType?: string, resourceId?: string|null, before?: array<string, mixed>|null, after?: array<string, mixed>|null, traceId?: string} $entry
      *
      * @return Entry the item as the API lists it
      */
@@ -151,6 +151,7 @@ final class StubAuditApi
         $resourceId = null === $resourceId ? null : (Ulid::isValid($resourceId, \Symfony\Component\Uid\Ulid::FORMAT_BASE_32) ? Ulid::fromString($resourceId)->toRfc4122() : strtolower($resourceId));
         $entries = array_values(array_filter(self::$entries[$tenant] ?? [], static fn(array $entry): bool => (!isset($query['actor']) || $entry['actor'] === $query['actor'])
             && (!isset($query['action']) || $entry['action'] === $query['action'])
+            && (!isset($query['kind']) || ('read' === $query['kind']) === in_array($entry['action'], ['sensitive-read', 'read'], true))
             && (!isset($query['resourceType']) || $entry['resourceType'] === $query['resourceType'])
             && (null === $resourceId || $entry['resourceId'] === $resourceId)
             && (!isset($query['from']) || $entry['occurredAt'] >= $query['from'])

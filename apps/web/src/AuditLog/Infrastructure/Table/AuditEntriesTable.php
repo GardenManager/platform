@@ -80,7 +80,7 @@ final readonly class AuditEntriesTable implements TableSource
      */
     private function row(AuditEntry $entry, string $tenant, AuditLogFilter $filter, ?string $you): array
     {
-        $resourceId = $entry->resourceId->toBase32();
+        $resourceId = $entry->resourceId?->toBase32();
         $fields = self::changes($entry->before, $entry->after);
 
         return [
@@ -99,6 +99,8 @@ final readonly class AuditEntriesTable implements TableSource
             'resourceLabel' => self::resource($entry->resourceType),
             'resourceId' => $resourceId,
             'resourceUrl' => $this->log($tenant, $filter->withResource($entry->resourceType, $resourceId)),
+            'isRead' => $entry->isRead(),
+            'readCount' => is_int($entry->after['count'] ?? null) ? $entry->after['count'] : 0,
             'changes' => (string) count($fields),
             'fields' => $fields,
             'traceId' => $entry->traceId,
@@ -123,6 +125,8 @@ final readonly class AuditEntriesTable implements TableSource
             AuditEntry::ACCESS_DENIED => new TranslatableMessage('entry.action.access_denied', domain: 'audit_log'),
             AuditEntry::GRANT => new TranslatableMessage('entry.action.grant', domain: 'audit_log'),
             AuditEntry::REVOKE => new TranslatableMessage('entry.action.revoke', domain: 'audit_log'),
+            AuditEntry::SENSITIVE_READ => new TranslatableMessage('entry.action.sensitive_read', domain: 'audit_log'),
+            AuditEntry::READ => new TranslatableMessage('entry.action.read', domain: 'audit_log'),
             default => null,
         };
     }
@@ -138,6 +142,9 @@ final readonly class AuditEntriesTable implements TableSource
             'identity.invitation' => new TranslatableMessage('entry.resource.identity_invitation', domain: 'audit_log'),
             'identity.group' => new TranslatableMessage('entry.resource.identity_group', domain: 'audit_log'),
             'identity.role' => new TranslatableMessage('entry.resource.identity_role', domain: 'audit_log'),
+            'identity.role-assignment' => new TranslatableMessage('entry.resource.identity_role_assignment', domain: 'audit_log'),
+            'identity.user' => new TranslatableMessage('entry.resource.identity_user', domain: 'audit_log'),
+            'audit.entry' => new TranslatableMessage('entry.resource.audit_entry', domain: 'audit_log'),
             default => null,
         };
     }

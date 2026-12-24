@@ -91,7 +91,7 @@ final class AuditLogControllerTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSame('Audit log', $page->filter('main h1')->text());
         self::assertSame(
-            [['GET', StubAuditApi::entriesUrl(self::TENANT), ['limit' => '20']]],
+            [['GET', StubAuditApi::entriesUrl(self::TENANT), ['kind' => 'change', 'limit' => '20']]],
             array_map(static fn(array $request): array => [$request['method'], $request['path'], $request['query']], StubAuditApi::requests()),
             'the page and its table read the page once',
         );
@@ -200,7 +200,7 @@ final class AuditLogControllerTest extends WebTestCase
         self::assertSame([['relation', 'Not set', 'owner'], ['subject', 'Not set', self::BOB]], $changes(1));
         self::assertSame([['relation', 'owner', 'Not set'], ['subject', self::BOB, 'Not set']], $changes(2));
         self::assertSame(
-            [['', 'Any action'], ['create', 'Created'], ['update', 'Changed'], ['delete', 'Deleted'], ['access-denied', 'Access denied'], ['grant', 'Granted'], ['revoke', 'Revoked']],
+            [['', 'Any action'], ['create', 'Created'], ['update', 'Changed'], ['delete', 'Deleted'], ['access-denied', 'Access denied'], ['grant', 'Granted'], ['revoke', 'Revoked'], ['sensitive-read', 'Read (sensitive)'], ['read', 'Read']],
             $page->filter('select#action option')->each(static fn(Crawler $option): array => [(string) $option->attr('value'), $option->text()]),
         );
 
@@ -212,6 +212,48 @@ final class AuditLogControllerTest extends WebTestCase
             self::assertSame([['action' => $action, 'limit' => '20']], array_column(StubAuditApi::requests(), 'query'), $action);
             self::assertSame($action, $filtered->filter('select#action option[selected]')->attr('value'), $action);
         }
+    }
+
+    public function testTheReadsShowOnDemandWithWhatWasReadAndAListNamesNoResource(): void
+    {
+        $change = StubAuditApi::add(self::TENANT, ['occurredAt' => '2026-12-16T12:00:00Z']);
+        $list = StubAuditApi::add(self::TENANT, [
+            'occurredAt' => '2026-12-16T11:00:00Z',
+            'action' => 'sensitive-read',
+            'resourceType' => 'identity.user',
+            'resourceId' => null,
+            'after' => ['route' => 'members', 'filter' => ['search' => '[masked]'], 'count' => 2, 'ids' => [self::PRINCIPAL_ID, '6b0d3c4e-1f2a-5b3c-9d4e-5f6a7b8c9d0e']],
+        ]);
+        $tenant = StubAuditApi::add(self::TENANT, [
+            'occurredAt' => '2026-12-16T10:00:00Z',
+            'action' => 'read',
+            'after' => ['route' => 'tenant', 'count' => 1, 'ids' => [Ulid::fromString(self::TENANT)->toRfc4122()]],
+        ]);
+
+        self::assertSame([$change['id']], self::ids($this->browser->request('GET', self::PAGE)), 'The page shows the changes unless it is asked for more.');
+        self::assertSame([$change['id'], $list['id'], $tenant['id']], self::ids($this->browser->request('GET', self::PAGE . '?kind=all')));
+        self::assertSame([$tenant['id']], self::ids($this->browser->request('GET', self::PAGE . '?action=read')));
+
+        $page = $this->browser->request('GET', self::PAGE . '?kind=read');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame([$list['id'], $tenant['id']], self::ids($page));
+        self::assertSame(
+            [['', 'Changes and denied requests', false], ['read', 'Reads', true], ['all', 'Everything', false]],
+            $page->filter('select#kind option')->each(static fn(Crawler $option): array => [(string) $option->attr('value'), $option->text(), null !== $option->attr('selected')]),
+        );
+        $rows = $page->filter('[data-test="audit-log-entries"] tbody tr[data-slot="table-row"]');
+        self::assertSame(
+            [['Read (sensitive)', 'User'], ['Read', 'Tenant ' . self::TENANT]],
+            $rows->each(static fn(Crawler $row): array => array_slice($row->children('td')->each(static fn(Crawler $cell): string => $cell->text()), 2, 2)),
+        );
+        self::assertSame('/t/' . self::TENANT . '/audit-log?kind=read&resourceType=identity.user', $rows->eq(0)->filter('[data-test="entry-resource"]')->attr('href'));
+        self::assertSame(['2 items read', '1 item read'], $page->filter('[data-test="entry-changes"] summary')->each(static fn(Crawler $summary): string => $summary->text()));
+        self::assertSame(['Field', 'Value'], $rows->eq(0)->filter('[data-test="entry-changes-table"] thead th')->each(static fn(Crawler $head): string => $head->text()));
+        self::assertSame(
+            [['route', 'members'], ['filter', '{"search":"[masked]"}'], ['count', '2'], ['ids', '["' . self::PRINCIPAL_ID . '","6b0d3c4e-1f2a-5b3c-9d4e-5f6a7b8c9d0e"]']],
+            $rows->eq(0)->filter('[data-test="entry-changes-table"] tbody tr')->each(static fn(Crawler $field): array => $field->filter('th, td')->each(static fn(Crawler $cell): string => $cell->text())),
+        );
     }
 
     public function testSubmittingTheFormChangesTheUrlAndTheRowsAndAReloadOfThatUrlShowsTheSameView(): void
@@ -227,7 +269,7 @@ final class AuditLogControllerTest extends WebTestCase
         parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
         self::assertSame(self::BOB, $query['actor'] ?? null);
         self::assertSame([$bobs['id']], self::ids($page));
-        self::assertSame(['actor' => self::BOB, 'limit' => '20'], array_column(StubAuditApi::requests(), 'query')[1] ?? null);
+        self::assertSame(['kind' => 'change', 'actor' => self::BOB, 'limit' => '20'], array_column(StubAuditApi::requests(), 'query')[1] ?? null);
 
         $again = $this->browser->request('GET', $url);
 

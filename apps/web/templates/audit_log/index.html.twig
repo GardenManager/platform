@@ -14,6 +14,7 @@
             {{ form_start(form, {action: url, attr: {novalidate: true, class: 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3', 'data-test': 'audit-log-filters', 'data-controller': 'query-form'}}) }}
                 <div class="sm:col-span-2 lg:col-span-3">{{ form_errors(form) }}</div>
                 {{ form_row(form.actor) }}
+                {{ form_row(form.kind) }}
                 {{ form_row(form.action) }}
                 {{ form_row(form.resourceType) }}
                 {{ form_row(form.resourceId) }}
@@ -47,7 +48,9 @@
                         {%- elseif column.name == 'resource' -%}
                             <a href="{{ row.resourceUrl }}" class="flex flex-col underline-offset-4 hover:underline" data-test="entry-resource" data-resource-type="{{ row.resourceType }}">
                                 <span class="font-medium">{{ row.resourceLabel ? row.resourceLabel|trans : row.resourceType }}</span>
-                                <span class="font-mono text-xs text-muted-foreground" data-test="entry-resource-id">{{ row.resourceId }}</span>
+                                {% if row.resourceId %}
+                                    <span class="font-mono text-xs text-muted-foreground" data-test="entry-resource-id">{{ row.resourceId }}</span>
+                                {% endif %}
                             </a>
                         {%- elseif row.fields is empty -%}
                             <span class="text-muted-foreground">{{ 'entry.changes.none'|trans }}</span>
@@ -55,22 +58,26 @@
                             <details class="group" data-test="entry-changes">
                                 <summary class="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">
                                     <twig:ux:icon name="lucide:chevron-right" class="size-3.5 transition-transform group-open:rotate-90" aria-hidden="true" />
-                                    {{- 'entry.changes.summary'|trans({count: row.fields|length}) -}}
+                                    {{- row.isRead ? 'entry.read.summary'|trans({count: row.readCount}) : 'entry.changes.summary'|trans({count: row.fields|length}) -}}
                                 </summary>
                                 <table class="mt-2 w-full text-xs" data-test="entry-changes-table">
                                     <thead>
                                         <tr class="text-muted-foreground">
                                             <th scope="col" class="py-1 pe-3 text-start font-medium">{{ 'entry.changes.field'|trans }}</th>
-                                            <th scope="col" class="py-1 pe-3 text-start font-medium">{{ 'entry.changes.before'|trans }}</th>
-                                            <th scope="col" class="py-1 text-start font-medium">{{ 'entry.changes.after'|trans }}</th>
+                                            {%- if row.isRead -%}
+                                                <th scope="col" class="py-1 text-start font-medium">{{ 'entry.read.value'|trans }}</th>
+                                            {%- else -%}
+                                                <th scope="col" class="py-1 pe-3 text-start font-medium">{{ 'entry.changes.before'|trans }}</th>
+                                                <th scope="col" class="py-1 text-start font-medium">{{ 'entry.changes.after'|trans }}</th>
+                                            {%- endif -%}
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {%- for change in row.fields -%}
                                             <tr class="border-t align-top" data-field="{{ change.field }}">
                                                 <th scope="row" class="py-1 pe-3 text-start font-mono font-normal">{{ change.field }}</th>
-                                                {%- for side in [change.before, change.after] -%}
-                                                    <td class="py-1 pe-3" data-side="{{ loop.first ? 'before' : 'after' }}">
+                                                {%- for name, side in row.isRead ? {after: change.after} : {before: change.before, after: change.after} -%}
+                                                    <td class="py-1 pe-3" data-side="{{ name }}">
                                                         {%- if side is null -%}
                                                             <span class="text-muted-foreground">{{ 'entry.value.none'|trans }}</span>
                                                         {%- elseif side.masked -%}

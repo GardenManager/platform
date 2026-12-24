@@ -81,8 +81,9 @@ final class HttpAuditLogApiTest extends TestCase
                 '4bf92f3577b34da6a3ce929d0e0e4736',
             ),
         ], 'n', 'p'), $entries);
-        self::assertSame('01JD5X4BVC9SZ9WGAV3NY2MFGG', ($entries->items[0] ?? self::fail('no entry'))->resourceId->toBase32());
-        self::assertSame('UTC', $entries->items[0]->occurredAt->getTimezone()->getName());
+        $entry = $entries->items[0] ?? self::fail('no entry');
+        self::assertSame('01JD5X4BVC9SZ9WGAV3NY2MFGG', $entry->resourceId?->toBase32());
+        self::assertSame('UTC', $entry->occurredAt->getTimezone()->getName());
     }
 
     public function testTakesTheIdOfAResourceInTheRfc4122FormOfAnyUlid(): void
@@ -91,7 +92,7 @@ final class HttpAuditLogApiTest extends TestCase
 
         $entries = $api->entries(Ulid::fromString(self::TENANT), new AuditLogFilter());
 
-        self::assertSame('01M9Y1DHB05EJ1839GNRMX08QE', ($entries->items[0] ?? self::fail('no entry'))->resourceId->toBase32());
+        self::assertSame('01M9Y1DHB05EJ1839GNRMX08QE', ($entries->items[0] ?? self::fail('no entry'))->resourceId?->toBase32());
     }
 
     public function testReadsTheSamePageOncePerRequest(): void

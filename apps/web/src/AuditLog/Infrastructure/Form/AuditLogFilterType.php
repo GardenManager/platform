@@ -32,16 +32,29 @@ final class AuditLogFilterType extends AbstractType
                 'required' => false,
                 'attr' => ['autocomplete' => 'off', 'spellcheck' => 'false'],
             ])
+            ->add('kind', ChoiceType::class, [
+                'label' => new TranslatableMessage('filter.kind.label', domain: 'audit_log'),
+                'help' => new TranslatableMessage('filter.kind.help', domain: 'audit_log'),
+                'choices' => [AuditLogFilter::READS, AuditLogFilter::EVERYTHING],
+                'choice_label' => static fn(string $kind): TranslatableMessage => match ($kind) {
+                    AuditLogFilter::READS => new TranslatableMessage('filter.kind.read', domain: 'audit_log'),
+                    default => new TranslatableMessage('filter.kind.all', domain: 'audit_log'),
+                },
+                'placeholder' => new TranslatableMessage('filter.kind.change', domain: 'audit_log'),
+                'required' => false,
+            ])
             ->add('action', ChoiceType::class, [
                 'label' => new TranslatableMessage('filter.action.label', domain: 'audit_log'),
-                'choices' => [AuditEntry::CREATE, AuditEntry::UPDATE, AuditEntry::DELETE, AuditEntry::ACCESS_DENIED, AuditEntry::GRANT, AuditEntry::REVOKE],
+                'choices' => [AuditEntry::CREATE, AuditEntry::UPDATE, AuditEntry::DELETE, AuditEntry::ACCESS_DENIED, AuditEntry::GRANT, AuditEntry::REVOKE, AuditEntry::SENSITIVE_READ, AuditEntry::READ],
                 'choice_label' => static fn(string $action): TranslatableMessage => match ($action) {
                     AuditEntry::CREATE => new TranslatableMessage('entry.action.create', domain: 'audit_log'),
                     AuditEntry::UPDATE => new TranslatableMessage('entry.action.update', domain: 'audit_log'),
                     AuditEntry::DELETE => new TranslatableMessage('entry.action.delete', domain: 'audit_log'),
                     AuditEntry::ACCESS_DENIED => new TranslatableMessage('entry.action.access_denied', domain: 'audit_log'),
                     AuditEntry::GRANT => new TranslatableMessage('entry.action.grant', domain: 'audit_log'),
-                    default => new TranslatableMessage('entry.action.revoke', domain: 'audit_log'),
+                    AuditEntry::REVOKE => new TranslatableMessage('entry.action.revoke', domain: 'audit_log'),
+                    AuditEntry::SENSITIVE_READ => new TranslatableMessage('entry.action.sensitive_read', domain: 'audit_log'),
+                    default => new TranslatableMessage('entry.action.read', domain: 'audit_log'),
                 },
                 'placeholder' => new TranslatableMessage('filter.action.any', domain: 'audit_log'),
                 'required' => false,
@@ -96,6 +109,6 @@ final class AuditLogFilterType extends AbstractType
         $text = static fn(string $name): ?string => is_string($data[$name] ?? null) && '' !== trim($data[$name]) ? trim($data[$name]) : null;
         $time = static fn(string $name): ?DateTimeImmutable => ($data[$name] ?? null) instanceof DateTimeImmutable ? $data[$name] : null;
 
-        return new AuditLogFilter($text('actor'), $text('action'), $text('resourceType'), $text('resourceId'), $time('from'), $time('to'));
+        return new AuditLogFilter($text('actor'), $text('action'), $text('resourceType'), $text('resourceId'), $time('from'), $time('to'), $text('kind'));
     }
 }
