@@ -174,6 +174,7 @@ check_shellcheck() {
 check_composer_audit() {
     echo '== Composer audit'
     expect_pass composer-audit "$fixtures/composer-audit/pass"
+    expect 'composer-audit reports the abandoned package' reports 'fixture/abandoned'
     expect_fail composer-audit "$fixtures/composer-audit/fail" \
         '== Composer audit: tests/qa/fixtures/composer-audit/fail' \
         'twig/twig' \
@@ -200,6 +201,9 @@ check_fix() {
         fail 'fix did not apply the Rector change'
     fi
 }
+
+# reports <text>: the output of the last step contains the text.
+reports() { printf '%s\n' "$output" | grep -qF -- "$1"; }
 
 # expect <description> <command> [argument ...]: the command succeeds.
 expect() {

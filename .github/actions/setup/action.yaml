@@ -7,7 +7,7 @@ inputs:
   composer:
     description: >-
       What to do with the Composer cache: restore it, which is the default; save it at the end of a job that passed,
-      unless it exists, without restoring it; or none, for a job that runs no Composer
+      unless it exists, without restoring it; or none, for a job that installs no Composer packages
     default: restore
 
 outputs:
