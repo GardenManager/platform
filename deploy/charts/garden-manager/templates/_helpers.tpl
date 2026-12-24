@@ -111,6 +111,9 @@ securityContext:
 {{- if not (regexMatch "^[a-z][a-z0-9-]*$" (toString $service)) }}
 {{- fail (printf "oidc.serviceClients: %q is no service name" (toString $service)) }}
 {{- end }}
+{{- if eq $clientId $v.oidc.clientId }}
+{{- fail (printf "oidc.serviceClients: %q is oidc.clientId, whose tokens name users" $clientId) }}
+{{- end }}
 {{- $clients = append $clients (printf "%s=%s" $clientId $service) }}
 {{- end }}
   value: {{ join "," $clients | quote }}

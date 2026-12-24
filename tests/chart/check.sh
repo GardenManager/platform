@@ -180,6 +180,11 @@ if render --set oidc.serviceClients.gm-audit=Audit > /dev/null 2>&1; then
 else
     ok 'the chart refuses a service client without a service name'
 fi
+if render --set oidc.serviceClients.garden-manager=audit > /dev/null 2>&1; then
+    fail 'the chart refuses the client of web as that of a service'
+else
+    ok 'the chart refuses the client of web as that of a service'
+fi
 
 printf '\n== Group claim\n'
 group_claim() { yq -N 'select(.kind == "Deployment" and .metadata.name == "identity") | .spec.template.spec.containers[].env[] | select(.name | test("^GROUP_CLAIM_")) | .name + "=" + .value'; }
