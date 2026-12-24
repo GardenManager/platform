@@ -5,8 +5,8 @@
 # tests/conformance/check-conformance.php against them, then recreates identity with a mapping of the group claim and
 # checks the groups of two more logins, and runs tests/conformance/check-backchannel.php against the provider. Restores
 # the three as `make up` starts them, empties the cache again, checks that identity and audit then refuse the tokens of the
-# other providers and accept their own, and removes the mock provider, also when a step fails. Run from the repository
-# root.
+# other providers and accept their own, and removes the mock provider, also when a step fails, after printing its logs then.
+# Run from the repository root.
 
 set -u
 
@@ -16,8 +16,17 @@ compose() {
 
 # The access tokens each profile leaves for the others.
 handover=$(mktemp -d) || exit 1
-# Left running, hydra would be an orphan of every compose command without tests/conformance/compose.yaml.
-trap 'compose --profile core rm --stop --force hydra >/dev/null 2>&1; rm -rf "$handover"' EXIT
+cleanup() {
+    exit_code=$?
+    if [ "$exit_code" -ne 0 ]; then
+        echo '== logs of the mock provider'
+        compose --profile core logs --no-color hydra-postgres hydra-migrate hydra
+    fi
+    # Left running, they would be orphans of every compose command without tests/conformance/compose.yaml.
+    compose --profile core rm --stop --force hydra hydra-migrate hydra-postgres >/dev/null 2>&1
+    rm -rf "$handover"
+}
+trap cleanup EXIT
 
 start_apps() {
     # The pool outlives the recreate in Valkey; oidc_login fetches the new keys of a restarted Hydra only 60 s after its
@@ -88,4 +97,4 @@ else
     status=1
 fi
 
-exit $status
+[ "$status" -eq 0 ]

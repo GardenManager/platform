@@ -1,13 +1,46 @@
 # The mock OIDC provider and the client of the conformance suite, started by `make test-conformance` only.
 services:
-  # Ory Hydra in memory, at https://oidc.gm.localtest.me/realm; it forgets its clients when it restarts.
-  hydra:
-    image: oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+  # The database of Hydra, in memory: Hydra forgets its clients and keys when this container is recreated.
+  hydra-postgres:
+    image: postgres:19.0-trixie@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     profiles: [core]
+    environment:
+      POSTGRES_DB: hydra
+      POSTGRES_USER: hydra
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=hydra", "--dbname=hydra"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+      start_interval: 1s
+
+  # Applies the migrations of Hydra and exits.
+  hydra-migrate:
+    image: &hydra-image oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+    profiles: [core]
+    depends_on:
+      hydra-postgres:
+        condition: service_healthy
+    command: [migrate, sql, up, --read-from-env, --yes]
+    environment:
+      # DSN=memory fails requests that overlap, and the default pool, two connections per CPU, can hang on them.
+      DSN: &hydra-dsn postgres://hydra:${POSTGRES_PASSWORD}@hydra-postgres:5432/hydra?sslmode=disable&max_conns=20
+
+  # Ory Hydra at https://oidc.gm.localtest.me/realm.
+  hydra:
+    image: *hydra-image
+    profiles: [core]
+    depends_on:
+      hydra-migrate:
+        condition: service_completed_successfully
     # No telemetry reports to Ory.
     command: [serve, all, --sqa-opt-out]
     environment:
-      DSN: memory
+      DSN: *hydra-dsn
       SECRETS_SYSTEM: development-only-system-secret-of-the-mock-provider
       URLS_SELF_ISSUER: https://oidc.gm.localtest.me/realm
       URLS_SELF_PUBLIC: https://oidc.gm.localtest.me/realm/
