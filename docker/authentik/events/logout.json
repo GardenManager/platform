@@ -1,0 +1,48 @@
+{
+    "events API": {
+        "action": "logout",
+        "app": "authentik.events.signals",
+        "brand": {
+            "app": "authentik_brands",
+            "model_name": "brand",
+            "name": "Default brand",
+            "pk": "{id of the brand}"
+        },
+        "client_ip": "{client address}",
+        "context": {
+            "http_request": {
+                "args": {
+                    "id_token_hint": "********************",
+                    "post_logout_redirect_uri": "https://app.gm.localtest.me/signed-out",
+                    "state": "logout"
+                },
+                "method": "GET",
+                "path": "/api/v3/flows/executor/default-invalidation-flow/",
+                "request_id": "{request id}",
+                "user_agent": ""
+            }
+        },
+        "created": "{timestamp}Z",
+        "expires": "{timestamp in 365 days}",
+        "pk": "{event id}",
+        "user": {
+            "email": "alice@example.com",
+            "pk": "{number of the user}",
+            "username": "alice"
+        }
+    },
+    "webhook with a mapping": {
+        "action": "logout",
+        "created": "{timestamp}+00:00",
+        "id": "{event id}",
+        "subject": "{UUID of alice}"
+    },
+    "webhook with the default body": {
+        "body": "logout: {'http_request': {'args': {'state': 'logout', 'id_token_hint': '********************', 'post_logout_redirect_uri': 'https://app.gm.localtest.me/signed-out'}, 'path': '/api/v3/flows/executor/default-invalidation-flow/', 'method': 'GET', 'request_id': '{request id}', 'user_agent': ''}}",
+        "event_user_email": "alice@example.com",
+        "event_user_username": "alice",
+        "severity": "notice",
+        "user_email": "akadmin@example.com",
+        "user_username": "akadmin"
+    }
+}

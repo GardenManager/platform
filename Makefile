@@ -23,8 +23,9 @@ LOGIN_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file tests/lo
 CONFORMANCE_PROFILES := authentik hydra
 # make test-authentik marks this built-in blueprint as failed before it recreates authentik-init.
 FAILED_BLUEPRINT := system/providers-oauth2.yaml
-# tokens=write: the token check writes its fixtures as the user of this machine.
+# tokens=write, events=write: the check writes its fixtures as the user of this machine.
 TOKEN_FIXTURES = $(if $(tokens),--user "$$(id -u):$$(id -g)" --volume "$(CURDIR)/docker/authentik/tokens:/docker/authentik/tokens")
+EVENT_FIXTURES = $(if $(events),--user "$$(id -u):$$(id -g)" --volume "$(CURDIR)/docker/authentik/events:/docker/authentik/events")
 
 QA_RUN = $(COMPOSE) --progress quiet $(ALL_PROFILES) run --rm --no-deps --build --quiet-build \
 	--user "$$(id -u):$$(id -g)" --volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
@@ -59,6 +60,7 @@ base ?=
 head ?= HEAD
 branch ?=
 tokens ?=
+events ?=
 provider ?=
 grep ?=
 catalog ?=
@@ -310,8 +312,9 @@ test-infra: .env $(ROOT_CA) ## Check the databases and roles, PostgreSQL, Valkey
 	exit $$status
 
 .PHONY: test-authentik
-test-authentik: .env $(ROOT_CA) ## Start authentik, mark a built-in blueprint as failed for authentik-init to apply again, then check its discovery document, blueprints, worker, test users and token profile from a service container and from the host; tokens=write rewrites the token fixtures
+test-authentik: .env $(ROOT_CA) ## Start authentik, mark a built-in blueprint as failed for authentik-init to apply again, then check its discovery document, blueprints, worker, test users, token profile and authentication events from a service container and from the host; tokens=write and events=write rewrite the fixtures
 	$(if $(filter-out write,$(tokens)),$(error tokens= takes only write))
+	$(if $(filter-out write,$(events)),$(error events= takes only write))
 	@status=0; \
 	if $(COMPOSE) --profile core up --detach --wait authentik-init \
 		&& $(COMPOSE) --profile core exec -T authentik-postgres psql --quiet --no-psqlrc --username=authentik --dbname=authentik \
@@ -319,6 +322,7 @@ test-authentik: .env $(ROOT_CA) ## Start authentik, mark a built-in blueprint as
 		&& $(COMPOSE) --profile core up --detach --wait --no-deps --force-recreate authentik-init; then \
 		$(AUTHENTIK_COMPOSE) run --rm --no-deps --build --quiet-build -T authentik-check php /docker/authentik/check-authentik.php || status=1; \
 		$(AUTHENTIK_COMPOSE) run --rm --no-deps -T $(TOKEN_FIXTURES) authentik-check php /docker/authentik/check-tokens.php $(if $(tokens),--write) || status=1; \
+		$(AUTHENTIK_COMPOSE) run --rm --no-deps -T $(EVENT_FIXTURES) authentik-check php /docker/authentik/check-events.php $(if $(events),--write) || status=1; \
 		sh docker/authentik/check-host.sh $(DEV_DOMAIN) $(ROOT_CA) $(FAILED_BLUEPRINT) || status=1; \
 	else \
 		sh docker/init-logs.sh authentik-init; \

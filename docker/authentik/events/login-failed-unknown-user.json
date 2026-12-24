@@ -1,0 +1,58 @@
+{
+    "events API": {
+        "action": "login_failed",
+        "app": "authentik.events.signals",
+        "brand": {
+            "app": "authentik_brands",
+            "model_name": "brand",
+            "name": "Default brand",
+            "pk": "{id of the brand}"
+        },
+        "client_ip": "{client address}",
+        "context": {
+            "http_request": {
+                "args": [],
+                "method": "POST",
+                "path": "/api/v3/flows/executor/default-authentication-flow/",
+                "request_id": "{request id}",
+                "user_agent": ""
+            },
+            "password": "********************",
+            "stage": {
+                "app": "authentik_stages_password",
+                "model_name": "passwordstage",
+                "name": "default-authentication-password",
+                "pk": "{id of the stage}"
+            },
+            "username": "typed-into-the-username-field"
+        },
+        "created": "{timestamp}Z",
+        "expires": "{timestamp in 365 days}",
+        "pk": "{event id}",
+        "user": {
+            "authenticated_as": {
+                "email": "",
+                "is_anonymous": true,
+                "pk": 1,
+                "username": "AnonymousUser"
+            },
+            "email": "typed-into-the-username-field",
+            "pk": null,
+            "username": "typed-into-the-username-field"
+        }
+    },
+    "webhook with a mapping": {
+        "action": "login_failed",
+        "created": "{timestamp}+00:00",
+        "id": "{event id}",
+        "subject": null
+    },
+    "webhook with the default body": {
+        "body": "login_failed: {'stage': {'pk': '{id of the stage}', 'app': 'authentik_stages_password', 'name': 'default-authentication-password', 'model_name': 'passwordstage'}, 'password': '********************', 'username': 'typed-into-the-username-field', 'http_request': {'args': {}, 'path': '/api/v3/flows/executor/default-authentication-flow/', 'method': 'POST', 'request_id': '{request id}', 'user_agent': ''}}",
+        "event_user_email": "typed-into-the-username-field",
+        "event_user_username": "typed-into-the-username-field",
+        "severity": "notice",
+        "user_email": "akadmin@example.com",
+        "user_username": "akadmin"
+    }
+}
