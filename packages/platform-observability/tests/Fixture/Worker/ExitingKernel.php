@@ -54,6 +54,15 @@ final class ExitingKernel extends Kernel
     }
 
     #[Override]
+    public function boot(): void
+    {
+        if ('boot' === ($_GET['how'] ?? null)) {
+            exit; // @phpstan-ignore workerExit.exit
+        }
+        parent::boot();
+    }
+
+    #[Override]
     public function getProjectDir(): string
     {
         return __DIR__;

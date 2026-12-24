@@ -74,8 +74,8 @@ final class WorkerExit
         }
         Response::closeOutputBuffers(0, false);
         header_remove();
-        // http_response_code() has no effect once Response::send() wrote a status line.
-        header('HTTP/1.1 500 Internal Server Error');
+        // Unlike http_response_code(), it also replaces the status line that Response::send() may have written.
+        header('Content-Type: text/html', response_code: 500);
         self::handle();
     }
 

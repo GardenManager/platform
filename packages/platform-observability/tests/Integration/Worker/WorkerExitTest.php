@@ -99,10 +99,22 @@ final class WorkerExitTest extends TestCase
 
     public function testAnExceptionThatLeftAnEarlierRequestIsNotTakenForTheEndOfTheWorker(): void
     {
+        self::startWorkerScript();
         self::get('throwing-stream');
 
         self::assertSame([500, self::EXITED], self::answer('text'));
         self::assertSame(1, self::handled());
+    }
+
+    public function testAnExitBeforeTheKernelBootedIsThePageOfTheErrorHandler(): void
+    {
+        self::startWorkerScript();
+
+        [$status, $body] = self::answer('boot');
+
+        self::assertSame(500, $status);
+        self::assertStringContainsString('Internal Server Error', $body);
+        self::assertStringNotContainsString('Warning', (string) file_get_contents(self::$log));
     }
 
     public function testAFatalErrorStaysTheOneOfTheErrorHandler(): void
@@ -159,6 +171,15 @@ final class WorkerExitTest extends TestCase
         $size = curl_getinfo($curl, \CURLINFO_HEADER_SIZE);
 
         return [curl_getinfo($curl, \CURLINFO_RESPONSE_CODE), substr($answer, 0, $size), substr($answer, $size)];
+    }
+
+    /**
+     * Ends the running worker script, which FrankenPHP starts again, so that the next request is its first one.
+     */
+    private static function startWorkerScript(): void
+    {
+        self::get('exit');
+        file_put_contents(self::$log, '');
     }
 
     /**
