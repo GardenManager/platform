@@ -24,6 +24,8 @@ Argo CD applies a wave only once every resource of the waves before it is health
   - confidential;
   - the authorization code flow with refresh tokens;
   - the strict redirect URI `https://<web.host>/oidc/callback`;
+  - the strict post-logout redirect URI `https://<web.host>/signed-out`;
+  - a logout that ends the session at the provider, so that the next login asks for the password. In Authentik the invalidation flow of the provider has to hold a user logout stage, as `default-invalidation-flow` does; `default-provider-invalidation-flow`, the usual choice, leaves the session and the next login is silent. The user is then signed out of every application of that Authentik;
   - the scopes `openid`, `profile`, `email` and `offline_access`;
   - a stable UUID as the subject;
   - short-lived access tokens;

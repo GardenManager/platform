@@ -86,6 +86,7 @@ to another origin. `web` answers such a request with a marker instead, and the p
   sends the whole page to `/login?target=<path and query>&expired=1`. The target is the page itself, for a visit of
   Turbo Drive the page that the user opened, and for a GET form of the page, such as a filter, its result. It leaves alone the answer to a prefetch or a preload of a link, since the
   user did not ask for it yet; a click on the link takes the same answer and signs in.
+- After a logout nothing signs in again by itself: for 10 minutes `/login` with `expired=1` leads to `/signed-out` (`authentication_signed_out`) instead of the provider, which the cookie `__Host-gm_signed_out` tells. A page of the app shell need not wait for that: the signed-out page announces the logout on a `BroadcastChannel`, and the Stimulus controller `signed-out` of every other tab goes there at once.
 - `/login` (`authentication_login`) keeps `target` as the page to return to when it is a path of `web`: one slash
   first, no backslash, control character or fragment. Then it starts the login at the provider. A signed-in user goes
   to the target at once.
