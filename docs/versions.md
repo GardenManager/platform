@@ -1871,6 +1871,45 @@ Verified on 2026-12-10 by `GM-66` with the lockfile of `apps/identity`: Symfony 
 - PostgreSQL aborts the transaction at a unique violation. DBAL 4 nests `Connection::transactional()` in a savepoint, so the insert of the login hook rolls back to the savepoint alone when a concurrent first call inserted the record, and the transaction of the command goes on: ten first calls leave one row. The repository updates only when the name or the email differ from the record it read.
 - `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY` makes PostgreSQL refuse a write in every later transaction of the session, autocommit statements included, with `SQLSTATE 25006`; the test of `GET /v1/me` relies on it.
 
+## Service identities
+
+Verified on 2026-12-24 by `GM-75` with authentik 2026.11.0 and Ory Hydra v26.2.0, whose token endpoints were called directly, and with the lockfile of `packages/platform-security`: Symfony 8.2.1 (SecurityHttp, HttpClient, Lock, Cache), phpredis and Valkey as in [Data services](#data-services). `make test-conformance` calls `identity` and `audit` as a service at both providers, and `make test-authentik` checks the clients. [Service identities](conventions/service-identities.md) is the guide.
+
+The token that the client credentials grant gives a client:
+
+| Point | authentik | Ory Hydra, a client with `access_token_strategy: jwt` |
+|---|---|---|
+| `iss` | That of the tokens of `web`, in issuer mode global | That of the tokens of `web` |
+| `aud` | The client id as a string, whatever `audience` the request names | A list: the `audience` of the request, which the client must list, and empty without one |
+| Client | `azp`; no `client_id` | `client_id`; no `azp` |
+| `sub` | The UUID of the service account `ak-<provider>-client_credentials`, which authentik creates at the first token and which stays the same | The client id |
+| Claims of a person | None without scope mappings | None |
+| `token_type`, `expires_in` | `Bearer`, 300 | `bearer`, 299 or less |
+| Signing key | That of `web`, as the blueprint sets it | One of its JWKS |
+| ID token | One beside the access token, without `azp`, which the APIs refuse for its audience | None |
+| A wrong secret | 400 `invalid_grant` | 401 `invalid_client` |
+
+### Surprises
+
+- The userinfo endpoint of Hydra answers an access token of the client credentials grant with `iss`, `iat` and `aud`, the client id, and neither `sub` nor any other claim, so Symfony's `oidc_user_info` handler refuses it.
+- A lazy connection of Symfony Cache that cannot connect throws the `InvalidArgumentException` of Symfony Cache, not a `RedisException`; `RedisStore` of Symfony Lock on it ends in a `LockAcquiringException`, since `Lock::acquire()` wraps every exception.
+- `AccessTokenAuthenticator` replaces the user loader of a badge only when it is a `FallbackUserLoader`, so a token handler that gives the badge a loader of its own chooses the user without the user provider of the firewall.
+- The access token of a service without a person passes every check of a user token but its client, so the client alone tells the two apart.
+
+Decided by the owner on 2026-12-24 for `GM-75`:
+
+- the whole mechanism is built, although no service calls another one: only `web` calls the APIs, with the token of the user, and the Temporal activities planned in GM-86 and GM-94 run in the service they change. The clients exist in the blueprints, and no container and no cell gets a secret before a service calls another one;
+- the token of a service is a signed JWT in every cell, also where those of the users are opaque and the userinfo endpoint answers them, rather than recognised by the `aud` of Hydra's userinfo answer, which no specification defines, or by introspection, which ADR-020 rejected;
+- no service gets a relation in OpenFGA, which the story asked the bootstrap of the cell to write: no message of a service requires a permission. The first need brings its relation, its tuple and its audit;
+- a consumer represents the user of the event it handles, for every handler, rather than a handler that says so itself, and a request to an API names no user a service acts for.
+
+The implementing session chose:
+
+- `OIDC_SERVICE_CLIENTS`, a list of `<client id>=<service name>`, rather than a name derived from the client id, and a client in that list or in `OIDC_AUDIENCES`, not in both;
+- the token in Valkey encrypted under a key derived from the client secret, so that it needs no setting of its own;
+- 30 s before the expiry as the time of the next token, a wait of 6 s for the lock and 5 s for a request, as `web` has them for its refresh;
+- `NotAUser` in `platform-cqrs`, for every operation that only a user can call.
+
 ## Mock OIDC provider
 
 Verified on 2026-12-11 by `GM-79` on linux/amd64 with Docker Engine 29.10.1 and Compose 5.1.3, against `web` and `identity` with the lockfiles of `main` at 68ab69b. `make test-conformance` runs the login of `web` and the token validation of `identity` against Authentik and against this provider, switched by the settings of ADR-020 alone.
