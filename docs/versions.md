@@ -2053,7 +2053,7 @@ What `web` observes with any provider:
 | Logout in `web` | The same | An entry of the log of the cell since `GM-59` |
 | Another tenant than the last one | The user, the tenant, the trace | `TenantAccessGate` writes the last-used tenant to Valkey; no entry |
 | Refused refresh | The user of the session, but no valid access token to report it with | A log line, then a new login |
-| Failed callback: an unknown `state`, an error of the provider, a failed exchange of the code | A reason and no user | The page `/login/failed` |
+| Failed callback: an unknown `state`, an error of the provider, a failed exchange of the code | A reason and no user | The page `/login/failed`, and since `GM-158` a log line and a count in `login.failures`, see [Failed login callbacks](#failed-login-callbacks) |
 | Wrong password, unknown user, lockout, a refused application at the provider | Nothing: the browser never comes back | Nothing |
 
 An adapter, had the owner chosen one, would belong into `identity`, which derives the principal id and writes the authentication events of the cell to its outbox; `audit` only consumes. authentik signs no webhook and gets no token for it: a mapping can add a header with a fixed secret, which whoever may read the mapping at authentik knows. A reader of the events API needs a token of authentik instead and no endpoint of ours, keeps its place across retries and outages, and is the better way of the two. Either is a caller without a permission, so its command would be `#[NoPermissionRequired]`, and it needs a limit, since anybody can fail a login.
@@ -2075,6 +2075,24 @@ Read on 2026-12-10 by `GM-60` in the source of `symfony/security-http` and `symf
 - `oidc_login` keeps the tokens in the attributes `oauth2_access_token`, `oidc_id_token`, `oauth2_refresh_token` and `oauth2_access_token_expires_at` of the security token; the 8.2 blog post names the first one `oidc_access_token`. Its default paths are `/oidc/start` and `/oidc/callback`.
 - `oidc_login` in 8.2.1 offers RP-initiated logout (`enable_end_session`) and back-channel logout (`backchannel_logout`), and refreshes tokens (`refresh_access_token`), see [Refresh of the tokens](#refresh-of-the-tokens).
 - Verified by `GM-63` against authentik: `provider_uri` set to the issuer and `discovery_uri` to the document under `/application/o/web/` work together; `client_secret_basic` authenticates the client; with `user_data_source: userinfo` the claims of the `profile` and `email` scopes arrive; `offline_access` brings a refresh token. An unauthenticated request starts the login at the entry point, which keeps the URL it came from, and the callback returns there.
+
+### Failed login callbacks
+
+Added on 2026-12-24 by `GM-158`, with `symfony/security-http` 8.2.2. `CountFailedCallbacksTest` of `web` pins it. [Failed logins](runbooks/cell-deployment.md#failed-logins) explains the reasons to an operator.
+
+Decided by the owner on 2026-12-24 for `GM-158`:
+
+- a failure of a started login that the story does not name counts under the nearest of its reasons: before the exchange of the code, such as another `iss`, no `code` or no discovery document, as `provider-error`, and from the exchange on, such as an invalid ID token, no keys or no claims of the user, as `code-exchange`; a reason of its own was turned down;
+- a fifth reason, `internal-error`, for a failure of `web` itself, such as without Valkey, a deviation from the four of the story, so that the counter also rises when nobody can sign in because of `web`;
+- the line `Authenticator failed.` that Symfony writes at `info` stays, although it may quote the `error_description` of the provider, since it alone names the cause.
+
+The implementing session chose: the metric `login.failures` with the label `reason`; one warning per callback; `unknown-state` for a callback without a state, or with a parameter that is no text, a 400; a callback of a user who is signed in, such as a reloaded one, counts too; one over its rate limit does not, since `rate_limit.requests` has it.
+
+Surprises:
+
+- `oidc_login` throws a plain `AuthenticationException` for an unknown state, an error of the provider and a failed exchange alike; only the message differs. `web` tells them apart by what `oidc_login` did: it removes the login from the session once the state matched, whatever comes next, and it calls `exchangeCode()` of its client only when the provider granted the login.
+- `oidc_login` reads the discovery document after it matched the state, so a provider that is away fails a callback there when the cached document expired.
+- A failure in a listener of `LoginSuccessEvent`, such as the login hook, is no `LoginFailureEvent` but an exception of the request.
 
 ## Service API authentication
 

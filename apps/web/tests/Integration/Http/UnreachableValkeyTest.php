@@ -6,6 +6,9 @@ namespace GardenManager\Web\Tests\Integration\Http;
 
 use GardenManager\Platform\Api\Testing\UnansweringServer;
 use GardenManager\Platform\Api\Valkey\ValkeyConnection;
+use GardenManager\Platform\Observability\Testing\RecordedMetrics;
+use GardenManager\Web\Authentication\Infrastructure\Security\CountFailedCallbacks;
+use GardenManager\Web\Authentication\Infrastructure\Security\LoginMetrics;
 use GardenManager\Web\Kernel;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -15,6 +18,7 @@ use Symfony\Component\HttpFoundation\Request;
 /**
  * A request waits for a Valkey that drops every packet once, however often it needs it.
  */
+#[CoversClass(CountFailedCallbacks::class)]
 #[CoversClass(ValkeyConnection::class)]
 final class UnreachableValkeyTest extends TestCase
 {
@@ -82,6 +86,24 @@ final class UnreachableValkeyTest extends TestCase
 
         self::assertWaited(ValkeyConnection::CONNECT_TIMEOUT, $start);
         self::assertSame(500, $status);
+    }
+
+    public function testACallbackOfTheProviderIsCountedOnceAsAnInternalError(): void
+    {
+        $request = Request::create(
+            'https://app.gm.localtest.me/oidc/callback?' . http_build_query(['code' => 'the-code', 'state' => 'the-state']),
+            cookies: ['__Host-gm_session' => bin2hex(random_bytes(16))],
+        );
+        $metrics = RecordedMetrics::startInRequestWorker();
+        try {
+            $status = $this->statusOf($request);
+            $points = $metrics->points(LoginMetrics::FAILURES);
+        } finally {
+            $metrics->stop();
+        }
+
+        self::assertSame(500, $status);
+        self::assertSame([['value' => 1, 'attributes' => ['reason' => 'internal-error']]], $points);
     }
 
     private function statusOf(Request $request): int
