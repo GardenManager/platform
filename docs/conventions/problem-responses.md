@@ -18,7 +18,8 @@ new Patch(
 ```
 
 - An entry is a class of `ProblemException`, whose type, title and status the document takes, or the status of an HTTP
-  exception, such as `503` of a limit in Valkey. A 429 declares its `Retry-After`, which a class of its own gives with
+  exception, such as `503` of the limit of the invitation emails in Valkey. The 429 of a limited route comes from its
+  [rate limit](rate-limits.md). A 429 declares its `Retry-After`, which a class of its own gives with
   `retryAfter()`.
 - A member that a client acts on, such as the id of the resource that stands in the way, is not only in the `detail`: the
   class answers it in `extensions()` and describes it in `extensionSchema()`, as `InvitationAlreadyOpen` of `identity`
