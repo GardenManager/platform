@@ -117,6 +117,17 @@ final class ProblemDetailsListenerTest extends TestCase
         );
     }
 
+    public function testKeepsAPlaceholderOfAClientOutOfTheLogMessageOnly(): void
+    {
+        $logger = new RecordingLogger();
+        $event = new ExceptionEvent(self::createStub(HttpKernelInterface::class), new Request(), HttpKernelInterface::MAIN_REQUEST, new PlantNotFound('No plant is named {exception}.'));
+
+        new ProblemDetailsListener(false, logger: $logger)->onProblemException($event);
+
+        self::assertSame(['No plant is named { exception }.'], array_column($logger->records, 'message'));
+        self::assertStringContainsString('No plant is named {exception}.', (string) $event->getResponse()?->getContent());
+    }
+
     public function testLeavesAnyOtherExceptionToTheLaterListener(): void
     {
         $event = new ExceptionEvent(self::createStub(HttpKernelInterface::class), new Request(), HttpKernelInterface::MAIN_REQUEST, new NotFoundHttpException());

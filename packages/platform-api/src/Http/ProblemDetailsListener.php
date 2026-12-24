@@ -49,7 +49,9 @@ final readonly class ProblemDetailsListener
         if (!$exception instanceof ProblemException) {
             return;
         }
-        $this->logger->warning($exception->getMessage(), ['exception' => $exception, 'problem_type' => $exception->type()] + $exception->context());
+        // A "{exception}" that a client put into the message must not expand to the exception in the context.
+        $message = str_replace('{exception}', '{ exception }', $exception->getMessage());
+        $this->logger->warning($message, ['exception' => $exception, 'problem_type' => $exception->type()] + $exception->context());
         $event->setResponse($this->problem($exception)->toResponse());
     }
 
