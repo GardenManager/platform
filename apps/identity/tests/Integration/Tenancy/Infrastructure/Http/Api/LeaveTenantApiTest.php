@@ -18,11 +18,11 @@ use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Authz\Testing\RecordingHttpClient;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
+use GardenManager\Platform\Cqrs\Exception\NotAUser;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
 use GardenManager\Platform\Tenancy\TenantContext;
-use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -225,7 +225,7 @@ final class LeaveTenantApiTest extends WebTestCase
         try {
             $transaction->run(fn() => $commands->dispatch(new LeaveTenantCommand(Principal::service('audit'), $this->tenant)));
             self::fail('A service left the tenant.');
-        } catch (LogicException $exception) {
+        } catch (NotAUser $exception) {
             self::assertStringContainsString('service:audit is not a user', $exception->getMessage());
         }
         self::assertSame([$this->owner->toRfc4122()], $this->members());

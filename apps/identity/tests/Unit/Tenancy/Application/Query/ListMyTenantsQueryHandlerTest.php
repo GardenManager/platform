@@ -18,8 +18,8 @@ use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationAdminReposi
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryTenantRepository;
 use GardenManager\Platform\Cqrs\Attribute\NoPermissionRequired;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
+use GardenManager\Platform\Cqrs\Exception\NotAUser;
 use InvalidArgumentException;
-use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -165,7 +165,7 @@ final class ListMyTenantsQueryHandlerTest extends TestCase
 
     public function testAServiceHasNoTenants(): void
     {
-        $this->expectException(LogicException::class);
+        $this->expectException(NotAUser::class);
 
         $this->list(Principal::service('audit'));
     }

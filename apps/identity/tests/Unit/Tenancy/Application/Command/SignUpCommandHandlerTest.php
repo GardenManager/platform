@@ -31,7 +31,7 @@ use GardenManager\Identity\Tests\Fixture\User\UserQueries;
 use GardenManager\Identity\User\Domain\Exception\UserNotFound;
 use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
-use LogicException;
+use GardenManager\Platform\Cqrs\Exception\NotAUser;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
@@ -192,7 +192,7 @@ final class SignUpCommandHandlerTest extends TestCase
 
     public function testAServiceHasNoPersonalOrganization(): void
     {
-        $this->expectException(LogicException::class);
+        $this->expectException(NotAUser::class);
 
         $this->handler(true)(new SignUpCommand(Principal::service('audit'), Organization::newId(), Tenant::newId(), 'Audit', true));
     }
