@@ -34,7 +34,9 @@ final class ServiceClass
                 && !in_array($path, [
                     'Authentication/Infrastructure/Security/LoginHookFailed.php',
                     'Authentication/Infrastructure/Security/WebUser.php',
+                    'Authentication/Infrastructure/TokenStore/LoginExpired.php',
                     'Authentication/Infrastructure/TokenStore/OidcTokens.php',
+                    'Authentication/Infrastructure/TokenStore/RefreshUnavailable.php',
                     'Error/Infrastructure/Http/PresentedApiFailure.php',
                 ], true);
         }

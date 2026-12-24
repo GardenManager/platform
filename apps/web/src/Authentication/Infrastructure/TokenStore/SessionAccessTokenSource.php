@@ -8,14 +8,14 @@ use GardenManager\Platform\ApiClient\AccessTokenSource;
 use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
- * The access token of the session of the main request, from the token store; none without a session or tokens.
- * The ID token never leaves the store this way.
+ * The access token of the session of the main request, refreshed when it is about to expire; none without a session or
+ * tokens. The ID token never leaves the store this way.
  */
 final readonly class SessionAccessTokenSource implements AccessTokenSource
 {
     public function __construct(
         private RequestStack $requests,
-        private TokenStore $store,
+        private SessionTokens $tokens,
     ) {}
 
     public function accessToken(): ?string
@@ -23,6 +23,6 @@ final readonly class SessionAccessTokenSource implements AccessTokenSource
         $request = $this->requests->getMainRequest();
         $sessionId = null !== $request && $request->hasSession() ? $request->getSession()->getId() : '';
 
-        return '' === $sessionId ? null : $this->store->load($sessionId)?->accessToken;
+        return '' === $sessionId ? null : $this->tokens->of($sessionId)?->accessToken;
     }
 }

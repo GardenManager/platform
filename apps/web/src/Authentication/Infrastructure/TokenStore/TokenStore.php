@@ -40,17 +40,24 @@ final readonly class TokenStore
 
     public function save(string $sessionId, OidcTokens $tokens): void
     {
-        $name = self::name($sessionId);
-        $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
-        $plaintext = json_encode($tokens->toArray(), JSON_THROW_ON_ERROR);
-        $ciphertext = sodium_crypto_aead_xchacha20poly1305_ietf_encrypt($plaintext, $name, $nonce, $this->key);
-        if (true !== $this->redis->set($name, $nonce . $ciphertext, ['EX' => $this->lifetime])) {
+        if (!$this->write($sessionId, $tokens, ['EX' => $this->lifetime])) {
             throw new RuntimeException('Valkey did not store the tokens.');
         }
     }
 
     /**
-     * The tokens of the session, or null when there are none or they do not decrypt with the key.
+     * Replaces the tokens of the session and restarts their lifetime, unless it has none any more, as after it ended.
+     *
+     * @return bool whether the session had tokens
+     */
+    public function replace(string $sessionId, OidcTokens $tokens): bool
+    {
+        return $this->write($sessionId, $tokens, ['XX', 'EX' => $this->lifetime]);
+    }
+
+    /**
+     * The tokens of the session, or null when there are none, they do not decrypt with the key or they are no set of
+     * tokens.
      */
     public function load(string $sessionId): ?OidcTokens
     {
@@ -68,11 +75,11 @@ final readonly class TokenStore
 
         try {
             $data = json_decode($plaintext, true, flags: JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
+
+            return is_array($data) ? OidcTokens::fromArray($data) : null;
+        } catch (JsonException|InvalidArgumentException) {
             return null;
         }
-
-        return is_array($data) ? OidcTokens::fromArray($data) : null;
     }
 
     /**
@@ -86,6 +93,19 @@ final readonly class TokenStore
     public function delete(string $sessionId): void
     {
         $this->redis->del(self::name($sessionId));
+    }
+
+    /**
+     * @param array<int|string, int|string> $options of SET
+     */
+    private function write(string $sessionId, OidcTokens $tokens, array $options): bool
+    {
+        $name = self::name($sessionId);
+        $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
+        $plaintext = json_encode($tokens->toArray(), JSON_THROW_ON_ERROR);
+        $ciphertext = sodium_crypto_aead_xchacha20poly1305_ietf_encrypt($plaintext, $name, $nonce, $this->key);
+
+        return true === $this->redis->set($name, $nonce . $ciphertext, $options);
     }
 
     private static function name(string $sessionId): string

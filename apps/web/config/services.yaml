@@ -1,6 +1,10 @@
 parameters:
     # Seconds a session and its tokens live without a request.
     web.session_lifetime: 3600
+    # Seconds after a login in which its tokens are refreshed; then the user signs in again.
+    web.login_max_age: 43200
+    # Seconds a request waits while another one refreshes the tokens of its session.
+    web.token_refresh_lock_timeout: 6.0
     # The domain in which Symfony Form translates its CSRF error.
     validator.translation_domain: common
     # Whether an exception that is no HTTP exception shows Symfony's exception page instead of the error page of web.
@@ -19,7 +23,10 @@ services:
             - '../src/Kernel.php'
             - '../src/Authentication/Infrastructure/Security/LoginHookFailed.php'
             - '../src/Authentication/Infrastructure/Security/WebUser.php'
+            - '../src/Authentication/Infrastructure/TokenStore/LoginExpired.php'
             - '../src/Authentication/Infrastructure/TokenStore/OidcTokens.php'
+            - '../src/Authentication/Infrastructure/TokenStore/RefreshUnavailable.php'
+            - '../src/Authentication/Infrastructure/TokenStore/RetryWithRefreshedToken.php'
             - '../src/Identity/Application/View/'
             - '../src/Shell/Application/View/'
             - '../src/DesignSystem/Application/View/'
@@ -49,6 +56,18 @@ services:
             $key: '%env(base64:WEB_TOKEN_KEY)%'
             $lifetime: '%web.session_lifetime%'
 
+    web.token_refresh_lock_store:
+        class: Symfony\Component\Lock\Store\RedisStore
+        arguments: ['@Redis']
+    web.token_refresh_lock_factory:
+        class: Symfony\Component\Lock\LockFactory
+        arguments: ['@web.token_refresh_lock_store']
+    GardenManager\Web\Authentication\Infrastructure\TokenStore\SessionTokens:
+        arguments:
+            $locks: '@web.token_refresh_lock_factory'
+            $maxAge: '%web.login_max_age%'
+            $lockTimeout: '%web.token_refresh_lock_timeout%'
+
     GardenManager\Web\Tenancy\Infrastructure\Http\InvitationCookie:
         arguments:
             $key: '%env(base64:WEB_TOKEN_KEY)%'
@@ -59,14 +78,25 @@ services:
     GardenManager\Platform\ApiClient\AccessTokenSource:
         alias: GardenManager\Web\Authentication\Infrastructure\TokenStore\SessionAccessTokenSource
 
-    # Every call to the API of identity or audit carries the access token of the session; the trace context is added
+    # Every call to the API of identity or audit carries the access token of the session, and goes out again when a
+    # parallel request refreshed the token meanwhile; the trace context is added
     # by the HTTP client instrumentation of OpenTelemetry.
     identity.client.bearer_token:
         class: GardenManager\Platform\ApiClient\Http\BearerTokenHttpClient
         decorates: identity.client
+        decoration_priority: 1
+        arguments: ['@.inner']
+    identity.client.refreshed_token:
+        class: GardenManager\Web\Authentication\Infrastructure\TokenStore\RetryWithRefreshedToken
+        decorates: identity.client
         arguments: ['@.inner']
     audit.client.bearer_token:
         class: GardenManager\Platform\ApiClient\Http\BearerTokenHttpClient
+        decorates: audit.client
+        decoration_priority: 1
+        arguments: ['@.inner']
+    audit.client.refreshed_token:
+        class: GardenManager\Web\Authentication\Infrastructure\TokenStore\RetryWithRefreshedToken
         decorates: audit.client
         arguments: ['@.inner']
 

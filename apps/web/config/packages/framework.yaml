@@ -28,6 +28,13 @@ framework:
         default_redis_provider: '%env(REDIS_URL)%'
     http_client:
         scoped_clients:
+            # The provider: discovery, keys, token and userinfo endpoints, whose hosts only discovery tells. The lock of a
+            # token refresh lives longer than its requests may take.
+            oidc.client:
+                scope: '.*'
+                max_connect_duration: 2
+                timeout: 5
+                max_duration: 5
             # A path without a leading slash stays under the path of the base URI.
             identity.client:
                 base_uri: '%env(IDENTITY_API_BASE_URI)%'
@@ -52,6 +59,8 @@ when@test:
         http_client:
             mock_response_factory: GardenManager\Web\Tests\Fixture\StubOidcProvider
             scoped_clients:
+                oidc.client:
+                    mock_response_factory: GardenManager\Web\Tests\Fixture\StubOidcProvider
                 identity.client:
                     mock_response_factory: GardenManager\Web\Tests\Fixture\StubIdentityApi
                 audit.client:

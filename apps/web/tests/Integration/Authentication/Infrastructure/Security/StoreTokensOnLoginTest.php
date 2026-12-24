@@ -13,6 +13,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Redis;
 use RedisException;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
@@ -27,6 +28,8 @@ use UnexpectedValueException;
 #[CoversClass(StoreTokensOnLogin::class)]
 final class StoreTokensOnLoginTest extends TestCase
 {
+    private const int NOW = 1_799_999_700;
+
     private Redis $redis;
     private TokenStore $store;
     private Session $session;
@@ -61,7 +64,7 @@ final class StoreTokensOnLoginTest extends TestCase
 
         $this->login();
 
-        self::assertEquals(new OidcTokens('access', 'id', 'refresh', 1_800_000_000), $this->store->load($this->session->getId()));
+        self::assertEquals(new OidcTokens('access', 'id', 'refresh', 1_800_000_000, self::NOW), $this->store->load($this->session->getId()));
         self::assertSame(['oidc_sid' => 'provider-session'], $this->token->getAttributes());
         self::assertSame($this->token, $this->tokenStorage->getToken());
     }
@@ -72,7 +75,7 @@ final class StoreTokensOnLoginTest extends TestCase
 
         $this->login();
 
-        self::assertEquals(new OidcTokens('access', 'id', null, null), $this->store->load($this->session->getId()));
+        self::assertEquals(new OidcTokens('access', 'id', null, null, self::NOW), $this->store->load($this->session->getId()));
         self::assertSame([], $this->token->getAttributes());
     }
 
@@ -122,7 +125,7 @@ final class StoreTokensOnLoginTest extends TestCase
         $request = new Request();
         $request->setSession($this->session);
 
-        new StoreTokensOnLogin($this->store, $this->tokenStorage)(new LoginSuccessEvent(
+        new StoreTokensOnLogin($this->store, $this->tokenStorage, new MockClock('@' . self::NOW))(new LoginSuccessEvent(
             self::createStub(AuthenticatorInterface::class),
             new SelfValidatingPassport(new UserBadge('subject')),
             $this->token,

@@ -9,6 +9,7 @@ use GardenManager\Web\Authentication\Infrastructure\Security\RestartLoginOnRefus
 use GardenManager\Web\Authentication\Infrastructure\Security\StartSessionOnLogin;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\SessionAccessTokenSource;
 use GardenManager\Web\Identity\Infrastructure\Http\HttpIdentityApi;
+use GardenManager\Web\Tests\Fixture\ExpiresTokens;
 use GardenManager\Web\Tests\Fixture\SignsIn;
 use GardenManager\Web\Tests\Fixture\StubIdentityApi;
 use GardenManager\Web\Tests\Fixture\StubOidcProvider;
@@ -18,7 +19,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\HttpClient\Response\MockResponse;
 
 /**
- * What web logs, at every level, while users sign in, see the landing page and the calls to identity fail.
+ * What web logs, at every level, while users sign in and see the landing page, their tokens are refreshed or not and
+ * the calls to identity fail.
  */
 #[CoversClass(HttpIdentityApi::class)]
 #[CoversClass(SessionAccessTokenSource::class)]
@@ -26,6 +28,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 #[CoversClass(RestartLoginOnRefusedToken::class)]
 final class NoTokenInLogsTest extends WebTestCase
 {
+    use ExpiresTokens;
     use SignsIn;
 
     private const string SUBJECT = '3f8e5d2c-7b1a-4c9e-a6d4-0b2e1f9c8a77';
@@ -44,6 +47,18 @@ final class NoTokenInLogsTest extends WebTestCase
             StubIdentityApi::answer('GET', StubIdentityApi::ME, $failure);
             $browser->request('GET', self::APP . '/');
         }
+        foreach ([null, 503, 400] as $status) {
+            StubOidcProvider::answerRefresh(static fn(array $form): ?MockResponse => null === $status ? null : new MockResponse(
+                json_encode(['error' => 'invalid_request', 'title' => 'Refused', 'detail' => $form['refresh_token'] ?? ''], JSON_THROW_ON_ERROR),
+                ['http_code' => $status, 'response_headers' => ['Content-Type' => 'application/json']],
+            ));
+            self::expireAccessToken($browser->getRequest()->getSession()->getId());
+            $browser->request('GET', self::APP . '/');
+        }
+        self::assertCount(1, array_filter(CapturedLog::messages('notice'), static fn(string $message): bool => str_starts_with($message, 'The tokens of the session cannot be refreshed')));
+        $browser->followRedirect();
+        self::returnFromProvider($browser, self::authorizationRequest($browser->getResponse()));
+        $browser->followRedirect();
         StubIdentityApi::answer('GET', StubIdentityApi::ME, StubIdentityApi::problem(401, ['type' => 'unauthenticated', 'title' => 'Unauthenticated', 'status' => 401]));
         $browser->request('GET', self::APP . '/');
         StubIdentityApi::answer('POST', StubIdentityApi::SESSION, StubIdentityApi::problem(500, ['type' => 'internal-server-error', 'title' => 'Internal Server Error', 'status' => 500]));
@@ -56,7 +71,7 @@ final class NoTokenInLogsTest extends WebTestCase
             self::assertContains($level, $levels, sprintf('nothing was logged at %s', $level));
         }
         $tokens = StubOidcProvider::issuedTokens();
-        self::assertCount(6, $tokens, 'two logins issue three tokens each');
+        self::assertCount(12, $tokens, 'three logins and a refresh issue three tokens each');
         $log = CapturedLog::output();
         foreach ($tokens as $token) {
             self::assertStringNotContainsString($token, $log);

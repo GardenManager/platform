@@ -34,7 +34,7 @@ final class TokenStoreSessionHandlerTest extends TestCase
         );
         $this->sessionId = bin2hex(random_bytes(16));
         $this->handler->open('', 'test_session');
-        $this->tokens->save($this->sessionId, new OidcTokens('access', 'id', 'refresh', null));
+        $this->tokens->save($this->sessionId, new OidcTokens('access', 'id', 'refresh', null, time()));
         $this->redis->expire(TokenStore::PREFIX . $this->sessionId, 5);
     }
 

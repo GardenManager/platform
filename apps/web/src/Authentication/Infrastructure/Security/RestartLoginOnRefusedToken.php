@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Web\Authentication\Infrastructure\Security;
 
 use GardenManager\Platform\ApiClient\Exception\ApiUnauthenticated;
+use GardenManager\Web\Authentication\Infrastructure\TokenStore\LoginExpired;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\TokenStore;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
@@ -15,9 +16,10 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 use Throwable;
 
 /**
- * When a service API refuses the access token of a signed-in user, as it does once the token expired, ends the login
- * and the session with its tokens, and redirects to the page again, which starts a new login that returns there, as a
- * page that was asked for. A GET or HEAD goes back to its own URL, any other method to the landing page.
+ * When a service API refuses the access token of a signed-in user, or the session gets no other one without a new login
+ * (LoginExpired), ends the login and the session with its tokens, and redirects to the page again, which starts a new
+ * login that returns there, as a page that was asked for. A GET or HEAD goes back to its own URL, any other method to
+ * the landing page.
  *
  * The refusal may be wrapped, as Twig wraps an exception of a template, but not in LoginHookFailed. It is left to
  * the error handling without a signed-in user, and within RESTART_INTERVAL seconds of the last restart of the
@@ -58,20 +60,22 @@ final readonly class RestartLoginOnRefusedToken
         }
         $session->invalidate();
         $session->set(self::RESTARTED_AT, time());
-        $this->logger->notice('A service API refused the access token of the session; the login starts again: {message}', ['message' => $refusal->getMessage()]);
+        $this->logger->notice($refusal instanceof LoginExpired
+            ? 'The tokens of the session cannot be refreshed; the login starts again: {message}'
+            : 'A service API refused the access token of the session; the login starts again: {message}', ['message' => $refusal->getMessage()]);
 
         $page = $request->isMethod('GET') || $request->isMethod('HEAD') ? $request->getUri() : $this->urls->generate('home_landing');
         SessionLoginReturn::request($session, $page);
         $event->setResponse(new RedirectResponse($page));
     }
 
-    private static function refusal(Throwable $exception): ?ApiUnauthenticated
+    private static function refusal(Throwable $exception): ApiUnauthenticated|LoginExpired|null
     {
         for ($current = $exception; null !== $current; $current = $current->getPrevious()) {
             if ($current instanceof LoginHookFailed) {
                 return null;
             }
-            if ($current instanceof ApiUnauthenticated) {
+            if ($current instanceof ApiUnauthenticated || $current instanceof LoginExpired) {
                 return $current;
             }
         }

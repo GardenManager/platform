@@ -4,14 +4,19 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Tests\Fixture;
 
+use Closure;
 use LogicException;
 use OpenSSLAsymmetricKey;
 use Symfony\Component\HttpClient\Response\MockResponse;
 
+use function Symfony\Component\Clock\now;
+
 /**
  * The OIDC provider of the kernel tests, as the mock response factory of the HTTP client: discovery, JWKS, token and
  * userinfo endpoints at https://oidc.test. It signs ID tokens with a key made once per process, for the subject and
- * name that start() sets and the nonce that the test hands over with expectNonce().
+ * name that start() sets and the nonce that the test hands over with expectNonce(). It rotates the refresh token at
+ * every refresh and refuses one that was used before; which were used is in Valkey, so that the processes of a test
+ * share it.
  */
 final class StubOidcProvider
 {
@@ -24,11 +29,20 @@ final class StubOidcProvider
     public const string CLIENT_ID = 'web';
     public const string CLIENT_SECRET = 'web-test-client-secret';
     private const string KEY_ID = 'stub-key';
+    private const string USED_PREFIX = 'web-test:oidc:used:';
+    private const string GRANTS_PREFIX = 'web-test:oidc:grants:';
 
     private static ?OpenSSLAsymmetricKey $key = null;
     private static string $subject = '';
     private static string $name = '';
     private static string $nonce = '';
+    private static int $latency = 0;
+
+    /** @var (Closure(array<string, string>): ?MockResponse)|null */
+    private static ?Closure $refreshAnswer = null;
+
+    /** @var array<string, MockResponse> by URL */
+    private static array $answers = [];
 
     /** @var list<array<string, string>> the forms of the token requests */
     private static array $tokenRequests = [];
@@ -46,12 +60,59 @@ final class StubOidcProvider
     public static function start(string $subject, string $name): void
     {
         Valkey::forgetLastUsedTenants();
+        Valkey::connect()->del(self::GRANTS_PREFIX . 'accepted:' . $subject, self::GRANTS_PREFIX . 'refused:' . $subject);
+        self::join($subject, $name);
+    }
+
+    /**
+     * Answers for the user that another process started, and keeps what Valkey knows of the refreshes. Each refresh
+     * takes $latency microseconds.
+     */
+    public static function join(string $subject, string $name, int $latency = 0): void
+    {
         self::$subject = $subject;
         self::$name = $name;
+        self::$latency = $latency;
+        self::$refreshAnswer = null;
+        self::$answers = [];
         self::$nonce = '';
         self::$tokenRequests = [];
         self::$tokenAuthorizations = [];
         self::$issued = [];
+    }
+
+    /**
+     * Answers every later refresh with what $answer returns for the form of the request; null rotates the token as usual.
+     *
+     * @param Closure(array<string, string>): ?MockResponse $answer
+     */
+    public static function answerRefresh(Closure $answer): void
+    {
+        self::$refreshAnswer = $answer;
+    }
+
+    /**
+     * Answers every later request to $url with $response.
+     */
+    public static function answer(string $url, MockResponse $response): void
+    {
+        self::$answers[$url] = $response;
+    }
+
+    /**
+     * How many refreshes of the user every process got tokens for since start().
+     */
+    public static function acceptedRefreshes(): int
+    {
+        return Valkey::count(self::GRANTS_PREFIX . 'accepted:' . self::$subject);
+    }
+
+    /**
+     * How many refreshes of the user used a refresh token again since start().
+     */
+    public static function reusedRefreshTokens(): int
+    {
+        return Valkey::count(self::GRANTS_PREFIX . 'refused:' . self::$subject);
     }
 
     /**
@@ -104,7 +165,7 @@ final class StubOidcProvider
      */
     public function __invoke(string $method, string $url, array $options = []): MockResponse
     {
-        return match ($url) {
+        return self::$answers[$url] ?? match ($url) {
             self::DISCOVERY => self::json([
                 'issuer' => self::ISSUER,
                 'authorization_endpoint' => self::AUTHORIZE,
@@ -140,7 +201,23 @@ final class StubOidcProvider
         self::$tokenRequests[] = $fields;
         self::$tokenAuthorizations[] = self::header($options, 'authorization');
 
-        $now = time();
+        $refresh = 'refresh_token' === ($fields['grant_type'] ?? null);
+        if ($refresh) {
+            usleep(self::$latency);
+            $answer = null === self::$refreshAnswer ? null : (self::$refreshAnswer)($fields);
+            if (null !== $answer) {
+                return $answer;
+            }
+            $redis = Valkey::connect();
+            if (true !== $redis->set(self::USED_PREFIX . hash('sha256', $fields['refresh_token'] ?? ''), '1', ['NX', 'EX' => 600])) {
+                $redis->incr(self::GRANTS_PREFIX . 'refused:' . self::$subject);
+
+                return self::refusal('invalid_grant');
+            }
+            $redis->incr(self::GRANTS_PREFIX . 'accepted:' . self::$subject);
+        }
+
+        $now = now()->getTimestamp();
         $issued = [
             'access_token' => 'stub-access-' . bin2hex(random_bytes(16)),
             'id_token' => self::sign([
@@ -150,13 +227,33 @@ final class StubOidcProvider
                 'iat' => $now,
                 'exp' => $now + 300,
                 'auth_time' => $now,
-                'nonce' => self::$nonce,
+                ...$refresh ? [] : ['nonce' => self::$nonce],
             ]),
             'refresh_token' => 'stub-refresh-' . bin2hex(random_bytes(16)),
         ];
         self::$issued[] = $issued;
 
         return self::json([...$issued, 'token_type' => 'Bearer', 'expires_in' => 300, 'scope' => 'openid profile email offline_access']);
+    }
+
+    /**
+     * An error of the token endpoint, RFC 6749, section 5.2.
+     */
+    public static function refusal(string $error, int $status = 400): MockResponse
+    {
+        return new MockResponse(self::encode(['error' => $error]), ['http_code' => $status, 'response_headers' => ['Content-Type' => 'application/json']]);
+    }
+
+    /**
+     * An ID token of the user as a refresh returns it, with $claims in place of its own.
+     *
+     * @param array<string, mixed> $claims
+     */
+    public static function idToken(array $claims = []): string
+    {
+        $now = now()->getTimestamp();
+
+        return self::sign([...['iss' => self::ISSUER, 'sub' => self::$subject, 'aud' => self::CLIENT_ID, 'iat' => $now, 'exp' => $now + 300], ...$claims]);
     }
 
     /**
