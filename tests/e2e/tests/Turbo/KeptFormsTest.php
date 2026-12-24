@@ -225,11 +225,13 @@ final class KeptFormsTest extends TenancyTestCase
     }
 
     /**
-     * The values are 16 minutes old when the user signs in, and a page without a login drops them before that.
+     * The values are 16 minutes old when the user signs in. A page without a login drops them before that, and an error
+     * page says nothing about a form.
      */
-    #[TestWith([false])]
-    #[TestWith([true])]
-    public function testOldValuesAreGone(bool $pageWithoutLogin): void
+    #[TestWith([false, false])]
+    #[TestWith([true, false])]
+    #[TestWith([false, true])]
+    public function testOldValuesAreGone(bool $pageWithoutLogin, bool $errorPageFirst): void
     {
         $user = $this->newUser('Robin Example');
         [$page] = $this->signUp($user);
@@ -240,9 +242,19 @@ final class KeptFormsTest extends TenancyTestCase
             $page->reload();
             $page->waitForFunction('() => !sessionStorage.getItem("gm-kept-forms").includes("Secret Garden")');
         }
+        $path = '/organizations/new';
+        if ($errorPageFirst) {
+            $path .= '/e2e-unknown';
+            $this->moveKeptFormsTo($page, $path);
+        }
 
-        $page->goto(Environment::app('/organizations/new'));
+        $page->goto(Environment::app($path));
         ProviderLogin::signIn($page, $user);
+        if ($errorPageFirst) {
+            $this->expect($this->testId($page, 'error-page'))->toBeVisible();
+            $this->moveKeptFormsTo($page, '/organizations/new');
+            $page->goto(Environment::app('/organizations/new'));
+        }
 
         $this->told($page, self::INCOMPLETE);
         $this->expect($page->locator('#organization_name'))->toHaveValue('');

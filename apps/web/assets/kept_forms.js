@@ -34,7 +34,7 @@ export function restoreForms(user, isErrorPage) {
         return null;
     }
     const here = kept.user === user && kept.page === currentPage();
-    if (kept.user === user && !isOld(kept) && (!here || isErrorPage)) {
+    if (kept.user === user && (isErrorPage || (!here && !isOld(kept)))) {
         return null;
     }
     forgetForms();
