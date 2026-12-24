@@ -157,6 +157,16 @@ abstract class BrowserTestCase extends TestCase
     }
 
     /**
+     * Logs out through the user menu and the provider and waits for the signed-out page.
+     */
+    protected function signOut(PageInterface $page): void
+    {
+        $this->testId($page, 'user-menu-trigger')->click();
+        $this->testId($page, 'sign-out')->click();
+        $page->waitForURL(Environment::app('/signed-out**'));
+    }
+
+    /**
      * The elements below $scope that the templates of web mark with data-test="$id". Playwright PHP's getByTestId()
      * always reads data-testid.
      */

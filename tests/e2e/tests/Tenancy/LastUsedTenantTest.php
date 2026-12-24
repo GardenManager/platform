@@ -7,8 +7,7 @@ namespace GardenManager\E2e\Tests\Tenancy;
 use GardenManager\E2e\Environment;
 
 /**
- * After the session of web ends, a new login enters the tenant the user opened last. GM-59 replaces the end of the
- * session with a logout.
+ * After a logout, the next login enters the tenant the user opened last.
  */
 final class LastUsedTenantTest extends TenancyTestCase
 {
@@ -20,11 +19,11 @@ final class LastUsedTenantTest extends TenancyTestCase
         $page->goto(Environment::app('/t/' . $personal));
         $page->goto(Environment::app('/t/' . $allotments . '/settings'));
 
-        $again = $this->newPage();
-        $again->goto(Environment::app());
-        $this->signIn($again, $user);
+        $this->signOut($page);
+        $this->testId($page, 'sign-in-again')->click();
+        $this->signIn($page, $user);
 
-        $again->waitForURL(Environment::app('/t/' . $allotments));
-        $this->expect($this->testId($again, 'tenant-name'))->toHaveExactText('Allotment East');
+        $page->waitForURL(Environment::app('/t/' . $allotments));
+        $this->expect($this->testId($page, 'tenant-name'))->toHaveExactText('Allotment East');
     }
 }

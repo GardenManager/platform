@@ -33,6 +33,11 @@ final readonly class HttpIdentityApi implements IdentityApi
         return $this->user('POST', 'v1/me/session');
     }
 
+    public function endSession(): void
+    {
+        $this->api->request('DELETE', 'v1/me/session');
+    }
+
     private function user(string $method, string $path): CurrentUser
     {
         $user = $this->api->request($method, $path);

@@ -2649,6 +2649,29 @@
                 "summary": "Creates a Me resource.",
                 "description": "Creates a Me resource.",
                 "parameters": []
+            },
+            "delete": {
+                "operationId": "end_session",
+                "tags": [
+                    "Me"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The logout is recorded."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "End a session.",
+                "description": "Records in the audit log of the cell that the caller signed out. The access token stays valid until it expires.",
+                "parameters": []
             }
         },
         "/v1/tenants/{tenantId}/members/{userId}": {

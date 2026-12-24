@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace GardenManager\Identity\User\Infrastructure\Http\Api;
 
 use ApiPlatform\Metadata\ApiResource;
+use ApiPlatform\Metadata\Delete;
 use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\Post;
+use ApiPlatform\OpenApi\Model\Operation;
+use ApiPlatform\OpenApi\Model\Response;
 use GardenManager\Identity\User\Application\View\UserView;
 use GardenManager\Identity\User\Domain\Exception\UserNotFound;
 use GardenManager\Platform\Api\Audit\AuditClassification;
@@ -32,6 +35,22 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
             processor: StartSessionProcessor::class,
             extraProperties: ['audit' => AuditClassification::Write],
             name: 'start_session',
+        ),
+        new Delete(
+            uriTemplate: '/me/session',
+            description: 'Records the logout of the caller.',
+            openapi: new Operation(
+                summary: 'End a session.',
+                description: 'Records in the audit log of the cell that the caller signed out. The access token stays valid until it expires.',
+                responses: [
+                    204 => new Response('The logout is recorded.'),
+                ],
+            ),
+            output: false,
+            read: false,
+            processor: EndSessionProcessor::class,
+            extraProperties: ['audit' => AuditClassification::Write],
+            name: 'end_session',
         ),
     ],
     normalizationContext: ['skip_null_values' => false],

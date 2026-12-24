@@ -26,6 +26,8 @@ final class StubOidcProvider
     public const string TOKEN = 'https://oidc.test/token';
     public const string USERINFO = 'https://oidc.test/userinfo';
     public const string JWKS = 'https://oidc.test/jwks';
+    public const string END_SESSION = 'https://oidc.test/end-session';
+    public const string REVOCATION = 'https://oidc.test/revoke';
     public const string CLIENT_ID = 'web';
     public const string CLIENT_SECRET = 'web-test-client-secret';
     private const string KEY_ID = 'stub-key';
@@ -38,6 +40,12 @@ final class StubOidcProvider
     private static string $nonce = '';
     private static int $latency = 0;
     private static string $tokenEndpoint = self::TOKEN;
+
+    /** @var array<string, string> the endpoints that not every provider announces */
+    private static array $optionalEndpoints = [];
+
+    /** @var list<array<string, string>> the forms of the revocation requests, with their authorization header */
+    private static array $revocations = [];
 
     /** @var (Closure(array<string, string>): ?MockResponse)|null */
     private static ?Closure $refreshAnswer = null;
@@ -77,6 +85,8 @@ final class StubOidcProvider
         self::$refreshAnswer = null;
         self::$answers = [];
         self::$tokenEndpoint = self::TOKEN;
+        self::$optionalEndpoints = ['end_session_endpoint' => self::END_SESSION, 'revocation_endpoint' => self::REVOCATION];
+        self::$revocations = [];
         self::$nonce = '';
         self::$tokenRequests = [];
         self::$tokenAuthorizations = [];
@@ -107,6 +117,25 @@ final class StubOidcProvider
     public static function announceTokenEndpoint(string $url): void
     {
         self::$tokenEndpoint = $url;
+    }
+
+    /**
+     * Announces another end-session or revocation endpoint, or none for null.
+     */
+    public static function announce(string $endpoint, ?string $url): void
+    {
+        unset(self::$optionalEndpoints[$endpoint]);
+        if (null !== $url) {
+            self::$optionalEndpoints[$endpoint] = $url;
+        }
+    }
+
+    /**
+     * @return list<array<string, string>> the forms of the revocation requests, with their authorization header
+     */
+    public static function revocations(): array
+    {
+        return self::$revocations;
     }
 
     /**
@@ -187,10 +216,12 @@ final class StubOidcProvider
                 'id_token_signing_alg_values_supported' => ['RS256'],
                 'code_challenge_methods_supported' => ['S256'],
                 'token_endpoint_auth_methods_supported' => ['client_secret_basic'],
+                ...self::$optionalEndpoints,
             ]),
             self::JWKS => self::json(['keys' => [self::jwk()]]),
             self::TOKEN => self::token($options),
             self::USERINFO => self::userinfo($options),
+            self::REVOCATION => self::revoke($options),
             default => new MockResponse('', ['http_code' => 404]),
         };
     }
@@ -200,14 +231,7 @@ final class StubOidcProvider
      */
     private static function token(array $options): MockResponse
     {
-        $body = $options['body'] ?? '';
-        parse_str(is_string($body) ? $body : '', $form);
-        $fields = [];
-        foreach ($form as $field => $value) {
-            if (is_string($value)) {
-                $fields[(string) $field] = $value;
-            }
-        }
+        $fields = self::form($options);
         self::$tokenRequests[] = $fields;
         self::$tokenAuthorizations[] = self::header($options, 'authorization');
 
@@ -244,6 +268,35 @@ final class StubOidcProvider
         self::$issued[] = $issued;
 
         return self::json([...$issued, 'token_type' => 'Bearer', 'expires_in' => 300, 'scope' => 'openid profile email offline_access']);
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    private static function revoke(array $options): MockResponse
+    {
+        self::$revocations[] = [...self::form($options), 'authorization' => self::header($options, 'authorization')];
+
+        return new MockResponse('');
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     *
+     * @return array<string, string>
+     */
+    private static function form(array $options): array
+    {
+        $body = $options['body'] ?? '';
+        parse_str(is_string($body) ? $body : '', $form);
+        $fields = [];
+        foreach ($form as $field => $value) {
+            if (is_string($value)) {
+                $fields[(string) $field] = $value;
+            }
+        }
+
+        return $fields;
     }
 
     /**

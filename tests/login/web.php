@@ -32,11 +32,32 @@ final class Browser
      */
     public function get(string $url): array
     {
+        return $this->send($url, [CURLOPT_HTTPGET => true, CURLOPT_HTTPHEADER => []]);
+    }
+
+    /**
+     * Submits a form of the page at $origin.
+     *
+     * @param array<string, string> $fields
+     *
+     * @return array{status: int, location: string|null, cookies: list<string>, body: string}
+     */
+    public function post(string $url, array $fields, string $origin): array
+    {
+        return $this->send($url, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query($fields), CURLOPT_HTTPHEADER => ['Origin: ' . $origin]]);
+    }
+
+    /**
+     * @param array<int, mixed> $options
+     *
+     * @return array{status: int, location: string|null, cookies: list<string>, body: string}
+     */
+    private function send(string $url, array $options): array
+    {
         $location = null;
         $cookies = [];
-        curl_setopt_array($this->curl, [
+        curl_setopt_array($this->curl, $options + [
             CURLOPT_URL => $url,
-            CURLOPT_HTTPGET => true,
             CURLOPT_HEADERFUNCTION => static function (CurlHandle $curl, string $header) use (&$location, &$cookies): int {
                 if (preg_match('/^location:\s*(\S+)/i', $header, $match) === 1) {
                     $location = $match[1];
@@ -50,7 +71,7 @@ final class Browser
         ]);
         $body = curl_exec($this->curl);
         if (!is_string($body)) {
-            throw new RuntimeException(sprintf('GET %s failed: %s', $url, curl_error($this->curl)));
+            throw new RuntimeException(sprintf('the request of %s failed: %s', (string) strtok($url, '?'), curl_error($this->curl)));
         }
 
         return ['status' => curl_getinfo($this->curl, CURLINFO_RESPONSE_CODE), 'location' => $location, 'cookies' => $cookies, 'body' => $body];

@@ -1,0 +1,44 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "A user signed out of the web application. A fact of the cell, which has no tenant. The actor is the principal that reported it; the subject is a ULID of its own per event, so the events have no order between them on the topic.",
+    "allOf": [
+        {
+            "$ref": "../envelope.schema.json"
+        }
+    ],
+    "type": "object",
+    "required": [
+        "time"
+    ],
+    "properties": {
+        "type": {
+            "const": "audit.cell-authentication.recorded.v1"
+        },
+        "tenant": false,
+        "time": {
+            "$ref": "../envelope.schema.json#/properties/time"
+        },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "action",
+                "userId"
+            ],
+            "properties": {
+                "action": {
+                    "description": "What happened: logout, the user ended their session.",
+                    "type": "string",
+                    "enum": [
+                        "logout"
+                    ]
+                },
+                "userId": {
+                    "description": "The principal id of the user whose session it was.",
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+            }
+        }
+    }
+}

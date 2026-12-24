@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\E2e;
 
+use Playwright\Locator\LocatorInterface;
 use Playwright\Page\PageInterface;
 
 /**
@@ -15,10 +16,18 @@ final class ProviderLogin
     /** Answers 200 once the provider is up. */
     public const string HEALTH_PATH = '/-/health/live/';
 
+    /**
+     * The field that asks who signs in.
+     */
+    public static function form(PageInterface $page): LocatorInterface
+    {
+        return $page->locator('ak-stage-identification input[name="uidField"]');
+    }
+
     public static function signIn(PageInterface $page, User $user): void
     {
         $page->waitForURL(Environment::provider('/**'));
-        $page->locator('ak-stage-identification input[name="uidField"]')->fill($user->username());
+        self::form($page)->fill($user->username());
         $page->locator('ak-stage-identification button[type="submit"]')->click();
         $page->locator('ak-stage-password input[name="password"]')->fill($user->password());
         $page->locator('ak-stage-password button[type="submit"]')->click();

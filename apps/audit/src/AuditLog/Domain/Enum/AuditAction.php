@@ -6,7 +6,8 @@ namespace GardenManager\Audit\AuditLog\Domain\Enum;
 
 /**
  * What happened to the resource of an audit entry: a command created, changed or deleted it, a request on it was
- * denied, a command granted or revoked a relation on it, or a request read it, provably or best effort.
+ * denied, a command granted or revoked a relation on it, a request read it, provably or best effort, or the user it is
+ * signed out.
  */
 enum AuditAction: string
 {
@@ -18,6 +19,7 @@ enum AuditAction: string
     case Revoke = 'revoke';
     case SensitiveRead = 'sensitive-read';
     case Read = 'read';
+    case Logout = 'logout';
 
     public function kind(): AuditKind
     {

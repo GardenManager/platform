@@ -1,6 +1,8 @@
 {%- props
     ## 'button'|'a'|'div' The HTML tag to render.
     as = 'button',
+    ## 'button'|'submit' The type of a button.
+    type = 'button',
     ## boolean Whether the item is disabled.
     disabled = false,
     ## boolean Whether the item is inset with extra start padding.
@@ -31,7 +33,7 @@
     data-close-on-select="{{ closeOnSelect ? 'true' : 'false' }}"
     data-disabled="{{ disabled ? 'true' : 'false' }}"
     aria-disabled="{{ disabled ? 'true' : 'false' }}"
-    {% if as == 'button' %}type="button"{% endif %}
+    {% if as == 'button' %}type="{{ type }}"{% endif %}
     {%- if as == 'button' and disabled %} disabled{% endif %}
     {{ attributes.defaults({
         class: style.apply({variant: variant, inset: inset ? 'true' : 'false'})|tailwind_classes,
