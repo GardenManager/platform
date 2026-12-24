@@ -171,7 +171,8 @@ final class FormControllerTest extends WebTestCase
     {
         yield 'a conflict of an unknown type' => [RecordingDemoApi::problem(409, ['type' => 'plant-moved', 'title' => 'Conflict', 'status' => 409, 'detail' => 'Moved to bed 2.']), 'This could not be done. Please try again.'];
         yield 'a conflict of a registered type' => [RecordingDemoApi::problem(409, ['type' => DemoApi::BED_RESTING, 'title' => 'Conflict', 'status' => 409]), 'This bed rests this season. Choose another one.'];
-        yield 'another 4xx' => [RecordingDemoApi::problem(429, ['type' => 'too-many-requests', 'title' => 'Too Many Requests', 'status' => 429]), 'This could not be done. Please try again.'];
+        yield 'another 4xx' => [RecordingDemoApi::problem(400, ['type' => 'bad-request', 'title' => 'Bad Request', 'status' => 400]), 'This could not be done. Please try again.'];
+        yield 'a limit' => [RecordingDemoApi::problem(429, ['type' => 'too-many-requests', 'title' => 'Too Many Requests', 'status' => 429]), 'Too many requests came from your account or your network. Please try again in a minute.'];
     }
 
     #[DataProvider('conflicts')]

@@ -1,0 +1,26 @@
+# The requests of one address in a minute, counted before the firewall. Without Valkey they pass, since the sessions are
+# in Valkey too.
+platform_rate_limit:
+    key_prefix: 'web:limit:'
+    limiters:
+        # LimitLoginStarts counts the logins that any other page starts.
+        login-start:
+            limit: '%env(int:LOGIN_STARTS_PER_ADDRESS_AND_MINUTE)%'
+            by: address
+            without_valkey: allow
+            routes: [authentication_login, _oidc_login_start_main]
+        login-callback:
+            limit: '%env(int:LOGIN_CALLBACKS_PER_ADDRESS_AND_MINUTE)%'
+            by: address
+            without_valkey: allow
+            routes: [_oidc_login_callback_main]
+        invitation:
+            limit: '%env(int:INVITATION_PAGES_PER_ADDRESS_AND_MINUTE)%'
+            by: address
+            without_valkey: allow
+            routes: [tenancy_invitation]
+        logout:
+            limit: '%env(int:LOGOUTS_PER_ADDRESS_AND_MINUTE)%'
+            by: address
+            without_valkey: allow
+            routes: [authentication_logout]

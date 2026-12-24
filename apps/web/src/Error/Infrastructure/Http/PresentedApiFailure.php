@@ -17,6 +17,7 @@ final class PresentedApiFailure extends HttpException
 {
     /**
      * @param TranslatableInterface|null $text the text of the page or the toast, null for the generic one of the status
+     * @param int|null                  $retryAfter the seconds of the Retry-After of the answer
      */
     public function __construct(
         int $status,
@@ -24,7 +25,8 @@ final class PresentedApiFailure extends HttpException
         public readonly bool $toast,
         ApiException $failure,
         Throwable $thrown,
+        ?int $retryAfter = null,
     ) {
-        parent::__construct($status, $failure->getMessage(), $thrown);
+        parent::__construct($status, $failure->getMessage(), $thrown, null === $retryAfter ? [] : ['Retry-After' => (string) $retryAfter]);
     }
 }

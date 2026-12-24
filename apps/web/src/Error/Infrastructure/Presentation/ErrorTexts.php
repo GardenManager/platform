@@ -7,8 +7,8 @@ namespace GardenManager\Web\Error\Infrastructure\Presentation;
 use Symfony\Component\Translation\TranslatableMessage;
 
 /**
- * The generic texts of web's error pages and toasts: a page of 403 and of 404 has its own, any other status is a
- * failure that the user can only retry.
+ * The generic texts of web's error pages and toasts: a page of 403, of 404 and of 429 has its own, any other
+ * status is a failure that the user can only retry.
  */
 final class ErrorTexts
 {
@@ -17,6 +17,7 @@ final class ErrorTexts
         return match ($status) {
             403 => new TranslatableMessage('forbidden.title', domain: 'error'),
             404 => new TranslatableMessage('not_found.title', domain: 'error'),
+            429 => new TranslatableMessage('too_many.title', domain: 'error'),
             default => new TranslatableMessage('server_error.title', domain: 'error'),
         };
     }
@@ -26,8 +27,19 @@ final class ErrorTexts
         return match ($status) {
             403 => new TranslatableMessage('forbidden.description', domain: 'error'),
             404 => new TranslatableMessage('not_found.description', domain: 'error'),
+            429 => self::wait(null),
             default => new TranslatableMessage('server_error.description', domain: 'error'),
         };
+    }
+
+    /**
+     * The text of a request over a limit, with the seconds after which it is let through again when they are known.
+     */
+    public static function wait(?int $seconds): TranslatableMessage
+    {
+        return null === $seconds || $seconds < 1
+            ? new TranslatableMessage('too_many.description', domain: 'error')
+            : new TranslatableMessage('too_many.wait', ['seconds' => $seconds], 'error');
     }
 
     /**

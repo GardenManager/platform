@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "5b4198bf9d251a50bdf6106eb380442b",
+    "content-hash": "e3723312e58e21c42d88231f7903d567",
     "packages": [
         {
             "name": "brick/math",
@@ -510,6 +510,53 @@
                 "AGPL-3.0-only"
             ],
             "description": "OpenTelemetry tracing of a service, the trace context of its current span, and structured logs correlated with it",
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
+            "name": "garden-manager/platform-rate-limit",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../../packages/platform-rate-limit"
+            },
+            "require": {
+                "ext-redis": "*",
+                "garden-manager/platform-api": "dev-main",
+                "open-telemetry/api": "^1.13",
+                "php": ">=8.6",
+                "psr/clock": "^1.0",
+                "psr/log": "^3.0.2",
+                "symfony/config": "^8.2.1",
+                "symfony/dependency-injection": "^8.2.1",
+                "symfony/event-dispatcher": "^8.2.1",
+                "symfony/http-foundation": "^8.2.1",
+                "symfony/http-kernel": "^8.2.1",
+                "symfony/rate-limiter": "^8.2.1",
+                "symfony/security-core": "^8.2.1"
+            },
+            "require-dev": {
+                "garden-manager/platform-observability": "dev-main",
+                "phpunit/phpunit": "^13.5",
+                "symfony/clock": "^8.2",
+                "symfony/framework-bundle": "^8.2.1"
+            },
+            "type": "symfony-bundle",
+            "autoload": {
+                "psr-4": {
+                    "GardenManager\\Platform\\RateLimit\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "GardenManager\\Platform\\RateLimit\\Tests\\": "tests/"
+                }
+            },
+            "license": [
+                "AGPL-3.0-only"
+            ],
+            "description": "Limits of requests per client address or principal, counted in Valkey",
             "transport-options": {
                 "relative": true
             }
@@ -5903,6 +5950,88 @@
             "published-time": "2026-12-10T12:18:35+00:00"
         },
         {
+            "name": "symfony/rate-limiter",
+            "version": "v8.2.1",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/symfony/rate-limiter.git",
+                "reference": "d25e57f3eb2af1d6930ad653bca1842970b9f67c"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/symfony/rate-limiter/zipball/d25e57f3eb2af1d6930ad653bca1842970b9f67c",
+                "reference": "d25e57f3eb2af1d6930ad653bca1842970b9f67c",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=8.4.1",
+                "symfony/options-resolver": "^7.4|^8.0"
+            },
+            "conflict": {
+                "symfony/config": "<8.2",
+                "symfony/dependency-injection": "<8.2"
+            },
+            "require-dev": {
+                "psr/cache": "^1.0|^2.0|^3.0",
+                "symfony/cache": "^7.4.8|^8.0.8",
+                "symfony/config": "^8.2",
+                "symfony/dependency-injection": "^8.2",
+                "symfony/lock": "^7.4|^8.0"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Symfony\\Component\\RateLimiter\\": ""
+                },
+                "exclude-from-classmap": [
+                    "/Tests/"
+                ]
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Wouter de Jong",
+                    "email": "wouter@wouterj.nl"
+                },
+                {
+                    "name": "Symfony Community",
+                    "homepage": "https://symfony.com/contributors"
+                }
+            ],
+            "description": "Provides a Token Bucket implementation to rate limit input and output in your application",
+            "homepage": "https://symfony.com",
+            "keywords": [
+                "limiter",
+                "rate-limiter"
+            ],
+            "support": {
+                "source": "https://github.com/symfony/rate-limiter/tree/v8.2.1"
+            },
+            "funding": [
+                {
+                    "url": "https://symfony.com/sponsor",
+                    "type": "custom"
+                },
+                {
+                    "url": "https://github.com/fabpot",
+                    "type": "github"
+                },
+                {
+                    "url": "https://github.com/nicolas-grekas",
+                    "type": "github"
+                },
+                {
+                    "url": "https://tidelift.com/funding/github/packagist/symfony/symfony",
+                    "type": "tidelift"
+                }
+            ],
+            "time": "2026-12-10T11:05:09+00:00",
+            "published-time": "2026-12-10T12:17:37+00:00"
+        },
+        {
             "name": "symfony/routing",
             "version": "v8.2.1",
             "source": {
@@ -10976,6 +11105,7 @@
         "garden-manager/platform-api": 20,
         "garden-manager/platform-api-client": 20,
         "garden-manager/platform-observability": 20,
+        "garden-manager/platform-rate-limit": 20,
         "garden-manager/platform-security": 20,
         "garden-manager/platform-tenancy": 20,
         "garden-manager/platform-translation": 20

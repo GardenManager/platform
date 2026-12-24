@@ -18,7 +18,8 @@ use Twig\Error\Error as TwigError;
  * Turns a failed call of a service API that no code handled, also one that Twig wrapped, into a PresentedApiFailure,
  * as ApiFailures presents it, which Symfony then logs and ErrorPageRenderer answers. An error page keeps its status. A
  * toast shows on a page that stays, with the status of the API; on a request whose page does not stay, there is no
- * page for it, and it is the error page of 500, as are form errors.
+ * page for it, and it is the error page of 500, as are form errors; but a 429 is a page of 429 with its text and its
+ * Retry-After.
  */
 #[AsEventListener(priority: self::PRIORITY)]
 final readonly class PresentApiFailures
@@ -40,17 +41,19 @@ final readonly class PresentApiFailures
         $presented = $this->failures->of($failure);
         $page = Presentation::ErrorPage === $presented->presentation;
         $toast = !$page && TurboRequest::keepsPage($event->getRequest());
+        $limited = $failure instanceof ApiProblemException && 429 === $failure->status();
 
         $event->setThrowable(new PresentedApiFailure(
             match (true) {
                 $page => $presented->status,
-                $toast && $failure instanceof ApiProblemException => $failure->status(),
+                ($toast || $limited) && $failure instanceof ApiProblemException => $failure->status(),
                 default => 500,
             },
-            $page || $toast ? $presented->message : null,
+            $page || $toast || $limited ? $presented->message : null,
             $toast,
             $failure,
             $thrown,
+            $limited ? $failure->problem->retryAfter : null,
         ));
     }
 
