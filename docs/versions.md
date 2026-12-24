@@ -1850,7 +1850,7 @@ Added on 2026-12-24 by `GM-69` with Symfony RateLimiter 8.2.1, phpredis 6.4.0RC3
 Decided by the owner on 2026-12-24 for `GM-69`:
 
 - 120 requests a minute of a client address for each limiter of `web`; 300, for large offices, and 60 were turned down;
-- in `identity`, 30 a minute of a principal for looking up and accepting invitations, for creating and resending them, and for the logout; the login hook and the sign-up have no limit, since a refused login hook fails the login;
+- in `identity`, 30 a minute of a principal for looking up and accepting invitations, for creating and resending them, and for the logout; the login hook and the sign-up have no limit, since a refused login hook fails the login (`GM-157` gave the login hook one, once each call left an entry in the audit log);
 - without Valkey the new limits let every request pass, with a warning and a metric; the bootstrap token and the invitation emails stay closed;
 - `/csp-reports` is limited at the edge only (`GM-149`), since counting a report costs `web` as much as answering it;
 - an atomic counter in Valkey behind the interfaces of Symfony RateLimiter, in place of its storage with a lock, a deviation from the story. The bootstrap and the email limits use it too, and `identity` needs `symfony/lock` no more.
@@ -2054,7 +2054,7 @@ What `web` observes with any provider:
 
 | Moment | What is known | Today |
 |---|---|---|
-| Successful callback | The user, the access token, the trace | `web` calls the login hook of `identity`, `POST /v1/me/session`. It calls the same hook after each refresh of the tokens, so `identity` cannot tell a login from a refresh |
+| Successful callback | The user, the access token, the trace | An entry of the log of the cell since `GM-157`, see [Recorded logins](#recorded-logins) |
 | Logout in `web` | The same | An entry of the log of the cell since `GM-59` |
 | Another tenant than the last one | The user, the tenant, the trace | `TenantAccessGate` writes the last-used tenant to Valkey; no entry |
 | Refused refresh | The user of the session, but no valid access token to report it with | A log line, then a new login |
@@ -2066,6 +2066,18 @@ An adapter, had the owner chosen one, would belong into `identity`, which derive
 Ory Hydra was not tried here: it holds neither users nor passwords, so the application that shows its login page is the one to know of a failed login.
 
 Decided by the owner on 2026-12-24 for `GM-64`, recorded as ADR-022: the audit log takes authentication events only from what `web` observes, the same with every provider, and no adapter for the events of a provider is built, so failed passwords stay in the log of the provider; login and logout become a kind of entry of their own, `authentication`, beside `change` and `read`; a failed login without a user is no entry but a log line and a metric by reason, so every entry keeps an actor and nobody can fill the log without signing in; besides the login the switch of the tenant is recorded, in the log of the tenant that the user enters, while a refused refresh stays a log line.
+
+### Recorded logins
+
+Added on 2026-12-24 by `GM-157`. `RecordedLoginTest` of `identity`, `AuditKindTest` of `audit` and `AuthenticationEntriesTest` of `tests/e2e` pin it, and `make test-conformance` checks it with both providers. [Logins and logouts](conventions/audit.md#logins-and-logouts) is the guide.
+
+Decided by the owner on 2026-12-24 for `GM-157`:
+
+- `POST /v1/me/session` stands for a completed login only, and `web` renews the record of the user after a refresh with `PUT /v1/me/session`; a field in the body of the POST and a second call for the entry were turned down;
+- a login whose entry cannot be written fails, unlike a logout: the entry is written with the record of the user, in one transaction and one database, so a login has hardly another way to fail than before;
+- 30 logins a minute of a user at `identity`, which passes without Valkey, since each call leaves an entry; this changes the decision of `GM-69`.
+
+The implementing session chose: the limiter `login` with `LOGINS_PER_USER_AND_MINUTE`; the version 0.7.0 of the event catalog for the new action; the page of the audit log of `web` as it is, since the log of a tenant has no entry of the kind `authentication` until the switch of the tenant is recorded.
 
 ## Symfony security and OIDC
 
