@@ -1,0 +1,8 @@
+includes:
+    - ../../../../../phpstan.base.neon
+
+parameters:
+    paths:
+        - apps/demo/bin/console
+        - apps/demo/src
+        - apps/demo/tests

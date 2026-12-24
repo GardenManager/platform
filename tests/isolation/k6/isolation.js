@@ -90,8 +90,7 @@ function hit(target) {
     if (roll < DEATH_RATE) {
         const how = DEATHS[Math.floor(Math.random() * DEATHS.length)];
         const response = http.post(`${base}/die?how=${how}`, null, { ...params, tags: { ...params.tags, how } });
-        // exit() ends the worker after the headers of an empty 200; its write is rolled back all the same.
-        check(response, { 'a dying request never commits a success': (r) => r.status >= 500 || (how === 'exit' && r.body === '') }, tags);
+        check(response, { 'a dying request never commits a success': (r) => r.status >= 500 }, tags);
         deaths.add(1, { target, how });
 
         return;

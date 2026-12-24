@@ -141,7 +141,7 @@ final readonly class IsolationProbeController
                 }
                 break;
             case 'exit':
-                exit(1);
+                exit(1); // @phpstan-ignore workerExit.exit
         }
 
         throw new ConflictHttpException(sprintf('The isolation probe did not die by "%s".', $how));

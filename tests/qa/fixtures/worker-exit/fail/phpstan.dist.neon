@@ -1,0 +1,10 @@
+includes:
+    - ../../../../../phpstan.base.neon
+
+parameters:
+    paths:
+        - apps
+        - packages
+        - templates
+    scanFiles:
+        - ../dd.php
