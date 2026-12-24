@@ -67,6 +67,8 @@ services:
       - ./docker/authentik:/docker/authentik:ro
       # The dependencies of audit, for service-call.php.
       - ./apps/audit:/srv/gm/apps/audit:ro
+      # The dependencies of web, for check-backchannel.php.
+      - ./apps/web:/srv/gm/apps/web:ro
       - ./packages:/srv/gm/packages:ro
       - type: bind
         source: ./docker/certs/rootCA.pem

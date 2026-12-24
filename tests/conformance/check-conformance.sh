@@ -3,7 +3,7 @@
 # Starts web, identity, audit and the mock provider, then for each profile in tests/conformance/profiles recreates web,
 # identity and audit with its environment, empties the discovery cache of web and runs
 # tests/conformance/check-conformance.php against them, then recreates identity with a mapping of the group claim and
-# checks the groups of two more logins. Restores the three as `make up` starts them, empties the cache
+# checks the groups of two more logins, and runs tests/conformance/check-backchannel.php against the provider. Restores the three as `make up` starts them, empties the cache
 # again, checks that identity and audit then refuse the tokens of the other providers and accept their own, and removes
 # the mock provider, also when a step fails. Run from the repository root.
 
@@ -44,6 +44,10 @@ check_group_claim() {
     return "$claim_status"
 }
 
+check_backchannel() {
+    compose --profile core run --rm --no-deps -T conformance-check php /tests/conformance/check-backchannel.php "$1"
+}
+
 for profile in "$@"; do
     if [ ! -f "tests/conformance/profiles/$profile.env" ]; then
         echo "No profile $profile in tests/conformance/profiles" >&2
@@ -72,7 +76,7 @@ for profile in "$@"; do
         # shellcheck disable=SC1090
         . "./tests/conformance/profiles/$profile.env"
         set +a
-        start_apps && check "$profile" && check_group_claim "$profile"
+        start_apps && check "$profile" && check_group_claim "$profile" && check_backchannel "$profile"
     ) || status=1
 done
 

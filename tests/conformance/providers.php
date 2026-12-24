@@ -9,6 +9,8 @@ const USER = 'alice';
 // The value of the claim groups that claimGroup() gives and takes.
 const GROUP_VALUE = 'conformance-group-claim';
 const SCOPE = 'openid profile email offline_access';
+// The client whose back-channel logout check-backchannel.php receives.
+const BACK_CHANNEL_CLIENT = 'conformance-back-channel';
 
 /**
  * A provider of a profile in tests/conformance/profiles, seen from the check.
@@ -37,6 +39,23 @@ interface Provider
      * provider leads it.
      */
     public function endSession(string $endSessionRequest): string;
+
+    /**
+     * Answers the authorization request of another client in the browser of the last signIn(), and returns the callback.
+     */
+    public function signInAgain(string $authorizationRequest): string;
+
+    /**
+     * Creates the client BACK_CHANNEL_CLIENT, to which the provider posts its logout tokens.
+     *
+     * @return string its secret
+     */
+    public function backChannelClient(string $logoutUri): string;
+
+    /**
+     * Ends the session of the last signIn() at the provider, which $sid names, as an administrator does.
+     */
+    public function endSessionAsAdmin(string $sid): void;
 
     /**
      * The value of OIDC_SUBJECT_CLAIM the provider issues for alice, read from the provider itself.
@@ -246,6 +265,26 @@ final class AuthentikProvider implements Provider
         return text($stage, 'to');
     }
 
+    public function signInAgain(string $authorizationRequest): string
+    {
+        return $this->browser()->request('GET', $authorizationRequest, follow: false)['location'] ?? 'no redirect';
+    }
+
+    public function backChannelClient(string $logoutUri): string
+    {
+        return $this->createClient(BACK_CHANNEL_CLIENT, null, ['logout_uri' => $logoutUri, 'logout_method' => 'backchannel']);
+    }
+
+    public function endSessionAsAdmin(string $sid): void
+    {
+        // The API does not tell which session a sid names; the browser of the last signIn() sees which one is its own. The
+        // others stay, since authentik deletes the access tokens of a session with it.
+        $sessions = array_filter(lookup($this->browser(), '/api/v3/core/authenticated_sessions/?page_size=100'), static fn(mixed $session): bool => is_array($session) && field($session, 'current') === true);
+        $session = array_shift($sessions);
+        expect(is_array($session), 'authentik lists no current session of the browser');
+        $this->api->delete(sprintf('/api/v3/core/authenticated_sessions/%s/', text($session, 'uuid')));
+    }
+
     public function subject(): string
     {
         expect(env('OIDC_SUBJECT_CLAIM') === 'sub', sprintf('the check knows the subject of alice only in sub, not in %s', env('OIDC_SUBJECT_CLAIM')));
@@ -312,11 +351,12 @@ final class AuthentikProvider implements Provider
     /**
      * Creates a client like web.
      *
-     * @param list<string>|null $grantTypes those of web for null
+     * @param list<string>|null     $grantTypes those of web for null
+     * @param array<string, string> $settings   of the provider, besides those of web
      *
      * @return string its secret
      */
-    private function createClient(string $clientId, ?array $grantTypes = null): string
+    private function createClient(string $clientId, ?array $grantTypes = null, array $settings = []): string
     {
         $web = one($this->api, '/api/v3/providers/oauth2/?client_id=' . rawurlencode(env('OIDC_CLIENT_ID')));
         $secret = base64url(random_bytes(32));
@@ -334,6 +374,7 @@ final class AuthentikProvider implements Provider
             'property_mappings' => field($web, 'property_mappings'),
             'issuer_mode' => field($web, 'issuer_mode'),
             'sub_mode' => field($web, 'sub_mode'),
+            ...$settings,
         ]);
         $this->api->post('/api/v3/core/applications/', ['name' => $clientId, 'slug' => $clientId, 'provider' => field($provider, 'pk')]);
 
@@ -354,7 +395,7 @@ final class AuthentikProvider implements Provider
     {
         $this->restoreValidity();
         $this->claimGroup(false);
-        foreach ([self::OTHER_CLIENT, self::OTHER_SERVICE] as $clientId) {
+        foreach ([self::OTHER_CLIENT, self::OTHER_SERVICE, BACK_CHANNEL_CLIENT] as $clientId) {
             foreach (lookup($this->api, '/api/v3/core/applications/?slug=' . $clientId) as $application) {
                 $this->api->delete(sprintf('/api/v3/core/applications/%s/', is_array($application) ? text($application, 'slug') : '?'));
             }
@@ -471,6 +512,50 @@ final class HydraProvider implements Provider
         return $this->browser()->request('GET', $next, follow: false)['location'] ?? 'no redirect';
     }
 
+    public function signInAgain(string $authorizationRequest): string
+    {
+        return $this->authorize($authorizationRequest, self::CLAIMS, $this->browser());
+    }
+
+    public function backChannelClient(string $logoutUri): string
+    {
+        $secret = base64url(random_bytes(32));
+        $this->putClient(BACK_CHANNEL_CLIENT, [
+            'client_secret' => $secret,
+            'grant_types' => ['authorization_code', 'refresh_token'],
+            'response_types' => ['code'],
+            'scope' => SCOPE,
+            'redirect_uris' => [env('APP_URL') . '/oidc/callback'],
+            'token_endpoint_auth_method' => 'client_secret_basic',
+            'backchannel_logout_uri' => $logoutUri,
+            'backchannel_logout_session_required' => true,
+        ]);
+
+        return $secret;
+    }
+
+    public function endSessionAsAdmin(string $sid): void
+    {
+        $this->endSessions(['sid' => $sid]);
+    }
+
+    /**
+     * Ends every session of alice at once.
+     */
+    public function endSessionsOfSubject(): void
+    {
+        $this->endSessions(['subject' => self::CLAIMS['sub']]);
+    }
+
+    /**
+     * @param array<string, string> $which
+     */
+    private function endSessions(array $which): void
+    {
+        $answer = jsonRequest('DELETE', $this->admin . '/admin/oauth2/auth/sessions/login?' . http_build_query($which));
+        expect($answer['status'] === 204, sprintf('ending the sessions at hydra answered %d: %s', $answer['status'], json_encode($answer['body'])));
+    }
+
     public function subject(): string
     {
         return self::CLAIMS[env('OIDC_SUBJECT_CLAIM')] ?? throw new RuntimeException(sprintf('the check gives alice no claim %s', env('OIDC_SUBJECT_CLAIM')));
@@ -533,14 +618,14 @@ final class HydraProvider implements Provider
     public function cleanUp(): void {}
 
     /**
-     * Signs alice in with $claims for the authorization request and returns the callback hydra answers with: the login
+     * Signs alice in with $claims for the authorization request, in a new browser unless one is given, and returns the callback hydra answers with: the login
      * with the subject of the claim sub, the consent with the others in the session.
      *
      * @param array<string, mixed> $claims
      */
-    private function authorize(string $authorizationRequest, array $claims): string
+    private function authorize(string $authorizationRequest, array $claims, ?Client $browser = null): string
     {
-        $this->browser = $browser = new Client('');
+        $this->browser = $browser ??= new Client('');
         $login = $this->challenge($browser, $authorizationRequest, 'login_challenge');
         $next = $this->accept('login', $login, ['subject' => $claims['sub'], 'remember' => true]);
         $consent = $this->challenge($browser, $next, 'consent_challenge');
