@@ -75,7 +75,8 @@ final readonly class Recording
     }
 
     /**
-     * What the browser refused, or reported only, for the Content Security Policy of a page of web in this context.
+     * What the browser refused, or reported only, for the Content Security Policy of a page of web that is still open
+     * in this context.
      *
      * @return list<string>
      */
@@ -83,6 +84,9 @@ final readonly class Recording
     {
         $lines = [];
         foreach ($this->context->pages() as $page) {
+            if ($page->isClosed()) {
+                continue;
+            }
             foreach ($page->consoleMessages() as $message) {
                 $url = $message->location()['url'] ?? '';
                 $foreign = is_string($url) && 1 === preg_match('#^https?://#', $url) && !str_starts_with($url, Environment::app());
