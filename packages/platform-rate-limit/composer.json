@@ -1,0 +1,53 @@
+{
+    "name": "garden-manager/platform-rate-limit",
+    "description": "Limits of requests per client address or principal, counted in Valkey",
+    "license": "AGPL-3.0-only",
+    "type": "symfony-bundle",
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../platform-*",
+            "options": {
+                "reference": "none",
+                "versions": {
+                    "garden-manager/platform-api": "dev-main",
+                    "garden-manager/platform-observability": "dev-main"
+                }
+            }
+        }
+    ],
+    "require": {
+        "php": ">=8.6",
+        "ext-redis": "*",
+        "garden-manager/platform-api": "dev-main",
+        "open-telemetry/api": "^1.13",
+        "psr/clock": "^1.0",
+        "psr/log": "^3.0.2",
+        "symfony/config": "^8.2.1",
+        "symfony/dependency-injection": "^8.2.1",
+        "symfony/event-dispatcher": "^8.2.1",
+        "symfony/http-foundation": "^8.2.1",
+        "symfony/http-kernel": "^8.2.1",
+        "symfony/rate-limiter": "^8.2.1",
+        "symfony/security-core": "^8.2.1"
+    },
+    "require-dev": {
+        "garden-manager/platform-observability": "dev-main",
+        "phpunit/phpunit": "^13.5",
+        "symfony/clock": "^8.2",
+        "symfony/framework-bundle": "^8.2.1"
+    },
+    "autoload": {
+        "psr-4": {
+            "GardenManager\\Platform\\RateLimit\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "GardenManager\\Platform\\RateLimit\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
