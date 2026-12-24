@@ -1324,7 +1324,7 @@ Verified on 2026-12-11 by `GM-77` with the lockfiles of `apps/web`, `apps/identi
 | Component | Version | Notes |
 |---|---|---|
 | monolog/monolog | 3.13.0 | The latest release; there is no Monolog 4 |
-| symfony/monolog-bundle | 4.1.0 | With `symfony/monolog-bridge` 8.2.0. `PlatformObservabilityBundle` prepends its two handlers as `type: service` |
+| symfony/monolog-bundle | 4.1.0 | With `symfony/monolog-bridge` 8.2.2. `PlatformObservabilityBundle` prepends its two handlers as `type: service` |
 | open-telemetry/sdk | 1.19.0 | Its Logs SDK: `LoggerProvider`, the batch log record processor and the OTLP logs exporter of `exporter-otlp` 1.7.0 |
 | open-telemetry/opentelemetry-logger-monolog | not used | 1.3.1 copies the raw context and the exception of a record into attributes, past any formatter; `OtlpHandler` of `platform-observability` emits the normalized and redacted record instead |
 | victoriametrics-logs-datasource | 0.34.0 | The latest release in the Grafana catalog on 2026-12-11. 0.35.0 to 0.36.1 are on GitHub only, where `grafana cli plugins install … 0.36.1` fails with `versionNotFound` and `--pluginUrl` installs them; 0.34.0 links a log line to its trace as well |
@@ -1353,8 +1353,8 @@ Verified on 2026-12-12 by `GM-12` with the lockfiles of `apps/web`, `apps/identi
 
 | Component | Version | Notes |
 |---|---|---|
-| symfony/http-kernel | 8.2.1 | `services_resetter` empties the `kernel.reset` services when the next main request begins, not after the response |
-| symfony/routing | 8.2.1 | The matched route reaches a listener as `_route` and `_route_params`, without its path; the request of a trailing-slash redirect carries the name of the route and the controller of the redirect, so the resolver reads the tenancy of a route by name from a table classified from the route collection |
+| symfony/http-kernel | 8.2.2 | `services_resetter` empties the `kernel.reset` services when the next main request begins, not after the response |
+| symfony/routing | 8.2.2 | The matched route reaches a listener as `_route` and `_route_params`, without its path; the request of a trailing-slash redirect carries the name of the route and the controller of the redirect, so the resolver reads the tenancy of a route by name from a table classified from the route collection |
 | symfony/uid | 8.2.1 | `Ulid::isValid()` accepts lowercase and the nil ULID, `Requirement::ULID` only uppercase |
 | api-platform/symfony | 5.0.13 | Registers routes of its own, also with the documentation off: `api_doc`, `api_genid`, `api_validation_errors` and one per error format of its `Error` and `ValidationException` resources |
 
@@ -1649,9 +1649,9 @@ Verified on 2026-12-16 for `GM-84` with the lockfile of `apps/web` (Symfony 8.2.
 
 | Component | Version | Notes |
 |---|---|---|
-| symfony/form | 8.2.1 | `handleRequest()` submits a form without a name on `GET` only when the query holds one of its fields, so a visit of the page without a filter leaves the filter form unsubmitted; the controller submits it empty then, and every visit reads the list through `FormSubmission`. `DateTimeType` with `widget: single_text` and `with_seconds` renders `datetime-local` and reads and writes `Y-m-d\TH:i:s`; a value it cannot read is `validation.date` of `common` through `TransformationFailureMessages` |
+| symfony/form | 8.2.2 | `handleRequest()` submits a form without a name on `GET` only when the query holds one of its fields, so a visit of the page without a filter leaves the filter form unsubmitted; the controller submits it empty then, and every visit reads the list through `FormSubmission`. `DateTimeType` with `widget: single_text` and `with_seconds` renders `datetime-local` and reads and writes `Y-m-d\TH:i:s`; a value it cannot read is `validation.date` of `common` through `TransformationFailureMessages` |
 | symfony/uid | 8.2.1 | `Uuid::isValid()` refuses an RFC 4122 string whose version or variant bits Symfony does not know, as most ULIDs are in that form, such as the resource ids of `audit`; `Ulid::fromString()` reads it. `HttpAuditLogApi` checks the form of a resource id with a pattern |
-| symfony/ux-live-component | 3.9.0 | A `LiveProp` that is not writable, such as the `parameters` of `DesignSystem:DataTable`, travels in the signed props of the component, so a re-render cannot change it. `createLiveComponent()` of the tests renders a component with its own blocks, not those of the page that embeds it; a table source keeps a string under the name of each column, which the default cell shows |
+| symfony/ux-live-component | 3.9.1 | A `LiveProp` that is not writable, such as the `parameters` of `DesignSystem:DataTable`, travels in the signed props of the component, so a re-render cannot change it. `createLiveComponent()` of the tests renders a component with its own blocks, not those of the page that embeds it; a table source keeps a string under the name of each column, which the default cell shows |
 | Grafana | 13.2.8 | Explore opens a trace from `/explore?schemaVersion=1&panes=<JSON>&orgId=1`, a pane `{datasource, queries: [{refId, datasource: {uid}, queryType: "", query: <trace id>}], range: {from, to}}` with the range in milliseconds; on the Jaeger data source the trace view names the trace id as a button. A trace that VictoriaTraces does not hold yet is a `404 Not Found` of the query, which Explore does not repeat by itself |
 | Playwright PHP | 1.6.0 | `BrowserContext::waitForPopup()` returns the page that a click on a link with `target="_blank"` opens. The `textContent()` of a kit component, such as a badge, ends in a line break, so a test trims it |
 
@@ -2328,12 +2328,14 @@ The advisories that concern a feature of this code base:
 | Advisory | Where it concerns us |
 |---|---|
 | CVE-2026-149601: a session handler without a lock let a concurrent request write a session back that a logout had destroyed | The sessions of `web` in Valkey. `RedisSessionHandler` writes a session it has read only while it still exists. `TokenStoreSessionHandlerTest` pins it |
-| CVE-2026-149602, CVE-2026-149622: malformed values, or several lines, of a trusted forwarded header let a client choose its address | The rate limits by address of `web`, behind Traefik |
+| CVE-2026-149603: a crafted multipart body made `Request::createFromGlobals()` tell whether a file exists on the server, or open a connection to any host | Every service: each request is built this way, before the firewall, whether its route takes an upload or not |
+| CVE-2026-149604, CVE-2026-149606: a subject with invalid UTF-8 or long runs of white space exhausted the memory or took seconds | The subject of the invitation email holds the names of the inviter and the tenant. `notification`, the only sender, had 8.2.2 already |
+| CVE-2026-149602, CVE-2026-149622: malformed values, or several lines, of a trusted forwarded header let a client choose its address | The rate limits by address of `web` rely on it, but neither condition holds: no app trusts `Forwarded`, and Traefik sends `X-Forwarded-For` as one line |
 | CVE-2026-149629, CVE-2026-151728: a login kept, and a logout did not destroy, a session that was saved before | The login and logout of `web`. No code of ours saves the session earlier |
 | CVE-2026-149630: `{exception}` in the message of an exception was replaced with the whole exception in the log, once per occurrence | Every service logs exceptions with placeholders. `ProblemDetailsListener` of `platform-api` had the same flaw for the text of a client, such as a taken name or a reused idempotency key: nine occurrences made a line of 4.5 KB one of 45 KB. It breaks the placeholder up, as Symfony does |
 | CVE-2026-152709, CVE-2026-152722, CVE-2026-152727, CVE-2026-152733, CVE-2026-152734: props, redirects and error responses of Live Components | `DesignSystem:DataTable`. Its writable props are two strings, its actions share no name with a mutator, it has no child component and no redirect to a URL of a client |
 
-The other advisories are about features that no code here uses, such as `HttpCache`, remember-me, login links, `UriSigner`, Redis Sentinel and Cluster, S/MIME, uploads, the CSV and XML encoders and the sandbox of Twig, or about development tools.
+The other advisories are about features that no code here uses, such as `HttpCache`, remember-me, login links, `UriSigner`, Redis Sentinel and Cluster, S/MIME, the CSV and XML encoders and the sandbox of Twig, or about development tools.
 
 ### Run time
 
