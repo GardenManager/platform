@@ -110,7 +110,7 @@ final class CountFailedCallbacksTest extends WebTestCase
         self::returnFromProvider($this->browser, $query);
 
         self::assertResponseRedirects(self::APP . '/login/failed');
-        $this->assertCounted('unknown-state');
+        $this->assertCounted('unknown-state', self::secrets($query), self::PRINCIPAL_ID);
     }
 
     /**
@@ -167,6 +167,9 @@ final class CountFailedCallbacksTest extends WebTestCase
         }];
         yield 'no claims of the user' => [static function (): void {
             StubOidcProvider::answer(StubOidcProvider::USERINFO, new MockResponse(self::FOREIGN, ['http_code' => 503]));
+        }];
+        yield 'claims without the subject' => [static function (): void {
+            StubOidcProvider::answer(StubOidcProvider::USERINFO, new MockResponse('{"name":"' . self::FOREIGN . '"}', ['response_headers' => ['Content-Type' => 'application/json']]));
         }];
     }
 
@@ -287,11 +290,12 @@ final class CountFailedCallbacksTest extends WebTestCase
     }
 
     /**
-     * Asserts one count and one log line with $reason and the trace of the last request, and nothing else in them.
+     * Asserts one count and one log line with $reason and the trace of the last request, and nothing else in them but
+     * the principal id that every line of a signed-in user has.
      *
      * @param list<string> $secrets
      */
-    private function assertCounted(string $reason, array $secrets = []): void
+    private function assertCounted(string $reason, array $secrets = [], ?string $principalId = null): void
     {
         self::assertSame([['value' => 1, 'attributes' => ['reason' => $reason]]], $this->metrics->points(LoginMetrics::FAILURES));
 
@@ -302,6 +306,7 @@ final class CountFailedCallbacksTest extends WebTestCase
         self::assertSame(self::MESSAGE . $reason, $line['message'] ?? null);
         self::assertSame(['reason' => $reason], $line['context'] ?? null);
         self::assertSame($this->callbackTrace(), $line['trace_id'] ?? null);
+        self::assertSame($principalId, $line['principal_id'] ?? null);
         $written = json_encode($line, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         foreach ([self::FOREIGN, 'the-code', self::SUBJECT, 'Alice', 'example.com', ...$secrets, ...StubOidcProvider::issuedTokens()] as $value) {
             self::assertStringNotContainsString($value, $written);

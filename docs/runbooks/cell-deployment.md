@@ -155,10 +155,10 @@ When the browser returns from the provider and no login comes of it, `web` count
 | `unknown-state` | The callback names no login that its session started: a reloaded or old page, a browser without the cookie, or somebody who calls the URL | A few are normal. Many point to lost sessions or to somebody trying |
 | `provider-error` | The provider refused the login, answered with another issuer or without a code, or its discovery document cannot be read | The log of the provider |
 | `code-exchange` | The exchange of the code failed, or the ID token, the keys or the claims of the user are not valid | The client secret, the endpoints of the provider and the clocks |
-| `login-hook` | `identity` did not take the login | The log of `identity` in the same trace |
+| `login-hook` | `identity` did not take the login | The line at `critical` of `web` in the same trace, then the log of `identity`, which has none when `web` could not reach it |
 | `internal-error` | `web` itself failed, such as without its Redis | The line at `critical` in the same trace |
 
-- The line holds no text of the request or the provider. For the first three reasons the cause is in the `info` line `Authenticator failed.` of the same trace.
+- The line holds no text of the request or the provider. For the first three reasons the cause is in the `info` line `Authenticator failed.` of the same trace. Only a callback with a parameter that is no text, such as `state[]=x`, has no such line: it answers 400.
 - A wrong password or an unknown user never comes back to `web`. Only the provider knows of them.
 - A callback over the limit of `web.rateLimits` is not here but in `rate_limit.requests`.
 - A reason that never occurred since `web` started has no series yet.
