@@ -21,6 +21,7 @@ use GardenManager\Platform\Api\Health\LivenessController;
 use GardenManager\Platform\Api\Health\ReadinessCheck;
 use GardenManager\Platform\Api\Health\ReadinessController;
 use GardenManager\Platform\Api\Http\ProblemDetailsListener;
+use GardenManager\Platform\Api\Http\ResponseHeaders;
 use GardenManager\Platform\Api\Idempotency\ExpiredKeys;
 use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
 use GardenManager\Platform\Api\Idempotency\IdempotencyStore;
@@ -51,7 +52,8 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_iterator;
 
 /**
- * Renders every exception as an RFC 9457 problem and serves /health/live and /health/ready. With API Platform it
+ * Renders every exception as an RFC 9457 problem and serves /health/live and /health/ready. No answer may be sniffed or
+ * stored. With API Platform it
  * documents the problems of every operation, which its services tagged ProblemSource::TAG derive.
  * A service imports the health routes with the type "platform_api_health" and registers its ReadinessCheck services.
  * With idempotency enabled, every POST but those of routes_without_idempotency_key needs an Idempotency-Key, which it
@@ -229,6 +231,8 @@ final class PlatformApiBundle extends AbstractBundle
             ->args(['%kernel.debug%', self::exceptionStatus($config['exception_status'] ?? []), service('logger')])
             ->tag('kernel.event_listener', ['event' => 'kernel.exception', 'method' => 'onProblemException', 'priority' => ProblemDetailsListener::PROBLEM_EXCEPTION_PRIORITY])
             ->tag('kernel.event_listener', ['event' => 'kernel.exception', 'priority' => ProblemDetailsListener::PRIORITY]);
+        $services->set(ResponseHeaders::class)
+            ->tag('kernel.event_listener', ['event' => 'kernel.response', 'priority' => ResponseHeaders::PRIORITY]);
         $services->set(HealthRouteLoader::class)->tag('routing.loader');
         $this->classifyRoutes(is_array($config['route_audit'] ?? null) ? $config['route_audit'] : [], $services);
         $services->set(KeyedRoutes::class)->args([$config['routes_without_idempotency_key'] ?? []]);

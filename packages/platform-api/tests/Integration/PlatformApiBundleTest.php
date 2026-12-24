@@ -33,6 +33,17 @@ final class PlatformApiBundleTest extends TestCase
         self::assertSame(['type' => 'not-found', 'title' => 'Not Found', 'status' => 404], $this->json($response));
     }
 
+    public function testNoAnswerIsSniffedOrStored(): void
+    {
+        foreach (['/health/live' => 200, '/throw/problem' => 404, '/v1/nothing' => 404, '/throw/unexpected' => 500] as $path => $status) {
+            $response = $this->request($path);
+
+            self::assertSame($status, $response->getStatusCode(), $path);
+            self::assertSame('nosniff', $response->headers->get('X-Content-Type-Options'), $path);
+            self::assertSame('no-store, private', $response->headers->get('Cache-Control'), $path);
+        }
+    }
+
     public function testAProblemExceptionIsRenderedWithItsTypeAndLoggedAsAWarning(): void
     {
         $response = $this->request('/throw/problem');
