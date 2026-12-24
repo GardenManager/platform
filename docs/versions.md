@@ -1525,10 +1525,9 @@ Verified on 2026-12-14 for GM-34 in `identity` with PHP 8.6.0, PostgreSQL 19.0 a
 | Component | Version | Finding |
 |---|---|---|
 | symfony/rate-limiter | 8.2.1 | Its interfaces only: the windows are counted by [platform-rate-limit](#rate-limits). |
-| symfony/lock | 8.2.1 | RedisStore uses the same connection as the counter. Each principal has a distinct lock and counter. |
 | api-platform/symfony | 5.0.13 | With a POST-only resource and no output, marking the input property unreadable omitted it from the exported schema. The explicit writeOnly schema keeps it in the request contract. |
 
-The owner chose to preserve a configured namespace, generate one only on an empty cell, expire tokens after 24 hours, require explicit reissue after expiry, and keep the local audit append-only for the application and system roles. The authenticated principal needs a login record. Creating an organization still needs a verified email. The operator bypasses only the invite-only restriction on that operation. The owner chose five attempts per minute per user, a shared Valkey lock and counter, rejection on store failure, and no response replay on redemption as an exception to ADR-018.
+The owner chose to preserve a configured namespace, generate one only on an empty cell, expire tokens after 24 hours, require explicit reissue after expiry, and keep the local audit append-only for the application and system roles. The authenticated principal needs a login record. Creating an organization still needs a verified email. The operator bypasses only the invite-only restriction on that operation. The owner chose five attempts per minute per user, a shared Valkey counter, rejection on store failure, and no response replay on redemption as an exception to ADR-018.
 
 The implementation uses a singleton row with a unique, checked flag. A row lock serializes redemption and reissue. The expiry check runs after taking the lock. The command generates 32 random bytes, sends only their hex representation's SHA-256 digest over the bus and prints the clear value once after commit. The operator is a foreign key to `app_user`. The two cell-wide tables have no tenant column. Audit delivery belongs to GM-5, shared rate limiting to GM-69 and authorization integration to GM-7.
 

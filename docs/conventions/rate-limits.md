@@ -33,9 +33,9 @@ Everybody behind one address shares its limits, such as an office behind NAT. Wh
 
 ## The answer
 
-- A window begins with the first request and ends after its length. Refused requests count too, but do not extend it.
+- A limit is at least 1. A window begins with the first request and ends after its length. Refused requests count too, but do not extend it.
 - An API answers the 429 problem `too-many-requests` with `Retry-After`. The OpenAPI document declares it for each limited operation, and the 503 for one that is refused without Valkey.
-- `web` answers a page with the status 429, the seconds to wait and `Retry-After`, or a toast to a form that Turbo submits. A refused login start or callback starts no session, and reloading the page after the wait goes on with the login. A 429 of an API shows the same way.
+- `web` answers a page with the status 429, the seconds to wait and `Retry-After`, or a toast to a form that Turbo submits. A refused login start or callback starts no session. Reloading the page after the wait goes on with the login; after a callback only while the provider still takes its code, else the user signs in again. The page has `Referrer-Policy: no-referrer` and `no-store`, since its URL may hold the token of an invitation or that code. A 429 of an API shows the same way.
 - The metric `rate_limit.requests` counts the requests by `limiter` and `outcome`: `refused` over the limit, `uncounted` when Valkey did not count, also for an email of an invitation, whose limiter then is `invitation-email`. Requests within the limit are not in it.
 - The first refusal of a window is a warning in the log. Neither the log nor the metric names the address.
 
