@@ -9,7 +9,7 @@ const CHANNEL = 'gm-signed-out';
  * A logout also forgets the form values that a tab kept for its login.
  *
  * @value announce Whether this is the signed-out page, which announces and does not listen.
- * @action forget The user signs out, which may end without the signed-out page.
+ * @action forget The user submits the form that signs out, which may end without the signed-out page.
  */
 export default class extends Controller {
     static values = { announce: Boolean };
