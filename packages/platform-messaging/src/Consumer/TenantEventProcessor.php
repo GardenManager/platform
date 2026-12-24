@@ -11,7 +11,7 @@ use Symfony\Contracts\Service\ResetInterface;
 /**
  * Enters the tenant of the event before its tenant transaction begins, so that the transaction runs under the policies
  * of that tenant, claims the event in the inbox and runs the handler in the same transaction. A fact of the cell runs
- * outside every tenant instead. A handler that throws EventAlreadyProcessed leaves the claim to commit. Afterwards it
+ * outside every tenant instead. The events of the handler name the user of the event it handles. A handler that throws EventAlreadyProcessed leaves the claim to commit. Afterwards it
  * resets the services, as after a request of a worker, which leaves the tenant and clears the entity manager.
  */
 final readonly class TenantEventProcessor implements EventProcessor
@@ -20,6 +20,7 @@ final readonly class TenantEventProcessor implements EventProcessor
         private TenantContext $tenants,
         private TenantTransaction $transaction,
         private InboxRepository $inbox,
+        private ConsumedEventUser $representedUser,
         private ResetInterface $services,
     ) {}
 
@@ -31,6 +32,7 @@ final readonly class TenantEventProcessor implements EventProcessor
         } else {
             $this->tenants->enter($tenantId);
         }
+        $this->representedUser->enter($event);
         try {
             return $this->transaction->run(function () use ($event, $tenantId, $handler): ProcessOutcome {
                 $claimed = null === $tenantId
@@ -48,6 +50,7 @@ final readonly class TenantEventProcessor implements EventProcessor
                 return ProcessOutcome::Handled;
             });
         } finally {
+            $this->representedUser->reset();
             $this->services->reset();
         }
     }

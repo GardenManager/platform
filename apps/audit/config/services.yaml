@@ -45,12 +45,13 @@ when@test:
         GardenManager\Platform\Messaging\BestEffort\BestEffortPublisher:
             class: GardenManager\Platform\Messaging\Testing\RecordedBestEffort
         GardenManager\Platform\Security\Testing\StubOidcProvider: ~
-        GardenManager\Platform\Messaging\Outbox\RepresentedUser:
-            class: GardenManager\Audit\Tests\Fixture\Outbox\SampleRepresentation
         GardenManager\Audit\Tests\Fixture\Outbox\WriteSampleCommandHandler:
             autowire: true
             autoconfigure: true
         GardenManager\Audit\Tests\Fixture\Outbox\EmitScopedEventCommandHandler:
+            autowire: true
+            autoconfigure: true
+        GardenManager\Audit\Tests\Fixture\AuditLog\ChangeProbeCommandHandler:
             autowire: true
             autoconfigure: true
         GardenManager\Audit\Tests\Fixture\Outbox\OutboxProbeController:

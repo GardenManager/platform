@@ -8,6 +8,7 @@ use GardenManager\Platform\Messaging\BestEffort\BestEffortPublisher;
 use GardenManager\Platform\Messaging\BestEffort\KafkaBestEffortPublisher;
 use GardenManager\Platform\Messaging\Consumer\AsEventHandler;
 use GardenManager\Platform\Messaging\Consumer\ConsumeCommand;
+use GardenManager\Platform\Messaging\Consumer\ConsumedEventUser;
 use GardenManager\Platform\Messaging\Consumer\Consumer;
 use GardenManager\Platform\Messaging\Consumer\ConsumerMetrics;
 use GardenManager\Platform\Messaging\Consumer\ConsumerOptions;
@@ -303,10 +304,13 @@ final class PlatformMessagingBundle extends AbstractBundle
         $services->alias(EventSource::class, KafkaEventSource::class);
         $services->set(KafkaDeadLetters::class)->args([array_diff_key($settings, array_flip(['max.poll.interval.ms', 'session.timeout.ms', 'heartbeat.interval.ms'])), service(KafkaLog::class)]);
         $services->alias(DeadLetters::class, KafkaDeadLetters::class);
+        $services->set(ConsumedEventUser::class)->tag('kernel.reset', ['method' => 'reset']);
+        $services->alias(RepresentedUser::class, ConsumedEventUser::class);
         $services->set(TenantEventProcessor::class)->args([
             service(TenantContext::class),
             service(TenantTransaction::class),
             service(InboxRepository::class),
+            service(ConsumedEventUser::class),
             service('services_resetter'),
         ]);
         $services->alias(EventProcessor::class, TenantEventProcessor::class);
