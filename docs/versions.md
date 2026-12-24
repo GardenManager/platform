@@ -1372,6 +1372,9 @@ Verified on 2026-12-24 by `GM-118` on linux/amd64 with FrankenPHP 1.14.1, PHP 8.
 - `exit()` in a request ends the worker script. By itself FrankenPHP answers 200 with what was printed so far, usually nothing, and starts the script again; it has no setting for it. It logs a warning for an exit status other than 0 and nothing above `debug` for 0.
 - The shutdown functions of the worker script run inside the request that ended it, before the output buffers are flushed, and may still set its status and headers. They also run when the script ends between two requests, as after the 500 requests of the runner, so `WorkerExit` keeps whether a request is being answered.
 - With `output_buffering = 4096`, the value of both `php.ini` files of the images, up to 4 KiB of printed text is still unsent then and is dropped. Once the headers are sent, nothing in PHP changes the status: the client gets the 200 with a cut body, and only the log shows the exit.
+- An exception that leaves the callback of a request, such as one of a streamed answer, does not end the worker, but PHP keeps it as `error_get_last()`, of the type `E_ERROR`, for the later requests. `WorkerExit` clears it at the start of each request, or it would take their exit for that error.
+- `Response::send()` writes a status line, after which `http_response_code()` only warns; another status line replaces it.
+- An exit in `kernel.terminate` comes after the answer is complete, so `WorkerExit` leaves it alone; only the warning of FrankenPHP shows one with a status other than 0.
 - `dd()` sets the status 500 before it prints, so its dump stays the answer.
 - `exit(...)` is a first-class callable since PHP 8.4. The rule does not see the name of a function in a string, such as `call_user_func('exit')`.
 
