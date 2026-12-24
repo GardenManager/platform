@@ -109,6 +109,22 @@ final class AcceptInvitationApiTest extends WebTestCase
         self::assertStringNotContainsString($token, implode('', array_column($events, 'payload')));
     }
 
+    public function testAPreviewWhoseRecordCannotBeWrittenShowsNothingOfTheInvitation(): void
+    {
+        $token = $this->invite();
+
+        TenancyRows::withoutOutboxRows(function () use ($token): void {
+            $this->present(self::PREVIEW, $token);
+
+            self::assertResponseStatusCodeSame(500);
+            $answer = (string) $this->client->getResponse()->getContent();
+            self::assertStringNotContainsString('North plots', $answer);
+            self::assertStringNotContainsString('Alex Gardener', $answer);
+        });
+
+        self::assertSame([], TenancyRows::eventsOf($this->guest));
+    }
+
     public function testAPrincipalWithAnotherAddressBecomesAMemberAndEntersTheTenantAtOnce(): void
     {
         $token = $this->invite();

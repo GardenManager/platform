@@ -239,6 +239,23 @@ final class TenancyRows
     }
 
     /**
+     * Runs $work while PostgreSQL refuses every outbox row of the application.
+     */
+    public static function withoutOutboxRows(callable $work): void
+    {
+        $url = $_SERVER['MIGRATIONS_DATABASE_URL'] ?? null;
+        Assert::assertIsString($url);
+        $owner = DriverManager::getConnection(new DsnParser(['postgresql' => 'pdo_pgsql'])->parse($url));
+        $owner->executeStatement('REVOKE INSERT ON outbox FROM identity_app');
+        try {
+            $work();
+        } finally {
+            $owner->executeStatement('GRANT INSERT ON outbox TO identity_app');
+            $owner->close();
+        }
+    }
+
+    /**
      * Every row of every table as JSON, by table.
      *
      * @return array<string, string>
