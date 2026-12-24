@@ -6,6 +6,7 @@ namespace GardenManager\E2e;
 
 use Playwright\Browser\BrowserContextInterface;
 use Playwright\Console\ConsoleMessage;
+use Playwright\Exception\PlaywrightException;
 use Playwright\Page\PageInterface;
 
 /**
@@ -98,8 +99,17 @@ final readonly class Recording
             if ($page->isClosed()) {
                 continue;
             }
-            // Reading the history also delivers the events that are still on their way.
-            $messages = $page->consoleMessages(['filter' => 'all']);
+            try {
+                // Reading the history also delivers the events that are still on their way.
+                $messages = $page->consoleMessages(['filter' => 'all']);
+            } catch (PlaywrightException $exception) {
+                // isClosed() knows only a tab closed through this very object.
+                if ($page !== $this->page && str_contains($exception->getMessage(), 'has been closed')) {
+                    continue;
+                }
+
+                throw $exception;
+            }
             if ($page !== $this->page) {
                 $violations = [...$violations, ...array_filter(array_map(self::violation(...), $messages), is_string(...))];
             }

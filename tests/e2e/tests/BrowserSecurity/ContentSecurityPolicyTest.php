@@ -128,4 +128,17 @@ final class ContentSecurityPolicyTest extends TenancyTestCase
         $page->goto(Environment::app('/_components/form'));
         $page->goto(Environment::app('/_components'));
     }
+
+    public function testATabThatClosedItselfIsLeftOut(): void
+    {
+        $page = $this->newPage();
+        $page->goto(Environment::app(self::DEMO));
+        $page->context()->waitForPopup(static function () use ($page): void {
+            $page->evaluate('() => { window.gmTab = window.open("/_components"); }');
+        });
+
+        $page->evaluate('() => { window.gmTab.close(); }');
+
+        self::assertTrue($page->evaluate('() => window.gmTab.closed'));
+    }
 }
