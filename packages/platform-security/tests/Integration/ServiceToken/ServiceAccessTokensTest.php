@@ -105,8 +105,36 @@ final class ServiceAccessTokensTest extends TestCase
         } catch (ServiceTokenUnavailable $exception) {
             self::assertStringNotContainsString(ServiceTokens::SECRET, (string) $exception);
         }
+    }
+
+    public function testAfterAFailureAProcessPausesBeforeItAsksAgain(): void
+    {
+        $this->provider->answer = static fn(): MockResponse => new MockResponse('', ['http_code' => 503]);
+        $source = $this->source();
+        for ($call = 0; $call < 3; ++$call) {
+            try {
+                $source->accessToken();
+                self::fail('A token came from nowhere.');
+            } catch (ServiceTokenUnavailable) {
+            }
+        }
+        self::assertSame(1, $this->provider->requested());
+
         $this->provider->answer = null;
-        self::assertSame('token-4', $source->accessToken());
+        $this->clock->sleep(4);
+        $this->expectOneFailure($source);
+        $this->clock->sleep(1);
+        self::assertSame('token-2', $source->accessToken());
+    }
+
+    public function testAPausedProcessTakesTheTokenThatAnotherOneGot(): void
+    {
+        $this->provider->answer = static fn(): MockResponse => new MockResponse('', ['http_code' => 503]);
+        $source = $this->source();
+        $this->expectOneFailure($source);
+
+        $this->provider->answer = null;
+        self::assertSame(['token-2', 'token-2'], [$this->source()->accessToken(), $source->accessToken()]);
     }
 
     public function testAProcessDoesNotWaitForAnotherForever(): void
@@ -137,6 +165,17 @@ final class ServiceAccessTokensTest extends TestCase
             self::assertSame('warning', $level);
             self::assertStringNotContainsString('token-', $message);
             self::assertStringNotContainsString(ServiceTokens::SECRET, $message);
+        }
+    }
+
+    private function expectOneFailure(ServiceAccessTokens $source): void
+    {
+        $requested = $this->provider->requested();
+        try {
+            $source->accessToken();
+            self::fail('A token came from nowhere.');
+        } catch (ServiceTokenUnavailable) {
+            self::assertLessThanOrEqual(1, $this->provider->requested() - $requested);
         }
     }
 

@@ -23,7 +23,7 @@ use Symfony\Contracts\Service\ResetInterface;
 
 /**
  * Validates an access token with the Symfony handler that OIDC_ACCESS_TOKEN_HANDLER names, built at runtime from
- * the settings of ADR-020, and refuses a token whose "azp" is not one of the accepted audiences.
+ * the settings of ADR-020, and refuses a token whose "azp", else "client_id", is not one of the accepted audiences.
  *
  * The token of a service, one whose client OIDC_SERVICE_CLIENTS names, is always validated as "oidc" does, whatever the
  * handler of the user tokens is, since OpenID Connect defines no userinfo of a client. Its "aud" may also name a client of
@@ -66,15 +66,13 @@ final readonly class ConfiguredAccessTokenHandler implements AccessTokenHandlerI
         }
         $badge = $this->handler->getUserBadgeFrom($accessToken);
         $claims = $badge->getAttributes() ?? [];
-        $authorizedParty = $claims['azp'] ?? null;
+        $authorizedParty = self::clientOf($claims);
         if (null !== $authorizedParty && !in_array($authorizedParty, $this->settings->audiences, true)) {
             throw self::refused(sprintf('The authorized party %s is not an accepted audience.', is_string($authorizedParty) ? '"' . $authorizedParty . '"' : get_debug_type($authorizedParty)));
         }
-        // A userinfo endpoint may answer the opaque token of a service, which names no user.
-        $clients = AccessTokenHandlerType::OidcUserInfo === $this->settings->accessTokenHandler && null === $authorizedParty
-            ? [...(array) ($claims['aud'] ?? []), $claims['client_id'] ?? null]
-            : [];
-        foreach ($clients as $clientId) {
+        // A userinfo endpoint may answer the opaque token of a service, which names no user, with the client in "aud" only.
+        $clients = AccessTokenHandlerType::OidcUserInfo === $this->settings->accessTokenHandler && null === $authorizedParty ? $claims['aud'] ?? [] : [];
+        foreach ((array) $clients as $clientId) {
             if (is_string($clientId) && isset($this->settings->serviceClients[$clientId])) {
                 throw self::refused(sprintf('The token of the service client "%s" is no signed JWT that names its client.', $clientId));
             }
@@ -127,7 +125,17 @@ final readonly class ConfiguredAccessTokenHandler implements AccessTokenHandlerI
     }
 
     /**
-     * The service that the client of a token names: "azp", else "client_id" (RFC 9068).
+     * The client a token was issued to: "azp", else "client_id" (RFC 9068).
+     *
+     * @param array<mixed> $claims
+     */
+    private static function clientOf(array $claims): mixed
+    {
+        return $claims['azp'] ?? $claims['client_id'] ?? null;
+    }
+
+    /**
+     * The service that the client of a token names.
      *
      * @param array<mixed> $claims
      *
@@ -135,7 +143,7 @@ final readonly class ConfiguredAccessTokenHandler implements AccessTokenHandlerI
      */
     private function serviceOf(array $claims): ?string
     {
-        $clientId = $claims['azp'] ?? $claims['client_id'] ?? null;
+        $clientId = self::clientOf($claims);
 
         return is_string($clientId) ? $this->settings->serviceClients[$clientId] ?? null : null;
     }

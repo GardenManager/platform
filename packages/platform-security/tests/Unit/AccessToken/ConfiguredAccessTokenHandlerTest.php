@@ -194,6 +194,7 @@ final class ConfiguredAccessTokenHandlerTest extends TestCase
             }
         }
         yield 'of a client nobody listed' => [StubOidcProvider::accessToken(self::SUBJECT, ['aud' => 'service-other', 'azp' => 'service-other']), 'oidc'];
+        yield 'of a client nobody listed, for the audience of the users' => [StubOidcProvider::accessToken('service-other', ['azp' => null, 'client_id' => 'service-other']), 'oidc'];
         yield 'for the client of a service, of nobody' => [StubOidcProvider::accessToken(self::SUBJECT, ['aud' => 'service-audit', 'azp' => null]), 'oidc'];
         yield 'of the client of the users for a service' => [StubOidcProvider::accessToken(self::SUBJECT, ['aud' => 'service-audit']), 'oidc'];
     }

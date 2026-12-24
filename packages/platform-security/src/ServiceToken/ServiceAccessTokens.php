@@ -31,7 +31,12 @@ final class ServiceAccessTokens implements AccessTokenSource
     private const float LOCK_TIMEOUT = 6.0;
     private const int POLL_MICROSECONDS = 20_000;
 
+    /** Seconds after a failure in which this process does not ask again. */
+    private const int PAUSE = 5;
+
     private ?ServiceToken $token = null;
+    private ?ServiceTokenUnavailable $failure = null;
+    private int $pausedUntil = 0;
 
     public function __construct(
         private readonly ServiceClient $client,
@@ -65,9 +70,35 @@ final class ServiceAccessTokens implements AccessTokenSource
      */
     private function renewed(?ServiceToken $current): ServiceToken
     {
-        $lock = null;
+        $now = $this->clock->now()->getTimestamp();
+        if (null !== $this->failure && $now < $this->pausedUntil) {
+            return null !== $current && $current->isUsable($now) ? $current : throw $this->failure;
+        }
         try {
-            $lock = $this->lock();
+            $token = $this->requested();
+            $this->failure = null;
+
+            return $token;
+        } catch (ServiceTokenUnavailable $exception) {
+            $now = $this->clock->now()->getTimestamp();
+            $this->failure = $exception;
+            $this->pausedUntil = $now + self::PAUSE;
+            if (null === $current || !$current->isUsable($now)) {
+                throw $exception;
+            }
+            $this->logger->warning('{message} The earlier token is used while it is valid.', ['message' => $exception->getMessage()]);
+
+            return $current;
+        }
+    }
+
+    /**
+     * @throws ServiceTokenUnavailable
+     */
+    private function requested(): ServiceToken
+    {
+        $lock = $this->lock();
+        try {
             $shared = $this->shared();
             if (null !== $shared && $this->isFresh($shared)) {
                 return $shared;
@@ -76,13 +107,6 @@ final class ServiceAccessTokens implements AccessTokenSource
             $this->share($token);
 
             return $token;
-        } catch (ServiceTokenUnavailable $exception) {
-            if (null === $current || !$current->isUsable($this->clock->now()->getTimestamp())) {
-                throw $exception;
-            }
-            $this->logger->warning('{message} The earlier token is used while it is valid.', ['message' => $exception->getMessage()]);
-
-            return $current;
         } finally {
             try {
                 $lock?->release();
