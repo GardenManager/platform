@@ -608,7 +608,7 @@ The implementing session chose: `POST /v1/me/preview-invitation` and `POST /v1/m
 
 - An `EXCLUSIVE` table lock does not hold a plain `SELECT`, so a race that a test holds there does not show whether a row is locked before it is read; `ConcurrentAcceptInvitationTest` changes the row in a transaction of its own instead.
 - A route of Playwright does not see the request that a redirect leads to, so the browser suite cannot stop the callback of a login there; `ProviderTokens` sends the authorization request itself, with the cookies of the browser.
-- A path that is public in `security.yaml` never reaches the entry point of the firewall, so `RestartLoginOnRefusedToken` leads a user whose access token expired, after five minutes, to the sign-in page of the invitation and not straight to the provider. A token that expires between the page and its button leads back to the invitation with Turbo, through the 401 with `Login-Required`; without Turbo the login lands on the landing page, as after every form, where a user without a tenant signs up in a self sign-up cell, and the link has to be opened again.
+- A path that is public in `security.yaml` never reaches the entry point of the firewall, so `RestartLoginOnRefusedToken` leads a user whose access token is refused or can no longer be refreshed to the sign-in page of the invitation and not straight to the provider. A token that expires between the page and its button leads back to the invitation with Turbo, through the 401 with `Login-Required`; without Turbo the login lands on the landing page, as after every form, where a user without a tenant signs up in a self sign-up cell, and the link has to be opened again.
 
 ## Emails
 
@@ -868,6 +868,35 @@ Verified on 2026-12-10 by `GM-63` with the lockfile of `apps/web`: Symfony 8.2.1
 - `security.route_loader` declares `/oidc/start` and `/oidc/callback` only when the routes import it as a `service` resource.
 - `AuthenticatorManager` puts the new security token into the token storage before it dispatches `LoginSuccessEvent`, outside the `try` that turns an `AuthenticationException` into a failed login. An exception from a listener therefore answers 500 while the `ContextListener` still saves the token in the session; `StoreTokensOnLogin` empties the token storage before it lets the exception through.
 - Without `failure_path`, a failed `oidc_login` callback, such as a reloaded callback URL whose state was used already, redirects to the default `login_path` `/login`. `web` sends it to `/login/failed`.
+
+### Refresh of the tokens
+
+Added on 2026-12-24 by `GM-52`, with `symfony/lock` 8.2.1 new in `web`.
+
+Decided by the owner on 2026-12-24 for GM-52: `symfony/lock` with its store in Valkey, as `identity` uses it; a request that does not get the lock within 6 s uses the old access token while it is valid and otherwise fails with a 503, and the session stays; only a refusal by the provider ends the login, a 4xx but 408 and 429 or tokens that are not valid, while the story says any failed refresh does, because a short outage of the provider would otherwise sign everybody out; one encryption key, whose replacement ends every session, in place of an earlier key that still decrypts; the login hook of `identity` after each refresh, once the response is sent; and no refresh from 12 h after the login, because authentik keeps refreshing after its own session ended.
+
+The implementing session chose: the refresh 30 s before the expiry, the default of Symfony; 2 s to connect and 5 s for each request to the provider, those of the login included, as for the APIs; 30 s for the lock, twice what a discovery, a token and a JWKS request may take together; the lock polled every 50 ms; a SHA-256 of the session id in the name of the lock; one attempt per request; the time of the login in the token store, not in the session; an unreachable provider presented as an unreachable API; and one retry of an API call whose token another request replaced.
+
+How the providers answer a refresh, read in the source of authentik 2026.11.0 and Ory Hydra v26.2.0; `make test-conformance` refreshes against both:
+
+| Point | authentik | Ory Hydra |
+|---|---|---|
+| Rotation | At every refresh (`refresh_token_threshold` 0) | At every refresh |
+| The earlier access token | A JWT, valid until it expires | Deleted at once |
+| A used refresh token | Works once more within 30 s (`refresh_token_reuse_grace_period`); later 400 `invalid_grant`, and every token of the login is revoked | 400 `invalid_grant`, and every token of the login is revoked, without a grace period |
+| Lifetime of a refresh token | 30 days, from each refresh | 30 days, from each refresh |
+| ID token | A new one, without a `nonce` | A new one, with the `nonce` of the login |
+| Claims | Those of the user at the refresh | Those of the consent, unless a hook changes them |
+| A deactivated user | 400 `invalid_grant` | Depends on the login application |
+| The session at the provider ended | Refreshes go on | Refreshes go on |
+
+Surprises:
+
+- Symfony's `refresh_access_token` option of `oidc_login` takes no lock and relies on a session handler that locks the session, which `RedisSessionHandler` does not; it renews the tokens on the security token, which the session serializes. `web` leaves it off and calls its service `security.authenticator.oidc_login.token_refresher.<firewall>` with a security token made for the call.
+- A refresh whose answer is lost after the provider rotated the token cannot be repaired by the client: the next attempt sends a used refresh token. authentik takes it within its 30 s, Hydra ends the login.
+- A parallel request may hold the earlier access token when Hydra deletes it, so a 401 alone does not mean that the login is over.
+- `symfony/lock` waits without a limit in `acquire(true)`; a timeout needs a loop over `acquire()`.
+- A provider whose access tokens live 30 s or less makes `web` refresh for every call.
 
 ## Web-to-API client
 
@@ -1728,7 +1757,7 @@ Read on 2026-12-10 by `GM-60` in the source of `symfony/security-http` and `symf
 - An `oauth2` handler validates tokens by introspection (RFC 7662), with `issuer`, `audience` and a cache.
 - `oidc_login` takes one provider per firewall: `provider_uri` is the issuer, and `discovery_uri` a discovery document elsewhere, whose announced issuer is still compared with `provider_uri`, a trailing slash aside. It checks the ID token's `iss` against the issuer that discovery announces, `aud` against `client_id`, `azp` when present, and `nonce`, and requires `sub`. The `iss` parameter of the callback is required only when discovery announces it.
 - `oidc_login` keeps the tokens in the attributes `oauth2_access_token`, `oidc_id_token`, `oauth2_refresh_token` and `oauth2_access_token_expires_at` of the security token; the 8.2 blog post names the first one `oidc_access_token`. Its default paths are `/oidc/start` and `/oidc/callback`.
-- `oidc_login` in 8.2.1 offers RP-initiated logout (`enable_end_session`) and back-channel logout (`backchannel_logout`).
+- `oidc_login` in 8.2.1 offers RP-initiated logout (`enable_end_session`) and back-channel logout (`backchannel_logout`), and refreshes tokens (`refresh_access_token`), see [Refresh of the tokens](#refresh-of-the-tokens).
 - Verified by `GM-63` against authentik: `provider_uri` set to the issuer and `discovery_uri` to the document under `/application/o/web/` work together; `client_secret_basic` authenticates the client; with `user_data_source: userinfo` the claims of the `profile` and `email` scopes arrive; `offline_access` brings a refresh token. An unauthenticated request starts the login at the entry point, which keeps the URL it came from, and the callback returns there.
 
 ## Service API authentication
