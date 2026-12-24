@@ -127,6 +127,17 @@ final class RateLimitTest extends WebTestCase
         $this->assertAnswers($requests[0], 429);
     }
 
+    public function testARequestThatTheMembershipGateRefusesCountsToo(): void
+    {
+        $this->token = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122());
+        $request = ['POST', '/v1/tenants/{tenant}/invitations', ['email' => 'jo@example.com']];
+
+        self::assertSame('tenant-access-revoked', $this->assertAnswers($request, 403)['type'] ?? null);
+        $this->assertAnswers($request, 403);
+
+        self::assertSame('too-many-requests', $this->assertAnswers($request, 429)['type'] ?? null);
+    }
+
     public function testTwoInstancesShareTheCount(): void
     {
         $request = ['DELETE', '/v1/me/session', null, 204];
