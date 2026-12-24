@@ -10,9 +10,11 @@ use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
 use Symfony\Component\Security\Http\EntryPoint\AuthenticationEntryPointInterface;
 use Symfony\Component\Security\Http\Util\TargetPathTrait;
+use Throwable;
 
 /**
  * Where a request without a login goes. A request that Turbo or a Live Component fetches is a 401 with the header
@@ -41,7 +43,7 @@ final readonly class LoginEntryPoint implements AuthenticationEntryPointInterfac
     public function rememberTargetPath(ExceptionEvent $event): void
     {
         $request = $event->getRequest();
-        if ($event->isMainRequest() && TurboRequest::isFetched($request) && $request->hasPreviousSession()) {
+        if ($event->isMainRequest() && self::asksForLogin($event->getThrowable()) && TurboRequest::isFetched($request) && $request->hasPreviousSession()) {
             $request->attributes->set(self::TARGET_PATH, $this->getTargetPath($request->getSession(), self::FIREWALL));
         }
     }
@@ -69,5 +71,19 @@ final readonly class LoginEntryPoint implements AuthenticationEntryPointInterfac
     public static function loginRequired(): Response
     {
         return new Response(null, Response::HTTP_UNAUTHORIZED, [self::MARKER => '1', 'Cache-Control' => 'no-store']);
+    }
+
+    /**
+     * Whether the firewall may ask for the entry point. Any other failure may be that of the session store itself.
+     */
+    private static function asksForLogin(Throwable $exception): bool
+    {
+        for ($current = $exception; null !== $current; $current = $current->getPrevious()) {
+            if ($current instanceof AuthenticationException || $current instanceof AccessDeniedException) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
