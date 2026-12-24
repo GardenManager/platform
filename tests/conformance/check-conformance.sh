@@ -1,12 +1,12 @@
 #!/bin/sh
 # make test-conformance: tests/conformance/check-conformance.sh <profile>...
 # Starts web, identity, audit and the mock provider, then for each profile in tests/conformance/profiles recreates web,
-# identity and audit with its environment, empties the discovery cache of web and runs
+# identity and audit with its environment, empties their discovery caches and runs
 # tests/conformance/check-conformance.php against them, then recreates identity with a mapping of the group claim and
 # checks the groups of two more logins, and runs tests/conformance/check-backchannel.php against the provider. Restores
-# the three as `make up` starts them, empties the cache again, checks that identity and audit then refuse the tokens of the
-# other providers and accept their own, and removes the mock provider, also when a step fails, after printing its logs then.
-# Run from the repository root.
+# the three as `make up` starts them, empties the caches again, checks that identity and audit then refuse the tokens of
+# the other providers and accept their own, and removes the mock provider, also when a step fails, after printing its
+# logs then. Run from the repository root.
 
 set -u
 
@@ -29,10 +29,11 @@ cleanup() {
 trap cleanup EXIT
 
 start_apps() {
-    # The pool outlives the recreate in Valkey; oidc_login fetches the new keys of a restarted Hydra only 60 s after its
-    # last fetch.
-    compose --profile core up --detach --wait --no-deps --force-recreate web identity audit \
-        && compose --profile core exec -T web php bin/console cache:pool:clear --quiet cache.security.discovery
+    compose --profile core up --detach --wait --no-deps --force-recreate web identity audit || return 1
+    # The pools outlive the recreate in Valkey, with the keys of an earlier Hydra.
+    for app in web identity audit; do
+        compose --profile core exec -T "$app" php bin/console cache:pool:clear --quiet cache.security.discovery || return 1
+    done
 }
 
 check() {
