@@ -17,6 +17,12 @@ interface OrganizationAdminRepository
     public function ofUser(Ulid $organizationId, Uuid $userId): ?OrganizationAdmin;
 
     /**
+     * The user as an admin of the organization, the row locked for share until the transaction ends, so that it is not
+     * removed meanwhile.
+     */
+    public function ofUserForShare(Ulid $organizationId, Uuid $userId): ?OrganizationAdmin;
+
+    /**
      * The admins of the organization, their rows locked for share until the transaction ends, so that none is removed
      * meanwhile.
      *

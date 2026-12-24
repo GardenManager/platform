@@ -24,6 +24,7 @@ use GardenManager\Identity\Tenancy\Domain\Persistence\RoleRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\TenantRepository;
 use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Authz\TupleStore;
+use GardenManager\Platform\Tenancy\TenantContext;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
@@ -46,6 +47,7 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
         private OrganizationAdminRepository $organizationAdmins,
         private CellBootstrapRepository $cells,
         private EntityManagerInterface $entityManager,
+        private TenantContext $context,
     ) {}
 
     public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember ...$rows): void
@@ -54,7 +56,8 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
         foreach ($rows as $row) {
             array_push($grants, ...($row instanceof Role ? TenancyTuples::ofRole($row) : [TenancyTuples::of($row)]));
         }
-        $this->writer->writeAfterCommit($grants, fn(): array => array_merge(...array_map($this->standing(...), array_values($rows))));
+        $inTenant = null !== $this->context->current();
+        $this->writer->writeAfterCommit($grants, fn(): array => array_merge(...array_map(fn(Tenant|Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember $row): array => $this->standing($row, $inTenant), array_values($rows))));
     }
 
     public function revokeNow(Membership|OrganizationAdmin|GroupMember|RoleAssignment ...$rows): void
@@ -69,7 +72,7 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
 
     public function promoteAfterCommit(Membership $owner): void
     {
-        $this->writer->writeAfterCommit([TenancyTuples::of($owner)], fn(): array => $this->standing($owner), replaced: TenancyTuples::ofOtherRoles($owner));
+        $this->writer->writeAfterCommit([TenancyTuples::of($owner)], fn(): array => $this->standing($owner, true), replaced: TenancyTuples::ofOtherRoles($owner));
     }
 
     public function demoteNow(Membership $member): void
@@ -115,14 +118,17 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
     }
 
     /**
-     * What the row grants now, read again with its lock for share: nothing once it is gone. A tenant, an organization
-     * admin and the operator of the cell are granted outside every tenant only, where nothing is read again.
+     * What the row grants now, read again with its lock for share: nothing once it is gone. Row-level security hides the
+     * rows of a tenant that a command created outside every tenant, so those count as they are, as do the tenant itself
+     * and the operator of the cell, which no command revokes.
      *
      * @return list<TupleKey>
      */
-    private function standing(Tenant|Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember $row): array
+    private function standing(Tenant|Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember $row, bool $inTenant): array
     {
         $current = match (true) {
+            $row instanceof OrganizationAdmin => $this->organizationAdmins->ofUserForShare($row->organizationId(), $row->userId()),
+            !$inTenant => $row,
             $row instanceof Membership => $this->memberships->ofUserForShare($row->tenantId(), $row->userId()),
             $row instanceof Role => $this->roles->findForShare($row->tenantId(), $row->id()),
             $row instanceof Group => $this->groups->findForShare($row->tenantId(), $row->id()),
