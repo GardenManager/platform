@@ -1,0 +1,58 @@
+{
+    "events API": {
+        "action": "login",
+        "app": "authentik.events.signals",
+        "brand": {
+            "app": "authentik_brands",
+            "model_name": "brand",
+            "name": "Default brand",
+            "pk": "{id of the brand}"
+        },
+        "client_ip": "{client address}",
+        "context": {
+            "auth_method": "password",
+            "auth_method_args": {
+                "known_device": "{boolean}"
+            },
+            "http_request": {
+                "args": {
+                    "client_id": "web",
+                    "code_challenge": "{code challenge}",
+                    "code_challenge_method": "S256",
+                    "next": "/application/o/authorize/?client_id=web&response_type=code&redirect_uri=https%3A%2F%2Fapp.gm.localtest.me%2Foidc%2Fcallback&scope=openid&state=first&nonce=the-nonce&code_challenge={code challenge}&code_challenge_method=S256",
+                    "nonce": "the-nonce",
+                    "redirect_uri": "https://app.gm.localtest.me/oidc/callback",
+                    "response_type": "code",
+                    "scope": "openid",
+                    "state": "first"
+                },
+                "method": "GET",
+                "path": "/api/v3/flows/executor/default-authentication-flow/",
+                "request_id": "{request id}",
+                "user_agent": ""
+            }
+        },
+        "created": "{timestamp}Z",
+        "expires": "{timestamp in 365 days}",
+        "pk": "{event id}",
+        "user": {
+            "email": "alice@example.com",
+            "pk": "{number of the user}",
+            "username": "alice"
+        }
+    },
+    "webhook with a mapping": {
+        "action": "login",
+        "created": "{timestamp}+00:00",
+        "id": "{event id}",
+        "subject": "{UUID of alice}"
+    },
+    "webhook with the default body": {
+        "body": "login: {'auth_method': 'password', 'http_request': {'args': {'next': '/application/o/authorize/?client_id=web&response_type=code&redirect_uri=https%3A%2F%2Fapp.gm.localtest.me%2Foidc%2Fcallback&scope=openid&state=first&nonce=the-nonce&code_challenge={code challenge}&code_challenge_method=S256', 'nonce': 'the-nonce', 'scope': 'openid', 'state': 'first', 'client_id': 'web', 'redirect_uri': 'https://app.gm.localtest.me/oidc/callback', 'response_type': 'code', 'code_challenge': '{code challenge}', 'code_challenge_method': 'S256'}, 'path': '/api/v3/flows/executor/default-authentication-flow/', 'method': 'GET', 'request_id': '{request id}', 'user_agent': ''}, 'auth_method_args': {'known_device': {boolean}}}",
+        "event_user_email": "alice@example.com",
+        "event_user_username": "alice",
+        "severity": "notice",
+        "user_email": "akadmin@example.com",
+        "user_username": "akadmin"
+    }
+}

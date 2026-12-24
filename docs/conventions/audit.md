@@ -141,6 +141,8 @@ What `identity` records in it:
 
 By the owner's decision for GM-59 `web`, which has no outbox, reports a logout to `identity` with `DELETE /v1/me/session` and the access token of the user, and `identity` writes the event, whose data are the action, `logout`, and the `userId`. The entry has the action `logout` and no values. A logout stands when the report fails: then it has no entry, and `web` logs a warning. A login has no entry of its own yet.
 
+By the owner's decisions for GM-64 the log records authentication only from what `web` observes, so that it is the same with every provider, and no event of a provider is ingested. A login will be an entry of the user in the log of the cell, a switch of the tenant one in the log of that tenant, and login and logout a kind of their own, `authentication`. A failed callback, which names no user, stays a log line and a metric. A wrong password never reaches `web`: only the log of the provider has it. None of this is implemented yet; [Authentication events](../versions.md#authentication-events) has the reasons.
+
 The retention drops these entries too. Who operates the cell stays in `cell_bootstrap`.
 
 ## Classify every route

@@ -1842,6 +1842,65 @@ Observed on 2026-12-10 by `GM-60` with authentik 2026.11.0, through the authoriz
 - `exp` is set when the token is created and `iat` when it is encoded, so `exp - iat` is sometimes 299.
 - The installation id lives in the authentik database, so after `make reset` the hashed user id differs; so does the UUID, because the users are created again.
 
+### Authentication events
+
+Observed on 2026-12-24 by `GM-64` with authentik 2026.11.0, and read in the source of the image where the text says so. `docker/authentik/check-events.php`, run by `make test-authentik`, checks the points marked with a check and compares each event, normalized, with the fixtures in [docker/authentik/events](../docker/authentik/events): the answer of the events API, the default body of a webhook and the body a mapping gives. `make test-authentik events=write` writes them again.
+
+What authentik offers:
+
+| Way | What it gives | Limits |
+|---|---|---|
+| Events API, `/api/v3/events/events/` | Every event for `event_retention`, 365 days by default, oldest or newest first, filtered by `actions`, `client_ip` or `username`. A service account with `authentik_events.view_event` alone reads it | Pages by number, no cursor. `created` is set before the row is written, so a reader has to overlap its windows and drop the ids it knows. The parameter `created__gte` is ignored without an error; `search=created >= "2026-12-24 00:00"` works. The subject of a user needs a further permission, on the users |
+| Webhook, a notification rule with an event matcher policy per action | One POST per event, 1.5 s after the start of the sign-in on an idle stack. A mapping in Python chooses the body and the headers, and can look up the subject | See the delivery below |
+| Log of the server | A JSON line `Created Event` with the same content | Without the id of the event |
+
+The events:
+
+| Action | authentik emits it for | Checked |
+|---|---|---|
+| `login` | A login at authentik. A login of `web` that the session of authentik answers has none, only another `authorize_application`; a refresh of the tokens, granted or refused, has neither | The first two |
+| `login_failed` | Each wrong password, also of a deactivated user with the right one, and each unknown user | A wrong password and an unknown user |
+| `logout` | A logout whose flow ends the session of authentik | Yes |
+| `authorize_application` | Each authorization of a client | Yes |
+
+An account lockout has no login event of its own: `authenticator_locked` exists in the source, and counting failures up to a lock needs an Enterprise licence there. An application whose policy refuses the user shows an error page of authentik and never leads back to `web`.
+
+How they map to an audit entry:
+
+- **Principal.** `user` holds the number of the user at authentik, the username and the email, never the `sub` of the tokens, so the event alone gives no principal id. A webhook mapping can add it, `str(ak_user_by(pk=event.user["pk"]).uuid)` for the subject mode user UUID of `web`; another subject mode needs another expression. (Checked)
+- **Unknown user.** The number is null, and `username`, `email` and `context.username` hold in clear whatever was typed, which may be a password in the wrong field. The default body of a webhook and the log line hold it too. (Checked)
+- **Tenant.** None: a login comes before a tenant is chosen, so it is a fact of the cell.
+- **Trace.** The `traceparent` of the request is not kept; `http_request.request_id` is authentik's own. A login that `web` started holds the `state` and the `nonce` of the authorization request in `http_request.args`. (Checked)
+- **Personal data.** The username, the email, the client address, the user agent and, with a GeoIP database, the place. The key per data subject that is to encrypt personal fields needs a subject, which an unknown user has not, so such text could never be erased.
+- **Secrets.** The password of a failed login and the `id_token_hint` of a logout are masked. (Checked)
+
+How a webhook is delivered:
+
+- Not in order: of three failed logins the third arrived before the second.
+- At least once, and not for ever: an answer other than a 2xx and a refused connection are tried again: the first retry was due 18 and 28 s later, and one arrived up to 20 s after it was due; the delay grows and there are at most 5 retries (`worker.task_max_retries`), as read in the source; then the task is rejected, and only the events API still has the event. That the first one is queued is checked.
+- Once per member of the destination group of the rule, so `send_once` belongs on the transport.
+- The queue is in the database of authentik: with the worker stopped, the webhook came once it ran again. The event and its task are written one after the other, not in one transaction, as read in the source, so a crash in between sends nothing.
+- A receiver that does not answer stops authentik: the worker has one process with two threads and waits 30 s for an answer, so two hanging webhooks delayed every other background task from 0.4 s to 26.8 s.
+
+authentik deletes the events of a user together with the user (`gdpr_compliance`, on by default), while an audit log that had taken them would keep them. (Checked)
+
+What `web` observes with any provider:
+
+| Moment | What is known | Today |
+|---|---|---|
+| Successful callback | The user, the access token, the trace | `web` calls the login hook of `identity`, `POST /v1/me/session`. It calls the same hook after each refresh of the tokens, so `identity` cannot tell a login from a refresh |
+| Logout in `web` | The same | An entry of the log of the cell since `GM-59` |
+| Another tenant than the last one | The user, the tenant, the trace | `TenantAccessGate` writes the last-used tenant to Valkey; no entry |
+| Refused refresh | The user of the session, but no valid access token to report it with | A log line, then a new login |
+| Failed callback: an unknown `state`, an error of the provider, a failed exchange of the code | A reason and no user | The page `/login/failed` |
+| Wrong password, unknown user, lockout, a refused application at the provider | Nothing: the browser never comes back | Nothing |
+
+An adapter, had the owner chosen one, would belong into `identity`, which derives the principal id and writes the authentication events of the cell to its outbox; `audit` only consumes. authentik signs no webhook and gets no token for it: a mapping can add a header with a fixed secret, which whoever may read the mapping at authentik knows. A reader of the events API needs a token of authentik instead and no endpoint of ours, keeps its place across retries and outages, and is the better way of the two. Either is a caller without a permission, so its command would be `#[NoPermissionRequired]`, and it needs a limit, since anybody can fail a login.
+
+Ory Hydra was not tried here: it holds neither users nor passwords, so the application that shows its login page is the one to know of a failed login.
+
+Decided by the owner on 2026-12-24 for `GM-64`: the audit log takes authentication events only from what `web` observes, the same with every provider, and no adapter for the events of a provider is built, so failed passwords stay in the log of the provider; login and logout become a kind of entry of their own, `authentication`, beside `change` and `read`; a failed login without a user is no entry but a log line and a metric by reason, so every entry keeps an actor and nobody can fill the log without signing in; besides the login the switch of the tenant is recorded, in the log of the tenant that the user enters, while a refused refresh stays a log line.
+
 ## Symfony security and OIDC
 
 Read on 2026-12-10 by `GM-60` in the source of `symfony/security-http` and `symfony/security-bundle` 8.2.1 and in the 8.2 documentation.
