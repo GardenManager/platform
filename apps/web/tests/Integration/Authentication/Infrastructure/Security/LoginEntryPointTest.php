@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Tests\Integration\Authentication\Infrastructure\Security;
 
+use GardenManager\Web\Authentication\Infrastructure\Security\KeepSessionCookie;
 use GardenManager\Web\Authentication\Infrastructure\Security\LoginEntryPoint;
 use GardenManager\Web\Shell\Application\Query\TurboRequest;
 use GardenManager\Web\Tests\Fixture\SignsIn;
@@ -13,12 +14,14 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\BrowserKit\Cookie;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * A request without a login: a Turbo Frame, a request that takes a Turbo Stream and a Live Component get the 401 with
- * the marker, any other request the redirect to the provider.
+ * A request without a login: one that Turbo or a Live Component fetches gets the 401 with the marker, any other request
+ * the redirect to the provider.
  */
+#[CoversClass(KeepSessionCookie::class)]
 #[CoversClass(LoginEntryPoint::class)]
 #[CoversClass(TurboRequest::class)]
 final class LoginEntryPointTest extends WebTestCase
@@ -41,8 +44,10 @@ final class LoginEntryPointTest extends WebTestCase
     /**
      * @return iterable<string, array{string, string, array<string, string>}>
      */
-    public static function partialRequests(): iterable
+    public static function fetchedRequests(): iterable
     {
+        yield 'a visit of Turbo Drive' => ['GET', '/?page=2', ['HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_TURBO_REQUEST_ID' => '0f7c1f4e-3f63-4d6a-9d0b-2f1a6f0f9d4e']];
+        yield 'the prefetch of a link' => ['GET', '/?page=2', ['HTTP_X_TURBO_REQUEST_ID' => '0f7c1f4e-3f63-4d6a-9d0b-2f1a6f0f9d4e', 'HTTP_X_SEC_PURPOSE' => 'prefetch']];
         yield 'a Turbo Frame' => ['GET', '/', ['HTTP_TURBO_FRAME' => 'garden-plant']];
         yield 'a link of a Turbo Frame to a path that does not exist' => ['GET', '/plants/01JFX2', ['HTTP_TURBO_FRAME' => 'garden-plant']];
         yield 'a form that Turbo submits' => ['POST', '/plants', ['HTTP_ACCEPT' => 'text/vnd.turbo-stream.html, text/html, application/xhtml+xml']];
@@ -54,8 +59,8 @@ final class LoginEntryPointTest extends WebTestCase
     /**
      * @param array<string, string> $headers
      */
-    #[DataProvider('partialRequests')]
-    public function testARequestForAPartOfThePageIsA401WithTheMarkerAndNoRedirect(string $method, string $path, array $headers): void
+    #[DataProvider('fetchedRequests')]
+    public function testAFetchedRequestIsA401WithTheMarkerAndNoRedirect(string $method, string $path, array $headers): void
     {
         $this->browser->request($method, self::APP . $path, server: $headers);
 
@@ -65,7 +70,7 @@ final class LoginEntryPointTest extends WebTestCase
         self::assertFalse($response->headers->has('Location'));
         self::assertSame('', (string) $response->getContent());
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
-        self::assertNull($this->savedTargetPath(), 'the URL of a part of the page is no page to return to');
+        self::assertNull($this->savedTargetPath(), 'the firewall keeps no URL of a fetched request to return to');
     }
 
     /**
@@ -74,7 +79,7 @@ final class LoginEntryPointTest extends WebTestCase
     public static function pageRequests(): iterable
     {
         yield 'a page' => [[]];
-        yield 'a visit of Turbo Drive' => [['HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_TURBO_REQUEST_ID' => '0f7c1f4e-3f63-4d6a-9d0b-2f1a6f0f9d4e']];
+        yield 'a page of a browser' => [['HTTP_ACCEPT' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'HTTP_SEC_FETCH_MODE' => 'navigate']];
     }
 
     /**
@@ -100,14 +105,22 @@ final class LoginEntryPointTest extends WebTestCase
         self::assertSelectorTextSame('[data-test="signed-in-as"]', 'Signed in as Alice Example');
     }
 
-    public function testATokenRefusedInAFrameEndsInTheMarker(): void
+    public function testTheMarkerLeavesAnUnknownSessionCookieToTheLogin(): void
+    {
+        $this->browser->getCookieJar()->set(new Cookie('MOCKSESSID', 'aaaaaaaaaaaaaaaaaaaaaaaaaa', path: '/', domain: 'app.gm.localtest.me', secure: true));
+
+        $this->browser->request('GET', self::APP . '/', server: ['HTTP_TURBO_FRAME' => 'home-landing']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNAUTHORIZED);
+        self::assertSame([], $this->browser->getResponse()->headers->getCookies());
+    }
+
+    public function testATokenRefusedInAFrameIsTheMarkerAtOnce(): void
     {
         self::signIn($this->browser);
         StubIdentityApi::answer('GET', StubIdentityApi::ME, StubIdentityApi::problem(401, ['type' => 'unauthenticated', 'title' => 'Unauthenticated', 'status' => 401]));
 
         $this->browser->request('GET', self::APP . '/?page=2', server: ['HTTP_TURBO_FRAME' => 'home-landing']);
-        self::assertResponseRedirects(self::APP . '/?page=2');
-        $this->browser->followRedirect();
 
         self::assertResponseStatusCodeSame(Response::HTTP_UNAUTHORIZED);
         self::assertResponseHeaderSame(LoginEntryPoint::MARKER, '1');

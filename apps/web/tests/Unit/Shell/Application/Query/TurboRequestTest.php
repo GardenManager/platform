@@ -19,8 +19,10 @@ final class TurboRequestTest extends TestCase
     public static function requests(): iterable
     {
         yield 'a page' => [self::request('GET', []), false];
-        yield 'a visit of Turbo Drive' => [self::request('GET', ['HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_TURBO_REQUEST_ID' => 'a1']), false];
-        yield 'a form of Turbo Drive submitted with GET' => [self::request('GET', ['HTTP_ACCEPT' => 'text/html, application/xhtml+xml']), false];
+        yield 'a visit of Turbo Drive' => [self::request('GET', ['HTTP_ACCEPT' => 'text/html, application/xhtml+xml', 'HTTP_X_TURBO_REQUEST_ID' => 'a1']), true];
+        yield 'a prefetch of Turbo' => [self::request('GET', ['HTTP_X_TURBO_REQUEST_ID' => 'a1', 'HTTP_X_SEC_PURPOSE' => 'prefetch']), true];
+        yield 'a prefetch of the browser' => [self::request('GET', ['HTTP_SEC_PURPOSE' => 'prefetch']), false];
+        yield 'a form that the browser submits with GET' => [self::request('GET', ['HTTP_ACCEPT' => 'text/html, application/xhtml+xml']), false];
         yield 'a Turbo Frame' => [self::request('GET', ['HTTP_TURBO_FRAME' => 'garden-plant']), true];
         yield 'a blank Turbo-Frame header' => [self::request('GET', ['HTTP_TURBO_FRAME' => ' ']), false];
         yield 'a form that Turbo submits' => [self::request('POST', ['HTTP_ACCEPT' => 'text/vnd.turbo-stream.html, text/html, application/xhtml+xml']), true];
@@ -30,9 +32,9 @@ final class TurboRequestTest extends TestCase
     }
 
     #[DataProvider('requests')]
-    public function testARequestForAPartOfThePageIsPartial(Request $request, bool $partial): void
+    public function testARequestOfTurboOrALiveComponentIsFetched(Request $request, bool $fetched): void
     {
-        self::assertSame($partial, TurboRequest::isPartial($request));
+        self::assertSame($fetched, TurboRequest::isFetched($request));
     }
 
     /**
