@@ -974,9 +974,9 @@ Surprises:
 
 ### Back-channel logout
 
-Observed on 2026-12-24 by the spike `GM-61` with Symfony 8.2.1, against authentik 2026.11.0, Ory Hydra v26.2.0 and Keycloak 26.8.4. `web` does not use back-channel logout. `tests/conformance/check-backchannel.php`, run by `make test-conformance` for each profile, pins the points marked with a check; Keycloak ran once by hand and is not part of any check.
+Observed on 2026-12-24 by the spike `GM-61` with Symfony 8.2.1, against authentik 2026.11.0, Ory Hydra v26.2.0 and Keycloak 26.8.4. `GM-160` built it into `web` with Symfony 8.2.2, which behaves the same. `tests/conformance/check-backchannel.php`, run by `make test-conformance` for each profile, pins the points marked with a check and the logout of `web`; Keycloak ran once by hand and is not part of any check.
 
-Without it `web` does not notice that the session at the provider ended: with the session of authentik ended by an administrator, the next page of `web` still answered 200. A refresh does not notice it either with authentik and Hydra (checked), so the bound is an hour without a request, or 12 hours after the login, not the next refresh. A user deactivated at authentik or disabled at Keycloak is refused at the next refresh, within about 5 minutes.
+Without back-channel logout `web` does not notice that the session at the provider ended: with the session of authentik ended by an administrator, the next page of `web` answered 200 before `GM-160`. A refresh does not notice it either with authentik and Hydra (checked), so the bound is an hour without a request, or 12 hours after the login, not the next refresh. A user deactivated at authentik or disabled at Keycloak is refused at the next refresh, within about 5 minutes.
 
 What sends a logout token:
 
@@ -1001,28 +1001,34 @@ The logout token:
 | Delivery | By the worker, 0.2 to 1 s after the end | At once | At once |
 | After an answer that is no success | A 400 came again after 30 s with a new `jti`; at most 5 retries, as read in the source | Nothing after a 400; a 503 came again after 1 s | Nothing after a 400 |
 
-What `backchannel_logout` of `oidc_login` does, tried in `web` against authentik and removed again:
+What `backchannel_logout` of `oidc_login` does:
 
 - It adds the route `POST /oidc/backchannel-logout`, which has to be listed among the tenant-less routes. `web` needed nothing else: the security token holds the `sid` of the login as `oidc_sid` already.
 - It verifies the signature with the JWKS of discovery and requires `iss`, `aud`, `iat`, `exp`, `jti`, the logout event and a `sid`, and no `nonce`. It checks neither the `typ` nor whether a `jti` came before: a repeated token answers 200 and records the same `sid` again. An ID token and garbage were a 400; the check sees Symfony refuse an ID token, a changed signature and the token of another client.
 - It refuses a token without `exp`, so every one of Hydra (checked), and one with `sub` alone, which the standard allows.
-- It needs no index of the sessions. It remembers the hash of the ended `sid` in the pool `cache.security`, in Valkey, for a day, and at each request of a signed-in user looks up the `sid` of the login. The session and its tokens stay in Valkey until then: the next request of the browser ended both, a fetched one with the 401 `Login-Required`, a page with the redirect to the provider. They expire after an hour when the browser does not come back.
-- A login whose `sid` it remembers is refused at once. authentik posts the token of a logout of `web` itself before its flow ends the session. When the session then lives on, because the browser never ran the flow or the flow has no user logout stage, the next login needs no password and has the same `sid` (checked for the browser): `web` and authentik redirected to each other without end, which would last a day. A listener that deleted the entry of the `sid` at a successful login ended the loop, and a logout at the provider still ended the session. Symfony has no method for it, so the listener has to build the cache key of `OidcEndedSessions` itself.
-- No `LogoutEvent` runs, so nobody reports the logout to `identity` or revokes the refresh token, which authentik and Hydra still accept.
+- It needs no index of the sessions. It remembers the hash of the ended `sid` in a cache pool in Valkey, `cache.security` unless another is configured, for a day, and at each request of a signed-in user looks up the `sid` of the login. The session and its tokens stay in Valkey until then: the next request of the browser ended both, a fetched one with the 401 `Login-Required`, a page with the redirect to the provider. They expire after an hour when the browser does not come back.
+- A login whose `sid` it remembers is refused at once. authentik posts the token of a logout of `web` itself before its flow ends the session. When the session then lives on, because the browser never ran the flow or the flow has no user logout stage, the next login needs no password and has the same `sid` (checked for the browser): `web` and authentik redirected to each other without end, which would last a day. So `ForgetEndedSessionOnLogin` of `web` deletes the entry of the `sid` at a successful login (checked). Symfony has no method for it: the listener records the `sid` once more with a lifetime in the past, which deletes the entry without knowing its key.
+- No `LogoutEvent` runs, only a `TokenDeauthenticatedEvent`, and Symfony neither ends the session nor touches its tokens there. `EndSessionEndedAtProvider` of `web` does, reports the logout to `identity` and revokes the refresh token, which authentik and Hydra still accept.
+- It ignores a pool that did not store the entry and answers 200, so a logout would be lost while Valkey is away. `EndedSessionPool` of `web` throws instead: the provider gets a 500 and sends the token again.
 
 Cost in Valkey, 5000 runs each on this machine: the lookup of Symfony 40 µs a request (median). An index of our own, from `sid` and from the subject to the session ids, would take 61 µs and about 280 bytes a login and 100 µs a logout.
 
 The way of the request:
 
 - It comes from the provider and not from the browser, without a cookie. The route of `web` through Traefik answered it in 16 ms, and so did the address of `web` inside the network at `http://web:8080`, which the standard allows for a confidential client. A provider outside the cluster needs the public route.
-- The provider has to trust the certificate: the worker of authentik in development does not know the CA of mkcert, and its request to `https://app.gm.localtest.me` failed.
+- The provider has to trust the certificate: the worker of authentik in development does not know the CA of mkcert, and its request to `https://app.gm.localtest.me` failed. So the blueprint of `web` names the address inside the network.
 - Anybody can reach the public endpoint. An unknown key id makes Symfony fetch the JWKS at most once a minute.
 - authentik deletes the access tokens of a session with it, so its userinfo endpoint refuses them, while an API that verifies the JWT itself accepts them until they expire.
-- The logout token of authentik is worth an access token at `identity` until it expires: `GET /v1/me` answered it with 200, as it does an ID token (ADR-020). So it belongs into no log line.
+- The logout token of authentik was worth an access token at `identity` until it expired: `GET /v1/me` answered it with 200, as it does an ID token (ADR-020). Since `GM-160` the APIs refuse it (checked), by its type `logout+jwt` or, for a provider that does not set it, its logout event. It still belongs into no log line.
+- authentik sends a token again after any answer that is no success, the 429 of the [limit at the edge](#limit-of-a-client-at-the-edge) included: at most 5 times with a growing delay and a new token each time, as read in the source. Its requests count as those of one client, so logouts could only get lost when many thousands of sessions end at once.
 
 The discovery documents of Microsoft Entra ID (`common`) and Google announced no back-channel logout on that day. There, and with a provider that sends a token Symfony refuses, the hour without a request and the 12 hours stay the bound.
 
 Decided by the owner on 2026-12-24 for `GM-61`: back-channel logout is to be implemented, in a story of its own, since a session that ended at the provider otherwise lives on for up to 12 hours and the option closes that gap with little code where the provider supports it, while shorter lifetimes would sign out everybody more often; with `backchannel_logout` of Symfony and no index of our own, and with the entry of a `sid` deleted at a successful login, decided once the loop was known; `web` reports the logout to `identity` when it ends the session of the browser, at its next request, with the access token it still holds, so a browser that does not come back leaves no entry in the audit log.
+
+Decided by the owner on 2026-12-24 for `GM-160`: the APIs refuse a logout token as an access token; an access token that expired before the browser came back is not refreshed for the entry in the audit log, so there is none then, only a log line; for the user a session that the provider ended is an expired login, with the message after the new login and the [values of the forms](#expired-logins-of-a-page) back.
+
+The implementing session chose: a cache pool of its own for the ended sessions, `web.ended_sessions`, which clearing `cache.security` leaves alone; a login whose `sid` cannot be forgotten fails, before its tokens are stored and `identity` records it, rather than end at its next request; the report and the revocation after the response, by the one request that takes the tokens out of Valkey (`GETDEL`), so that several requests at once leave one entry; the report before the revocation, since a provider may end the access token with the refresh token; a login that was started in the ended session keeps its state, so its callback succeeds. A logout that arrives between the authorization at the provider and the end of the login in `web` is forgotten with the earlier one.
 
 ## Browser security headers
 
