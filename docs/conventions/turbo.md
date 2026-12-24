@@ -74,8 +74,8 @@ to another origin. `web` answers such a request with a marker instead, and the p
   `Turbo-Frame` header or `text/vnd.turbo-stream.html` in `Accept`, so a visit of Turbo Drive and the prefetch of a
   link too, and every request of a Live Component.
 - Without a login, `LoginEntryPoint`, the entry point of the firewall, answers it with `401`, the header
-  `Login-Required: 1`, `Cache-Control: no-store`, no body and no `Location`, and the firewall keeps no URL to return
-  to. A page that the browser loads itself redirects to the provider, without the marker, and returns to its URL after
+  `Login-Required: 1`, `Cache-Control: no-store`, no body and no `Location`. The firewall keeps no URL of it to return
+  to, and a login that is under way in the same session keeps its page. A page that the browser loads itself redirects to the provider, without the marker, and returns to its URL after
   the login.
 - When an API refuses the access token of the session, or the provider refuses to refresh it, or 12 hours after the
   login, `RestartLoginOnRefusedToken` ends the session. A fetched request gets the same 401 at once; any other request
@@ -83,8 +83,8 @@ to another origin. `web` answers such a request with a marker instead, and the p
   the provider cannot be reached, the request fails with a 503 and the session stays.
 - The Stimulus controller `session-expiry` on the `<html>` of `base.html.twig`, which Turbo Drive keeps, sees the 401
   with the marker of a Turbo request (`turbo:before-fetch-response`) and of a Live Component (`response:error`), and
-  sends the whole page to `/login?target=<path and query>&expired=1`. The target is the page itself, and for a visit of
-  Turbo Drive the page that the user opened. It leaves alone the answer to a prefetch or a preload of a link, since the
+  sends the whole page to `/login?target=<path and query>&expired=1`. The target is the page itself, for a visit of
+  Turbo Drive the page that the user opened, and for a GET form of the page, such as a filter, its result. It leaves alone the answer to a prefetch or a preload of a link, since the
   user did not ask for it yet; a click on the link takes the same answer and signs in.
 - `/login` (`authentication_login`) keeps `target` as the page to return to when it is a path of `web`: one slash
   first, no backslash, control character or fragment. Then it starts the login at the provider. A signed-in user goes
@@ -93,7 +93,7 @@ to another origin. `web` answers such a request with a marker instead, and the p
   `authentication` once (`ExpiredLogin`). A page that the browser loads without a session signs in without it, since
   `web` cannot tell whether that session expired. What the user had entered and not saved is lost, a submitted form
   included, which changes nothing.
-- A refusal within 60 s of such a login starts no further login, or an API that refuses even new tokens would send the
+- A refusal within 60 s after such a login starts no further login, or an API that refuses even new tokens would send the
   page to the provider for ever. It is an error, shown as [Errors](errors.md#where-it-shows) describes.
 - Several requests of a page may get the 401. The controller signs in once, and `KeepSessionCookie` leaves the session
   cookie out of these answers: a late one would otherwise replace or delete the cookie of the session in which `/login`

@@ -98,6 +98,37 @@ final class ExpiredLoginTest extends TenancyTestCase
     }
 
     #[DataProvider('endings')]
+    public function testAFilterReturnsToItsResult(bool $refused): void
+    {
+        [$page, $tenant] = $this->signUp($this->newUser('Robin Example'));
+        $this->open($page, sprintf('/t/%s/members', $tenant));
+        $this->endLogin($page, $refused);
+        $form = $this->testId($page, 'member-search');
+        $form->locator('input[name="search"]')->fill('Robin');
+
+        $this->testId($form, 'search-submit')->click();
+
+        PageMark::waitForFullLoad($page, sprintf('/t/%s/members?search=Robin', $tenant));
+        $this->assertNoLoginWasFetched($page);
+    }
+
+    public function testThePrefetchOfALinkThatLeftThePageSignsNobodyIn(): void
+    {
+        [$page, $tenant] = $this->signUp($this->newUser('Robin Example'));
+        $this->open($page, sprintf('/t/%s/members', $tenant));
+        $this->endLogin($page, false);
+        // The link goes as soon as Turbo sent its prefetch.
+        $page->evaluate('() => addEventListener("turbo:before-fetch-request", (event) => setTimeout(() => event.target.remove(), 0), {once: true})');
+
+        $response = $page->waitForResponse('**/settings', ['action' => sprintf('document.querySelector(\'a[href$="/t/%s/settings"]\').dispatchEvent(new MouseEvent("mouseenter"))', $tenant)]);
+
+        self::assertSame(401, $response->status());
+        $page->waitForFunction('() => new Promise((resolve) => setTimeout(() => resolve(true), 500))');
+        self::assertTrue(PageMark::isSet($page), 'the page stays');
+        self::assertSame(0, $page->locator(sprintf('a[href$="/t/%s/settings"]', $tenant))->count(), 'the link is gone');
+    }
+
+    #[DataProvider('endings')]
     public function testThePrefetchOfALinkSignsNobodyInUntilTheClick(bool $refused): void
     {
         [$page, $tenant] = $this->signUp($this->newUser('Robin Example'));

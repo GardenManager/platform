@@ -12,7 +12,7 @@ use Symfony\Component\Translation\TranslatableMessage;
 
 /**
  * Marks a session whose login starts again because the earlier one expired. The login keeps the marks: the page it
- * returns to tells the user, and a refusal within RESTART_INTERVAL seconds starts no further login.
+ * returns to tells the user, and a refusal within RESTART_INTERVAL seconds after it starts no further login.
  */
 #[AsEventListener(method: 'tellUser', priority: self::PRIORITY)]
 final readonly class ExpiredLogin
@@ -20,7 +20,7 @@ final readonly class ExpiredLogin
     /** After the login hook of StartSessionOnLogin (-32), which may undo the login. */
     public const int PRIORITY = -64;
     public const int RESTART_INTERVAL = 60;
-    /** The session attribute that holds the Unix time of the last restart. */
+    /** The session attribute that holds the Unix time of the last restart, or of the login that followed it. */
     public const string RESTARTED_AT = 'authentication.login_restarted_at';
     private const string UNTOLD = 'authentication.login_expired_untold';
 
@@ -51,6 +51,7 @@ final readonly class ExpiredLogin
     {
         $session = $event->getRequest()->getSession();
         if (true === $session->remove(self::UNTOLD)) {
+            $session->set(self::RESTARTED_AT, time());
             self::tell($session);
         }
     }

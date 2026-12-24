@@ -74,6 +74,23 @@ final class LoginEntryPointTest extends WebTestCase
     }
 
     /**
+     * @param array<string, string> $headers
+     */
+    #[DataProvider('fetchedRequests')]
+    public function testAFetchedRequestDuringALoginKeepsThePageThatTheLoginReturnsTo(string $method, string $path, array $headers): void
+    {
+        $page = '/t/' . StubIdentityApi::TENANT_ID . '/members?search=Robin';
+        $this->browser->request('GET', self::APP . '/login?' . http_build_query(['target' => $page, 'expired' => '1']));
+        $login = self::authorizationRequest($this->browser->getResponse());
+
+        $this->browser->request($method, self::APP . $path, server: $headers);
+        self::assertResponseStatusCodeSame(Response::HTTP_UNAUTHORIZED);
+
+        self::returnFromProvider($this->browser, $login);
+        self::assertResponseRedirects(self::APP . $page);
+    }
+
+    /**
      * @return iterable<string, array{array<string, string>}>
      */
     public static function pageRequests(): iterable

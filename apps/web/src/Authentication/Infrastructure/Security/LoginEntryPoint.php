@@ -6,16 +6,19 @@ namespace GardenManager\Web\Authentication\Infrastructure\Security;
 
 use GardenManager\Web\Shell\Application\Query\TurboRequest;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
 use Symfony\Component\Security\Http\EntryPoint\AuthenticationEntryPointInterface;
 use Symfony\Component\Security\Http\Util\TargetPathTrait;
 
 /**
  * Where a request without a login goes. A request that Turbo or a Live Component fetches is a 401 with the header
- * Login-Required, which the Stimulus controller session-expiry turns into a login of the whole page; the firewall does
- * not keep its URL to return to. Any other request starts the login at the provider.
+ * Login-Required, which the Stimulus controller session-expiry turns into a login of the whole page. The firewall does
+ * not keep its URL to return to, and keeps the one of a login that is under way in the same session. Any other request
+ * starts the login at the provider.
  */
 final readonly class LoginEntryPoint implements AuthenticationEntryPointInterface
 {
@@ -23,11 +26,25 @@ final readonly class LoginEntryPoint implements AuthenticationEntryPointInterfac
 
     public const string MARKER = 'Login-Required';
     public const string FIREWALL = 'main';
+    /** Before the firewall (1), which replaces the page to return to before it asks for the entry point. */
+    public const int PRIORITY = 2;
+
+    /** The attribute of a fetched request that holds the page to return to of a login under way. */
+    private const string TARGET_PATH = '_authentication.target_path';
 
     public function __construct(
         #[Autowire(service: 'security.authenticator.oidc_login.' . self::FIREWALL)]
         private AuthenticationEntryPointInterface $login,
     ) {}
+
+    #[AsEventListener(priority: self::PRIORITY)]
+    public function rememberTargetPath(ExceptionEvent $event): void
+    {
+        $request = $event->getRequest();
+        if ($event->isMainRequest() && TurboRequest::isFetched($request) && $request->hasPreviousSession()) {
+            $request->attributes->set(self::TARGET_PATH, $this->getTargetPath($request->getSession(), self::FIREWALL));
+        }
+    }
 
     public function start(Request $request, ?AuthenticationException $authException = null): Response
     {
@@ -35,7 +52,12 @@ final readonly class LoginEntryPoint implements AuthenticationEntryPointInterfac
             return $this->login->start($request, $authException);
         }
         if ($request->hasSession() && $request->getSession()->isStarted()) {
-            $this->removeTargetPath($request->getSession(), self::FIREWALL);
+            $target = $request->attributes->get(self::TARGET_PATH);
+            if (is_string($target)) {
+                $this->saveTargetPath($request->getSession(), self::FIREWALL, $target);
+            } else {
+                $this->removeTargetPath($request->getSession(), self::FIREWALL);
+            }
         }
 
         return self::loginRequired();
