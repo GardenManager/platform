@@ -6,6 +6,7 @@ namespace GardenManager\Platform\Audit\Tests\Fixture;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
+use GardenManager\Platform\Api\Valkey\ValkeyConnection;
 use GardenManager\Platform\Audit\Access\DenialLimit;
 use GardenManager\Platform\Audit\Access\DenialMetrics;
 use GardenManager\Platform\Audit\Access\DeniedAccessRecorder;
@@ -25,9 +26,7 @@ use GardenManager\Platform\Messaging\Outbox\CommandScope;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
 use Psr\Log\LoggerInterface;
-use Redis;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
-use Symfony\Component\Cache\Adapter\RedisAdapter;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -114,9 +113,9 @@ final class AuditKernel extends Kernel implements CompilerPassInterface
         ]);
 
         $services = $container->services()->defaults()->autowire()->autoconfigure();
-        $services->set('Redis', Redis::class)
-            ->factory([RedisAdapter::class, 'createConnection'])
-            ->args(['%env(PLATFORM_TEST_VALKEY_URL)%', ['lazy' => true]]);
+        $services->set('Redis', ValkeyConnection::class)
+            ->factory(ValkeyConnection::fromUrl(...))
+            ->args(['%env(PLATFORM_TEST_VALKEY_URL)%']);
         $services->set(PlantBedHandler::class);
         $services->set(ChangeBedHandler::class);
         $services->set(RemoveBedHandler::class);

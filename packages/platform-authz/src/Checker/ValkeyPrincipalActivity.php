@@ -12,8 +12,8 @@ use Symfony\Component\Uid\Ulid;
 
 /**
  * Keeps the activity of each principal in Valkey, as the hash `authz:principal:<principal>` with the fields `tenant`
- * and `written_until`, for a day after its last change. A lazy connection of Symfony Cache reports a connection it
- * cannot open as an InvalidArgumentException, any later failure as a RedisException.
+ * and `written_until`, for a day after its last change. ValkeyConnection reports a connection it cannot open as
+ * an InvalidArgumentException, and a command that fails on an open one as a RedisException.
  */
 final readonly class ValkeyPrincipalActivity implements PrincipalActivity
 {

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Authz\Tests\Integration\Checker;
 
 use Closure;
+use GardenManager\Platform\Api\Testing\UnansweringServer;
+use GardenManager\Platform\Api\Valkey\ValkeyConnection;
 use GardenManager\Platform\Authz\Checker\CheckMemo;
 use GardenManager\Platform\Authz\Checker\CheckMetrics;
 use GardenManager\Platform\Authz\Checker\ConsistencyPolicy;
@@ -161,6 +163,27 @@ final class OpenFgaPermissionCheckerTest extends TestCase
 
         self::assertSame(['HIGHER_CONSISTENCY', 'HIGHER_CONSISTENCY'], $this->consistencies());
         self::assertSame(['The checks of {principal} ask for higher consistency: {reason}'], $this->logger->messages(LogLevel::WARNING));
+    }
+
+    public function testAValkeyThatDropsPacketsCostsTheChecksOfARequestOneConnectTimeout(): void
+    {
+        $server = UnansweringServer::droppingConnects();
+        $valkey = ValkeyConnection::fromUrl($server->redisUrl());
+        $checker = $this->worker(valkey: $valkey);
+        $start = hrtime(true);
+
+        try {
+            self::assertTrue($checker->isGranted($this->alice, 'can_view_tenant', $this->north, false));
+            new ConsistencyPolicy(new ValkeyPrincipalActivity($valkey), $this->tenants, $this->clock, $this->logger)->written($this->alice);
+        } finally {
+            $server->stop();
+        }
+
+        $elapsed = (hrtime(true) - $start) / 1e9;
+        self::assertGreaterThan(ValkeyConnection::CONNECT_TIMEOUT * 0.9, $elapsed);
+        self::assertLessThan(ValkeyConnection::CONNECT_TIMEOUT * 2, $elapsed);
+        self::assertSame(['HIGHER_CONSISTENCY'], $this->consistencies());
+        self::assertCount(2, $this->logger->messages(LogLevel::WARNING));
     }
 
     public function testAnUnreachableOpenFgaDeniesWithAnErrorLog(): void

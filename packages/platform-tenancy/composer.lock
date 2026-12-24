@@ -381,6 +381,7 @@
                 "php": ">=8.6",
                 "psr/clock": "^1.0",
                 "psr/log": "^3.0.2",
+                "symfony/cache": "^8.2.1",
                 "symfony/config": "^8.2.1",
                 "symfony/console": "^8.2.1",
                 "symfony/dependency-injection": "^8.2.1",
@@ -401,7 +402,7 @@
                 "symfony/validator": "^8.2.1"
             },
             "suggest": {
-                "ext-redis": "For the Redis readiness check"
+                "ext-redis": "For the connection to Valkey and its readiness check"
             },
             "type": "symfony-bundle",
             "autoload": {

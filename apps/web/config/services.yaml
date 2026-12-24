@@ -43,10 +43,11 @@ services:
         autoconfigure: false
         tags: [{ name: kernel.reset, method: reset }]
 
+    # The one connection to Valkey, also of the cache pools.
     Redis:
-        class: Redis
-        factory: ['Symfony\Component\Cache\Adapter\RedisAdapter', 'createConnection']
-        arguments: ['%env(REDIS_URL)%', { lazy: true }]
+        class: GardenManager\Platform\Api\Valkey\ValkeyConnection
+        factory: ['GardenManager\Platform\Api\Valkey\ValkeyConnection', 'fromUrl']
+        arguments: ['%env(REDIS_URL)%']
 
     Symfony\Component\HttpFoundation\Session\Storage\Handler\RedisSessionHandler:
         arguments: ['@Redis', { prefix: 'web:session:', ttl: '%web.session_lifetime%' }]

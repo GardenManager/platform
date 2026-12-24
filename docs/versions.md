@@ -1768,6 +1768,44 @@ Verified on 2026-12-10 by `GM-36` on linux/amd64 with Docker Engine 29.10.1 and 
 - By default PostgreSQL grants `EXECUTE` on every new function to `PUBLIC`. Only the global form, `ALTER DEFAULT PRIVILEGES FOR ROLE ... REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`, removes that; the `IN SCHEMA` form can only add privileges.
 - The PHP 8.6 build of phpredis 6.4.0RC3 returns `true` for a `PING` without an argument.
 
+## Connection to Valkey
+
+Verified on 2026-12-24 by `GM-143` on linux/amd64 with PHP 8.6.0, phpredis 6.4.0RC3, Symfony Cache and DependencyInjection 8.2.1, Valkey 9.2.2 and FrankenPHP 1.14.1. `ValkeyConnectionTest` of `platform-api` pins the behaviour of the connection, `UnreachableValkeyTest` of `web`, `identity`, `audit` and the template that a service and its cache pools use it.
+
+Decided by the owner on 2026-12-24 for `GM-143`:
+
+- 0.5 s for a connect and 1 s for an answer. The readiness probe of Kubernetes gives up after 1 s, and `web` waits 5 s for an API. A command takes less than 1 ms here. Linux sends a lost packet of an open connection again after about 0.2 s, so 1 s survives two losses, but that of a connect only after 1 s, so one lost packet fails a connect;
+- one wait per request or message, not one per command, and no pause beyond the request, so that a Valkey that is back is used at once;
+- the connection recovers after an outage, which it did not before, although the story did not name it;
+- one place for the values, the shared `ValkeyConnection`, in place of `REDIS_URL` in every `.env` and in the chart, as the story had it.
+
+The implementing session chose: the cache pools on the `Redis` service instead of a connection of their own, since the tokens of a request are checked with the discovery documents and keys of `cache.security.discovery`; a pause of 5 s in a process without `kernel.reset`; one attempt to open a closed connection again; and a class that extends `RedisProxy` of Symfony Cache, which is `@internal`, since Symfony Lock, the session handler and `RedisAdapter` need a `Redis`.
+
+### Measured
+
+With an address that drops every packet, in a worker of the prod kernel:
+
+| Request | Before, 30 s | With a timeout of 1 s alone | Now |
+|---|---|---|---|
+| `/health/ready` of `web` | 31 s | 1.0 s | 0.51 s |
+| `/` of `web` with a session | more than 45 s | 1.0 s | 0.51 s |
+| `GET /v1/me` of `identity` | | 2.0 s | 0.51 s |
+| `GET /v1/tenants/{tenantId}/me/permissions` of `identity`, denied | | 4.0 s | 0.52 s |
+| `POST /v1/me/session` of `identity`, the login hook, without the OpenTelemetry SDK and so a 500 | | 5.2 s | 0.52 s |
+
+A Valkey that takes connections and does not answer costs `web` 1.0 s. The lock of a token refresh lives 30 s and the calls of the provider take at most 15 s, so the few commands under it fit.
+
+### Surprises
+
+- The `read_timeout` of Symfony Cache is 0 by default, which means `default_socket_timeout` of PHP, 60 s.
+- When Valkey closed an open connection, phpredis opens it again up to 10 times inside the next command (`Redis::OPT_MAX_RETRIES`), each with the connect timeout, so an address that drops packets cost ten timeouts. The option takes effect only when it is set after `connect()`, which replaces it.
+- After these attempts failed, the `Redis` object stays unusable: every later command throws `went away` at once, also when Valkey is back. A lazy connection of Symfony Cache keeps that object, so a worker that got a request while Valkey restarted answered 500 and was not ready until its process ended, which no liveness check noticed.
+- `Redis::isConnected()` asks nothing over the network, 0.3 µs. It is false after a failed command and still true for a connection that Valkey closed since the last one.
+- `ServicesResetter` skips a service that implements `LazyObjectInterface` and says that it is not initialized, so `ValkeyConnection` says it is during its pause.
+- A lazy connection of Symfony Cache implements `ResetInterface`, but a service declared as `class: Redis` gets no `kernel.reset` tag from it. That reset would open a connection per request, about 1.2 ms.
+- An address where nothing listens refuses a connect at once and hides all of this in a test. A listener whose accept queue is full drops the packets of a connect.
+- The timeouts do not bound the resolution of the host name, which the resolver of the container does.
+
 ## Authentik
 
 Verified on 2026-12-10 by `GM-57` on linux/amd64 with Docker Engine 29.10.1 and Compose 5.1.3. `make test-authentik` checks what the blueprints provision, from a container of the dev base image and from the host.

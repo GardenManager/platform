@@ -6,6 +6,7 @@ namespace GardenManager\Platform\Audit\Tests\Integration\Access;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
+use GardenManager\Platform\Api\Valkey\ValkeyConnection;
 use GardenManager\Platform\Audit\Access\DenialCount;
 use GardenManager\Platform\Audit\Access\DenialLimit;
 use GardenManager\Platform\Audit\Access\DenialMetrics;
@@ -32,11 +33,9 @@ use OpenTelemetry\API\Trace\TraceFlags;
 use OpenTelemetry\Context\ScopeInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Psr\Log\LoggerInterface;
-use Redis;
 use RuntimeException;
 use stdClass;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
-use Symfony\Component\Cache\Adapter\RedisAdapter;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
@@ -262,8 +261,7 @@ final class DeniedAccessRecorderTest extends KernelTestCase
 
     public function testWithValkeyUnreachableADenialIsRecordedWithAWarning(): void
     {
-        $unreachable = RedisAdapter::createConnection('redis://127.0.0.1:9', ['lazy' => true, 'timeout' => 1]);
-        self::assertInstanceOf(Redis::class, $unreachable);
+        $unreachable = ValkeyConnection::fromUrl('redis://127.0.0.1:9');
         $recorder = new DeniedAccessRecorder(
             $this->context(),
             $this->service(CurrentPrincipal::class),

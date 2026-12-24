@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Audit\Access;
 
 use GardenManager\Platform\Cqrs\Authorization\Principal;
+use InvalidArgumentException;
 use Psr\Clock\ClockInterface;
 use Redis;
 use RuntimeException;
@@ -44,7 +45,7 @@ final readonly class DenialLimit
      * Counts one more denial of the principal in the tenant, or outside every tenant for null, and answers its denials in
      * this minute, this one included.
      *
-     * @throws RuntimeException when Valkey cannot count, as a lazy connection of Symfony Cache reports a connection it cannot open
+     * @throws RuntimeException|InvalidArgumentException when Valkey cannot count, the latter from ValkeyConnection
      */
     public function count(Principal $principal, ?Ulid $tenantId): DenialCount
     {
