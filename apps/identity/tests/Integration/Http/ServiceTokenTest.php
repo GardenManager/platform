@@ -80,6 +80,7 @@ final class ServiceTokenTest extends WebTestCase
     {
         yield 'the user' => ['GET', '/v1/me', null, 'not-a-user'];
         yield 'the login hook' => ['POST', '/v1/me/session', null, 'not-a-user'];
+        yield 'the logout' => ['DELETE', '/v1/me/session', null, 'not-a-user'];
         yield 'the tenants of the user' => ['GET', '/v1/me/tenants', null, 'not-a-user'];
         yield 'the sign-up' => ['POST', '/v1/me/sign-up', null, 'not-a-user'];
         yield 'leaving a tenant' => ['DELETE', '/v1/me/tenants/' . self::ID, null, 'not-a-user'];
