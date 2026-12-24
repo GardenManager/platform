@@ -1,0 +1,21 @@
+{
+    "content-hash": "c5ec12489628d520cf6354f2e78b27e0",
+    "packages": [
+        {
+            "name": "fixture/abandoned",
+            "version": "1.0.0",
+            "type": "library",
+            "abandoned": true
+        }
+    ],
+    "packages-dev": [],
+    "aliases": [],
+    "minimum-stability": "stable",
+    "stability-flags": {},
+    "prefer-stable": false,
+    "prefer-lowest": false,
+    "platform": {
+        "php": ">=8.6"
+    },
+    "platform-dev": {}
+}

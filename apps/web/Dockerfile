@@ -32,7 +32,7 @@ ENV APP_ENV=prod \
 
 COPY --link packages/ /srv/gm/packages/
 COPY --link apps/web/composer.json apps/web/composer.lock ./
-RUN --mount=type=cache,id=composer,target=/tmp/composer-cache \
+RUN --mount=type=cache,id=composer,sharing=locked,target=/tmp/composer-cache \
     COMPOSER_CACHE_DIR=/tmp/composer-cache composer install --no-dev --no-autoloader --no-scripts --no-interaction --no-progress
 
 COPY --link apps/web/ ./

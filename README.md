@@ -98,6 +98,7 @@ Follow [First cell operator](docs/runbooks/cell-bootstrap.md) for private issuan
 | `make stan` | Run PHPStan at the maximum level, including the architecture tests |
 | `make deptrac` | Check the layer rules with Deptrac |
 | `make shellcheck` | Check every shell script of the repository with ShellCheck |
+| `make composer-audit` | Check every lockfile for known security advisories |
 | `make test` | Run PHPUnit; `suite=unit` or `suite=integration` runs one suite. Starts PostgreSQL, Valkey and OpenFGA first, unless only the unit suite runs |
 | `make qa` | Run `lint`, `stan`, `deptrac` and `test`; fails when any of them fails |
 | `make test-qa` | Check the QA toolchain itself against passing and failing fixtures |

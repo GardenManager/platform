@@ -17,7 +17,7 @@ ENV APP_ENV=prod \
 COPY --link packages/ /srv/gm/packages/
 COPY --link contracts/events/ /srv/gm/contracts/events/
 COPY --link apps/audit/composer.json apps/audit/composer.lock ./
-RUN --mount=type=cache,id=composer,target=/tmp/composer-cache \
+RUN --mount=type=cache,id=composer,sharing=locked,target=/tmp/composer-cache \
     COMPOSER_CACHE_DIR=/tmp/composer-cache composer install --no-dev --no-autoloader --no-scripts --no-interaction --no-progress
 
 COPY --link apps/audit/ ./

@@ -1,0 +1,35 @@
+name: Composer audit
+
+on:
+  schedule:
+    - cron: '47 4 * * 1'
+  pull_request:
+    paths:
+      - .github/workflows/composer-audit.yaml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: composer-audit-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  composer-audit:
+    name: composer-audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          composer: none
+      - run: make build service=qa cache=gha
+      - run: make composer-audit

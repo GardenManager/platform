@@ -210,6 +210,10 @@ lint-translations: .env ## Check the ICU messages, the translation keys and the 
 shellcheck: .env ## Check every shell script of the repository with ShellCheck
 	@$(QA_RUN) tools/qa shellcheck
 
+.PHONY: composer-audit
+composer-audit: .env ## Check every lockfile, or that of service=, package= or path=, for security advisories of Packagist; the fixtures of tests/qa are left out
+	@$(QA_RUN) tools/qa composer-audit $(QA_PROJECTS)
+
 .PHONY: test
 test: .env ## Run PHPUnit, starting PostgreSQL, Valkey and OpenFGA first; suite=unit|integration picks one suite, service=, package= or path= one project
 	@$(QA_SERVICES)
