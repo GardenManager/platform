@@ -278,6 +278,50 @@ function checkGroupClaim(Provider $provider, Redis $valkey): string
 }
 
 /**
+ * Signs alice in once more, logs her out through the user menu of web and follows the browser to the provider and back.
+ * Before the logout the provider answers a new authorization request without a login, after it no more.
+ */
+function checkLogout(Provider $provider, Redis $valkey): string
+{
+    $app = env('APP_URL');
+    $discovery = discovery();
+    $login = loginToWeb($valkey, text($discovery, 'authorization_endpoint'), $provider->signIn(...), $provider->subject(), $provider->displayName());
+    $authorizationRequest = static function (Browser $browser) use ($app, $discovery): string {
+        $page = $browser->get($app . '/');
+        expect($page['status'] === 302 && str_starts_with((string) $page['location'], text($discovery, 'authorization_endpoint') . '?'), sprintf('without a login the landing page answered %d to %s', $page['status'], $page['location'] ?? 'nowhere'));
+
+        return (string) $page['location'];
+    };
+    expect(!$provider->asksForLogin($authorizationRequest(new Browser())), 'the provider keeps no session of alice after her login, so the check would show nothing');
+
+    $refused = $login->browser->post($app . '/logout', [], $app);
+    expect($refused['status'] === 403, sprintf('a logout without a CSRF token answered %d', $refused['status']));
+    expect($valkey->exists(SESSION_PREFIX . $login->sessionId, TOKEN_PREFIX . $login->sessionId) === 2, 'a logout without a CSRF token ended the session');
+
+    $page = landedPage($login->browser, $app, '/')['body'];
+    expect(preg_match('#<form id="shell-sign-out" method="post" action="(/[^"]*)"[^>]*>\s*<input type="hidden" name="([^"]+)" value="([^"]+)">#', $page, $form) === 1, 'the user menu has no form that logs out');
+    $refreshToken = (string) storedTokens($valkey, $login->sessionId)['refresh_token'];
+    $logout = $login->browser->post($app . $form[1], [$form[2] => $form[3]], $app);
+    expect($logout['status'] === 303 && str_starts_with((string) $logout['location'], text($discovery, 'end_session_endpoint') . '?'), sprintf('the logout answered %d to %s', $logout['status'], strtok($logout['location'] ?? 'nowhere', '?')));
+    expect(preg_match('/^' . SESSION_COOKIE . '=deleted;.* Max-Age=0;/i', implode("\n", array_filter($logout['cookies'], static fn(string $cookie): bool => str_starts_with($cookie, SESSION_COOKIE . '=')))) === 1, sprintf('the logout did not expire the session cookie: %s', implode(' | ', $logout['cookies'])));
+    expect($valkey->exists(SESSION_PREFIX . $login->sessionId, TOKEN_PREFIX . $login->sessionId) === 0, 'the session or its tokens outlived the logout');
+
+    $back = $provider->endSession((string) $logout['location']);
+    expect(str_starts_with($back, $app . '/signed-out?'), sprintf('the provider led back to %s', $back));
+    $signedOut = $login->browser->get($back);
+    expect($signedOut['status'] === 200 && str_contains($signedOut['body'], 'data-test="signed-out"'), sprintf('the signed-out page answered %d to %s', $signedOut['status'], $signedOut['location'] ?? 'nowhere'));
+    expect($provider->asksForLogin($authorizationRequest($login->browser)), 'after the logout the provider signs alice in again without a login');
+
+    $refresh = new Client('')->request('POST', text($discovery, 'token_endpoint'), http_build_query(['grant_type' => 'refresh_token', 'refresh_token' => $refreshToken]), [
+        'Authorization: Basic ' . base64_encode(env('OIDC_CLIENT_ID') . ':' . env('WEB_OIDC_CLIENT_SECRET')),
+        'Content-Type: application/x-www-form-urlencoded',
+    ]);
+    expect($refresh['status'] >= 400 && $refresh['status'] < 500, sprintf('the provider answered a refresh after the logout with %d', $refresh['status']));
+
+    return 'the logout of the user menu needs its CSRF token, ends the session with its tokens and its cookie, leads through the end-session endpoint to the signed-out page, revokes the refresh token, and the next protected page asks alice to sign in, which it did not before the logout';
+}
+
+/**
  * @param array<string, Closure(): string> $checks
  */
 function run(array $checks): int
@@ -378,6 +422,7 @@ $checks = [
 
         return checkRefusedRefresh($valkey, $logins[0], text(discovery(), 'authorization_endpoint'));
     },
+    'logout' => static fn(): string => checkLogout($provider, $valkey),
     'identity' => static function () use ($provider, $lastLogin): string {
         $login = $lastLogin();
         $accessToken = (string) $login->tokens['access_token'];

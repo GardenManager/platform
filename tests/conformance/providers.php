@@ -27,6 +27,18 @@ interface Provider
     public function signIn(string $authorizationRequest): string;
 
     /**
+     * Whether the provider asks for a login for the authorization request in the browser of the last signIn(), rather
+     * than answering it with the session it has there.
+     */
+    public function asksForLogin(string $authorizationRequest): bool;
+
+    /**
+     * Follows the end-session request web redirects to in the browser of the last signIn(), and returns where the
+     * provider leads it.
+     */
+    public function endSession(string $endSessionRequest): string;
+
+    /**
      * The value of OIDC_SUBJECT_CLAIM the provider issues for alice, read from the provider itself.
      */
     public function subject(): string;
@@ -165,6 +177,7 @@ final class AuthentikProvider implements Provider
     private readonly string $base;
     private readonly Client $api;
     private ?string $validity = null;
+    private ?Client $browser = null;
 
     public function __construct()
     {
@@ -179,10 +192,32 @@ final class AuthentikProvider implements Provider
 
     public function signIn(string $authorizationRequest): string
     {
-        $browser = new Client($this->base);
-        signIn($browser, USER, env('DEV_USER_PASSWORD'));
+        $this->browser = new Client($this->base);
+        signIn($this->browser, USER, env('DEV_USER_PASSWORD'));
 
-        return $browser->request('GET', $authorizationRequest, follow: false)['location'] ?? 'no redirect';
+        return $this->browser->request('GET', $authorizationRequest, follow: false)['location'] ?? 'no redirect';
+    }
+
+    public function asksForLogin(string $authorizationRequest): bool
+    {
+        $location = $this->browser()->request('GET', $authorizationRequest, follow: false)['location'] ?? 'no redirect';
+        if (str_starts_with($location, env('APP_URL') . '/oidc/callback?')) {
+            return false;
+        }
+        expect(str_starts_with($location, '/if/flow/default-authentication-flow/'), sprintf('authentik answered the authorization request with %s, neither the callback nor its login', (string) strtok($location, '?')));
+
+        return true;
+    }
+
+    public function endSession(string $endSessionRequest): string
+    {
+        $flow = $this->browser()->request('GET', $endSessionRequest, follow: false)['location'] ?? 'no redirect';
+        expect(preg_match('#/if/flow/([a-z-]+)/#', $flow, $match) === 1, sprintf('authentik answered the end-session request with %s, not with a flow', $flow));
+        // What the page of the flow does.
+        $stage = $this->browser()->get(sprintf('/api/v3/flows/executor/%s/?query=', $match[1]));
+        expect(field($stage, 'component') === 'xak-flow-redirect', sprintf('the flow %s asks for %s', $match[1], json_encode(field($stage, 'component'))));
+
+        return text($stage, 'to');
     }
 
     public function subject(): string
@@ -286,6 +321,11 @@ final class AuthentikProvider implements Provider
         return codeFlow($this->base . '/application/o/authorize/', $tokenBase . '/application/o/token/', $clientId, $secret, $this->signIn(...));
     }
 
+    private function browser(): Client
+    {
+        return $this->browser ?? throw new LogicException('nobody signed in yet');
+    }
+
     private function restoreValidity(): void
     {
         if ($this->validity !== null) {
@@ -324,6 +364,7 @@ final class HydraProvider implements Provider
 
     /** @var array{groups?: list<string>} */
     private array $groups = [];
+    private ?Client $browser = null;
 
     public function __construct()
     {
@@ -338,6 +379,7 @@ final class HydraProvider implements Provider
             'response_types' => ['code'],
             'scope' => SCOPE,
             'redirect_uris' => [env('APP_URL') . '/oidc/callback'],
+            'post_logout_redirect_uris' => [env('APP_URL') . '/signed-out'],
             'token_endpoint_auth_method' => 'client_secret_basic',
         ];
         $this->putClient(env('OIDC_CLIENT_ID'), $client);
@@ -349,6 +391,22 @@ final class HydraProvider implements Provider
     public function signIn(string $authorizationRequest): string
     {
         return $this->authorize($authorizationRequest, [...self::CLAIMS, ...$this->groups]);
+    }
+
+    public function asksForLogin(string $authorizationRequest): bool
+    {
+        $login = $this->challenge($this->browser(), $authorizationRequest, 'login_challenge');
+        $request = jsonRequest('GET', sprintf('%s/admin/oauth2/auth/requests/login?login_challenge=%s', $this->admin, rawurlencode($login)));
+        expect($request['status'] === 200 && is_bool($request['body']['skip'] ?? null), sprintf('the login request answered %d: %s', $request['status'], json_encode($request['body'])));
+
+        return !$request['body']['skip'];
+    }
+
+    public function endSession(string $endSessionRequest): string
+    {
+        $next = $this->accept('logout', $this->challenge($this->browser(), $endSessionRequest, 'logout_challenge'));
+
+        return $this->browser()->request('GET', $next, follow: false)['location'] ?? 'no redirect';
     }
 
     public function subject(): string
@@ -409,9 +467,9 @@ final class HydraProvider implements Provider
      */
     private function authorize(string $authorizationRequest, array $claims): string
     {
-        $browser = new Client('');
+        $this->browser = $browser = new Client('');
         $login = $this->challenge($browser, $authorizationRequest, 'login_challenge');
-        $next = $this->accept('login', $login, ['subject' => $claims['sub']]);
+        $next = $this->accept('login', $login, ['subject' => $claims['sub'], 'remember' => true]);
         $consent = $this->challenge($browser, $next, 'consent_challenge');
         $request = jsonRequest('GET', sprintf('%s/admin/oauth2/auth/requests/consent?consent_challenge=%s', $this->admin, rawurlencode($consent)));
         expect($request['status'] === 200, sprintf('the consent request answered %d', $request['status']));
@@ -421,6 +479,11 @@ final class HydraProvider implements Provider
         ]);
 
         return $browser->request('GET', $next, follow: false)['location'] ?? 'no redirect';
+    }
+
+    private function browser(): Client
+    {
+        return $this->browser ?? throw new LogicException('nobody signed in yet');
     }
 
     /**
@@ -450,11 +513,11 @@ final class HydraProvider implements Provider
     }
 
     /**
-     * Accepts a login or consent request and returns where hydra continues.
+     * Accepts a login, consent or logout request and returns where hydra continues.
      *
      * @param array<string, mixed> $decision
      */
-    private function accept(string $flow, string $challenge, array $decision): string
+    private function accept(string $flow, string $challenge, ?array $decision = null): string
     {
         $answer = jsonRequest('PUT', sprintf('%s/admin/oauth2/auth/requests/%s/accept?%s_challenge=%s', $this->admin, $flow, $flow, rawurlencode($challenge)), $decision);
         $next = $answer['body']['redirect_to'] ?? null;
