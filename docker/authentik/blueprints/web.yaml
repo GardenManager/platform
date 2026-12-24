@@ -13,7 +13,7 @@ entries:
   - model: authentik_blueprints.metaapplyblueprint
     attrs:
       identifiers:
-        path: default/flow-default-provider-invalidation.yaml
+        path: default/flow-default-invalidation-flow.yaml
       required: true
   # Development trusts the email of its users: verified unless the user's attribute email_verified is false.
   - model: authentik_providers_oauth2.scopemapping
@@ -34,7 +34,8 @@ entries:
       name: web
     attrs:
       authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
-      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      # Ends the session at authentik; the provider invalidation flow would leave it, and the next login would be silent.
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-invalidation-flow]]
       client_type: confidential
       client_id: web
       client_secret: !Env WEB_OIDC_CLIENT_SECRET
@@ -45,8 +46,8 @@ entries:
         - matching_mode: regex
           url: '^https://app\.gm\.localtest\.me/.*$'
           redirect_uri_type: authorization
-        - matching_mode: regex
-          url: '^https://app\.gm\.localtest\.me/.*$'
+        - matching_mode: strict
+          url: https://app.gm.localtest.me/signed-out
           redirect_uri_type: logout
       issuer_mode: global
       sub_mode: user_uuid

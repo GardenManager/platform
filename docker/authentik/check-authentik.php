@@ -61,13 +61,15 @@ function checkApplication(Client $api): string
         'access_token_validity' => 'minutes=5',
         'redirect_uris' => [
             ['matching_mode' => 'regex', 'url' => '^https://app\.gm\.localtest\.me/.*$', 'redirect_uri_type' => 'authorization'],
-            ['matching_mode' => 'regex', 'url' => '^https://app\.gm\.localtest\.me/.*$', 'redirect_uri_type' => 'logout'],
+            ['matching_mode' => 'strict', 'url' => 'https://app.gm.localtest.me/signed-out', 'redirect_uri_type' => 'logout'],
         ],
     ];
     foreach ($expected as $key => $value) {
         expect(field($provider, $key) === $value, sprintf('the provider has %s %s, expected %s', $key, json_encode(field($provider, $key)), json_encode($value)));
     }
     expect(is_string(field($provider, 'signing_key')), 'the provider has no signing key');
+    $invalidation = one($api, '/api/v3/flows/instances/?slug=default-invalidation-flow');
+    expect(field($provider, 'invalidation_flow') === field($invalidation, 'pk'), 'a logout of web does not run default-invalidation-flow, which ends the session at authentik');
     $scopes = array_map(
         static fn(mixed $mapping): string => text($api->get(sprintf('/api/v3/propertymappings/provider/scope/%s/', is_string($mapping) ? $mapping : '?')), 'scope_name'),
         nested($provider, 'property_mappings'),
