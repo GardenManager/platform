@@ -96,6 +96,15 @@ final class TokenStoreTest extends TestCase
         self::assertNull($this->store->load($this->sessionId));
     }
 
+    public function testTakingTheTokensGivesThemOnce(): void
+    {
+        $this->store->save($this->sessionId, $this->tokens);
+
+        self::assertEquals($this->tokens, $this->store->take($this->sessionId));
+        self::assertNull($this->store->take($this->sessionId));
+        self::assertNull($this->store->load($this->sessionId));
+    }
+
     public function testReplacesTheTokensAndRestartsTheirLifetimeWhileTheSessionHasAny(): void
     {
         $this->store->save($this->sessionId, $this->tokens);

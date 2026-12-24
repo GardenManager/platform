@@ -49,6 +49,9 @@ entries:
         - matching_mode: strict
           url: https://app.gm.localtest.me/signed-out
           redirect_uri_type: logout
+      # Inside the network, since the worker does not trust the certificate of Traefik.
+      logout_method: backchannel
+      logout_uri: http://web:8080/oidc/backchannel-logout
       issuer_mode: global
       sub_mode: user_uuid
       signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]

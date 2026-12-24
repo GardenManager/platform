@@ -85,6 +85,9 @@ services:
             $maxAge: '%web.login_max_age%'
             $lockTimeout: '%web.token_refresh_lock_timeout%'
 
+    GardenManager\Web\Authentication\Infrastructure\Security\EndedSessionPool:
+        arguments: ['@web.ended_sessions']
+
     GardenManager\Web\Tenancy\Infrastructure\Http\InvitationCookie:
         arguments:
             $key: '%env(base64:WEB_TOKEN_KEY)%'

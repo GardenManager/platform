@@ -99,7 +99,10 @@ final readonly class CountFailedCallbacks
         return array_map(strval(...), array_keys($request->getSession()->all()));
     }
 
-    private static function isCallback(Request $request): bool
+    /**
+     * Whether the browser returns from the provider with this request.
+     */
+    public static function isCallback(Request $request): bool
     {
         return self::ROUTE === $request->attributes->get('_route');
     }

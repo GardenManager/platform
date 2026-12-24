@@ -6,6 +6,7 @@ platform_tenancy:
         platform_api_readiness: 'The readiness check answers for the service.'
         _oidc_login_start_main: 'Signing in comes before a tenant is chosen.'
         _oidc_login_callback_main: 'Signing in comes before a tenant is chosen.'
+        _oidc_login_backchannel_logout_main: 'A session of the provider ends for every tenant.'
         ux_live_component: 'The Live Components on this route act in no tenant.'
     membership_gate:
         enabled: false
