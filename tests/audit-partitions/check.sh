@@ -29,9 +29,9 @@ sql() { docker compose exec -T postgres psql -U postgres -d audit -XAtq -v ON_ER
 maintain() { docker compose exec -T audit-partitions php bin/console audit:partitions:maintain "$@"; }
 logs() { docker compose logs --no-color --no-log-prefix audit-partitions; }
 logged() { logs | grep -qF "$1"; }
-# The partition of the month that many months after the current one, in UTC.
-month() { sql "SELECT 'audit_entry_' || to_char(date_trunc('month', now() AT TIME ZONE 'UTC') + interval '$1 month', 'YYYY_MM')"; }
-partitions() { sql "SELECT string_agg(inhrelid::regclass::text, ' ' ORDER BY inhrelid::regclass::text) FROM pg_inherits WHERE inhparent = to_regclass('audit_entry')"; }
+# The partition of the month that many months after the current one, in UTC, of audit_entry or of the log $2.
+month() { sql "SELECT '${2:-audit_entry}_' || to_char(date_trunc('month', now() AT TIME ZONE 'UTC') + interval '$1 month', 'YYYY_MM')"; }
+partitions() { sql "SELECT string_agg(inhrelid::regclass::text, ' ' ORDER BY inhrelid::regclass::text) FROM pg_inherits WHERE inhparent = to_regclass('${1:-audit_entry}')"; }
 running() {
     if docker compose ps --all --status exited --services | grep -qx audit-partitions; then
         fail 'audit-partitions exited'
@@ -73,13 +73,15 @@ ok 'audit-partitions waited for the migrations'
 step 'The first run creates the months ahead'
 current=$(month 0)
 expected="$current $(month 1) $(month 2) $(month 3)"
-wait_for 120 'audit-partitions creates the partitions of the 3 months ahead' logged "Created $(month 3)."
+cell="$(month 0 cell_audit_entry) $(month 1 cell_audit_entry) $(month 2 cell_audit_entry) $(month 3 cell_audit_entry)"
+wait_for 120 'audit-partitions creates the partitions of the 3 months ahead' logged "Created $(month 3 cell_audit_entry)."
 [ "$(partitions)" = "$expected" ] || fail "the partitions are $(partitions), not $expected"
-for partition in $(month 2) $(month 3); do
+[ "$(partitions cell_audit_entry)" = "$cell" ] || fail "the partitions of the cell are $(partitions cell_audit_entry), not $cell"
+for partition in $(month 2) $(month 3) $(month 2 cell_audit_entry) $(month 3 cell_audit_entry); do
     logged "\"message\":\"Created the audit log partition $partition.\"" || fail "no log line of $partition"
 done
 recorded=$(sql "SELECT string_agg(action || ' ' || partition_name, ', ' ORDER BY partition_name) FROM audit_partition_change")
-[ "$recorded" = "create $(month 2), create $(month 3)" ] || fail "the partition changes recorded are $recorded"
+[ "$recorded" = "create $(month 2), create $(month 3), create $(month 2 cell_audit_entry), create $(month 3 cell_audit_entry)" ] || fail "the partition changes recorded are $recorded"
 running
 ok 'the job created, logged and recorded the partitions it had to create'
 

@@ -79,11 +79,11 @@ docker compose run --rm --no-deps audit-migrate doctrine:migrations:migrate --no
 wait_for 120 'audit-consumer is assigned the partitions after the migrations' assigned
 ok 'audit-consumer joined its group once the migrations were applied'
 
-step 'Each event one entry of its tenant, in the trace of its request'
+step 'Each event one entry of its tenant or of the cell, in the trace of its request'
 check produce changes changes
 check entries changes 60
 check committed changes 30
-ok 'creations, changes, deletions and a change by a service for a user in two tenants, each one entry'
+ok 'creations, changes, deletions and a change by a service for a user in two tenants, and a creation in the cell, each one entry'
 
 step 'An event delivered again'
 check produce twice twice
