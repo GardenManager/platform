@@ -25,10 +25,9 @@
     data-sidebar-keyboard-shortcut-value="{{ keyboardShortcut }}"
     data-state="{{ defaultOpen ? 'expanded' : 'collapsed' }}"
     {{ attributes.defaults({
-        class: 'group/sidebar-wrapper flex min-h-svh w-full has-[[data-variant=inset]]:bg-sidebar'|tailwind_classes,
+        class: '[--sidebar-width:16rem] [--sidebar-width-icon:3rem] [--sidebar-width-mobile:18rem] group/sidebar-wrapper flex min-h-svh w-full has-[[data-variant=inset]]:bg-sidebar'|tailwind_classes,
         'data-controller': 'sidebar',
         'data-action': 'keydown@window->sidebar#handleKeydown',
-        style: '--sidebar-width: 16rem; --sidebar-width-icon: 3rem; --sidebar-width-mobile: 18rem;',
     }) }}
 >
     {##- Typically a `Sidebar` and a `Sidebar:Inset` (with one or more `Sidebar:Trigger` inside). -#}

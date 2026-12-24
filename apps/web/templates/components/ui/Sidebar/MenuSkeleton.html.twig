@@ -2,7 +2,7 @@
     ## boolean Whether to render a placeholder icon next to the label.
     showIcon = false
 -%}
-{%- set _skeleton_width = 50 + random(40) -%}
+{%- set _skeleton_width = random(['w-1/2', 'w-3/5', 'w-2/3', 'w-3/4', 'w-4/5', 'w-5/6']) -%}
 <div
     data-slot="sidebar-menu-skeleton"
     {{ attributes.defaults({
@@ -12,5 +12,5 @@
     {%- if showIcon -%}
         <div class="size-4 animate-pulse rounded-md bg-sidebar-accent/50"></div>
     {%- endif -%}
-    <div class="h-4 max-w-(--skeleton-width) flex-1 animate-pulse rounded-md bg-sidebar-accent/50" style="--skeleton-width: {{ _skeleton_width }}%;"></div>
+    <div class="h-4 {{ _skeleton_width }} animate-pulse rounded-md bg-sidebar-accent/50"></div>
 </div>

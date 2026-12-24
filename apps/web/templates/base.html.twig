@@ -4,7 +4,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}{% endblock %}</title>
-    {{ importmap('app') }}
+    {# Linked here and not imported by app.js: the import map loads an imported style sheet as a script of a data: URL. #}
+    <link rel="stylesheet" href="{{ asset('styles/app.css') }}">
+    <link rel="stylesheet" href="{{ asset('@symfony/ux-live-component/live.min.css') }}">
+    {{ importmap('app', {nonce: csp_nonce()}) }}
     {%- block head %}{% endblock %}
 </head>
 <body class="min-h-screen antialiased">

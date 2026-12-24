@@ -6,6 +6,8 @@ framework:
         excluded_patterns:
             - '*/assets/icons/*'
         missing_import_mode: strict
+        # It would load a script from another host; every browser that Tailwind CSS 4 supports has import maps.
+        importmap_polyfill: false
 
 when@prod:
     framework:

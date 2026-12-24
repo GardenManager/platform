@@ -7,6 +7,10 @@ security:
         health:
             pattern: ^/health/
             security: false
+        # The reports of browsers about the Content Security Policy, which need no session.
+        csp_reports:
+            pattern: ^/csp-reports$
+            security: false
         main:
             lazy: true
             provider: oidc
@@ -38,6 +42,8 @@ security:
         - { path: ^/(logout|signed-out)$, roles: PUBLIC_ACCESS }
         # Asks a visitor to sign in itself, so that the firewall keeps no URL with the token of an invitation.
         - { path: ^/invitation$, roles: PUBLIC_ACCESS }
+        # A 404 and no login, whose redirect to the provider the policy of a page refuses for an image.
+        - { path: ^/favicon\.ico$, roles: PUBLIC_ACCESS }
         # The component demo, which exists in dev and test only.
         - { path: ^/_components(/|$), roles: PUBLIC_ACCESS }
         - { path: ^/, roles: ROLE_USER }
