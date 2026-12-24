@@ -7,7 +7,6 @@ namespace GardenManager\Skeleton\Tests\Integration\Outbox;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
-use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Message\Command;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
@@ -19,8 +18,10 @@ use GardenManager\Platform\Messaging\Testing\EventContract;
 use GardenManager\Platform\Observability\Testing\RecordedSpans;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
+use GardenManager\Skeleton\Tests\Fixture\Http\TestUser;
 use GardenManager\Skeleton\Tests\Fixture\Outbox\EmitScopedEventCommand;
 use GardenManager\Skeleton\Tests\Fixture\Outbox\EmitScopedEventCommandHandler;
+use GardenManager\Skeleton\Tests\Fixture\Outbox\SampleRepresentation;
 use GardenManager\Skeleton\Tests\Fixture\Outbox\WriteSampleCommand;
 use InvalidArgumentException;
 use LogicException;
@@ -46,9 +47,11 @@ final class OutboxEmitterTest extends WebTestCase
     {
         $client = self::createClient();
         $tenant = new Ulid();
+        $user = TestUser::memberOf(self::getContainer(), $tenant);
         $spans = RecordedSpans::start();
         try {
             $client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe', server: [
+                'HTTP_AUTHORIZATION' => 'Bearer ' . $user->accessToken,
                 'HTTP_TRACEPARENT' => '00-' . self::TRACE . '-' . self::PARENT . '-01',
             ]);
             self::assertResponseIsSuccessful();
@@ -84,7 +87,7 @@ final class OutboxEmitterTest extends WebTestCase
         self::assertIsString($event->id);
         self::assertSame($row['id'] ?? null, Ulid::fromString($event->id)->toRfc4122());
         self::assertSame($tenant->toBase32(), $event->tenant);
-        self::assertSame('user:' . DevelopmentPrincipal::ID, $event->actor);
+        self::assertSame((string) $user->principal, $event->actor);
         self::assertObjectNotHasProperty('onbehalfof', $event);
         self::assertSame($traceparent, $event->traceparent);
         self::assertSame($id, $event->subject);
@@ -114,7 +117,7 @@ final class OutboxEmitterTest extends WebTestCase
             self::assertSame('service:' . $name, $event->actor);
             self::assertSame('00-' . self::TRACE . '-' . self::PARENT . '-00', $event->traceparent);
             if ($name === 'delegate') {
-                self::assertSame('user:' . DevelopmentPrincipal::ID, $event->onbehalfof);
+                self::assertSame('user:' . SampleRepresentation::USER, $event->onbehalfof);
             } else {
                 self::assertObjectNotHasProperty('onbehalfof', $event);
             }
@@ -169,9 +172,12 @@ final class OutboxEmitterTest extends WebTestCase
     {
         $client = self::createClient();
         $tenant = new Ulid();
+        $user = TestUser::memberOf(self::getContainer(), $tenant);
         $spans = RecordedSpans::start();
         try {
-            $client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe?reason=' . OutboxEmitter::DEFAULT_MAX_EVENT_BYTES);
+            $client->request('POST', '/v1/tenants/' . $tenant . '/outbox-probe?reason=' . OutboxEmitter::DEFAULT_MAX_EVENT_BYTES, server: [
+                'HTTP_AUTHORIZATION' => 'Bearer ' . $user->accessToken,
+            ]);
         } finally {
             $spans->stop();
         }

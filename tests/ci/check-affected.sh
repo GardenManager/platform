@@ -61,13 +61,13 @@ check_projects() {
     expect 'a change in notification runs notification, its check, and the identity events check and the browser suite, which send an invitation' \
         'apps/notification/templates/email/invitation.html.twig' \
         'apps/notification' 'cross-cutting test-isolation test-notification test-identity-events test-e2e'
-    expect 'a change in identity runs identity and the login and conformance checks' \
+    expect 'a change in identity runs identity and the login, conformance and new-service checks' \
         'apps/identity/src/Tenancy/Domain/Tenant.php' \
-        'apps/identity' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-identity-events'
+        'apps/identity' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-identity-events'
     expect 'a change in two apps runs both, and web the login, conformance and assets checks' \
         'apps/web/config/services.yaml
 apps/identity/composer.lock' \
-        'apps/identity apps/web' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-assets test-identity-events'
+        'apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-assets test-identity-events'
     expect 'a template of web runs web and the assets check' \
         'apps/web/templates/components/ui/Button.html.twig' \
         'apps/web' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-assets'
@@ -158,20 +158,20 @@ tests/notification/compose.yaml' \
     expect 'the Kafka check runs itself' \
         'tests/kafka/check.sh' \
         '' 'cross-cutting test-isolation test-kafka'
-    expect 'the authorization model runs the model tests, the OpenFGA check, identity and audit, whose tests read its JSON, and the checks whose flows ask it' \
+    expect 'the authorization model runs the model tests, the OpenFGA check, identity and audit and the new-service check, whose tests read its JSON, and the checks whose flows ask it' \
         'contracts/authz/identity.fga
 contracts/authz/fga.mod' \
-        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
+        'apps/audit apps/identity' 'cross-cutting test-isolation test-new-service fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
     expect 'the JSON of the model runs the model tests, which hold it against the DSL, identity and audit and the checks whose flows ask the model' \
         'contracts/authz/model.json' \
-        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
+        'apps/audit apps/identity' 'cross-cutting test-isolation test-new-service fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
     expect 'a model test runs the model tests, the OpenFGA check, identity and audit and the checks whose flows ask the model' \
         'contracts/authz/audit.fga.yaml' \
-        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
+        'apps/audit apps/identity' 'cross-cutting test-isolation test-new-service fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
     expect 'the fga image and its scripts run the model tests, the OpenFGA check and the checks whose flows ask the model they apply' \
         'docker/openfga/Dockerfile
 docker/openfga/mutants.jq' \
-        '' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
+        '' 'cross-cutting test-isolation test-new-service fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
     expect 'the guard of the authz profile runs the checks of make doctor and make up' \
         'docker/require-authz.sh' \
         '' 'cross-cutting test-isolation test-edge test-new-service'
@@ -233,7 +233,7 @@ check_checks() {
         'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-authz test-build-cache'
     expect 'the Compose file of identity runs the OpenFGA check, which reads the environment it gives' \
         'apps/identity/compose.yaml' \
-        'apps/identity' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e test-identity-events test-authz test-build-cache'
+        'apps/identity' 'cross-cutting test-isolation test-new-service test-rls test-login test-obs test-conformance test-e2e test-identity-events test-authz test-build-cache'
     expect 'the Compose file of notification runs no OpenFGA check' \
         'apps/notification/compose.yaml' \
         'apps/notification' 'cross-cutting test-isolation test-rls test-notification test-identity-events test-build-cache test-e2e'
@@ -245,7 +245,7 @@ check_checks() {
         "$ALL_PROJECTS" "$CHECKS"
     expect 'an identity exception runs the schema guard' \
         'apps/identity/config/tenant-schema.json' \
-        'apps/identity' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e test-identity-events'
+        'apps/identity' 'cross-cutting test-isolation test-new-service test-rls test-login test-obs test-conformance test-e2e test-identity-events'
     expect 'a migration of the template runs the guard and checks the generated service' \
         'templates/service/migrations/Version20261214000000.php' \
         '' 'cross-cutting test-isolation test-rls test-new-service'
@@ -319,6 +319,10 @@ tests/chart/cell.yaml' \
     expect 'the login check runs itself and the conformance check, which uses its browser' \
         'tests/login/check-login.php' \
         '' 'cross-cutting test-isolation test-login test-conformance test-identity-events'
+    expect 'the browser of the login check and the providers of the conformance check run the new-service check too, which signs in with them' \
+        'tests/login/web.php
+tests/conformance/providers.php' \
+        '' 'cross-cutting test-isolation test-login test-conformance test-identity-events test-new-service'
     expect 'the conformance check runs itself' \
         'tests/conformance/check-conformance.php
 tests/conformance/profiles/hydra.env' \
@@ -340,7 +344,7 @@ tests/conformance/profiles/hydra.env' \
         '' 'cross-cutting test-isolation test-build-cache'
     expect 'the Dockerfile of a published image runs its app and the build cache check' \
         'apps/identity/Dockerfile' \
-        'apps/identity' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-identity-events test-build-cache'
+        'apps/identity' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-identity-events test-build-cache'
     expect 'the end-to-end suite runs itself' \
         'tests/e2e/tests/Shell/SmokeTest.php
 tests/e2e/docker/Dockerfile' \

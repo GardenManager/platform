@@ -23,6 +23,8 @@ step() { printf '\n== %s\n' "$*"; }
 indent() { sed 's/^/      /'; }
 
 compose() { docker compose --progress quiet --profile core "$@"; }
+# The client of the API, whose Compose file adds to those of the stack.
+client() { docker compose --progress quiet --file compose.yaml --file tests/template/compose.yaml --profile core "$@"; }
 admin() { compose exec -T --env PGOPTIONS='-c client_min_messages=warning' postgres psql --username=postgres --no-psqlrc --quiet --tuples-only --no-align -v ON_ERROR_STOP=1 "$@"; }
 drop_databases() {
     admin --dbname=postgres -c "DROP DATABASE IF EXISTS $name WITH (FORCE)" -c "DROP DATABASE IF EXISTS ${name}_test WITH (FORCE)"
@@ -32,7 +34,7 @@ fingerprint() { { cat compose.yaml; find apps -path 'apps/*/vendor' -prune -o -p
 
 cleanup() {
     step 'Cleanup'
-    images=$(compose config --images "$name" "$name-migrate" "$name-idempotency-purge" 2>/dev/null)
+    images=$(client config --images "$name" "$name-migrate" "$name-idempotency-purge" service-check 2>/dev/null)
     compose rm --stop --force "$name" "$name-idempotency-purge" >/dev/null 2>&1
     [ -f "$work/compose.yaml" ] && cat "$work/compose.yaml" >compose.yaml
     rm -rf "apps/$name"
@@ -207,6 +209,12 @@ else
     fail "an unknown route under /v1 is not a problem response"
     { printf '%s\n' "$headers"; cat "$work/problem.json"; } | indent
 fi
+if output=$(client run --rm --no-deps --build --quiet-build -T service-check php /tests/template/check-api.php "$name" 2>&1); then
+    printf '%s\n' "$output" | while IFS= read -r line; do ok "$line"; done
+else
+    fail "the example API does not authenticate as it should"
+    printf '%s\n' "$output" | tail -n 20 | indent
+fi
 
 step 'Migrations'
 owner=$(admin --dbname="$name" -c "SELECT tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = 'example'")
@@ -273,10 +281,11 @@ fi
 step 'Prod image'
 if output=$(make build service="$name" target=prod 2>&1); then
     ok "make build service=$name target=prod builds $prod_image from the repository root, with the cache warmed up"
-    # The database of the running service as its app role: every request but the health checks begins a transaction.
-    database=$(compose exec -T "$name" printenv DATABASE_URL)
+    # The app role and the OIDC settings of the running service: the firewall builds its token handler from them for
+    # every request, with or without a token.
+    compose exec -T "$name" env | grep -E '^(DATABASE_URL|CELL_NAMESPACE|OIDC_[A-Z_]+)=' >"$work/prod.env"
     docker run --detach --name "$name-prod-check" --network "${project}_default" \
-        --env APP_SECRET=check --env DATABASE_URL="$database" "$prod_image" >/dev/null
+        --env APP_SECRET=check --env-file "$work/prod.env" "$prod_image" >/dev/null
     tries=0
     until docker exec "$name-prod-check" curl -fsS -o /dev/null http://localhost:8080/health/live 2>/dev/null; do
         tries=$((tries + 1))
@@ -292,9 +301,10 @@ if output=$(make build service="$name" target=prod 2>&1); then
     tenant=01JF8ZQ7W5W9W1G3Q9V6Y2T3K4
     denied=$(docker exec "$name-prod-check" curl -sS -w ' %{http_code}' "http://localhost:8080/v1/tenants/$tenant/examples/$tenant" 2>&1)
     if printf '%s' "$denied" | grep -q '"type":"unauthenticated".* 401$'; then
-        ok "  without an authenticator the membership gate refuses every request of the example API: $denied"
+        ok "  the example API refuses a request without a token: $denied"
     else
         fail "  the example API answers: $denied"
+        docker logs --tail 20 "$name-prod-check" 2>&1 | indent
     fi
 else
     fail 'the prod target does not build'

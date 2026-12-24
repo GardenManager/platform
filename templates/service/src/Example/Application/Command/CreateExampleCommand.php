@@ -10,7 +10,7 @@ use GardenManager\Platform\Cqrs\Message\Command;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Validator\Constraints as Assert;
 
-#[RequiresPermission('can_manage_examples')]
+#[RequiresPermission('can_manage_tenant')]
 final readonly class CreateExampleCommand implements Command
 {
     public function __construct(

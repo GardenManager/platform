@@ -6,6 +6,7 @@ namespace GardenManager\Skeleton\Tests\Integration\Http;
 
 use GardenManager\Platform\Observability\Testing\RecordedSpans;
 use GardenManager\Skeleton\Kernel;
+use GardenManager\Skeleton\Tests\Fixture\Http\TestUser;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\SDK\Trace\SpanDataInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -26,10 +27,14 @@ final class TracingTest extends WebTestCase
 
     private KernelBrowser $client;
     private RecordedSpans $spans;
+    private Ulid $tenant;
+    private TestUser $user;
 
     protected function setUp(): void
     {
         $this->client = self::createClient();
+        $this->tenant = new Ulid();
+        $this->user = TestUser::ownerOf(self::getContainer(), $this->tenant);
         $this->spans = RecordedSpans::start();
     }
 
@@ -41,7 +46,8 @@ final class TracingTest extends WebTestCase
 
     public function testARequestContinuesTheTraceItCarriesWithItsCommandAndQueries(): void
     {
-        $this->client->request('POST', '/v1/tenants/' . new Ulid() . '/examples', server: [
+        $this->client->request('POST', '/v1/tenants/' . $this->tenant . '/examples', server: [
+            'HTTP_AUTHORIZATION' => 'Bearer ' . $this->user->accessToken,
             'CONTENT_TYPE' => 'application/json',
             'HTTP_IDEMPOTENCY_KEY' => Uuid::v4()->toRfc4122(),
             'HTTP_ACCEPT' => 'application/json',
@@ -60,6 +66,7 @@ final class TracingTest extends WebTestCase
         foreach ($spans as $span) {
             self::assertSame(self::TRACE_ID, $span->getTraceId());
         }
+        self::assertStringNotContainsString($this->user->accessToken, $this->spans->dump());
         self::assertStringNotContainsString('Rose bed', $this->spans->dump(), 'the parameters of a query are not recorded');
     }
 

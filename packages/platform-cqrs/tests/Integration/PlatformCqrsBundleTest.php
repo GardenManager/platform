@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Cqrs\Tests\Integration;
 
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
-use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
 use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
@@ -18,15 +17,14 @@ use GardenManager\Platform\Cqrs\Tests\Fixture\GrantingChecker;
 use GardenManager\Platform\Cqrs\Tests\Fixture\Handler\UnboundProbeHandler;
 use GardenManager\Platform\Cqrs\Tests\Fixture\Message\DescribeProbeQuery;
 use GardenManager\Platform\Cqrs\Tests\Fixture\Message\RecordProbeCommand;
-use GardenManager\Platform\Cqrs\Tests\Fixture\RecordingLogger;
 use GardenManager\Platform\Cqrs\Tests\Fixture\TestKernel;
 use GardenManager\Platform\Cqrs\Tests\Fixture\TransactionCounter;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LogLevel;
 use Symfony\Component\DependencyInjection\ContainerInterface;
+use Symfony\Component\DependencyInjection\Exception\ServiceNotFoundException;
 use Symfony\Component\Messenger\Exception\ValidationFailedException;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
@@ -42,18 +40,7 @@ final class PlatformCqrsBundleTest extends TestCase
         $this->kernel?->shutdown();
     }
 
-    public function testTheStubAnswersByDefaultAndLogsAWarning(): void
-    {
-        $container = $this->boot('test');
-        $tenant = new Ulid();
-
-        $answer = $this->get($container, QueryBus::class)->ask(new DescribeProbeQuery(Principal::service('audit'), $tenant));
-
-        self::assertSame('probe of ' . $tenant, $answer);
-        self::assertSame(LogLevel::WARNING, $this->get($container, RecordingLogger::class)->records[0]['level'] ?? null);
-    }
-
-    public function testSwappingTheCheckerTakesOnlyAnAlias(): void
+    public function testTheCheckerOfTheApplicationTakesOnlyAnAlias(): void
     {
         $container = $this->boot('test', GrantingChecker::class);
         $tenant = new Ulid();
@@ -89,15 +76,18 @@ final class PlatformCqrsBundleTest extends TestCase
     /**
      * @return iterable<string, array{string}>
      */
-    public static function releaseEnvironments(): iterable
+    public static function environments(): iterable
     {
+        yield 'dev' => ['dev'];
+        yield 'test' => ['test'];
         yield 'prod' => ['prod'];
         yield 'staging' => ['staging'];
     }
 
-    #[DataProvider('releaseEnvironments')]
-    public function testOutsideDevelopmentTheContainerNeedsAnExplicitChecker(string $environment): void
+    #[DataProvider('environments')]
+    public function testTheContainerNeedsACheckerInEveryEnvironment(string $environment): void
     {
+        $this->expectException(ServiceNotFoundException::class);
         $this->expectExceptionMessageIsOrContains(PermissionChecker::class);
         $this->boot($environment);
     }
@@ -106,28 +96,26 @@ final class PlatformCqrsBundleTest extends TestCase
     {
         $this->expectException(LogicException::class);
         $this->expectExceptionMessageIsOrContains('command.bus');
-        $this->boot('test', null, ['messenger' => ['buses' => ['command.bus' => ['middleware' => ['doctrine_close_connection']]]]]);
+        $this->boot('test', AllowingChecker::class, ['messenger' => ['buses' => ['command.bus' => ['middleware' => ['doctrine_close_connection']]]]]);
     }
 
     public function testAQueryHandlerWithoutABusIsRefused(): void
     {
         $this->expectException(LogicException::class);
         $this->expectExceptionMessageIsOrContains(DescribeProbeQuery::class);
-        $this->boot('test', null, [], [UnboundProbeHandler::class]);
+        $this->boot('test', AllowingChecker::class, [], [UnboundProbeHandler::class]);
     }
 
-    public function testTheDevelopmentEnvironmentsActAsTheDevelopmentPrincipal(): void
+    #[DataProvider('environments')]
+    public function testNoEnvironmentHasAPrincipalOfItsOwn(string $environment): void
     {
-        $principal = $this->get($this->boot('test'), CurrentPrincipal::class)->get();
-
-        self::assertTrue($principal->equals(Principal::user(Uuid::fromString(DevelopmentPrincipal::ID))));
+        self::assertFalse($this->boot($environment, GrantingChecker::class)->has(CurrentPrincipal::class));
     }
 
     public function testTheProdContainerDeniesWhatItsCheckerDenies(): void
     {
         $container = $this->boot('prod', GrantingChecker::class);
 
-        self::assertFalse($container->has(CurrentPrincipal::class));
         $denied = $this->failure(fn(): mixed => $this->get($container, QueryBus::class)
             ->ask(new DescribeProbeQuery(Principal::service('audit'), new Ulid())));
         self::assertInstanceOf(PermissionDenied::class, $denied);

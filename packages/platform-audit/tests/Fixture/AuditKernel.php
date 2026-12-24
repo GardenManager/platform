@@ -20,6 +20,7 @@ use GardenManager\Platform\Audit\Tests\Fixture\Command\RecordReadingHandler;
 use GardenManager\Platform\Audit\Tests\Fixture\Command\RemoveBedHandler;
 use GardenManager\Platform\Audit\Tests\Fixture\Read\BedsController;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
+use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Messaging\BestEffort\KafkaBestEffortPublisher;
 use GardenManager\Platform\Messaging\Outbox\CommandScope;
@@ -116,6 +117,8 @@ final class AuditKernel extends Kernel implements CompilerPassInterface
         $services->set('Redis', ValkeyConnection::class)
             ->factory(ValkeyConnection::fromUrl(...))
             ->args(['%env(PLATFORM_TEST_VALKEY_URL)%']);
+        $services->set(CurrentPrincipal::class, FixedPrincipal::class);
+        $services->set(PermissionChecker::class, AllowingChecker::class);
         $services->set(PlantBedHandler::class);
         $services->set(ChangeBedHandler::class);
         $services->set(RemoveBedHandler::class);

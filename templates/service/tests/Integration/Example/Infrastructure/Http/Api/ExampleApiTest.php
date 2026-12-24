@@ -5,19 +5,21 @@ declare(strict_types=1);
 namespace GardenManager\Skeleton\Tests\Integration\Example\Infrastructure\Http\Api;
 
 use Doctrine\DBAL\Connection;
+use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
 use GardenManager\Platform\Audit\AuditEmitter;
-use GardenManager\Platform\Observability\Testing\RecordedSpans;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
 use GardenManager\Skeleton\Example\Domain\Entity\Example;
 use GardenManager\Skeleton\Example\Infrastructure\Http\Api\CreateExampleProcessor;
 use GardenManager\Skeleton\Example\Infrastructure\Http\Api\ExampleProvider;
 use GardenManager\Skeleton\Example\Infrastructure\Http\Api\ExampleResource;
+use GardenManager\Skeleton\Tests\Fixture\Http\ApiRequests;
+use GardenManager\Skeleton\Tests\Fixture\Http\RecordsSpans;
+use GardenManager\Skeleton\Tests\Fixture\Http\TestUser;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Uid\Ulid;
-use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(CreateExampleProcessor::class)]
 #[CoversClass(ExampleProvider::class)]
@@ -25,65 +27,64 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(Example::class)]
 final class ExampleApiTest extends WebTestCase
 {
-    private ?RecordedSpans $spans = null;
+    use ApiRequests;
+    use RecordsSpans;
 
-    /**
-     * Creating an example writes its audit event, which needs the span of the request.
-     */
+    private KernelBrowser $client;
+    private Ulid $tenant;
+    private TestUser $owner;
+
     protected function setUp(): void
     {
-        $this->spans = RecordedSpans::start();
+        $this->client = self::createClient();
+        $this->tenant = new Ulid();
+        $this->owner = TestUser::ownerOf(self::getContainer(), $this->tenant);
     }
 
-    protected function tearDown(): void
+    public function testTheOwnerOfATenantCreatesAnExampleAndAMemberReadsIt(): void
     {
-        $this->spans?->stop();
-        $this->spans = null;
-        parent::tearDown();
-    }
+        $member = TestUser::memberOf(self::getContainer(), $this->tenant);
 
-    public function testCreatesAnExampleAndReadsItBack(): void
-    {
-        $client = self::createClient();
-        $tenantId = (string) new Ulid();
-
-        $created = $this->post($client, '/v1/tenants/' . $tenantId . '/examples', '{"name": "Rose bed"}');
+        $created = $this->create('{"name": "Rose bed"}');
 
         self::assertResponseStatusCodeSame(201);
         self::assertResponseHeaderSame('Content-Type', 'application/json');
-        self::assertSame($tenantId, $created['tenantId'] ?? null);
+        self::assertSame((string) $this->tenant, $created['tenantId'] ?? null);
         self::assertSame('Rose bed', $created['name'] ?? null);
         self::assertIsString($created['id'] ?? null);
         self::assertTrue(Ulid::isValid($created['id'], Ulid::FORMAT_BASE_32));
+        foreach ([$this->owner, $member] as $user) {
+            self::assertSame($created, self::call($this->client, 'GET', $this->examples() . '/' . $created['id'], $user->accessToken));
+            self::assertResponseIsSuccessful();
+        }
+    }
 
-        $client->request('GET', '/v1/tenants/' . $tenantId . '/examples/' . $created['id']);
+    public function testAMemberWithoutThePermissionCreatesNothing(): void
+    {
+        $member = TestUser::memberOf(self::getContainer(), $this->tenant);
 
-        self::assertResponseIsSuccessful();
-        self::assertSame($created, $this->json($client));
+        $problem = self::call($this->client, 'POST', $this->examples(), $member->accessToken, '{"name": "Rose bed"}');
+
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame('permission-denied', $problem['type'] ?? null);
     }
 
     public function testARepeatedRequestAnswersTheExampleThatTheFirstOneCreated(): void
     {
-        $client = self::createClient();
-        $uri = '/v1/tenants/' . new Ulid() . '/examples';
-
-        $created = $this->post($client, $uri, '{"name": "Rose bed"}', 'key-1');
+        $created = $this->create('{"name": "Rose bed"}', 'key-1');
         self::assertResponseStatusCodeSame(201);
-        self::assertSame($created, $this->post($client, $uri, '{"name": "Rose bed"}', 'key-1'));
+        self::assertSame($created, $this->create('{"name": "Rose bed"}', 'key-1'));
         self::assertResponseHeaderSame('Idempotency-Replayed', 'true');
-        self::assertSame('idempotency-key-reused', $this->post($client, $uri, '{"name": "Herb bed"}', 'key-1')['type'] ?? null);
+        self::assertSame('idempotency-key-reused', $this->create('{"name": "Herb bed"}', 'key-1')['type'] ?? null);
 
-        $client->request('POST', $uri, server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'], content: '{"name": "Rose bed"}');
+        $problem = $this->create('{"name": "Rose bed"}', null);
         self::assertResponseStatusCodeSame(400);
-        self::assertSame('idempotency-key-missing', $this->json($client)['type'] ?? null);
+        self::assertSame('idempotency-key-missing', $problem['type'] ?? null);
     }
 
     public function testCreatingAnExampleRecordsItsAuditEventInItsTenant(): void
     {
-        $client = self::createClient();
-        $tenantId = new Ulid();
-
-        $created = $this->post($client, '/v1/tenants/' . $tenantId . '/examples', '{"name": "Rose bed"}');
+        $created = $this->create('{"name": "Rose bed"}');
         self::assertIsString($created['id'] ?? null);
 
         $context = self::getContainer()->get(TenantContext::class);
@@ -93,13 +94,14 @@ final class ExampleApiTest extends WebTestCase
         self::assertInstanceOf(TenantTransaction::class, $transaction);
         self::assertInstanceOf(Connection::class, $connection);
         $context->reset();
-        $context->enter($tenantId);
+        $context->enter($this->tenant);
         $payloads = $transaction->run(static fn(): array => $connection->fetchFirstColumn('SELECT payload FROM outbox WHERE type = ?', [AuditEmitter::TYPE]), readOnly: true);
         $context->reset();
         self::assertCount(1, $payloads);
         self::assertIsString($payloads[0]);
         $event = json_decode($payloads[0], true, flags: JSON_THROW_ON_ERROR);
         self::assertIsArray($event);
+        self::assertSame((string) $this->owner->principal, $event['actor'] ?? null);
         self::assertSame([
             'action' => 'create',
             'resourceType' => 'skeleton.example',
@@ -111,22 +113,20 @@ final class ExampleApiTest extends WebTestCase
 
     public function testAnExampleOfAnotherTenantIsAProblem(): void
     {
-        $client = self::createClient();
-        $created = $this->post($client, '/v1/tenants/' . new Ulid() . '/examples', '{"name": "Rose bed"}');
+        $elsewhere = new Ulid();
+        $created = self::call($this->client, 'POST', $this->examples($elsewhere), TestUser::ownerOf(self::getContainer(), $elsewhere)->accessToken, '{"name": "Rose bed"}');
         self::assertIsString($created['id'] ?? null);
 
-        $client->request('GET', '/v1/tenants/' . new Ulid() . '/examples/' . $created['id']);
+        $problem = self::call($this->client, 'GET', $this->examples() . '/' . $created['id'], $this->owner->accessToken);
 
         self::assertResponseStatusCodeSame(404);
         self::assertResponseHeaderSame('Content-Type', 'application/problem+json');
-        self::assertSame('example-not-found', $this->json($client)['type'] ?? null);
+        self::assertSame('example-not-found', $problem['type'] ?? null);
     }
 
     public function testABlankNameFailsValidation(): void
     {
-        $client = self::createClient();
-
-        $problem = $this->post($client, '/v1/tenants/' . new Ulid() . '/examples', '{"name": ""}');
+        $problem = $this->create('{"name": ""}');
 
         self::assertResponseStatusCodeSame(422);
         self::assertSame('validation-failed', $problem['type'] ?? null);
@@ -136,9 +136,7 @@ final class ExampleApiTest extends WebTestCase
 
     public function testMalformedJsonIsABadRequest(): void
     {
-        $client = self::createClient();
-
-        $problem = $this->post($client, '/v1/tenants/' . new Ulid() . '/examples', '{"name": ');
+        $problem = $this->create('{"name": ');
 
         self::assertResponseStatusCodeSame(400);
         self::assertSame('bad-request', $problem['type'] ?? null);
@@ -146,36 +144,22 @@ final class ExampleApiTest extends WebTestCase
 
     public function testATenantThatIsNotAUlidMatchesNoRoute(): void
     {
-        $client = self::createClient();
-
-        $client->request('GET', '/v1/tenants/42/examples/' . new Ulid());
+        $problem = self::call($this->client, 'GET', '/v1/tenants/42/examples/' . new Ulid(), $this->owner->accessToken);
 
         self::assertResponseStatusCodeSame(404);
-        self::assertSame('not-found', $this->json($client)['type'] ?? null);
+        self::assertSame('not-found', $problem['type'] ?? null);
     }
 
     /**
      * @return array<array-key, mixed>
      */
-    private function post(KernelBrowser $client, string $uri, string $body, ?string $key = null): array
+    private function create(string $json, ?string $key = ''): array
     {
-        $client->request('POST', $uri, server: [
-            'CONTENT_TYPE' => 'application/json',
-            'HTTP_ACCEPT' => 'application/json',
-            'HTTP_IDEMPOTENCY_KEY' => $key ?? Uuid::v4()->toRfc4122(),
-        ], content: $body);
-
-        return $this->json($client);
+        return self::call($this->client, 'POST', $this->examples(), $this->owner->accessToken, $json, '' === $key ? [] : [IdempotencyKeys::HEADER => $key]);
     }
 
-    /**
-     * @return array<array-key, mixed>
-     */
-    private function json(KernelBrowser $client): array
+    private function examples(?Ulid $tenant = null): string
     {
-        $body = json_decode((string) $client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);
-        self::assertIsArray($body);
-
-        return $body;
+        return sprintf('/v1/tenants/%s/examples', $tenant ?? $this->tenant);
     }
 }
