@@ -80,7 +80,7 @@ function callingService(ServiceCredentials $credentials): ContainerInterface
             $container->extension('platform_security', ['service_client' => true]);
             $services = $container->services();
             $services->set('logger', NullLogger::class);
-            $services->set(Redis::class)->factory([self::class, 'valkey']);
+            $services->set(Redis::class, Redis::class)->factory([self::class, 'valkey']);
             $services->set('api.client', BearerTokenHttpClient::class)->args([service('api.http'), service(ServiceAccessTokens::class)])->public();
             $services->alias('conformance.tokens', ServiceAccessTokens::class)->public();
             $services->alias('conformance.store', ServiceTokenStore::class)->public();
