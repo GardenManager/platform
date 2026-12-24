@@ -1860,7 +1860,7 @@ The events:
 |---|---|---|
 | `login` | A login at authentik. A login of `web` that the session of authentik answers has none, only another `authorize_application`; a refresh of the tokens, granted or refused, has neither | The first two |
 | `login_failed` | Each wrong password, also of a deactivated user with the right one, and each unknown user; as read in the source also a wrong one-time code, a failed WebAuthn assertion and a denied Duo push | A wrong password and an unknown user |
-| `logout` | A logout whose flow ends the session of authentik; as read in the source also a session that authentik ends because its network or place changed | The first |
+| `logout` | A logout whose flow ends the session of authentik; as read in the source also a session that authentik ends because its network or place changed or its user was deactivated | The first |
 | `authorize_application` | Each authorization of a client | Yes |
 
 An account lockout has no login event of its own: `authenticator_locked` exists in the source, and counting failures up to a lock needs an Enterprise licence there. An application whose policy refuses the user shows an error page of authentik and never leads back to `web`.

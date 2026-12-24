@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-// The authentik API for init.php, check-authentik.php, check-tokens.php and check-events.php.
+// The authentik API for the scripts of this directory and the checks under tests/ that sign in at authentik.
 
 const BLUEPRINTS = ['custom/services.yaml', 'custom/users.yaml', 'custom/web.yaml'];
 
