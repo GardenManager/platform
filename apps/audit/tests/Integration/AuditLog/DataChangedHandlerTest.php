@@ -15,6 +15,7 @@ use GardenManager\Audit\AuditLog\Infrastructure\Messaging\AccessDeniedHandler;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\AuditEventEntries;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\DataChangedHandler;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\PermissionChangedHandler;
+use GardenManager\Audit\AuditLog\Infrastructure\Messaging\ResourceReadHandler;
 use GardenManager\Audit\AuditLog\Infrastructure\Persistence\DoctrineAuditEntryRepository;
 use GardenManager\Audit\Tests\Fixture\AuditLog\AuditEvents;
 use GardenManager\Audit\Tests\Fixture\AuditLog\AuditLogTables;
@@ -185,7 +186,8 @@ final class DataChangedHandlerTest extends KernelTestCase
         self::assertInstanceOf(DataChangedHandler::class, $handlers->for(DataChangedHandler::TYPE));
         self::assertInstanceOf(AccessDeniedHandler::class, $handlers->for(AccessDeniedHandler::TYPE));
         self::assertInstanceOf(PermissionChangedHandler::class, $handlers->for(PermissionChangedHandler::TYPE));
-        self::assertSame([AccessDeniedHandler::TYPE, DataChangedHandler::TYPE, PermissionChangedHandler::TYPE], $handlers->types());
+        self::assertInstanceOf(ResourceReadHandler::class, $handlers->for(ResourceReadHandler::TYPE));
+        self::assertSame([AccessDeniedHandler::TYPE, DataChangedHandler::TYPE, PermissionChangedHandler::TYPE, ResourceReadHandler::TYPE], $handlers->types());
         self::assertInstanceOf(LazyCommand::class, new Application($kernel)->find(ConsumeCommand::NAME));
     }
 

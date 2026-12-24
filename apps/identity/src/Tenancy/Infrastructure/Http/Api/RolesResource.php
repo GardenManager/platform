@@ -13,7 +13,11 @@ use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\ReportsRead;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /**
@@ -48,13 +52,13 @@ use Symfony\Component\Validator\Constraints as Assert;
                     constraints: [new Assert\NotBlank(allowNull: true), new Assert\Regex('/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/D')],
                 ),
             ],
-            extraProperties: ['problems' => [MembershipNotFound::class, GroupNotFound::class]],
+            extraProperties: ['problems' => [MembershipNotFound::class, GroupNotFound::class], 'audit' => new RouteAudit(AuditClassification::StandardRead, 'identity.role', filters: ['unassignedToMember', 'unassignedToGroup'])],
             name: 'roles',
         ),
     ],
     normalizationContext: ['skip_null_values' => false],
 )]
-final readonly class RolesResource
+final readonly class RolesResource implements ReportsRead
 {
     /** The name of the list in its cursors. */
     public const string LIST = 'roles';
@@ -108,5 +112,10 @@ final readonly class RolesResource
             null === $view->nextAfter ? null : IdCursor::after(self::LIST, $view->nextAfter),
             null === $view->previousBefore ? null : IdCursor::before(self::LIST, $view->previousBefore),
         );
+    }
+
+    public function readIds(): array
+    {
+        return array_map(static fn(RoleResource $role): Ulid => Ulid::fromString($role->id), $this->items);
     }
 }

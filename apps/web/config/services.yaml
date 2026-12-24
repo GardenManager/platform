@@ -133,6 +133,12 @@ services:
     GardenManager\Platform\Api\Health\Check\RedisCheck:
         tags: [platform_api.readiness_check]
 
+    # The audit classification of every route of web.
+    GardenManager\Platform\Api\Audit\RouteAuditClassifier:
+        public: true
+        arguments:
+            $notAudited: 'web holds no data: every read reaches a service API, which records it.'
+
 when@test:
     parameters:
         error.exception_page: false

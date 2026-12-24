@@ -21,8 +21,12 @@ use GardenManager\Identity\Tenancy\Domain\Exception\RoleInUse;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleLocked;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleNameTaken;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleNotFound;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\ReportsRead;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use GardenManager\Platform\Api\Concurrency\Versioned;
 use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /**
@@ -38,7 +42,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             requirements: ['tenantId' => Requirement::ULID, 'id' => Requirement::ULID],
             description: 'A role of the tenant with the permissions it holds.',
             provider: RoleProvider::class,
-            extraProperties: ['problems' => [RoleNotFound::class]],
+            extraProperties: ['problems' => [RoleNotFound::class], 'audit' => new RouteAudit(AuditClassification::StandardRead, 'identity.role', id: 'id')],
             name: 'role',
         ),
         new Post(
@@ -58,7 +62,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             input: CreateRoleInput::class,
             read: false,
             processor: CreateRoleProcessor::class,
-            extraProperties: ['problems' => [RoleNameTaken::class]],
+            extraProperties: ['problems' => [RoleNameTaken::class], 'audit' => AuditClassification::Write],
             name: 'create_role',
         ),
         new Patch(
@@ -80,7 +84,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             input: ChangeRoleInput::class,
             read: false,
             processor: ChangeRoleProcessor::class,
-            extraProperties: ['problems' => [RoleNotFound::class, RoleLocked::class, RoleNameTaken::class]],
+            extraProperties: ['problems' => [RoleNotFound::class, RoleLocked::class, RoleNameTaken::class], 'audit' => AuditClassification::Write],
             name: 'change_role',
         ),
         new Delete(
@@ -101,13 +105,13 @@ use Symfony\Component\Validator\Constraints as Assert;
             output: false,
             read: false,
             processor: DeleteRoleProcessor::class,
-            extraProperties: ['problems' => [RoleNotFound::class, RoleLocked::class, RoleInUse::class]],
+            extraProperties: ['problems' => [RoleNotFound::class, RoleLocked::class, RoleInUse::class], 'audit' => AuditClassification::Write],
             name: 'delete_role',
         ),
     ],
     normalizationContext: ['skip_null_values' => false],
 )]
-final readonly class RoleResource implements Versioned
+final readonly class RoleResource implements ReportsRead, Versioned
 {
     /**
      * @param list<string> $permissions
@@ -135,5 +139,10 @@ final readonly class RoleResource implements Versioned
     public function version(): int
     {
         return $this->version;
+    }
+
+    public function readIds(): array
+    {
+        return [Ulid::fromString($this->id)];
     }
 }

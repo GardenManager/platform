@@ -9,7 +9,11 @@ use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Get;
 use GardenManager\Identity\Tenancy\Application\View\TenantMemberView;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\ReportsRead;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * The owners of the tenant of the URL, so few that they need no pages.
@@ -23,12 +27,13 @@ use Symfony\Component\Routing\Requirement\Requirement;
             requirements: ['tenantId' => Requirement::ULID],
             description: 'Every owner of the tenant with their name and email, in the order they joined it, for an owner and an admin of the organization.',
             provider: OwnersProvider::class,
+            extraProperties: ['audit' => new RouteAudit(AuditClassification::SensitiveRead, 'identity.user')],
             name: 'owners',
         ),
     ],
     normalizationContext: ['skip_null_values' => false],
 )]
-final readonly class OwnersResource
+final readonly class OwnersResource implements ReportsRead
 {
     /**
      * @param list<array{userId: string, displayName: string|null, email: string|null}> $owners
@@ -60,5 +65,10 @@ final readonly class OwnersResource
             'displayName' => $owner->displayName,
             'email' => $owner->email,
         ], $owners));
+    }
+
+    public function readIds(): array
+    {
+        return array_map(static fn(array $owner): Uuid => Uuid::fromString($owner['userId']), $this->owners);
     }
 }

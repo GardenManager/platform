@@ -101,6 +101,19 @@ final class Tables
     }
 
     /**
+     * Makes PostgreSQL refuse every outbox row of the application until create().
+     */
+    public static function refuseOutboxRows(): void
+    {
+        $owner = self::connect('PLATFORM_TEST_OWNER_DATABASE_URL');
+        try {
+            $owner->executeStatement('REVOKE INSERT ON outbox FROM platform_app');
+        } finally {
+            $owner->close();
+        }
+    }
+
+    /**
      * platform_system, which bypasses row-level security.
      */
     public static function system(): Connection

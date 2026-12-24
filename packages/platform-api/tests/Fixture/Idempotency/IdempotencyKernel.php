@@ -53,6 +53,10 @@ final class IdempotencyKernel extends Kernel
         $container->extension('framework', ['secret' => 'platform-api', 'test' => true]);
         $container->extension('platform_api', [
             'routes_without_idempotency_key' => ['plants_without_keys' => 'Its repetition is part of the tests.'],
+            'route_audit' => ['not_audited_routes' => array_fill_keys(
+                ['plants', 'other_plants', 'streamed_plants', 'binary_plants', 'plants_without_keys', 'change_plant', 'change_careless_plant', 'unprotected'],
+                'A probe of the tests.',
+            )],
             'idempotency' => ['connection' => 'test.connection', 'retention' => self::RETENTION, 'lock_timeout' => self::LOCK_TIMEOUT, 'system_connection' => 'test.connection'],
         ]);
 

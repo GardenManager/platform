@@ -80,7 +80,7 @@ final class HttpAuditLogApi implements AuditLogApi, ResetInterface
             || (null !== $onBehalfOf && !is_string($onBehalfOf))
             || !is_string($action) || '' === $action
             || !is_string($resourceType) || '' === $resourceType
-            || !is_string($resourceId) || 1 !== preg_match(self::RFC_4122, $resourceId)
+            || (null !== $resourceId && (!is_string($resourceId) || 1 !== preg_match(self::RFC_4122, $resourceId)))
             || false === $before || false === $after
             || !is_string($traceId)
         ) {
@@ -94,7 +94,7 @@ final class HttpAuditLogApi implements AuditLogApi, ResetInterface
             $onBehalfOf,
             $action,
             $resourceType,
-            Ulid::fromString($resourceId),
+            null === $resourceId ? null : Ulid::fromString($resourceId),
             $before,
             $after,
             $traceId,

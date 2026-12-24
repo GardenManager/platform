@@ -96,12 +96,21 @@ The consumer of a service runs in a container of its own in the `events` profile
 
 The consumer exports the counters `consumer.processed` (by `outcome`: handled, duplicate, which the inbox held or the handler found processed before, or ignored), `consumer.retried` and `consumer.dead_lettered` (by `reason`), and the gauge `consumer.lag` of each partition, over OTLP, each with the group. vmalert fires `ConsumerStalled` when members of a group have records behind and processed none in the last minute for 5 minutes, `ConsumerRetrying` when a group only failed attempts and processed no record for 10 minutes, and `ConsumerDeadLettered` at once for each topic and reason of a dead letter of the last 15 minutes, from [docker/vmalert/rules/consumer.yaml](../../docker/vmalert/rules/consumer.yaml); [Event consumer](../runbooks/event-consumer.md) handles them. Run `make test-consumer` to check it and its alerts against a real broker, PostgreSQL, VictoriaMetrics, VictoriaTraces and vmalert, and `make test-audit-consumer` for the consumer of `audit`.
 
+## Send an event best effort
+
+An event that may be lost, such as the audit event of a standard read, goes to Kafka without the outbox: `EventEncoder` encodes it as `OutboxEmitter` does, and `BestEffortPublisher::publish()` answers whether the broker confirmed it.
+
+- `platform_messaging.best_effort` with its `brokers` configures it; `flush_timeout` is the time the publisher waits for the broker, 100 ms by default, and `producer` holds more settings of librdkafka.
+- `KafkaBestEffortPublisher` keeps one idempotent producer per worker thread. It sends one event at a time and takes an event that was not confirmed in time out of its queue, so nothing of one request is left for the next one. Such an event may have reached the topic all the same.
+- An event that the producer refuses, such as after a fatal error of librdkafka or for a setting it does not know, throws `PublishFailed`, and the next event gets another producer, since one with a fatal error never recovers.
+- Call it after the answer was sent (`kernel.terminate`), and count what it gives up. A fact that must not be lost uses the outbox.
+
 ## Logs of librdkafka
 
-Every librdkafka client of `platform-messaging` logs through `KafkaLog`: the producer of the relay, the consumer, its producer of dead letters, and the consumer and the producer of the dead-letter replay. `KafkaLog::attach()` sets the log and the error callback of the client's `Conf`, so librdkafka writes nothing to the standard error itself. Each line of librdkafka is a JSON line of the service in the Monolog channel `kafka`, with every field of the service's other lines:
+Every librdkafka client of `platform-messaging` logs through `KafkaLog`: the producer of the relay, the consumer, its producer of dead letters, the consumer and the producer of the dead-letter replay, and the best-effort publisher. `KafkaLog::attach()` sets the log and the error callback of the client's `Conf`, so librdkafka writes nothing to the standard error itself. Each line of librdkafka is a JSON line of the service in the Monolog channel `kafka`, with every field of the service's other lines:
 
 - **Message.** The text of the line, without the `[thrd:…]` prefix.
-- **Context.** `facility` (such as `FAIL`, `CONFWARN` or `GETPID`), `client` (`relay`, `consumer`, `dead-letters`, `replay-consumer` or `replay-producer`) and `thread`, the thread of librdkafka.
+- **Context.** `facility` (such as `FAIL`, `CONFWARN` or `GETPID`), `client` (`relay`, `consumer`, `dead-letters`, `replay-consumer`, `replay-producer` or `best-effort`) and `thread`, the thread of librdkafka.
 - **No trace.** A line belongs to the client, not to a record: `KafkaLog` writes it outside the current span. Without that, a line served while the consumer retries or dead-letters a record would carry the trace of that record.
 - **Level.** The syslog level of librdkafka maps one to one: 0 `emergency`, 1 `alert`, 2 `critical`, 3 `error`, 4 `warning`, 5 `notice`, 6 `info` and 7 `debug`. A fatal error of a client is a `FATAL` line at `emergency`, and a broker the client cannot reach is a `FAIL` line at `error`. A connection that the broker closes is a `FAIL` line `Disconnected`, at `info`, or at `warning` while more than one request was in flight. librdkafka writes nothing for a connection that was idle for 60 s or more, which the broker's reaper of idle connections closes.
 - **Expected lines.** Two warnings come with normal operation and are logged at `info` (`KafkaLog::EXPECTED`, matched by facility and a part of the text). The first is the `CONFWARN` that `enable.gapless.guarantee` is experimental, which the relay sets on purpose. The second is the `GETPID` retry of `Coordinator load in progress`, while a fresh broker loads its transaction coordinator.
@@ -110,10 +119,11 @@ Every librdkafka client of `platform-messaging` logs through `KafkaLog`: the pro
 librdkafka queues the lines, and the `poll()`, `consume()` and `flush()` of the client serve them in the PHP thread. So a line is written when the client is next served, with the time of that moment: a consumer that waits in the offset commit of a record for a broker that went away writes its lines once the commit returns. A line still queued when the client is destroyed is dropped. So that no client holds its lines until it sends again:
 
 - the relay serves its producer at every empty read of the outbox;
+- the best-effort publisher serves its producer while it waits for the broker, at every event;
 - the consumer serves its producer of dead letters at every poll;
 - the replay serves its producer at every dead letter it reads, and its consumer once more when it closes it. A run that cannot reach the broker therefore logs why.
 
-`Conf::setLogCb()` of ext-rdkafka sets `log.queue`; never set it back to `false`, or librdkafka calls PHP from a thread of its own. The `log_level` of librdkafka stays at its default, 6: the `LOG_LEVEL` of the service filters the lines, and librdkafka writes `debug` lines only for the contexts of its `debug` setting. Both hold for all five clients.
+`Conf::setLogCb()` of ext-rdkafka sets `log.queue`; never set it back to `false`, or librdkafka calls PHP from a thread of its own. The `log_level` of librdkafka stays at its default, 6: the `LOG_LEVEL` of the service filters the lines, and librdkafka writes `debug` lines only for the contexts of its `debug` setting. Both hold for all six clients.
 
 ## Structured JSON
 

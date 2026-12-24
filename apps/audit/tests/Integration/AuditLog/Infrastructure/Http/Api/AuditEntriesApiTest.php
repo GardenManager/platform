@@ -9,7 +9,9 @@ use DateTimeZone;
 use GardenManager\Audit\AuditLog\Application\Query\ListAuditEntriesQueryHandler;
 use GardenManager\Audit\AuditLog\Infrastructure\Http\Api\AuditEntriesProvider;
 use GardenManager\Audit\AuditLog\Infrastructure\Http\Api\AuditEntryCursor;
+use GardenManager\Audit\AuditLog\Infrastructure\Messaging\ResourceReadHandler;
 use GardenManager\Audit\AuditLog\Infrastructure\Persistence\DoctrineAuditEntryRepository;
+use GardenManager\Audit\Tests\Fixture\AuditLog\AuditLogTables;
 use GardenManager\Audit\Tests\Fixture\AuditLog\StoredAuditEntries;
 use GardenManager\Audit\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Audit\Tests\Fixture\Http\RecordsSpans;
@@ -38,6 +40,7 @@ final class AuditEntriesApiTest extends WebTestCase
 
     private const string OTHER_ACTOR = 'user:9b0f4c2e-7d4a-5e3b-8c7d-9a1e2f3b4c5d';
     private const string SERVICE = 'service:identity';
+    private const string READER = 'user:5a1c7e90-3b2d-5f4a-9e6b-8c7d6e5f4a3b';
 
     private KernelBrowser $client;
     private string $token;
@@ -136,15 +139,18 @@ final class AuditEntriesApiTest extends WebTestCase
      */
     public static function filters(): iterable
     {
-        yield 'no filter' => [[], ['other-delete', 'service-membership', 'other-update', 'actor-create']];
+        yield 'no filter' => [[], ['other-delete', 'service-membership', 'other-update', 'actor-create', 'list-read', 'tenant-read']];
         yield 'actor' => [['actor' => StoredAuditEntries::ACTOR], ['actor-create']];
         yield 'actor of a service' => [['actor' => self::SERVICE], ['service-membership']];
         yield 'action' => [['action' => 'delete'], ['other-delete']];
+        yield 'the reads' => [['kind' => 'read'], ['list-read', 'tenant-read']];
+        yield 'everything but the reads' => [['kind' => 'change'], ['other-delete', 'service-membership', 'other-update', 'actor-create']];
+        yield 'a kind and an action of the other' => [['kind' => 'change', 'action' => 'read'], []];
         yield 'resource type' => [['resourceType' => 'identity.membership'], ['service-membership']];
         yield 'resource id as a ULID' => [['resourceId' => 'tenant-ulid'], ['other-update', 'actor-create']];
         yield 'resource id as a UUID' => [['resourceId' => 'tenant-uuid'], ['other-update', 'actor-create']];
         yield 'from, inclusive' => [['from' => self::at(2)->format(DATE_RFC3339)], ['other-delete', 'service-membership', 'other-update']];
-        yield 'to, exclusive' => [['to' => self::at(3)->format(DATE_RFC3339)], ['other-update', 'actor-create']];
+        yield 'to, exclusive' => [['to' => self::at(3)->format(DATE_RFC3339)], ['other-update', 'actor-create', 'list-read', 'tenant-read']];
         yield 'from and to in another zone' => [['from' => self::at(2)->setTimezone(new DateTimeZone('+05:30'))->format(DATE_RFC3339), 'to' => self::at(3, 0, 0, 1)->format('Y-m-d\TH:i:s\Z')], ['service-membership', 'other-update']];
         yield 'from in a zone beyond the offsets PostgreSQL takes' => [['from' => self::at(2)->setTimezone(new DateTimeZone('+16:00'))->format(DATE_RFC3339)], ['other-delete', 'service-membership', 'other-update']];
         yield 'from in the next month' => [['from' => StoredAuditEntries::month(1)->format(DATE_RFC3339)], ['other-delete']];
@@ -323,6 +329,44 @@ final class AuditEntriesApiTest extends WebTestCase
         self::assertNull(self::cursor($second, 'next'));
     }
 
+    public function testReadingTheAuditLogIsASensitiveReadOfItsOwn(): void
+    {
+        $entries = StoredAuditEntries::addAll($this->tenant, [[self::at(1), []], [self::at(2), []]]);
+
+        $this->list(['resourceType' => 'identity.tenant', 'limit' => '10']);
+
+        self::assertResponseIsSuccessful();
+        $payloads = AuditLogTables::outboxOf($this->tenant, ResourceReadHandler::TYPE);
+        self::assertCount(1, $payloads);
+        $event = json_decode($payloads[0], true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($event);
+        self::assertSame((string) $this->principal, $event['actor'] ?? null);
+        self::assertSame([
+            'tier' => 'sensitive',
+            'route' => 'audit_entries',
+            'resourceType' => 'audit.entry',
+            'filter' => ['resourceType' => 'identity.tenant'],
+            'count' => 2,
+            'ids' => array_map(static fn(Ulid $id): string => $id->toRfc4122(), array_reverse($entries)),
+        ], $event['data'] ?? null);
+    }
+
+    public function testAReadWhoseRecordCannotBeWrittenAnswersAnErrorAndNoEntry(): void
+    {
+        StoredAuditEntries::add($this->tenant, self::at(1));
+
+        AuditLogTables::withoutOutboxRows(function (): void {
+            $problem = $this->list();
+
+            self::assertResponseStatusCodeSame(500);
+            self::assertSame('internal-server-error', $problem['type'] ?? null);
+            self::assertArrayNotHasKey('items', $problem);
+        });
+
+        $this->list();
+        self::assertResponseIsSuccessful();
+    }
+
     public function testACallerWhoIsNoMemberOfTheTenantIsRefusedByTheMembershipGate(): void
     {
         $other = new Ulid();
@@ -378,7 +422,9 @@ final class AuditEntriesApiTest extends WebTestCase
     {
         $membership = new Ulid();
         $ids = [
-            'actor-create' => StoredAuditEntries::add($this->tenant, self::at(1), ['action' => 'create', 'before' => null]),
+            'tenant-read' => StoredAuditEntries::add($this->tenant, self::at(1), ['actor' => self::READER, 'action' => 'read', 'resource_type' => 'garden.bed', 'resource_id' => new Ulid(), 'before' => null]),
+            'list-read' => StoredAuditEntries::add($this->tenant, self::at(1, 1), ['actor' => self::READER, 'action' => 'sensitive-read', 'resource_type' => 'garden.bed', 'resource_id' => null, 'before' => null]),
+            'actor-create' => StoredAuditEntries::add($this->tenant, self::at(1, 2), ['action' => 'create', 'before' => null]),
             'other-update' => StoredAuditEntries::add($this->tenant, self::at(2, 12), ['actor' => self::OTHER_ACTOR]),
             'service-membership' => StoredAuditEntries::add($this->tenant, self::at(3), ['actor' => self::SERVICE, 'on_behalf_of' => StoredAuditEntries::ACTOR, 'resource_type' => 'identity.membership', 'resource_id' => $membership]),
             'other-delete' => StoredAuditEntries::add($this->tenant, StoredAuditEntries::month(1)->modify('+1 hour'), ['actor' => self::OTHER_ACTOR, 'action' => 'delete', 'resource_id' => $membership, 'after' => null]),

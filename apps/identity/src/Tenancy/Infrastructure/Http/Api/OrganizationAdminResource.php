@@ -13,6 +13,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationAdminNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationLastAdmin;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationNotFound;
 use GardenManager\Identity\User\Application\Query\GetUserReferenceQuery;
+use GardenManager\Platform\Api\Audit\AuditClassification;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use Symfony\Component\Routing\Requirement\Requirement;
 
@@ -41,7 +42,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             read: false,
             deserialize: false,
             processor: GrantOrganizationAdminProcessor::class,
-            extraProperties: ['problems' => [OrganizationNotFound::class, ...GetUserReferenceQuery::PROBLEMS]],
+            extraProperties: ['problems' => [OrganizationNotFound::class, ...GetUserReferenceQuery::PROBLEMS], 'audit' => AuditClassification::Write],
             name: 'grant_organization_admin',
         ),
         new Delete(
@@ -59,7 +60,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             output: false,
             read: false,
             processor: RevokeOrganizationAdminProcessor::class,
-            extraProperties: ['problems' => [OrganizationNotFound::class, OrganizationAdminNotFound::class, OrganizationLastAdmin::class]],
+            extraProperties: ['problems' => [OrganizationNotFound::class, OrganizationAdminNotFound::class, OrganizationLastAdmin::class], 'audit' => AuditClassification::Write],
             name: 'revoke_organization_admin',
         ),
     ],

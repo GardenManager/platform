@@ -749,6 +749,37 @@ For the callbacks of librdkafka under ZTS (GM-133):
 - The free handler of a consumer drops its PHP callbacks before it closes the consumer, so the last revoke goes through the default assignment of ext-rdkafka, without the rebalance callback of `KafkaEventSource` and its log line, and a failed close is a PHP warning, `rd_kafka_consumer_close failed`.
 - A destroyed handle has no thread left that could call back.
 
+## Read auditing
+
+Verified on 2026-12-24 by `GM-67` with ext-rdkafka 6.0.5 and librdkafka 2.8.0 against Apache Kafka 4.3.2 and PostgreSQL 19.0, on PHP 8.6.0 ZTS. `ReadRecorderTest` of `platform-audit`, `KafkaBestEffortPublisherTest` of `platform-messaging`, `ReadAuditApiTest` of `identity`, `AuditEntriesApiTest` of `audit`, `RouteAuditTest` of every service and `make test-identity-events` pin the behaviour. [Audit of data changes](conventions/audit.md#classify-every-route) states the rules.
+
+A producer of the settings of `KafkaBestEffortPublisher` that sends one event of 1.5 kB and flushes, in the CLI:
+
+| Broker | Until the delivery report |
+|---|---|
+| Running, the first event of a producer | 6 to 7 ms, with the connection and the producer id; 545 ms once, on a broker that had just started and whose transaction coordinator was loading (`GETPID`) |
+| Running, the later events | 0.9 to 2.2 ms at the median, 1.6 to 4.0 ms at p95, over 100 and 200 events |
+| A closed port, or a host that does not resolve, with a flush timeout of 100 ms | 100 to 104 ms, every event purged |
+| Paused for 8 s, then stopped for 7 s, with the same producer | at most 103 ms per event; the first event after the broker was back was confirmed again |
+
+- `purge()` with the queued and the in-flight flags and a second `flush()` empty the queue of an idempotent producer without `enable.gapless.guarantee`, and the producer goes on; an event that was in flight may have reached the broker.
+- After a restart of the broker the first event of a worker thread is lost as a rule: the producer connects at once, but its producer id waits until the broker loaded its transaction coordinator, which librdkafka asks for again after 500 ms. It goes on in the background, so a later event is confirmed.
+- `reconnect.backoff.max.ms` of 1000 in place of the default 10000 lets a worker find a broker that is back within a second.
+- In worker mode `kernel.terminate` runs after the response was sent, so the flush holds the worker thread and not the client.
+- API Platform adds a route of `NotExposed` for each resource without an item operation of its own; it is not audited.
+
+Decided by the owner on 2026-12-24 for `GM-67`:
+
+- what shows the data or the rights of other people is a sensitive read, and so is the audit log; the groups, the roles and the tenant are standard reads;
+- the preview of an invitation is a sensitive read in the log of its tenant; the caller's own data, their permissions and the catalog of the permissions are not audited;
+- `web` gives one reason for all of its routes;
+- one event type for both tiers with at most 100 ids, a filter value masked unless its route shows it, two actions in the log, `sensitive-read` and `read`, and no resource id for a list;
+- the HTTP containers of `identity`, `audit` and the template get a Kafka connection, and the flush timeout is 100 ms;
+- the page of the audit log shows the reads on demand only;
+- the request transaction of a sensitive read is writable, instead of a read-only savepoint around the read.
+
+The implementing session chose: the classification in `platform-api` and the recorder in `platform-audit`; a 500 for a route without a classification, also outside the tests; the extra property `audit` beside `problems`; the masking by default; no `cursor` and no `limit` in the filter; the resource types `identity.user`, `identity.role-assignment` and `audit.entry`; the encoding of an event split from its storing (`EventEncoder`), so that both tiers write the same CloudEvent; one counter `audit.standard_reads` with the outcome as its attribute; the parameter `kind` of the audit API; and the outage of the broker in `make test-identity-events` instead of a check of its own.
+
 ## Logs of librdkafka
 
 Verified on 2026-12-19 by `GM-133` with ext-rdkafka 6.0.5 and librdkafka 2.8.0 against Apache Kafka 4.3.2, on PHP 8.6.0 ZTS. `KafkaLogTest` of `platform-messaging` and `make test-relay` and `make test-consumer` pin the behaviour. [Event contracts](conventions/events.md#logs-of-librdkafka) states the rules.

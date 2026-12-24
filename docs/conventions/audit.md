@@ -1,6 +1,6 @@
 # Audit of data changes
 
-Every creation, change and deletion of tenant data reaches the audit log with its values before and after. `packages/platform-audit` records each one in the transaction of its command as the event `audit.data.changed.v1` on `audit.events.v1`, through the outbox of the service, so an audit event exists exactly when the change was committed. The requests of a tenant that were denied and the permissions a command granted or revoked reach it the same way, as [denied requests and permission changes](#denied-requests-and-permission-changes). `audit-consumer` of the `audit` service records each one as an entry of the audit log of its tenant in `audit_entry`.
+Every creation, change and deletion of tenant data reaches the audit log with its values before and after. `packages/platform-audit` records each one in the transaction of its command as the event `audit.data.changed.v1` on `audit.events.v1`, through the outbox of the service, so an audit event exists exactly when the change was committed. The requests of a tenant that were denied and the permissions a command granted or revoked reach it the same way, as [denied requests and permission changes](#denied-requests-and-permission-changes), and the [reads](#classify-every-route) of its data by the classification of their route. `audit-consumer` of the `audit` service records each one as an entry of the audit log of its tenant in `audit_entry`.
 
 ## Mark every entity
 
@@ -110,6 +110,78 @@ $this->audit->granted($tenantId, Principal::user($userId), 'member', new TenantO
 
 `identity` calls it through `PermissionAudit` of its `Tenancy` module: `CreateTenantCommand` and `SignUpCommand` record the grant of the owner membership, and `MembershipRemoval` the revocation of the membership it removes, after it deleted the tuple. Its actor and its subject are the same user when a member left the tenant themselves. A member who becomes an owner gains `owner` on the tenant, and an owner who becomes a member loses it; neither writes an entry about `member`, since an owner is a member too, and the data change of the membership names both roles. A role gains and loses permissions the same way, one event each, for its assignees: when it is created, the default roles of a new tenant included, changed or deleted. A member who joins or leaves a group gains or loses `member` on the group, also when the group is deleted or the user stops being a member of the tenant; that entry is the only one of a member, and a change of the group itself is a data change. A member whom the group claim of their access token puts into a group, or takes out of it, has the same entries with `service:identity` as the actor, and one of the claim who is then added by hand another grant, by the user who added them. A role that is assigned to a member or a group is a grant of `assignee` on the role, `role:<tenant ULID>/<ULID>`, whose subject is the user or the members of the group, `group:<tenant ULID>/<ULID>#member`, and a revocation when it is taken back or the role, the group or the membership goes. A membership and a role are also audited as data, so a change of one writes both events, and the audit log of a new tenant starts with ten entries: the creation of the tenant, of its owner membership and of its two default roles, the grant of the owner and those of the five permissions of the default roles.
 
+## Classify every route
+
+Every route says how the audit log treats its requests. A route that says nothing answers 500, and `RouteAuditTest` of its service, part of `make qa` and so of CI, fails with its name.
+
+| `AuditClassification` | For | What happens |
+|---|---|---|
+| `SensitiveRead` | The data and the rights of other people, and the audit log itself | An outbox row in the transaction of the request, committed before the first byte of the answer; without it the answer is a 500 and no data |
+| `StandardRead` | Every other read of a tenant | Sent to Kafka once the answer left, best effort; a lost one is counted |
+| `Write` | A route that changes something | Nothing here: its command records the change |
+| `NotAudited` | Anything else, with a reason | Nothing |
+
+An API Platform operation names its classification in the extra property `audit`:
+
+```php
+new Get(
+    uriTemplate: '/tenants/{tenantId}/members',
+    // …
+    extraProperties: [
+        'problems' => [GroupNotFound::class],
+        'audit' => new RouteAudit(AuditClassification::SensitiveRead, 'identity.user', filters: ['notInGroup', 'withoutRole']),
+    ],
+),
+new Get(
+    uriTemplate: '/tenants/{tenantId}/groups/{id}',
+    // …
+    extraProperties: ['audit' => new RouteAudit(AuditClassification::StandardRead, 'identity.group', id: 'id')],
+),
+new Post(
+    uriTemplate: '/tenants/{tenantId}/groups',
+    // …
+    extraProperties: ['audit' => AuditClassification::Write],
+),
+```
+
+- The resource type is that of what the answer shows, `<service>.<resource>`. A person is `identity.user`, by the principal id.
+- `id` is the path variable of the one resource that is read. A list has none.
+- `filters` are the query parameters whose values the audit log may show, such as an id or a state. The value of any other parameter is recorded as `"[masked]"`, so a new one that may hold a name or an email is safe without further thought.
+- The resource class implements `ReportsRead`, whose `readIds()` gives the id of every resource in the answer.
+- Any other controller has `#[RouteAudit(…)]` on its method or class, and one of a read reports before it returns, also when it returns a `StreamedResponse`: `new ReadReport($ids, $request->query->all())->reportFor($request)`. A read that reports nothing answers 500.
+- A route takes a classification only when it fits: a `Write` takes no `GET`, a read takes only `GET` and `POST`, and a `StandardRead` is under the tenant prefix. A path that reads and writes is two routes.
+- The routes of other bundles get their reason in `platform_api.route_audit`, by route name (`not_audited_routes`) or resource class (`not_audited_resources`). `web` gives one reason for all of its routes, by the owner's decision: it holds no data, and every read reaches an API, which records it.
+- A route outside every tenant is `NotAudited` until a log of the cell exists (GM-124). A handler that finds the tenant itself, such as the preview of an invitation, whose route has no request transaction, records its sensitive read with `SensitiveReads::record()` inside its own transaction.
+
+The routes today, by the owner's decision for GM-67:
+
+| Classification | Routes |
+|---|---|
+| Sensitive | `…/members`, `…/members/{userId}`, `…/owners`, `…/invitations`, `…/invitations/{id}`, `…/groups/{groupId}/members`, `…/roles/{roleId}/assignees`, `POST /v1/me/preview-invitation` of `identity`; `…/audit-entries` of `audit` |
+| Standard | `/v1/tenants/{tenantId}`, `…/groups`, `…/groups/{id}`, `…/groups/{groupId}/roles`, `…/roles`, `…/roles/{id}` of `identity` |
+| Not audited | `/v1/me`, `/v1/me/tenants`, `/v1/permissions`, `…/me/permissions` of `identity`; the health endpoints; every route of `web` |
+
+### What a read records
+
+`ReadRecorder` of `platform-audit` writes one `audit.resource.read.v1` per request with a successful answer, never one per resource, with the principal as the actor and the trace of the request:
+
+| `data` | Value |
+|---|---|
+| `tier` | `sensitive` or `standard` |
+| `route` | The name of the route |
+| `resourceType`, `resourceId` | What was read; no `resourceId` for a list |
+| `filter` | The path variables besides the tenant and the resource, and the query parameters besides `cursor` and `limit`, masked unless `filters` names them |
+| `count`, `ids` | The number of resources in the answer and the ids of the first 100 of them (`AuditedRead::MAX_IDS`) |
+
+- A refused or failed request reads nothing and records no read; a denied one is recorded as [a denial](#record-a-denied-request).
+- The request transaction of a sensitive read is writable, by the owner's decision; that of every other GET stays read-only. The recorder clears the entity manager first, so a change that a read left there by mistake does not commit.
+- A standard read is encoded with the answer and sent at `kernel.terminate`, when the client has its answer. `BestEffortPublisher` waits up to 100 ms for the broker (`platform_messaging.best_effort.flush_timeout`), by the owner's decision, which holds the worker thread, not the client; then the event leaves the queue of the producer, so nothing waits for the next request.
+- `audit.standard_reads` counts the standard reads by `outcome`: `delivered` or `dropped`. A dropped event may have reached the topic all the same, when only the confirmation was late. The first event of a worker thread after a restart of the broker is dropped as a rule. A worker exports deltas, so a query counts them with `increase_pure((last_over_time({__name__="audit.standard_reads",outcome="dropped"}[95m]) default 0)[1h:15s])`.
+- The stack without the profile `events` has no broker: every standard read is dropped and counted, and the sensitive ones wait in the outbox.
+- The test environment sends nothing: `RecordedBestEffort` of `platform-messaging` keeps the standard reads. A test of a sensitive read records spans (`RecordsSpans`), as every test of an endpoint that emits.
+
+`make test-identity-events` checks both tiers against a real broker, and stops it.
+
 ## Consume audit events
 
 Deduplicate by the id of the event, not by its subject, a ULID of its own that matches neither the event id nor the resource. Every audit event has a tenant and a time; in an audit event of a data change `before` and `after` are objects, empty for a creation and a deletion. The test environment of every service validates each audit event against its schema in [contracts/events/audit](../../contracts/events/audit) before the outbox takes it.
@@ -117,7 +189,7 @@ Deduplicate by the id of the event, not by its subject, a ULID of its own that m
 `audit-consumer`, the consumer of the group `audit.entries` in the `events` profile, reads `audit.events.v1` and records each audit event once:
 
 - `DataChangedHandler` of the `AuditLog` module translates the event into `RecordAuditEntryCommand` on `command.bus`, as the service `audit`, with `#[NoPermissionRequired]`: the command that made the change checked its permission. Its handler appends an `AuditEntry`, which is `#[NotAudited]`, in the tenant transaction of the event, in which the inbox claims the event.
-- `AccessDeniedHandler` and `PermissionChangedHandler` record the other two types the same way, through `AuditEventEntries`, as the actions `access-denied`, `grant` and `revoke`. The resource of the entry is the object of the authorization model: its type is `<module>.<type>`, by the module of [contracts/authz](../../contracts/authz) that defines the type, so a denial on `tenant:<id>` names the resource `identity.tenant` that the data changes of the tenant name too, and a filter by the resource shows them together. `AuthorizationObject` holds the modules, and `AuthorizationObjectTest` fails when `model.json` defines a type it does not know. A denial keeps `permission`, `deniedBy`, `route` and `messageClass` as the values after; a grant keeps `subject` and `relation` as the values after, and a revocation as the values before.
+- `AccessDeniedHandler` and `PermissionChangedHandler` record the other two types the same way, through `AuditEventEntries`, as the actions `access-denied`, `grant` and `revoke`. The resource of the entry is the object of the authorization model: its type is `<module>.<type>`, by the module of [contracts/authz](../../contracts/authz) that defines the type, so a denial on `tenant:<id>` names the resource `identity.tenant` that the data changes of the tenant name too, and a filter by the resource shows them together. `AuthorizationObject` holds the modules, and `AuthorizationObjectTest` fails when `model.json` defines a type it does not know. `ResourceReadHandler` records a read as the action `sensitive-read` or `read`, by its tier, with the resource type and id of the event, no id for a list, and its `route`, `filter`, `count` and `ids` as the values after. A denial keeps `permission`, `deniedBy`, `route` and `messageClass` as the values after; a grant keeps `subject` and `relation` as the values after, and a revocation as the values before.
 - An entry holds the tenant, the actor and `onbehalfof` of the envelope, the action, the resource type and id, the values before and after, none for an empty side, the `time` of the event as `occurred_at`, the event id as `source_event_id` and the trace id of the `traceparent`, so that it leads to the trace of the request that made the change. Its own id is a new ULID.
 - A delivery again finds the event in the inbox and records nothing. Once the inbox forgot the event, after 30 days, its entry is still there, and the event counts as processed before, by the owner's decision: `DoctrineAuditEntryRepository::add()` inserts the entry with the query builder in a savepoint, and after a unique violation it looks up the entry of the source event in the same transaction. When it is there the command fails with `AuditEntryAlreadyRecorded`, which `AuditEventEntries` turns into `EventAlreadyProcessed` of `platform-messaging`: the inbox claims the event again, and the record is committed without a retry or a dead letter. PostgreSQL names the index of the partition in the violation, such as `audit_entry_2026_12_tenant_id_source_event_id_occurred_at_idx`, never `audit_entry_source_event`, so the lookup tells the two apart; any other unique violation fails the attempts as before.
 - An event of a month without its partition fails with SQLSTATE 23514 on every attempt and is dead-lettered after the fifth, with the SQLSTATE in `dlq-message`; [the replay](#replay-the-events-of-a-missing-partition) sends it back once the partition exists. While the database is unavailable the consumer retries in place and commits nothing.
@@ -148,13 +220,14 @@ Deduplicate by the id of the event, not by its subject, a ULID of its own that m
 }
 ```
 
-- The entries come newest first by the time of the change, `occurredAt`, and within a second by their id; an event that arrived late or was replayed shows at the time of its change, not of its arrival. The time is RFC 3339 in UTC to the second, the resource id the RFC 4122 form of the audit event, and an empty side of the values, before a creation or after a deletion, is `null`.
-- The query parameters filter, and every filter given must match: `actor`, the principal who acted (`user:<principal id>` or `service:<name>`, not the user a service acted for), `action` (`create`, `update`, `delete`), `resourceType` (`<service>.<resource>`), `resourceId`, a ULID or a UUID, `from`, the first instant, and `to`, the instant after the last, both RFC 3339 to the second with a zone, in the years 1 to 9999 in UTC, `to` after `from`. An empty value is invalid. `limit` is the size of a page, 1 to 100, 50 by default.
+- The entries come newest first by the time of the change, `occurredAt`, and within a second by their id; an event that arrived late or was replayed shows at the time of its change, not of its arrival. The time is RFC 3339 in UTC to the second, the resource id the RFC 4122 form of the audit event, an empty side of the values, before a creation or after a deletion, is `null`, and so is the resource id of a list that was read.
+- Reading the log is a sensitive read, so every request for a page adds an entry of its own.
+- The query parameters filter, and every filter given must match: `actor`, the principal who acted (`user:<principal id>` or `service:<name>`, not the user a service acted for), `action` (`create`, `update`, `delete`, `access-denied`, `grant`, `revoke`, `sensitive-read`, `read`), `kind` (`read` for the reads, `change` for every other entry), `resourceType` (`<service>.<resource>`), `resourceId`, a ULID or a UUID, `from`, the first instant, and `to`, the instant after the last, both RFC 3339 to the second with a zone, in the years 1 to 9999 in UTC, `to` after `from`. An empty value is invalid. `limit` is the size of a page, 1 to 100, 50 by default.
 - `next` and `previous` are opaque cursors, `null` at the ends: send one back as `cursor` with the same filters and `limit`. A cursor holds the place of an entry, so following `next` lists every entry once while entries are appended; those appended newer than the first page show on a new first page.
 - An invalid value is a 422 `validation-failed` problem whose violations name the parameter in `propertyPath`, a parameter the list does not take a 400 `bad-request`, a cursor the list did not give a 400 `cursor-invalid`, the problem of every list of a service API, `InvalidCursor` of `platform-api`.
 - A time range, and the cursor of a page, bound `occurred_at`, so PostgreSQL reads only the partitions of those months; without a range the first page reads every partition. The indexes serve the time, the actor and the resource; `action` has none, so a filter on it alone reads the entries of the tenant in those partitions until the page is full, all of them when few match.
 - [`contracts/openapi/audit.json`](../../contracts/openapi/audit.json) is the contract, which `OpenApiContractTest` of `audit` compares with the export and validates the answers of the API against.
-- `web` shows the log of a tenant at `/t/{tenant}/audit-log`, in the sidebar of a tenant page for a user who holds `can_view_audit_log`, which `audit` checks again: the filters in the query of the page, 20 entries a page, the changed fields of an entry and a link to its trace in Grafana. A filter that `audit` refuses shows at its field; a 403 `permission-denied` is the 403 page of the shell, and a 403 `tenant-access-revoked` returns to the landing page with a warning, as [Errors](errors.md#the-decision) describes. [Forms and tables](forms-and-tables.md#parameters-and-filters) describes the filters of a table.
+- `web` shows the log of a tenant at `/t/{tenant}/audit-log`, in the sidebar of a tenant page for a user who holds `can_view_audit_log`, which `audit` checks again: the filters in the query of the page, 20 entries a page, without the reads unless the filter *Show* or an action asks for them, by the owner's decision, the changed fields of an entry and a link to its trace in Grafana. A filter that `audit` refuses shows at its field; a 403 `permission-denied` is the 403 page of the shell, and a 403 `tenant-access-revoked` returns to the landing page with a warning, as [Errors](errors.md#the-decision) describes. [Forms and tables](forms-and-tables.md#parameters-and-filters) describes the filters of a table.
 - `VerticalSliceTest` of `tests/e2e` follows a new tenant from the forms of `web` through `identity`, its outbox, `identity-relay`, Kafka and `audit-consumer` to its entry on this page, and checks that the trace of the entry holds each of those steps; `make test-e2e` also requires it to fail on the missing entry while `audit-consumer` is stopped.
 
 ## Keep the partitions

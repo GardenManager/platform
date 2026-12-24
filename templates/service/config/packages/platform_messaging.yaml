@@ -1,3 +1,6 @@
 platform_messaging:
     relay:
         brokers: '%env(KAFKA_BROKERS)%'
+    # The standard reads.
+    best_effort:
+        brokers: '%env(KAFKA_BROKERS)%'

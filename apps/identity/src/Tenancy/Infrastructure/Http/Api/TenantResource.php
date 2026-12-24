@@ -9,6 +9,7 @@ use ApiPlatform\Metadata\Post;
 use GardenManager\Identity\Tenancy\Application\Dto\CreateTenantInput;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationNotFound;
 use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
+use GardenManager\Platform\Api\Audit\AuditClassification;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use Symfony\Component\Routing\Requirement\Requirement;
 
@@ -25,7 +26,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             requirements: ['organizationId' => Requirement::ULID],
             input: CreateTenantInput::class,
             processor: CreateTenantProcessor::class,
-            extraProperties: ['problems' => [OrganizationNotFound::class, ...GetCurrentUserQuery::PROBLEMS]],
+            extraProperties: ['problems' => [OrganizationNotFound::class, ...GetCurrentUserQuery::PROBLEMS], 'audit' => AuditClassification::Write],
         ),
     ],
 )]

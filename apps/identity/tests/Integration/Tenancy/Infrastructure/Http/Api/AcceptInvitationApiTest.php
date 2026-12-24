@@ -24,6 +24,7 @@ use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Identity\User\Application\Query\GetUserNameQueryHandler;
 use GardenManager\Platform\Audit\AccessAuditEmitter;
 use GardenManager\Platform\Audit\AuditEmitter;
+use GardenManager\Platform\Audit\Read\AuditedRead;
 use GardenManager\Platform\Messaging\Testing\EventContract;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Platform\Observability\Testing\RecordedLogs;
@@ -74,7 +75,7 @@ final class AcceptInvitationApiTest extends WebTestCase
         [$this->guestToken, $this->guest] = $this->guest('sam@example.net');
     }
 
-    public function testShowsWhatTheTokenInvitesToAndChangesNothing(): void
+    public function testShowsWhatTheTokenInvitesToAndChangesNothingButTheRecordOfTheRead(): void
     {
         $token = $this->invite();
         $rows = TenancyRows::everything();
@@ -86,8 +87,42 @@ final class AcceptInvitationApiTest extends WebTestCase
         self::assertGreaterThan(time() + 6 * 86400, strtotime($preview['expiresAt']));
         unset($preview['expiresAt']);
         self::assertSame(['tenantId' => (string) $this->tenant, 'tenantName' => 'North plots', 'inviterName' => 'Alex Gardener', 'member' => false], $preview);
-        self::assertSame($rows, TenancyRows::everything());
+        self::assertSame(array_diff_key($rows, ['outbox' => true]), array_diff_key(TenancyRows::everything(), ['outbox' => true]));
         self::assertStringNotContainsString('jo@example.com', (string) $this->client->getResponse()->getContent());
+    }
+
+    public function testThePreviewIsASensitiveReadInTheTenantOfTheInvitationByTheGuest(): void
+    {
+        $token = $this->invite();
+        $invitation = $this->latestInvitation();
+
+        $this->present(self::PREVIEW, $token);
+        $this->assertRefused(InvitationToken::generate()->reveal(), 'invitation-not-found', 404);
+
+        $events = TenancyRows::eventsOf($this->guest);
+        self::assertSame([[AuditedRead::TYPE, $this->tenant->toRfc4122()]], array_map(static fn(array $event): array => [$event['type'], $event['tenant_id']], $events));
+        $id = Ulid::fromString($invitation)->toRfc4122();
+        self::assertEquals(
+            (object) ['tier' => 'sensitive', 'route' => 'preview_invitation', 'resourceType' => 'identity.invitation', 'resourceId' => $id, 'filter' => new stdClass(), 'count' => 1, 'ids' => [$id]],
+            self::data(self::event($events, AuditedRead::TYPE)),
+        );
+        self::assertStringNotContainsString($token, implode('', array_column($events, 'payload')));
+    }
+
+    public function testAPreviewWhoseRecordCannotBeWrittenShowsNothingOfTheInvitation(): void
+    {
+        $token = $this->invite();
+
+        TenancyRows::withoutOutboxRows(function () use ($token): void {
+            $this->present(self::PREVIEW, $token);
+
+            self::assertResponseStatusCodeSame(500);
+            $answer = (string) $this->client->getResponse()->getContent();
+            self::assertStringNotContainsString('North plots', $answer);
+            self::assertStringNotContainsString('Alex Gardener', $answer);
+        });
+
+        self::assertSame([], TenancyRows::eventsOf($this->guest));
     }
 
     public function testAPrincipalWithAnotherAddressBecomesAMemberAndEntersTheTenantAtOnce(): void

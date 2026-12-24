@@ -19,8 +19,12 @@ use GardenManager\Identity\Tenancy\Domain\Exception\InvitationLimitReached;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\InviteeAlreadyMember;
 use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\ReportsRead;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use GardenManager\Platform\Api\Concurrency\Versioned;
 use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Uid\Ulid;
 
 /**
  * An invitation to the tenant of the URL. Its token is in no answer: only the email holds the link.
@@ -34,7 +38,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             requirements: ['tenantId' => Requirement::ULID, 'id' => Requirement::ULID],
             description: 'An invitation of the tenant.',
             provider: InvitationProvider::class,
-            extraProperties: ['problems' => [InvitationNotFound::class]],
+            extraProperties: ['problems' => [InvitationNotFound::class], 'audit' => new RouteAudit(AuditClassification::SensitiveRead, 'identity.invitation', id: 'id')],
             name: 'invitation',
         ),
         new Post(
@@ -54,7 +58,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             input: CreateInvitationInput::class,
             read: false,
             processor: CreateInvitationProcessor::class,
-            extraProperties: ['problems' => [InvitationAlreadyOpen::class, InviteeAlreadyMember::class, InvitationLimitReached::class, ...GetCurrentUserQuery::PROBLEMS, 503]],
+            extraProperties: ['problems' => [InvitationAlreadyOpen::class, InviteeAlreadyMember::class, InvitationLimitReached::class, ...GetCurrentUserQuery::PROBLEMS, 503], 'audit' => AuditClassification::Write],
             name: 'create_invitation',
         ),
         new Post(
@@ -70,7 +74,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             input: false,
             read: false,
             processor: ResendInvitationProcessor::class,
-            extraProperties: ['problems' => [InvitationNotFound::class, InvitationClosed::class, InviteeAlreadyMember::class, InvitationLimitReached::class, ...GetCurrentUserQuery::PROBLEMS, 503]],
+            extraProperties: ['problems' => [InvitationNotFound::class, InvitationClosed::class, InviteeAlreadyMember::class, InvitationLimitReached::class, ...GetCurrentUserQuery::PROBLEMS, 503], 'audit' => AuditClassification::Write],
             name: 'resend_invitation',
         ),
         new Post(
@@ -86,13 +90,13 @@ use Symfony\Component\Routing\Requirement\Requirement;
             input: false,
             read: false,
             processor: RevokeInvitationProcessor::class,
-            extraProperties: ['problems' => [InvitationNotFound::class, InvitationClosed::class]],
+            extraProperties: ['problems' => [InvitationNotFound::class, InvitationClosed::class], 'audit' => AuditClassification::Write],
             name: 'revoke_invitation',
         ),
     ],
     normalizationContext: ['skip_null_values' => false],
 )]
-final readonly class InvitationResource implements Versioned
+final readonly class InvitationResource implements ReportsRead, Versioned
 {
     public const array STATUS = ['type' => 'string', 'enum' => ['pending', InvitationView::EXPIRED, 'accepted', 'revoked']];
 
@@ -132,5 +136,10 @@ final readonly class InvitationResource implements Versioned
     public function version(): int
     {
         return $this->version;
+    }
+
+    public function readIds(): array
+    {
+        return [Ulid::fromString($this->id)];
     }
 }

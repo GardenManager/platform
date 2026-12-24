@@ -7,6 +7,7 @@ namespace GardenManager\Web\Tests\Unit\AuditLog\Application\View;
 use DateTimeImmutable;
 use GardenManager\Web\AuditLog\Application\View\AuditLogFilter;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(AuditLogFilter::class)]
@@ -33,7 +34,25 @@ final class AuditLogFilterTest extends TestCase
         $filter = AuditLogFilter::fromParameters(['actor' => '', 'action' => ['create'], 'cursor' => 'c1', 'tenant' => '01JF3Q7X8Y9Z0A1B2C3D4E5F6G', 'from' => 'yesterday', 'to' => '2026-12-16T10:00:00Z']);
 
         self::assertSame([], $filter->parameters());
-        self::assertSame([], $filter->query());
+        self::assertSame(['kind' => 'change'], $filter->query(), 'The log shows its changes unless it is asked for more.');
+    }
+
+    /**
+     * @param array<string, string> $parameters
+     * @param array<string, string> $query
+     */
+    #[TestWith([['kind' => 'read'], ['kind' => 'read']])]
+    #[TestWith([['kind' => 'all'], []])]
+    #[TestWith([['action' => 'read'], ['action' => 'read']])]
+    #[TestWith([['kind' => 'read', 'action' => 'update'], ['action' => 'update']])]
+    public function testTheReadsShowOnDemandAndAnActionDecidesWithoutTheKind(array $parameters, array $query): void
+    {
+        $filter = AuditLogFilter::fromParameters($parameters);
+
+        self::assertSame($query, $filter->query());
+        self::assertSame($parameters, $filter->parameters());
+        self::assertSame($filter->kind, $filter->withActor('service:identity')->kind);
+        self::assertSame($filter->kind, $filter->withResource('identity.user', null)->kind);
     }
 
     public function testAnActorOrAResourceReplacesItsOwnFiltersOnly(): void

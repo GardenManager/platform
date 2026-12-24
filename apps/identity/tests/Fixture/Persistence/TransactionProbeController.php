@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Fixture\Persistence;
 
 use Doctrine\DBAL\Connection;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use RuntimeException;
@@ -16,6 +18,7 @@ use Symfony\Component\Uid\Uuid;
 /**
  * Probes the tenant transaction of a request from inside it. Test environment only.
  */
+#[RouteAudit(AuditClassification::NotAudited, reason: 'A probe of the checks.')]
 final readonly class TransactionProbeController
 {
     private const string SETTINGS = "SELECT current_setting('app.tenant_id', true) AS tenant, current_setting('transaction_read_only') AS read_only, pg_backend_pid() AS backend";

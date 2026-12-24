@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging;
 
+use GardenManager\Platform\Messaging\BestEffort\BestEffortPublisher;
+use GardenManager\Platform\Messaging\BestEffort\KafkaBestEffortPublisher;
 use GardenManager\Platform\Messaging\Consumer\AsEventHandler;
 use GardenManager\Platform\Messaging\Consumer\ConsumeCommand;
 use GardenManager\Platform\Messaging\Consumer\Consumer;
@@ -31,6 +33,7 @@ use GardenManager\Platform\Messaging\DeadLetter\ReplayPublisher;
 use GardenManager\Platform\Messaging\DependencyInjection\EventHandlerPass;
 use GardenManager\Platform\Messaging\Kafka\KafkaLog;
 use GardenManager\Platform\Messaging\Outbox\CommandScope;
+use GardenManager\Platform\Messaging\Outbox\EventEncoder;
 use GardenManager\Platform\Messaging\Outbox\EventTopics;
 use GardenManager\Platform\Messaging\Outbox\EventTrace;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
@@ -110,6 +113,24 @@ final class PlatformMessagingBundle extends AbstractBundle
                         ->integerNode('timeout')->info('Milliseconds the replay waits for the next dead letter or the end of a partition before it fails')->defaultValue(30000)->min(1)->end()
                     ->end()
                 ->end()
+                ->arrayNode('best_effort')
+                    ->info('BestEffortPublisher, which sends an event to Kafka without the outbox and gives it up when the broker does not confirm it in time')
+                    ->canBeEnabled()
+                    ->children()
+                        ->scalarNode('brokers')->info('bootstrap.servers of librdkafka')->isRequired()->cannotBeEmpty()->end()
+                        ->integerNode('flush_timeout')->info('Milliseconds the publisher waits for the broker to confirm an event')->defaultValue(KafkaBestEffortPublisher::DEFAULT_FLUSH_TIMEOUT)->min(1)->end()
+                        ->arrayNode('producer')
+                            ->info('More librdkafka settings, such as security.protocol; the settings the publisher depends on cannot be changed')
+                            ->useAttributeAsKey('name')
+                            ->normalizeKeys(false)
+                            ->scalarPrototype()->end()
+                            ->validate()
+                                ->ifTrue(static fn(array $settings): bool => [] !== array_intersect_key($settings, KafkaBestEffortPublisher::SETTINGS + KafkaPublisher::RESERVED))
+                                ->thenInvalid('The best-effort publisher sets %s itself.')
+                            ->end()
+                        ->end()
+                    ->end()
+                ->end()
                 ->arrayNode('relay')
                     ->info('The outbox relay, the command outbox:relay; it needs platform_persistence.system_connection')
                     ->canBeEnabled()
@@ -160,16 +181,23 @@ final class PlatformMessagingBundle extends AbstractBundle
             ->tag('kernel.reset', ['method' => 'reset']);
         $services->set(EventTrace::class)->args([service('request_stack')]);
         $services->set(EventTopics::class)->args([$topics]);
-        $services->set(OutboxEmitter::class)->args([
-            $connection,
-            service(CommandScope::class),
-            service(TenantContext::class),
+        $services->set(EventEncoder::class)->args([
             service(EventTrace::class),
             service(EventTopics::class),
             $maxEventBytes,
             service(RepresentedUser::class)->nullOnInvalid(),
             'test' === $builder->getParameter('kernel.environment') ? $contracts : null,
         ]);
+        $services->set(OutboxEmitter::class)->args([
+            $connection,
+            service(CommandScope::class),
+            service(TenantContext::class),
+            service(EventEncoder::class),
+        ]);
+        $bestEffort = $config['best_effort'] ?? [];
+        if (is_array($bestEffort) && true === ($bestEffort['enabled'] ?? false)) {
+            $this->loadBestEffort($bestEffort, $maxEventBytes, $container);
+        }
 
         $builder->registerAttributeForAutoconfiguration(AsEventHandler::class, static function (ChildDefinition $definition, AsEventHandler $handler): void {
             $definition->addTag(EventHandlers::TAG, ['type' => $handler->type]);
@@ -342,6 +370,20 @@ final class PlatformMessagingBundle extends AbstractBundle
                 '$timeout' => $replay['timeout'] ?? 30000,
             ]),
         ]);
+    }
+
+    /** @param array<array-key, mixed> $config */
+    private function loadBestEffort(array $config, int $maxEventBytes, ContainerConfigurator $container): void
+    {
+        $producer = is_array($config['producer'] ?? null) ? $config['producer'] : [];
+        $services = $container->services();
+        $services->set(KafkaBestEffortPublisher::class)->args([
+            ['bootstrap.servers' => $config['brokers'] ?? ''] + $producer,
+            $maxEventBytes,
+            $config['flush_timeout'] ?? KafkaBestEffortPublisher::DEFAULT_FLUSH_TIMEOUT,
+            service(KafkaLog::class),
+        ]);
+        $services->alias(BestEffortPublisher::class, KafkaBestEffortPublisher::class);
     }
 
     /** @param array<array-key, mixed> $relay */

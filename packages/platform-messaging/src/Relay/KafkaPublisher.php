@@ -50,7 +50,7 @@ final class KafkaPublisher implements Publisher, ResetInterface
      */
     public const string CLIENT = 'relay';
 
-    private const string CONTENT_TYPE = 'application/cloudevents+json; charset=UTF-8';
+    public const string CONTENT_TYPE = 'application/cloudevents+json; charset=UTF-8';
     private const int ABANDON_MILLISECONDS = 1000;
 
     private ?Producer $producer = null;

@@ -89,6 +89,12 @@ final class PlatformApiBundleTest extends TestCase
         self::assertSame('Secret internals.', $this->json($this->request('/throw/other', true))['detail'] ?? null);
     }
 
+    public function testARouteWithoutAnAuditClassificationAnswersNothing(): void
+    {
+        self::assertSame(500, $this->request('/unclassified')->getStatusCode());
+        self::assertStringContainsString('The route "unclassified" has no audit classification.', implode("\n", array_column($this->logger()->records, 'message')));
+    }
+
     public function testLivenessPasses(): void
     {
         $response = $this->request('/health/live');

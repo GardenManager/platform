@@ -54,6 +54,20 @@
                         "schema": { "$ref": "./audit/audit.permission.changed.v1.schema.json" }
                     }
                 },
+                "resourceRead": {
+                    "name": "audit.resource.read.v1",
+                    "description": "A request that read resources of a tenant, recorded by the service that answered it: a sensitive read through its outbox, in the transaction of the request, a standard one directly after the answer, best effort. The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "A ULID of its own per event, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./audit/audit.resource.read.v1.schema.json" }
+                    }
+                },
                 "sample": {
                     "name": "audit.sample.recorded.v1",
                     "description": "Test fixture only. The Kafka key equals the CloudEvent subject.",

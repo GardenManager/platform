@@ -18,6 +18,7 @@ final class EventTopicsTest extends TestCase
         'audit.access.denied.v1' => 'audit.events.v1',
         'audit.data.changed.v1' => 'audit.events.v1',
         'audit.permission.changed.v1' => 'audit.events.v1',
+        'audit.resource.read.v1' => 'audit.events.v1',
         'audit.sample.recorded.v1' => 'audit.events.v1',
         'identity.group.changed.v1' => 'identity.events.v1',
         'identity.group.created.v1' => 'identity.events.v1',

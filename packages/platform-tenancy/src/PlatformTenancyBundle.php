@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Tenancy;
 
+use GardenManager\Platform\Api\Audit\TenantPaths;
 use GardenManager\Platform\Api\OpenApi\ProblemSource;
 use GardenManager\Platform\Tenancy\DependencyInjection\LogTenantPass;
 use GardenManager\Platform\Tenancy\DependencyInjection\TenantMembershipPass;
@@ -118,6 +119,7 @@ final class PlatformTenancyBundle extends AbstractBundle
         $services = $container->services();
         $services->set(TenantContext::class)->tag('kernel.reset', ['method' => 'reset']);
         $services->set(TenantRoutePrefix::class)->args([$config['route_prefix'] ?? self::API_ROUTE_PREFIX]);
+        $services->alias(TenantPaths::class, TenantRoutePrefix::class);
         $services->set(RouteClassifier::class)->args([
             service(TenantRoutePrefix::class),
             $config['tenant_less_routes'] ?? [],

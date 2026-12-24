@@ -61,7 +61,7 @@ final class DoctrineAuditEntryRepositoryTest extends KernelTestCase
         self::assertSame(StoredAuditEntries::ACTOR, $stored[0]->onBehalfOf());
         self::assertSame(AuditAction::Create, $stored[0]->action());
         self::assertSame('identity.membership', $stored[0]->resourceType());
-        self::assertTrue($entry->resourceId()->equals($stored[0]->resourceId()));
+        self::assertEquals($entry->resourceId(), $stored[0]->resourceId());
         self::assertNull($stored[0]->beforeValues());
         self::assertSame(['role' => 'owner', 'labels' => ['a', 'b']], $stored[0]->afterValues());
         self::assertSame(StoredAuditEntries::TRACE_ID, $stored[0]->traceId());

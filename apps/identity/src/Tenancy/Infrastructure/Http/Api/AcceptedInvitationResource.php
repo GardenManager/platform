@@ -17,6 +17,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\InvitationExpired;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationRevoked;
 use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
+use GardenManager\Platform\Api\Audit\AuditClassification;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use GardenManager\Platform\Tenancy\Http\TenantStatusGate;
 
@@ -46,7 +47,7 @@ use GardenManager\Platform\Tenancy\Http\TenantStatusGate;
                 InvitationRevoked::class,
                 InvitationAlreadyAccepted::class,
                 AlreadyMember::class,
-            ]],
+            ], 'audit' => AuditClassification::Write],
             name: 'accept_invitation',
         ),
     ],

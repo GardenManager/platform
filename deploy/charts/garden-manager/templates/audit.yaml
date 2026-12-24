@@ -29,6 +29,7 @@ spec:
           env:
             {{- include "gm.serviceEnv" (dict "root" $root "service" "audit") | nindent 12 }}
             {{- include "gm.frankenphp" $audit | nindent 12 }}
+            {{- include "gm.kafkaEnv" . | nindent 12 }}
             - name: INTERIM_ALL_TENANTS_ACTIVE
               value: {{ .Values.interim.allTenantsActive | quote }}
           {{- include "gm.probes" . | nindent 10 }}

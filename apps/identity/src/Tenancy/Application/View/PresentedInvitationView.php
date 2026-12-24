@@ -13,6 +13,7 @@ use Symfony\Component\Uid\Ulid;
 final readonly class PresentedInvitationView
 {
     public function __construct(
+        public Ulid $invitationId,
         public Ulid $tenantId,
         public string $tenantName,
         public ?string $inviterName,

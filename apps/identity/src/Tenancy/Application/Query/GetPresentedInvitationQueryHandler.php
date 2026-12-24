@@ -35,6 +35,7 @@ final readonly class GetPresentedInvitationQueryHandler
         $invitation->assertAcceptable($this->clock->now());
 
         return new PresentedInvitationView(
+            $invitation->id(),
             $tenant->tenantId(),
             $tenant->name(),
             $this->queries->ask(new GetUserNameQuery($query->principal, $invitation->inviterId()))->displayName,

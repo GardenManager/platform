@@ -21,6 +21,7 @@ final readonly class RecordAuditEntryCommand implements Command
     /**
      * @param string               $actor      the principal who made the change, user:<uuid> or service:<name>
      * @param string|null          $onBehalfOf the user a service acted for, user:<uuid>
+     * @param Uuid|null            $resourceId the one resource, null for the read of a list
      * @param array<string, mixed> $before     the changed fields before the change, empty for a creation
      * @param array<string, mixed> $after      the changed fields after it, empty for a deletion
      * @param string               $traceId    the trace of the request that made the change
@@ -34,7 +35,7 @@ final readonly class RecordAuditEntryCommand implements Command
         public ?string $onBehalfOf,
         public AuditAction $action,
         public string $resourceType,
-        public Uuid $resourceId,
+        public ?Uuid $resourceId,
         public array $before,
         public array $after,
         public string $traceId,

@@ -21,6 +21,12 @@ declare(strict_types=1);
 //                          Mailpit and checks its link: identity stored the hash of its token only, and the token is
 //                          neither in the answer nor in the command on notification.send-email.v1; writes the token to
 //                          the file token of the state for check.sh to search the logs for
+//   reads <seconds>        alice reads the tenant of the run and its members through the API, each request in a trace of its
+//                          own, and waits until audit.events.v1 holds one valid event of each: the first is a standard
+//                          read, which identity sent itself and alice repeats until one arrives, the second a sensitive
+//                          one of its outbox
+//   dropped <reads>        with the broker stopped, alice reads the tenant that many times: every answer comes within the
+//                          flush timeout, and VictoriaMetrics counts that many more dropped reads
 //   remove                 deletes the organization of the run from identity with its admins, its tenants and their
 //                          memberships, roles and invitations, also when create stopped after the organization or got no answer to
 //                          its POST, and the tuples they grant, from the store of the OPENFGA_* settings, before the
@@ -45,6 +51,10 @@ require '/tests/login/web.php';
 const TOPIC = 'identity.events.v1';
 const DEAD_LETTERS = TOPIC . '.dlq';
 const EMAILS = 'notification.send-email.v1';
+const AUDIT = 'audit.events.v1';
+const READ = 'audit.resource.read.v1';
+// The flush timeout of platform_messaging.best_effort with what a loaded machine adds to a request, in milliseconds.
+const ANSWER_WITHIN = 1000;
 const PARTITIONS = 3;
 const CONTRACTS = '/srv/gm/contracts/events';
 const CLIENT = 'web';
@@ -137,6 +147,42 @@ function post(string $path, string $accessToken, string $traceparent, ?array $js
     expect($status >= 200 && $status < 300 && is_array($body), sprintf('POST %s answered %d: %s', $path, $status, substr($answer, 0, 300)));
 
     return $body;
+}
+
+/**
+ * A GET of the tenant of the run through Traefik, in the trace of $traceparent; answers the milliseconds it took.
+ */
+function read(string $path, string $accessToken, string $traceparent): float
+{
+    $curl = curl_init(env('API_URL') . '/identity/v1/tenants/' . $path);
+    expect($curl !== false, 'curl_init() failed');
+    curl_setopt_array($curl, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 30,
+        CURLOPT_HTTPHEADER => ['Accept: application/json', 'Authorization: Bearer ' . $accessToken, 'traceparent: ' . $traceparent],
+    ]);
+    $started = hrtime(true);
+    $answer = curl_exec($curl);
+    $took = (hrtime(true) - $started) / 1_000_000;
+    $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    expect(200 === $status, sprintf('GET %s answered %d: %s', $path, $status, substr((string) $answer, 0, 300)));
+
+    return $took;
+}
+
+/**
+ * The standard reads of identity that VictoriaMetrics counts as dropped in the last hour.
+ */
+function droppedReads(): float
+{
+    // Without latency_offset an instant query hides the samples of the last 30 s and answers older ones.
+    $answer = file_get_contents(env('METRICS_URL') . '/api/v1/query?' . http_build_query([
+        'query' => 'sum(increase_pure((last_over_time({__name__="audit.standard_reads",outcome="dropped"}[95m]) default 0)[1h:15s]))',
+        'latency_offset' => '1ms',
+    ]));
+    $body = is_string($answer) ? json_decode($answer, true) : null;
+
+    return is_array($body) ? (float) ($body['data']['result'][0]['value'][1] ?? 0) : 0.0;
 }
 
 /**
@@ -292,7 +338,7 @@ function event_id(array $event): string
 /**
  * Every record of a topic, in the order of each partition.
  *
- * @return list<array{partition: int, offset: int, key: ?string, headers: array<string, string>, event: array<string, mixed>}>
+ * @return list<array{partition: int, offset: int, key: ?string, headers: array<string, string>, event: array<string, mixed>, payload: string}>
  */
 function records(string $topic = TOPIC): array
 {
@@ -320,7 +366,7 @@ function records(string $topic = TOPIC): array
         } elseif (RD_KAFKA_RESP_ERR_NO_ERROR === $message->err) {
             unset($ended[$message->partition]);
             $event = json_decode((string) $message->payload, true, flags: JSON_THROW_ON_ERROR);
-            $records[] = ['partition' => $message->partition, 'offset' => $message->offset, 'key' => $message->key, 'headers' => $message->headers ?? [], 'event' => is_array($event) ? $event : []];
+            $records[] = ['partition' => $message->partition, 'offset' => $message->offset, 'key' => $message->key, 'headers' => $message->headers ?? [], 'event' => is_array($event) ? $event : [], 'payload' => (string) $message->payload];
         } elseif (RD_KAFKA_RESP_ERR__TIMED_OUT !== $message->err) {
             fail('Reading the topic failed: ' . $message->errstr());
         }
@@ -583,6 +629,66 @@ switch ($action) {
             expect(!str_contains((string) json_encode($content), $token), sprintf('The token is in %s.', $place));
         }
         printf("The invitation of %s reached Mailpit with its link, and identity holds the hash of its token only.\n", $recipient);
+        break;
+
+    case 'reads':
+        $seconds = (int) ($argv[2] ?? 60);
+        $run = run();
+        $token = accessToken();
+        $traces = ['tenant' => '', 'members' => traceparent()];
+        read($run['tenant'] . '/members', $token, $traces['members']);
+        $found = [];
+        // A standard read may be lost, as the first ones while a broker that just started loads its coordinator, so each
+        // attempt reads the tenant again.
+        wait_until($seconds, static function () use ($run, $token, &$traces, &$found): bool {
+            if (!isset($found['tenant'])) {
+                $traces['tenant'] = traceparent();
+                read($run['tenant'], $token, $traces['tenant']);
+            }
+            $found = [];
+            foreach (records(AUDIT) as $record) {
+                $route = array_search(substr((string) ($record['event']['traceparent'] ?? ''), 3, 32), array_map(static fn(string $trace): string => substr($trace, 3, 32), $traces), true);
+                if (READ === ($record['event']['type'] ?? null) && false !== $route) {
+                    $found[$route][] = $record;
+                }
+            }
+
+            return 2 === count($found);
+        }, static function () use (&$found, $seconds): string {
+            return sprintf('%s holds only the reads [%s] within %d s.', AUDIT, implode(', ', array_keys($found)), $seconds);
+        });
+        foreach (['tenant' => ['standard', 'identity.tenant'], 'members' => ['sensitive', 'identity.user']] as $route => $expected) {
+            expect(1 === count($found[$route]), sprintf('%s holds %d events of the read of %s.', AUDIT, count($found[$route]), $route));
+            [$record] = $found[$route];
+            // The payload tells the empty filter from an empty list.
+            $event = json_decode($record['payload'], flags: JSON_THROW_ON_ERROR);
+            new EventContract(CONTRACTS, READ)->assertProduced($event);
+            expect([$route, ...$expected] === [$event->data->route, $event->data->tier, $event->data->resourceType], sprintf('The read of %s is %s.', $route, json_encode($event->data)));
+            expect($run['tenant'] === $event->tenant && $event->subject === $record['key'], sprintf('The read of %s has another tenant or key.', $route));
+            expect(($record['headers']['traceparent'] ?? null) === $event->traceparent, sprintf('The read of %s has another traceparent in its header.', $route));
+        }
+        echo "The standard read of the tenant and the sensitive read of its members are on the topic, once each.\n";
+        break;
+
+    case 'dropped':
+        $reads = (int) ($argv[2] ?? 5);
+        $run = run();
+        $token = accessToken();
+        $before = droppedReads();
+        $slowest = 0.0;
+        for ($read = 0; $read < $reads; ++$read) {
+            $slowest = max($slowest, read($run['tenant'], $token, traceparent()));
+        }
+        expect($slowest < ANSWER_WITHIN, sprintf('A standard read took %.0f ms without a broker.', $slowest));
+        $counted = 0.0;
+        wait_until(60, static function () use ($before, $reads, &$counted): bool {
+            $counted = droppedReads() - $before;
+
+            return $counted >= $reads;
+        }, static function () use (&$counted, $reads): string {
+            return sprintf('VictoriaMetrics counts %.0f more dropped reads, expected %d.', $counted, $reads);
+        });
+        printf("%d standard reads answered without a broker, the slowest in %.0f ms, and VictoriaMetrics counts them as dropped.\n", $reads, $slowest);
         break;
 
     case 'remove':

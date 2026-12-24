@@ -36,6 +36,8 @@ when@prod:
 when@test:
     services:
         GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Cqrs\Authorization\StubPermissionChecker'
+        GardenManager\Platform\Messaging\BestEffort\BestEffortPublisher:
+            class: GardenManager\Platform\Messaging\Testing\RecordedBestEffort
         GardenManager\Platform\Messaging\Outbox\RepresentedUser:
             class: GardenManager\Skeleton\Tests\Fixture\Outbox\SampleRepresentation
         GardenManager\Skeleton\Tests\Fixture\Outbox\WriteSampleCommandHandler:

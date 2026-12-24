@@ -29,6 +29,7 @@ spec:
           env:
             {{- include "gm.serviceEnv" (dict "root" $root "service" "identity") | nindent 12 }}
             {{- include "gm.frankenphp" $identity | nindent 12 }}
+            {{- include "gm.kafkaEnv" . | nindent 12 }}
             - name: SELF_SIGNUP
               value: {{ .Values.cell.selfSignup | quote }}
             {{- include "gm.groupClaimEnv" . | nindent 12 }}

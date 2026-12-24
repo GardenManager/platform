@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Tenancy\Routing;
 
+use GardenManager\Platform\Api\Audit\TenantPaths;
 use InvalidArgumentException;
 
 /**
  * The path under which a route is tenant-scoped, such as /v1/tenants/{tenantId}, whose last segment is the variable
  * that holds the tenant.
  */
-final readonly class TenantRoutePrefix
+final readonly class TenantRoutePrefix implements TenantPaths
 {
     private const string PATTERN = '#^(?:/[A-Za-z0-9_.-]+)*/\{([A-Za-z_][A-Za-z0-9_]*)\}$#';
 

@@ -12,6 +12,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GardenManager\Audit\AuditLog\Application\Query\ListAuditEntriesQuery;
 use GardenManager\Audit\AuditLog\Domain\Enum\AuditAction;
+use GardenManager\Audit\AuditLog\Domain\Enum\AuditKind;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\AuditEntryFilter;
 use GardenManager\Platform\Api\Pagination\InvalidCursor;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
@@ -52,6 +53,7 @@ final readonly class AuditEntriesProvider implements ProviderInterface
         };
         $resourceId = $value('resourceId');
         $action = $value('action');
+        $kind = $value('kind');
 
         return AuditEntriesResource::fromView($this->queries->ask(new ListAuditEntriesQuery(
             $this->principal->get(),
@@ -62,6 +64,7 @@ final readonly class AuditEntriesProvider implements ProviderInterface
                 $value('resourceType'),
                 null === $resourceId ? null : Uuid::fromString($resourceId),
                 ...self::timeRange($value('from'), $value('to')),
+                kind: null === $kind ? null : AuditKind::from($kind),
             ),
             $position?->after,
             $position?->before,

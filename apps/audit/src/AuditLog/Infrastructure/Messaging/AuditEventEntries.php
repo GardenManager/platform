@@ -29,10 +29,11 @@ final readonly class AuditEventEntries
     ) {}
 
     /**
-     * @param array<string, mixed> $before the values before, empty for none
-     * @param array<string, mixed> $after  the values after, empty for none
+     * @param Uuid|null            $resourceId the one resource, null for the read of a list
+     * @param array<string, mixed> $before     the values before, empty for none
+     * @param array<string, mixed> $after      the values after, empty for none
      */
-    public function record(ConsumedEvent $event, AuditAction $action, string $resourceType, Uuid $resourceId, array $before, array $after): void
+    public function record(ConsumedEvent $event, AuditAction $action, string $resourceType, ?Uuid $resourceId, array $before, array $after): void
     {
         $command = new RecordAuditEntryCommand(
             Principal::service(self::SERVICE),

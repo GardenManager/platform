@@ -1,0 +1,60 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "A request read resources of the tenant and got them. There is one event per request, never one per resource. The actor is the principal that read; the subject is a ULID of its own per event, so the reads have no order between them on the topic.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "required": ["tenant", "time"],
+    "properties": {
+        "type": { "const": "audit.resource.read.v1" },
+        "tenant": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+        "time": { "$ref": "../envelope.schema.json#/properties/time" },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tier", "route", "resourceType", "filter", "count", "ids"],
+            "properties": {
+                "tier": {
+                    "description": "How the read was recorded: sensitive in the transaction of the request, before its answer, or standard after the answer, where the event may be lost.",
+                    "type": "string",
+                    "enum": ["sensitive", "standard"]
+                },
+                "route": {
+                    "description": "The name of the route of the request.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                },
+                "resourceType": {
+                    "description": "The type of the resources in the answer, <service>.<resource>, such as identity.group.",
+                    "type": "string",
+                    "maxLength": 255,
+                    "pattern": "^[a-z][a-z0-9-]*[.][a-z][a-z0-9-]*$"
+                },
+                "resourceId": {
+                    "description": "The one resource that was read, a ULID or a UUID in its lowercase RFC 4122 form; absent for a list.",
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "filter": {
+                    "description": "What selected the resources: the path variables besides the tenant and the resource, and the query parameters besides those of the page. The value of a parameter that may hold personal data is [masked].",
+                    "type": "object",
+                    "additionalProperties": { "type": "string" }
+                },
+                "count": {
+                    "description": "The number of resources in the answer.",
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "ids": {
+                    "description": "The ids of the resources in the order of the answer, at most the first 100; count tells whether there were more.",
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    }
+                }
+            }
+        }
+    }
+}

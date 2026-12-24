@@ -16,7 +16,7 @@ use Symfony\Component\Uid\Ulid;
  * Reads the audit log and the inbox of the test database in every tenant, as the system role, and creates the partition
  * of a month that a test needs as the owner.
  *
- * @phpstan-type Entry array{id: string, tenant_id: string, source_event_id: string, occurred_at: string, actor: string, on_behalf_of: string|null, action: string, resource_type: string, resource_id: string, before_values: array<mixed>|null, after_values: array<mixed>|null, trace_id: string}
+ * @phpstan-type Entry array{id: string, tenant_id: string, source_event_id: string, occurred_at: string, actor: string, on_behalf_of: string|null, action: string, resource_type: string, resource_id: string|null, before_values: array<mixed>|null, after_values: array<mixed>|null, trace_id: string}
  */
 final class AuditLogTables
 {
@@ -100,6 +100,33 @@ final class AuditLogTables
     }
 
     /**
+     * The payloads of the outbox rows of a tenant and a type, oldest first.
+     *
+     * @return list<string>
+     */
+    public static function outboxOf(Ulid $tenantId, string $type): array
+    {
+        $payloads = self::system(static fn(Connection $system): array => $system->fetchFirstColumn('SELECT payload FROM outbox WHERE tenant_id = ? AND type = ? ORDER BY position', [$tenantId->toRfc4122(), $type]));
+
+        return array_map(static fn(mixed $payload): string => is_string($payload) ? $payload : throw new RuntimeException('Expected a payload.'), $payloads);
+    }
+
+    /**
+     * Runs $work while PostgreSQL refuses every outbox row of the application.
+     */
+    public static function withoutOutboxRows(callable $work): void
+    {
+        $owner = self::connect('MIGRATIONS_DATABASE_URL');
+        $owner->executeStatement('REVOKE INSERT ON outbox FROM audit_app');
+        try {
+            $work();
+        } finally {
+            $owner->executeStatement('GRANT INSERT ON outbox TO audit_app');
+            $owner->close();
+        }
+    }
+
+    /**
      * An entry as its row holds it, its time in UTC and its values decoded.
      *
      * @param array<string, mixed> $row
@@ -126,7 +153,7 @@ final class AuditLogTables
             'on_behalf_of' => $optional('on_behalf_of'),
             'action' => $text('action'),
             'resource_type' => $text('resource_type'),
-            'resource_id' => $text('resource_id'),
+            'resource_id' => $optional('resource_id'),
             'before_values' => $values('before_values'),
             'after_values' => $values('after_values'),
             'trace_id' => $text('trace_id'),

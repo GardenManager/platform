@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Persistence\Tests\Fixture;
 
 use GardenManager\Platform\Observability\Log\PrincipalIdSource;
+use GardenManager\Platform\Persistence\Http\WritableReads;
 use GardenManager\Platform\Persistence\PlatformPersistenceBundle;
 use GardenManager\Platform\Persistence\System\SystemConnection;
 use GardenManager\Platform\Persistence\TenantTransaction;
@@ -109,6 +110,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
 
         $services = $container->services()->defaults()->autowire();
         $services->set(RecordingLogger::class);
+        $services->set(WritableReads::class, WritableSettings::class);
         $services->set(TransactionStatuses::class)->arg('$connection', service('doctrine.dbal.default_connection'));
         $services->alias(TenantStatuses::class, TransactionStatuses::class);
         $services->set(HeaderPrincipalId::class);
@@ -132,6 +134,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
         $tenant = '/v1/tenants/{tenantId}';
         $routes->add('settings', $tenant . '/settings')->controller([ProbeController::class, 'settings']);
         $routes->add(self::TENANT_LESS_ROUTE, '/v1/settings')->controller([ProbeController::class, 'settings']);
+        $routes->add(WritableSettings::ROUTE, $tenant . '/writable-settings')->controller([ProbeController::class, 'settings']);
         $routes->add('write', $tenant . '/write')->controller([ProbeController::class, 'write']);
         $routes->add('fail', $tenant . '/fail')->controller([ProbeController::class, 'writeThenFail']);
         $routes->add('leave_open', $tenant . '/leave-open')->controller([ProbeController::class, 'writeAndLeaveOpen']);

@@ -11,7 +11,11 @@ use ApiPlatform\Metadata\QueryParameter;
 use GardenManager\Identity\Tenancy\Application\View\InvitationsView;
 use GardenManager\Identity\Tenancy\Application\View\ListedInvitationView;
 use GardenManager\Identity\Tenancy\Domain\Enum\InvitationState;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\ReportsRead;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /**
@@ -40,12 +44,13 @@ use Symfony\Component\Validator\Constraints as Assert;
                     constraints: [new Assert\Choice(choices: self::STATES)],
                 ),
             ],
+            extraProperties: ['audit' => new RouteAudit(AuditClassification::SensitiveRead, 'identity.invitation', filters: ['state'])],
             name: 'invitations',
         ),
     ],
     normalizationContext: ['skip_null_values' => false],
 )]
-final readonly class InvitationsResource
+final readonly class InvitationsResource implements ReportsRead
 {
     /** The name of the list in its cursors. */
     public const string LIST = 'invitations';
@@ -108,5 +113,10 @@ final readonly class InvitationsResource
             'createdAt' => $invitation->createdAt,
             'expiresAt' => $invitation->expiresAt,
         ];
+    }
+
+    public function readIds(): array
+    {
+        return array_map(static fn(array $invitation): Ulid => Ulid::fromString($invitation['id']), $this->items);
     }
 }

@@ -4,7 +4,7 @@ navigation:
     audit_log: 'Audit log'
 page:
     title: 'Audit log'
-    intro: 'Every change to the data and the permissions of this tenant and every denied request: who, when and what. Times are in UTC.'
+    intro: 'Every change to the data and the permissions of this tenant, every denied request and, on demand, every read: who, when and what. Times are in UTC.'
 filter:
     heading: Filters
     submit: Filter
@@ -12,6 +12,12 @@ filter:
     actor:
         label: Actor
         help: 'user:<principal id> or service:<name>'
+    kind:
+        label: Show
+        help: 'Not used when an action is chosen.'
+        change: 'Changes and denied requests'
+        read: Reads
+        all: Everything
     action:
         label: Action
         any: 'Any action'
@@ -52,6 +58,8 @@ entry:
         access_denied: 'Access denied'
         grant: Granted
         revoke: Revoked
+        sensitive_read: 'Read (sensitive)'
+        read: Read
     resource:
         label: Resource
         identity_tenant: Tenant
@@ -59,6 +67,9 @@ entry:
         identity_invitation: Invitation
         identity_group: Group
         identity_role: Role
+        identity_role_assignment: 'Role assignment'
+        identity_user: User
+        audit_entry: 'Audit log entry'
     changes:
         label: Changes
         none: 'No fields'
@@ -66,6 +77,9 @@ entry:
         field: Field
         before: Before
         after: After
+    read:
+        summary: '{count, plural, =0 {Nothing read} one {# item read} other {# items read}}'
+        value: Value
     value:
         none: 'Not set'
         masked: Masked

@@ -14,6 +14,11 @@ use DateTimeZone;
  */
 final readonly class AuditLogFilter
 {
+    /** The entries the log shows besides its changes, which it shows without a kind. */
+    public const string READS = 'read';
+    public const string EVERYTHING = 'all';
+
+    private const string CHANGES = 'change';
     private const string PAGE_TIME = 'Y-m-d\TH:i:s';
 
     /**
@@ -21,6 +26,7 @@ final readonly class AuditLogFilter
      * @param string|null            $resourceId a ULID or a UUID
      * @param DateTimeImmutable|null $from       the first instant
      * @param DateTimeImmutable|null $to         the instant after the last
+     * @param string|null            $kind       READS, EVERYTHING or null for the changes; an action decides without it
      */
     public function __construct(
         public ?string $actor = null,
@@ -29,6 +35,7 @@ final readonly class AuditLogFilter
         public ?string $resourceId = null,
         public ?DateTimeImmutable $from = null,
         public ?DateTimeImmutable $to = null,
+        public ?string $kind = null,
     ) {}
 
     /**
@@ -47,7 +54,7 @@ final readonly class AuditLogFilter
             return false === $time ? null : $time;
         };
 
-        return new self($text('actor'), $text('action'), $text('resourceType'), $text('resourceId'), $time('from'), $time('to'));
+        return new self($text('actor'), $text('action'), $text('resourceType'), $text('resourceId'), $time('from'), $time('to'), $text('kind'));
     }
 
     /**
@@ -57,7 +64,7 @@ final readonly class AuditLogFilter
      */
     public function parameters(): array
     {
-        return $this->withTimes(self::PAGE_TIME);
+        return self::given(['kind' => $this->kind, ...$this->withTimes(self::PAGE_TIME)]);
     }
 
     /**
@@ -67,26 +74,32 @@ final readonly class AuditLogFilter
      */
     public function query(): array
     {
-        return $this->withTimes('Y-m-d\TH:i:s\Z');
+        $kind = match (true) {
+            null !== $this->action, self::EVERYTHING === $this->kind => null,
+            default => $this->kind ?? self::CHANGES,
+        };
+
+        return self::given(['kind' => $kind, ...$this->withTimes('Y-m-d\TH:i:s\Z')]);
     }
 
     public function withActor(string $actor): self
     {
-        return new self($actor, $this->action, $this->resourceType, $this->resourceId, $this->from, $this->to);
+        return new self($actor, $this->action, $this->resourceType, $this->resourceId, $this->from, $this->to, $this->kind);
     }
 
-    public function withResource(string $resourceType, string $resourceId): self
+    public function withResource(string $resourceType, ?string $resourceId): self
     {
-        return new self($this->actor, $this->action, $resourceType, $resourceId, $this->from, $this->to);
+        return new self($this->actor, $this->action, $resourceType, $resourceId, $this->from, $this->to, $this->kind);
     }
 
     /**
-     * @return array<string, string>
+     * @return array<string, string|null>
      */
     private function withTimes(string $format): array
     {
         $utc = new DateTimeZone('UTC');
-        $values = [
+
+        return [
             'actor' => $this->actor,
             'action' => $this->action,
             'resourceType' => $this->resourceType,
@@ -94,7 +107,15 @@ final readonly class AuditLogFilter
             'from' => $this->from?->setTimezone($utc)->format($format),
             'to' => $this->to?->setTimezone($utc)->format($format),
         ];
+    }
 
+    /**
+     * @param array<string, string|null> $values
+     *
+     * @return array<string, string>
+     */
+    private static function given(array $values): array
+    {
         return array_filter($values, static fn(?string $value): bool => null !== $value && '' !== $value);
     }
 }

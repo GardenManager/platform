@@ -19,6 +19,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\OwnershipChangeNotAllowed;
 use GardenManager\Identity\Tenancy\Domain\Exception\TenantLastOwner;
 use GardenManager\Identity\Tenancy\Domain\Exception\TenantOwnerNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\TenantOwnersFull;
+use GardenManager\Platform\Api\Audit\AuditClassification;
 use Symfony\Component\Routing\Requirement\Requirement;
 
 /**
@@ -45,7 +46,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             read: false,
             deserialize: false,
             processor: PromoteMemberProcessor::class,
-            extraProperties: ['problems' => [MembershipNotFound::class, OwnershipChangeNotAllowed::class, TenantOwnersFull::class]],
+            extraProperties: ['problems' => [MembershipNotFound::class, OwnershipChangeNotAllowed::class, TenantOwnersFull::class], 'audit' => AuditClassification::Write],
             name: 'promote_member',
         ),
         new Delete(
@@ -63,7 +64,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             output: false,
             read: false,
             processor: DemoteOwnerProcessor::class,
-            extraProperties: ['problems' => [MembershipNotFound::class, TenantOwnerNotFound::class, OwnershipChangeNotAllowed::class, TenantLastOwner::class]],
+            extraProperties: ['problems' => [MembershipNotFound::class, TenantOwnerNotFound::class, OwnershipChangeNotAllowed::class, TenantLastOwner::class], 'audit' => AuditClassification::Write],
             name: 'demote_owner',
         ),
         new Post(
@@ -88,7 +89,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             output: false,
             read: false,
             processor: TransferOwnershipProcessor::class,
-            extraProperties: ['problems' => [MembershipNotFound::class, TenantOwnerNotFound::class, AlreadyOwner::class, OwnershipChangeNotAllowed::class]],
+            extraProperties: ['problems' => [MembershipNotFound::class, TenantOwnerNotFound::class, AlreadyOwner::class, OwnershipChangeNotAllowed::class], 'audit' => AuditClassification::Write],
             name: 'transfer_ownership',
         ),
     ],

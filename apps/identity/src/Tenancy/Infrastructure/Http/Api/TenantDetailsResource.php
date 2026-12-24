@@ -10,8 +10,12 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\Patch;
 use GardenManager\Identity\Tenancy\Application\Dto\RenameTenantInput;
 use GardenManager\Identity\Tenancy\Application\View\TenantView;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\ReportsRead;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use GardenManager\Platform\Api\Concurrency\Versioned;
 use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Uid\Ulid;
 
 /**
  * The tenant of the URL, inside its own tenant.
@@ -25,6 +29,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             requirements: ['tenantId' => Requirement::ULID],
             description: 'The tenant with its name and status.',
             provider: TenantDetailsProvider::class,
+            extraProperties: ['audit' => new RouteAudit(AuditClassification::StandardRead, 'identity.tenant', id: 'tenantId')],
             name: 'tenant',
         ),
         new Patch(
@@ -35,11 +40,12 @@ use Symfony\Component\Routing\Requirement\Requirement;
             input: RenameTenantInput::class,
             read: false,
             processor: RenameTenantProcessor::class,
+            extraProperties: ['audit' => AuditClassification::Write],
             name: 'rename_tenant',
         ),
     ],
 )]
-final readonly class TenantDetailsResource implements Versioned
+final readonly class TenantDetailsResource implements ReportsRead, Versioned
 {
     public function __construct(
         #[ApiProperty(identifier: false)]
@@ -59,5 +65,10 @@ final readonly class TenantDetailsResource implements Versioned
     public function version(): int
     {
         return $this->version;
+    }
+
+    public function readIds(): array
+    {
+        return [Ulid::fromString($this->id)];
     }
 }

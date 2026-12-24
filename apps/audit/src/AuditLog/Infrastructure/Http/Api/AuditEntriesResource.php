@@ -11,7 +11,12 @@ use ApiPlatform\Metadata\QueryParameter;
 use GardenManager\Audit\AuditLog\Application\Query\ListAuditEntriesQuery;
 use GardenManager\Audit\AuditLog\Application\View\AuditEntriesView;
 use GardenManager\Audit\AuditLog\Domain\Enum\AuditAction;
+use GardenManager\Audit\AuditLog\Domain\Enum\AuditKind;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\ReportsRead;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /**
@@ -36,9 +41,15 @@ use Symfony\Component\Validator\Constraints as Assert;
                 ),
                 'action' => new QueryParameter(
                     schema: ['type' => 'string', 'enum' => self::ACTIONS],
-                    description: 'Only the entries of this action: a change, a denied request, or a grant or revocation of a relation.',
+                    description: 'Only the entries of this action: a change, a denied request, a grant or revocation of a relation, or a read, sensitive-read for one that is recorded for certain and read for one that may be lost.',
                     required: false,
                     constraints: [new Assert\Choice(choices: self::ACTIONS)],
+                ),
+                'kind' => new QueryParameter(
+                    schema: ['type' => 'string', 'enum' => self::KINDS],
+                    description: 'read for the reads only, change for every other entry; all of them without it.',
+                    required: false,
+                    constraints: [new Assert\Choice(choices: self::KINDS)],
                 ),
                 'resourceType' => new QueryParameter(
                     schema: ['type' => 'string', 'pattern' => self::RESOURCE_TYPE, 'maxLength' => 255],
@@ -80,13 +91,16 @@ use Symfony\Component\Validator\Constraints as Assert;
                 ),
             ],
             strictQueryParameterValidation: true,
-            extraProperties: ['problems' => [400]],
+            extraProperties: [
+                'problems' => [400],
+                'audit' => new RouteAudit(AuditClassification::SensitiveRead, 'audit.entry', filters: ['actor', 'action', 'kind', 'resourceType', 'resourceId', 'from', 'to']),
+            ],
             name: 'audit_entries',
         ),
     ],
     normalizationContext: ['skip_null_values' => false],
 )]
-final readonly class AuditEntriesResource
+final readonly class AuditEntriesResource implements ReportsRead
 {
     public const string ACTOR = '^(user:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|service:[a-z][a-z0-9-]*)$';
     public const string RESOURCE_TYPE = '^[a-z][a-z0-9-]*[.][a-z][a-z0-9-]*$';
@@ -103,7 +117,10 @@ final readonly class AuditEntriesResource
         AuditAction::AccessDenied->value,
         AuditAction::Grant->value,
         AuditAction::Revoke->value,
+        AuditAction::SensitiveRead->value,
+        AuditAction::Read->value,
     ];
+    private const array KINDS = [AuditKind::Change->value, AuditKind::Read->value];
 
     /**
      * @param list<AuditEntryResource> $items
@@ -120,7 +137,7 @@ final readonly class AuditEntriesResource
                     'onBehalfOf' => ['type' => ['string', 'null']],
                     'action' => ['type' => 'string', 'enum' => self::ACTIONS],
                     'resourceType' => ['type' => 'string'],
-                    'resourceId' => ['type' => 'string', 'format' => 'uuid'],
+                    'resourceId' => ['type' => ['string', 'null'], 'format' => 'uuid', 'description' => 'The one resource, null for the read of a list.'],
                     'before' => ['type' => ['object', 'null']],
                     'after' => ['type' => ['object', 'null']],
                     'traceId' => ['type' => 'string', 'pattern' => '^[0-9a-f]{32}$'],
@@ -135,6 +152,11 @@ final readonly class AuditEntriesResource
         #[ApiProperty(required: true)]
         public ?string $previous,
     ) {}
+
+    public function readIds(): array
+    {
+        return array_map(static fn(AuditEntryResource $entry): Ulid => Ulid::fromString($entry->id), $this->items);
+    }
 
     public static function fromView(AuditEntriesView $view): self
     {
