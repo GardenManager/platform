@@ -55,7 +55,8 @@ final readonly class EndSessionOnLogout
         $request->attributes->remove(SessionTokens::REFRESHED);
 
         $atProvider = null === $tokens ? null : $this->endSessionRequest($tokens->idToken);
-        $signedOut = SignedOut::now(null !== $atProvider);
+        // Without a login, a logout under way in another tab keeps its state, with which the provider leads back.
+        $signedOut = (null === $event->getToken() ? SignedOut::of($request) : null) ?? SignedOut::now(null !== $atProvider);
         $response = new RedirectResponse(null === $atProvider
             ? $this->urls->generate('authentication_signed_out', ['state' => $signedOut->state])
             : $atProvider . '&state=' . $signedOut->state, RedirectResponse::HTTP_SEE_OTHER);

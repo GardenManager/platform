@@ -327,14 +327,40 @@ final class LogoutTest extends WebTestCase
         self::assertResponseIsSuccessful();
     }
 
-    public function testSigningInAgainForgetsTheLogout(): void
+    public function testASecondLogoutWithoutALoginKeepsTheStateOfTheFirst(): void
     {
         self::signIn($this->browser);
         $state = $this->logOut()['state'];
 
+        $this->browser->request('POST', self::APP . '/logout', ['_csrf_token' => 'csrf-token'], server: ['HTTP_ORIGIN' => self::APP]);
+
+        self::assertResponseRedirects('/signed-out?state=' . $state, 303);
+        self::assertSame('You are signed out of Garden Manager.', $this->browser->followRedirect()->filter('[data-test=signed-out-message]')->text());
+    }
+
+    /**
+     * @return iterable<string, array{string|null, string}>
+     */
+    public static function landings(): iterable
+    {
+        yield 'the landing page' => [null, self::APP . '/'];
+        yield 'the last-used tenant' => [StubIdentityApi::TENANT_ID, '/t/' . StubIdentityApi::TENANT_ID];
+    }
+
+    #[DataProvider('landings')]
+    public function testSigningInAgainForgetsTheLogout(?string $lastUsedTenant, string $landing): void
+    {
+        self::signIn($this->browser);
+        $state = $this->logOut()['state'];
+        if (null !== $lastUsedTenant) {
+            StubIdentityApi::tenants([['id' => $lastUsedTenant, 'name' => 'Allotment East', 'status' => 'active']]);
+            Valkey::connect()->set(LastUsedTenant::PREFIX . self::PRINCIPAL_ID, $lastUsedTenant);
+        }
+
         $this->browser->request('GET', self::APP . '/login');
         self::returnFromProvider($this->browser, self::authorizationRequest($this->browser->getResponse()));
 
+        self::assertResponseRedirects($landing);
         self::assertNull($this->browser->getCookieJar()->get(SignedOut::COOKIE, '/', self::HOST));
         $this->browser->request('GET', self::APP . '/signed-out?state=' . $state);
         self::assertResponseRedirects('/');
