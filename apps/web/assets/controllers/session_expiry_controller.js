@@ -1,16 +1,17 @@
 import { Controller } from '@hotwired/stimulus';
+import * as Turbo from '@hotwired/turbo';
 
 const MARKER = 'Login-Required';
 
 /**
- * Turns the 401 with the header Login-Required, the answer to a Turbo Frame, a Turbo Stream request or a Live
- * Component without a login, into a login of the whole page, which returns to the page and not to the URL of the
- * request. Sits on <html>, which Turbo Drive keeps, so it sees every request of the page.
+ * Turns the 401 with the header Login-Required, the answer to a request of Turbo or of a Live Component without a
+ * login, into a login of the whole page. It returns to the page and not to the URL of the request, but for a visit of
+ * Turbo Drive and a GET form of the page, such as a filter, whose URL it returns to. Sits on <html>, which Turbo Drive keeps, so it sees every request of the page.
  *
  * Starts the login once, then holds every request of Turbo and turns a visit of Turbo into a full visit; a page that the
  * back-forward cache restores loads again.
  *
- * @value loginUrl The login route, which takes the path to return to as `target`.
+ * @value loginUrl The login route, which takes the path to return to as `target`, and `expired`, which tells the user.
  */
 export default class extends Controller {
     static values = { loginUrl: String };
@@ -56,9 +57,13 @@ export default class extends Controller {
         if (event.target instanceof HTMLAnchorElement) {
             return;
         }
-        if (loginRequired(event.detail.fetchResponse.response)) {
+        const { response } = event.detail.fetchResponse;
+        if (loginRequired(response)) {
             event.preventDefault();
-            this.signIn();
+            const page = pageOf(event.target, response);
+            if (page !== null) {
+                this.signIn(page);
+            }
         }
     }
 
@@ -71,7 +76,7 @@ export default class extends Controller {
         component.on('response:error', (backendResponse, controls) => {
             if (loginRequired(backendResponse.response)) {
                 controls.displayError = false;
-                this.signIn();
+                this.signIn(window.location);
             }
         });
     }
@@ -82,15 +87,31 @@ export default class extends Controller {
         }
     }
 
-    signIn() {
+    signIn(page) {
         if (this.leaving) {
             return;
         }
         this.leaving = true;
         const url = new URL(this.loginUrlValue, window.location.origin);
-        url.searchParams.set('target', window.location.pathname + window.location.search);
+        url.searchParams.set('target', page.pathname + page.search);
+        url.searchParams.set('expired', '1');
         window.location.assign(url);
     }
+}
+
+/**
+ * The page to return to after a login that the answer to a request of Turbo asks for, or null when nobody waits for it:
+ * Turbo dispatches on the document the answer to a visit, and that to an element that left the page.
+ */
+function pageOf(target, response) {
+    if (target === document.documentElement) {
+        const visit = Turbo.navigator.currentVisit;
+
+        return visit?.state === 'started' ? visit.location : null;
+    }
+    const filters = target instanceof HTMLFormElement && target.method === 'get' && target.closest('turbo-frame') === null;
+
+    return filters ? new URL(response.url) : window.location;
 }
 
 function loginRequired(response) {

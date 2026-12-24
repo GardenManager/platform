@@ -266,8 +266,6 @@ final class InvitationControllerTest extends WebTestCase
 
         $turbo = ['HTTP_ACCEPT' => 'text/vnd.turbo-stream.html, text/html, application/xhtml+xml'];
         $this->browser->submit($page->filter('form[data-test="invitation-form"]')->form(), serverParameters: ['HTTP_ORIGIN' => self::APP] + $turbo);
-        self::assertResponseRedirects('/');
-        $this->browser->request('GET', self::APP . '/', server: $turbo);
 
         self::assertResponseStatusCodeSame(401);
         self::assertResponseHeaderSame('Login-Required', '1');

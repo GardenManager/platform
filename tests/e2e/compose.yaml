@@ -34,6 +34,9 @@ services:
       MAIL_URL: http://mailpit:8025
       # Stores what no flow of the stack creates yet, as the app role of identity.
       IDENTITY_DATABASE_URL: pgsql:host=postgres;port=5432;dbname=identity;user=identity_app;password=${POSTGRES_PASSWORD}
+      # Lets the provider refuse the refresh of the tokens that web keeps for a session.
+      VALKEY_HOST: valkey
+      WEB_TOKEN_KEY: ${WEB_TOKEN_KEY}
     volumes:
       - ./tests/e2e:/srv/e2e:ro
       - type: bind

@@ -202,7 +202,7 @@ final class SessionExpiryTest extends BrowserTestCase
     private static function sentWhileLeaving(PageInterface $page, string $path): array
     {
         $requests = array_values($page->requests());
-        $login = Environment::app('/login?target=' . rawurlencode($path));
+        $login = Environment::app('/login?target=' . rawurlencode($path) . '&expired=1');
         $first = null;
         $last = null;
         foreach ($requests as $index => $request) {
@@ -231,7 +231,7 @@ final class SessionExpiryTest extends BrowserTestCase
      */
     private static function loginsReturningTo(PageInterface $page, string $path): int
     {
-        $login = Environment::app('/login?target=' . rawurlencode($path));
+        $login = Environment::app('/login?target=' . rawurlencode($path) . '&expired=1');
 
         return count(array_filter($page->requests(), static fn($request) => $login === $request->url()));
     }

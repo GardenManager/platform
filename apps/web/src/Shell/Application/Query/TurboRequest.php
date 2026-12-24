@@ -40,12 +40,12 @@ final class TurboRequest
     }
 
     /**
-     * Whether the answer changes a part of the page and leaves its URL: a Turbo Frame, a request that takes a Turbo
-     * Stream, or a Live Component.
+     * Whether a script of the page fetches the answer and cannot follow a redirect to the provider: Turbo, with a visit,
+     * a form, a Turbo Frame or the prefetch of a link, or a Live Component.
      */
-    public static function isPartial(Request $request): bool
+    public static function isFetched(Request $request): bool
     {
-        return null !== self::frame($request) || self::takesStream($request) || self::isLive($request);
+        return $request->headers->has('X-Turbo-Request-Id') || null !== self::frame($request) || self::takesStream($request) || self::isLive($request);
     }
 
     /**

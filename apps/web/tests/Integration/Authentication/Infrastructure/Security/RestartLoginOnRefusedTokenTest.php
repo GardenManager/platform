@@ -10,6 +10,7 @@ use GardenManager\Platform\ApiClient\Exception\ApiServerError;
 use GardenManager\Platform\ApiClient\Exception\ApiTransportFailed;
 use GardenManager\Platform\ApiClient\Problem\Problem;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
+use GardenManager\Web\Authentication\Infrastructure\Security\ExpiredLogin;
 use GardenManager\Web\Authentication\Infrastructure\Security\LoginHookFailed;
 use GardenManager\Web\Authentication\Infrastructure\Security\RestartLoginOnRefusedToken;
 use GardenManager\Web\Authentication\Infrastructure\Security\WebUser;
@@ -165,14 +166,14 @@ final class RestartLoginOnRefusedTokenTest extends WebTestCase
         $response = $event->getResponse();
         self::assertInstanceOf(RedirectResponse::class, $response);
         self::assertSame('https://app.test/gardens?page=2', $response->getTargetUrl());
-        self::assertEqualsWithDelta(time(), $request->getSession()->get(RestartLoginOnRefusedToken::RESTARTED_AT), 2);
+        self::assertEqualsWithDelta(time(), $request->getSession()->get(ExpiredLogin::RESTARTED_AT), 2);
     }
 
     public function testARefusalAfterTheIntervalSinceTheLastRestartRestartsAgain(): void
     {
         $request = Request::create('https://app.test/');
         $event = $this->event($request, self::refused());
-        $request->getSession()->set(RestartLoginOnRefusedToken::RESTARTED_AT, time() - RestartLoginOnRefusedToken::RESTART_INTERVAL);
+        $request->getSession()->set(ExpiredLogin::RESTARTED_AT, time() - ExpiredLogin::RESTART_INTERVAL);
 
         $this->listener()($event);
 
@@ -183,7 +184,7 @@ final class RestartLoginOnRefusedTokenTest extends WebTestCase
     {
         $request = Request::create('https://app.test/');
         $event = $this->event($request, self::refused());
-        $request->getSession()->set(RestartLoginOnRefusedToken::RESTARTED_AT, time() - RestartLoginOnRefusedToken::RESTART_INTERVAL + 5);
+        $request->getSession()->set(ExpiredLogin::RESTARTED_AT, time() - ExpiredLogin::RESTART_INTERVAL + 5);
 
         $this->listener()($event);
 
