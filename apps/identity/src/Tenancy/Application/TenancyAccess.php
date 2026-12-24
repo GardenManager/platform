@@ -24,8 +24,8 @@ interface TenancyAccess
 {
     /**
      * Writes the access of new rows once the transaction of the command commits, that of a role with its permissions,
-     * unless another command revoked it meanwhile. A write that fails is logged; the projector writes it from the event
-     * of the command.
+     * unless another command revoked it meanwhile; that of a tenant created outside every tenant is written all the same.
+     * A write that fails is logged; the projector writes it from the event of the command.
      */
     public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember ...$rows): void;
 

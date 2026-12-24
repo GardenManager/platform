@@ -26,6 +26,11 @@ final class InMemoryOrganizationAdminRepository implements OrganizationAdminRepo
         return array_find($this->ofOrganizationForShare($organizationId), static fn(OrganizationAdmin $admin): bool => $admin->userId()->equals($userId));
     }
 
+    public function ofUserForShare(Ulid $organizationId, Uuid $userId): ?OrganizationAdmin
+    {
+        return $this->ofUser($organizationId, $userId);
+    }
+
     public function ofOrganizationForShare(Ulid $organizationId): array
     {
         return array_values(array_filter($this->admins, static fn(OrganizationAdmin $admin): bool => $admin->organizationId()->equals($organizationId)));
