@@ -23,6 +23,40 @@
       "metadata": {
         "module": "identity",
         "relations": {
+          "can_view_audit_log": {
+            "module": "audit",
+            "source_info": {
+              "file": "audit.fga"
+            }
+          },
+          "operator": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          }
+        },
+        "source_info": {
+          "file": "identity.fga"
+        }
+      },
+      "relations": {
+        "can_view_audit_log": {
+          "computedUserset": {
+            "relation": "operator"
+          }
+        },
+        "operator": {
+          "this": {}
+        }
+      },
+      "type": "cell"
+    },
+    {
+      "metadata": {
+        "module": "identity",
+        "relations": {
           "admin": {
             "directly_related_user_types": [
               {

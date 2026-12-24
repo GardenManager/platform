@@ -12,8 +12,9 @@ use Symfony\Component\Uid\AbstractUid;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Records a change of a resource of a tenant as the audit event audit.data.changed.v1 in the outbox, in the transaction
- * of the command: before and after hold the changed fields only, an empty object for a creation and a deletion. The
+ * Records a change of a resource of a tenant as the audit event audit.data.changed.v1, and one of a resource of the cell,
+ * which belongs to no tenant, as audit.cell-data.changed.v1, in the outbox, in the transaction of the command: before and
+ * after hold the changed fields only, an empty object for a creation and a deletion. The
  * envelope carries the tenant, the actor, the principal it acts for and the trace. Each event is an aggregate of its own,
  * so the events of one resource have no order between them on the topic. The listener of the audited entities uses it
  * for every flush; a command handler calls it for a change it makes without the entity manager.
@@ -21,6 +22,7 @@ use Symfony\Component\Uid\Ulid;
 final readonly class AuditEmitter
 {
     public const string TYPE = 'audit.data.changed.v1';
+    public const string CELL_TYPE = 'audit.cell-data.changed.v1';
     public const string MASKED = '[masked]';
 
     /**
@@ -31,18 +33,20 @@ final readonly class AuditEmitter
     public function __construct(private OutboxEmitter $outbox) {}
 
     /**
-     * @param array<string, mixed> $after the values of the new resource, by field
+     * @param Ulid|null            $tenantId the tenant of the resource, null for a resource of the cell
+     * @param array<string, mixed> $after    the values of the new resource, by field
      */
-    public function created(Ulid $tenantId, string $resourceType, AbstractUid $resourceId, array $after): Ulid
+    public function created(?Ulid $tenantId, string $resourceType, AbstractUid $resourceId, array $after): Ulid
     {
         return $this->emit(Action::Create, $tenantId, $resourceType, $resourceId, [], $after);
     }
 
     /**
-     * @param array<string, mixed> $before the earlier values of the changed fields
-     * @param array<string, mixed> $after  their new values, for the same fields
+     * @param Ulid|null            $tenantId the tenant of the resource, null for a resource of the cell
+     * @param array<string, mixed> $before   the earlier values of the changed fields
+     * @param array<string, mixed> $after    their new values, for the same fields
      */
-    public function updated(Ulid $tenantId, string $resourceType, AbstractUid $resourceId, array $before, array $after): Ulid
+    public function updated(?Ulid $tenantId, string $resourceType, AbstractUid $resourceId, array $before, array $after): Ulid
     {
         $fields = array_keys($before);
         sort($fields);
@@ -56,9 +60,10 @@ final readonly class AuditEmitter
     }
 
     /**
-     * @param array<string, mixed> $before the values of the deleted resource, by field
+     * @param Ulid|null            $tenantId the tenant of the resource, null for a resource of the cell
+     * @param array<string, mixed> $before   the values of the deleted resource, by field
      */
-    public function deleted(Ulid $tenantId, string $resourceType, AbstractUid $resourceId, array $before): Ulid
+    public function deleted(?Ulid $tenantId, string $resourceType, AbstractUid $resourceId, array $before): Ulid
     {
         return $this->emit(Action::Delete, $tenantId, $resourceType, $resourceId, $before, []);
     }
@@ -67,19 +72,23 @@ final readonly class AuditEmitter
      * @param array<string, mixed> $before
      * @param array<string, mixed> $after
      */
-    private function emit(Action $action, Ulid $tenantId, string $resourceType, AbstractUid $resourceId, array $before, array $after): Ulid
+    private function emit(Action $action, ?Ulid $tenantId, string $resourceType, AbstractUid $resourceId, array $before, array $after): Ulid
     {
         if (1 !== preg_match(Audited::RESOURCE_TYPE, $resourceType)) {
             throw new InvalidArgumentException(sprintf('"%s" is no resource type of the form <service>.<resource>.', $resourceType));
         }
 
-        return $this->outbox->emitIn($tenantId, self::TYPE, new Ulid(), self::VERSION, [
+        $data = [
             'action' => $action->value,
             'resourceType' => $resourceType,
             'resourceId' => $resourceId->toRfc4122(),
             'before' => self::fields($before),
             'after' => self::fields($after),
-        ]);
+        ];
+
+        return null === $tenantId
+            ? $this->outbox->emitWithoutTenant(self::CELL_TYPE, new Ulid(), self::VERSION, $data)
+            : $this->outbox->emitIn($tenantId, self::TYPE, new Ulid(), self::VERSION, $data);
     }
 
     /**

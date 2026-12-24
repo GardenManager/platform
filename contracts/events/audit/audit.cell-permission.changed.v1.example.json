@@ -1,0 +1,18 @@
+{
+    "specversion": "1.0",
+    "id": "01KD0T5F2H8K3M6P9R1T4V7X0Z",
+    "source": "urn:gm:audit",
+    "type": "audit.cell-permission.changed.v1",
+    "subject": "019b3e4d-1c3e-7a90-8f2b-6d4c0e9a1b35",
+    "time": "2026-12-21T12:00:00+00:00",
+    "datacontenttype": "application/json",
+    "actor": "user:41f00e5b-bb1e-517f-a24b-23cabd50aa4a",
+    "aggregateversion": 1,
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    "data": {
+        "change": "grant",
+        "subject": "user:5c2f8e1a-3b4d-5e6f-9a7b-8c9d0e1f2a3b",
+        "relation": "admin",
+        "object": "organization:01KCD8MPQJBE4YJ8JPWBRPVT1Z"
+    }
+}

@@ -1,0 +1,36 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "The user became the operator of the cell by redeeming its bootstrap token; the subject is the bootstrap of the cell. A fact of the cell, which has no tenant.",
+    "allOf": [
+        {
+            "$ref": "../envelope.schema.json"
+        }
+    ],
+    "type": "object",
+    "properties": {
+        "type": {
+            "const": "identity.cell-operator.granted.v1"
+        },
+        "tenant": false,
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "cellId",
+                "userId"
+            ],
+            "properties": {
+                "cellId": {
+                    "description": "The cell: the UUID of its CELL_NAMESPACE.",
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "userId": {
+                    "description": "The principal id of the user: UUIDv5 of the subject claim in the namespace of the cell.",
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                }
+            }
+        }
+    }
+}

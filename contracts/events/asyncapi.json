@@ -68,6 +68,62 @@
                         "schema": { "$ref": "./audit/audit.resource.read.v1.schema.json" }
                     }
                 },
+                "cellDataChanged": {
+                    "name": "audit.cell-data.changed.v1",
+                    "description": "A change of a resource of the cell, which has no tenant, recorded by the service that made it. The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "A ULID of its own per event, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./audit/audit.cell-data.changed.v1.schema.json" }
+                    }
+                },
+                "cellAccessDenied": {
+                    "name": "audit.cell-access.denied.v1",
+                    "description": "A denied request outside every tenant, recorded by the service that denied it in a transaction of its own. The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "A ULID of its own per event, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./audit/audit.cell-access.denied.v1.schema.json" }
+                    }
+                },
+                "cellPermissionChanged": {
+                    "name": "audit.cell-permission.changed.v1",
+                    "description": "A grant or a revocation of a relation on an object of the cell, which has no tenant, recorded by the service whose command changed it, in the transaction of the command. The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "A ULID of its own per event, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./audit/audit.cell-permission.changed.v1.schema.json" }
+                    }
+                },
+                "cellResourceRead": {
+                    "name": "audit.cell-resource.read.v1",
+                    "description": "A request that read resources of the cell, which have no tenant, recorded by the service that answered it through its outbox, in the transaction of the request. The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "A ULID of its own per event, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./audit/audit.cell-resource.read.v1.schema.json" }
+                    }
+                },
                 "sample": {
                     "name": "audit.sample.recorded.v1",
                     "description": "Test fixture only. The Kafka key equals the CloudEvent subject.",
@@ -93,7 +149,7 @@
         },
         "identity": {
             "address": "identity.events.v1",
-            "description": "The facts of identity: organizations and their admins, tenants, memberships, roles and groups. Each record is keyed by its aggregate, so the events of different aggregates have no order between them.",
+            "description": "The facts of identity: the operator of the cell, organizations and their admins, tenants, memberships, roles and groups. Each record is keyed by its aggregate, so the events of different aggregates have no order between them.",
             "messages": {
                 "organizationCreated": {
                     "name": "identity.organization.created.v1",
@@ -107,6 +163,20 @@
                     "payload": {
                         "schemaFormat": "application/schema+json;version=draft-07",
                         "schema": { "$ref": "./identity/identity.organization.created.v1.schema.json" }
+                    }
+                },
+                "cellOperatorGranted": {
+                    "name": "identity.cell-operator.granted.v1",
+                    "description": "A fact of the cell without a tenant. The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The bootstrap of the cell, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.cell-operator.granted.v1.schema.json" }
                     }
                 },
                 "tenantCreated": {
@@ -435,7 +505,10 @@
                 "headers": { "$ref": "./dead-letter.headers.schema.json" },
                 "bindings": {
                     "kafka": {
-                        "key": { "type": "string", "description": "The key of the original record." },
+                        "key": {
+                            "type": "string",
+                            "description": "The key of the original record."
+                        },
                         "bindingVersion": "0.5.0"
                     }
                 }

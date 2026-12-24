@@ -1,5 +1,9 @@
 module audit
 
+extend type cell
+  relations
+    define can_view_audit_log: operator
+
 extend type tenant
   relations
     define can_view_audit_log: [role#assignee] or admin

@@ -86,6 +86,15 @@ final readonly class BedsController
         return new JsonResponse(['data' => 'none'], Response::HTTP_NOT_FOUND);
     }
 
+    #[TenantLess(reason: 'The nurseries belong to the cell.')]
+    #[RouteAudit(AuditClassification::SensitiveRead, 'garden.nursery')]
+    public function nurseries(Request $request): Response
+    {
+        new ReadReport([new Ulid()], $request->query->all())->reportFor($request);
+
+        return new JsonResponse(['data' => self::DATA]);
+    }
+
     #[TenantLess(reason: 'A read outside every tenant.')]
     #[RouteAudit(AuditClassification::StandardRead, 'garden.bed')]
     public function outside(Request $request): Response

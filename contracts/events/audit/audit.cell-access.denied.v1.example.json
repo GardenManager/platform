@@ -1,0 +1,19 @@
+{
+    "specversion": "1.0",
+    "id": "01KD0T3A9QY7M4W2C6X8N1B5ZR",
+    "source": "urn:gm:audit",
+    "type": "audit.cell-access.denied.v1",
+    "subject": "019b3e4c-7a21-8d5f-b3c9-1e6a2f8d4b70",
+    "time": "2026-12-21T12:00:00+00:00",
+    "datacontenttype": "application/json",
+    "actor": "user:41f00e5b-bb1e-517f-a24b-23cabd50aa4a",
+    "aggregateversion": 1,
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    "data": {
+        "permission": "can_create_tenant",
+        "object": "organization:01KCD8MPQJBE4YJ8JPWBRPVT1Z",
+        "deniedBy": "permission",
+        "route": "create_tenant",
+        "messageClass": "GardenManager\\Identity\\Tenancy\\Application\\Command\\CreateTenantCommand"
+    }
+}

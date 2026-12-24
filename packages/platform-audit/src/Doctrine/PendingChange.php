@@ -20,7 +20,7 @@ final readonly class PendingChange
      */
     public function __construct(
         private Action $action,
-        private Ulid $tenantId,
+        private ?Ulid $tenantId,
         private string $resourceType,
         private AbstractUid $resourceId,
         private array $before,

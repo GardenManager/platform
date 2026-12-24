@@ -142,7 +142,7 @@ final class DeniedAccessRecorderTest extends KernelTestCase
         self::assertContract($events[0]['event']);
     }
 
-    public function testNothingButADenialOfARequestOfATenantIsRecorded(): void
+    public function testNothingButADenialOfAMainRequestIsRecorded(): void
     {
         $firewall = new AccessDeniedException();
         $firewall->setAttributes(['IS_AUTHENTICATED']);
@@ -153,11 +153,56 @@ final class DeniedAccessRecorderTest extends KernelTestCase
         $this->deny($firewall);
         $this->deny($denied, HttpKernelInterface::SUB_REQUEST);
         $this->deny($denied, route: null);
-        $this->deny($denied, tenant: false);
+        $this->deny($firewall, tenant: false);
 
         self::assertSame([], Tables::outboxEvents(AccessAuditEmitter::ACCESS_DENIED));
+        self::assertSame([], Tables::outboxEvents(AccessAuditEmitter::CELL_ACCESS_DENIED));
         self::assertSame([], CapturedLog::messages('warning'));
         self::assertSame([], CapturedLog::messages('error'));
+    }
+
+    public function testADenialOutsideEveryTenantIsRecordedInTheAuditLogOfTheCell(): void
+    {
+        $organization = new ObjectReference('organization', new Ulid());
+
+        $this->deny(new PermissionDenied($this->principal(), 'can_create_tenant', $organization, 'App\Tenancy\CreateTenantCommand'), route: 'create_tenant', tenant: false);
+
+        self::assertSame([], Tables::outboxEvents(AccessAuditEmitter::ACCESS_DENIED));
+        $events = Tables::outboxEvents(AccessAuditEmitter::CELL_ACCESS_DENIED);
+        self::assertCount(1, $events);
+        self::assertNull($events[0]['tenant_id']);
+        self::assertSame((string) $this->principal(), $events[0]['event']->actor);
+        self::assertEquals((object) [
+            'permission' => 'can_create_tenant',
+            'object' => 'organization:' . $organization->id->toBase32(),
+            'deniedBy' => 'permission',
+            'route' => 'create_tenant',
+            'messageClass' => 'App\Tenancy\CreateTenantCommand',
+        ], $events[0]['event']->data);
+        new EventContract(dirname(__DIR__, 5) . '/contracts/events', AccessAuditEmitter::CELL_ACCESS_DENIED)->assertProduced($events[0]['event']);
+        self::assertFalse($this->transaction()->isOpen(), 'The transaction of the denial ended.');
+    }
+
+    public function testTheDenialsOutsideEveryTenantHaveALimitOfTheirOwnAndCountForThePrincipal(): void
+    {
+        self::mockTime('2026-12-24 12:00:05');
+        $principal = Principal::user(Uuid::v5(Uuid::fromString(Uuid::NAMESPACE_URL), (string) new Ulid()));
+        $denied = new PermissionDenied($principal, 'can_create_tenant', new ObjectReference('organization', new Ulid()), 'App\Tenancy\CreateTenantCommand');
+
+        for ($request = 0; $request < DenialLimit::TENANT_LIMIT + 3; ++$request) {
+            $this->deny($denied, tenant: false);
+        }
+        for ($request = 0; $request < DenialLimit::PRINCIPAL_LIMIT; ++$request) {
+            $tenant = new Ulid();
+            $this->deny(new PermissionDenied($principal, 'can_manage_tenant', new ObjectReference('tenant', $tenant), 'App\Tenancy\RenameTenantCommand'), tenant: $tenant);
+        }
+
+        self::assertCount(DenialLimit::TENANT_LIMIT, Tables::outboxEvents(AccessAuditEmitter::CELL_ACCESS_DENIED));
+        self::assertCount(DenialLimit::PRINCIPAL_LIMIT - DenialLimit::TENANT_LIMIT - 3, Tables::outboxEvents(AccessAuditEmitter::ACCESS_DENIED));
+        self::assertSame(
+            sprintf('%s was denied more than %d requests outside every tenant in a minute; the audit log records no more of them in this minute.', $principal, DenialLimit::TENANT_LIMIT),
+            CapturedLog::messages('warning')[0] ?? null,
+        );
     }
 
     public function testTheAuditLogRecordsTheFirstDenialsOfAPrincipalInATenantInAMinuteAndCountsTheRest(): void

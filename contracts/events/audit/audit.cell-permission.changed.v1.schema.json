@@ -1,0 +1,62 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "A command granted a user a relation on an object of the cell, such as an organization, or revoked it, in the transaction that changed the rows granting it. A fact of the cell, which has no tenant. The actor is the principal of the command; the subject of the event is a ULID of its own per event, so the changes have no order between them on the topic.",
+    "allOf": [
+        {
+            "$ref": "../envelope.schema.json"
+        }
+    ],
+    "type": "object",
+    "required": [
+        "time"
+    ],
+    "properties": {
+        "type": {
+            "const": "audit.cell-permission.changed.v1"
+        },
+        "tenant": false,
+        "time": {
+            "$ref": "../envelope.schema.json#/properties/time"
+        },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "change",
+                "subject",
+                "relation",
+                "object"
+            ],
+            "properties": {
+                "change": {
+                    "description": "Whether the subject gained the relation or lost it.",
+                    "type": "string",
+                    "enum": [
+                        "grant",
+                        "revoke"
+                    ]
+                },
+                "subject": {
+                    "description": "The user who gained or lost the relation, user:<principal id>.",
+                    "allOf": [
+                        {
+                            "$ref": "../envelope.schema.json#/definitions/user"
+                        }
+                    ]
+                },
+                "relation": {
+                    "description": "The relation of the authorization model the user gained or lost, such as admin.",
+                    "type": "string",
+                    "maxLength": 255,
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                },
+                "object": {
+                    "description": "The object of the relation, <type>:<id> as the authorization model names it: a ULID, such as organization:01KCD8MPQJBE4YJ8JPWBRPVT1Z, or the UUID of the cell itself, cell:<CELL_NAMESPACE>.",
+                    "type": "string",
+                    "maxLength": 255,
+                    "pattern": "^[a-z][a-z0-9_]*:([0-7][0-9A-HJKMNP-TV-Z]{25}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
+                }
+            }
+        }
+    }
+}

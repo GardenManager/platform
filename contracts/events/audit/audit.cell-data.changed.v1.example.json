@@ -1,0 +1,23 @@
+{
+    "specversion": "1.0",
+    "id": "01KCJ4Z7M2D1Q9X3VYB8W5T6RN",
+    "source": "urn:gm:audit",
+    "type": "audit.cell-data.changed.v1",
+    "subject": "019b25f3-9e82-6c2d-7a5e-3f4b9c1d2e6f",
+    "time": "2026-12-15T12:00:00+00:00",
+    "datacontenttype": "application/json",
+    "actor": "user:41f00e5b-bb1e-517f-a24b-23cabd50aa4a",
+    "aggregateversion": 1,
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    "data": {
+        "action": "create",
+        "resourceType": "identity.organization",
+        "resourceId": "019b1a8a-5af2-5b89-e922-56e2f16de83f",
+        "before": {},
+        "after": {
+            "name": "[masked]",
+            "createdAt": "2026-12-24T10:30:15+00:00",
+            "personalPrincipalId": null
+        }
+    }
+}

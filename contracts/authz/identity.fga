@@ -4,6 +4,11 @@ type user
 
 type service
 
+# The installation itself: cell:<CELL_NAMESPACE>.
+type cell
+  relations
+    define operator: [user]
+
 type organization
   relations
     define admin: [user]

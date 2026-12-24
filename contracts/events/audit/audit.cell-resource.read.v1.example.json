@@ -1,0 +1,24 @@
+{
+    "specversion": "1.0",
+    "id": "01KD7S0Z5M8Q3V6X9B2C4F7H1K",
+    "source": "urn:gm:audit",
+    "type": "audit.cell-resource.read.v1",
+    "subject": "019b4f90-7cb4-85dc-9e4b-2a3f8c1d6e07",
+    "time": "2026-12-24T09:30:00+00:00",
+    "datacontenttype": "application/json",
+    "actor": "user:41f00e5b-bb1e-517f-a24b-23cabd50aa4a",
+    "aggregateversion": 1,
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    "data": {
+        "tier": "sensitive",
+        "route": "cell_audit_entries",
+        "resourceType": "audit.cell-entry",
+        "filter": {
+            "kind": "change"
+        },
+        "count": 1,
+        "ids": [
+            "019b1a8a-5af2-5b89-e922-56e2f16de83f"
+        ]
+    }
+}

@@ -120,6 +120,33 @@ final class ReadRecorderTest extends KernelTestCase
         }
     }
 
+    public function testASensitiveReadOutsideEveryTenantIsAnEventOfTheCell(): void
+    {
+        self::assertSame(200, $this->request('/v1/nurseries?search=alice%40example.com')->getStatusCode());
+
+        self::assertSame([], Tables::outboxEvents(AuditedRead::TYPE));
+        $events = Tables::outboxEvents(AuditedRead::CELL_TYPE);
+        self::assertCount(1, $events);
+        ['tenant_id' => $tenant, 'event' => $event] = $events[0];
+        self::assertNull($tenant);
+        self::assertObjectNotHasProperty('tenant', $event);
+        self::assertSame((string) self::service(CurrentPrincipal::class)->get(), $event->actor);
+        self::assertInstanceOf(stdClass::class, $event->data);
+        self::assertSame(['sensitive', 'nurseries', 'garden.nursery', 1], [$event->data->tier, $event->data->route, $event->data->resourceType, $event->data->count]);
+        self::assertEquals((object) ['search' => '[masked]'], $event->data->filter);
+        new EventContract(dirname(__DIR__, 5) . '/contracts/events', AuditedRead::CELL_TYPE)->assertProduced($event);
+    }
+
+    public function testASensitiveReadOfTheCellWhoseRecordCannotBeWrittenAnswersAnErrorAndNoData(): void
+    {
+        Tables::refuseOutboxRows();
+
+        $response = $this->request('/v1/nurseries');
+
+        self::assertSame(500, $response->getStatusCode());
+        self::assertStringNotContainsString(BedsController::DATA, (string) $response->getContent());
+    }
+
     #[TestWith(['list'])]
     #[TestWith(['stream'])]
     public function testASensitiveReadWhoseRecordCannotBeWrittenAnswersAnErrorAndNoData(string $path): void

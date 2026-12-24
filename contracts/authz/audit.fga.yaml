@@ -46,3 +46,26 @@ tests:
         object: tenant:a1
         assertions:
           can_view_audit_log: false
+
+  - name: only the operator of the cell views its audit log, and that of no tenant
+    check:
+      - user: user:olga
+        object: cell:green-valley
+        assertions:
+          can_view_audit_log: true
+      - user: user:olga
+        object: tenant:a1
+        assertions:
+          can_view_audit_log: false
+      - user: user:anne
+        object: cell:green-valley
+        assertions:
+          can_view_audit_log: false
+      - user: user:carol
+        object: cell:green-valley
+        assertions:
+          can_view_audit_log: false
+      - user: user:erin
+        object: cell:green-valley
+        assertions:
+          can_view_audit_log: false
