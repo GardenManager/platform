@@ -41,12 +41,34 @@ final class Http
     }
 
     /**
+     * An answer with its headers, each with its values by its lowercase name.
+     *
      * @param non-empty-string $method
      * @param list<string>     $headers
      *
+     * @return array{status: int, headers: array<string, list<string>>, body: string}
+     */
+    public static function answer(string $method, string $url, array $headers = []): array
+    {
+        $received = [];
+        [$status, $body] = self::send($method, $url, $headers, null, static function (string $line) use (&$received): void {
+            $parts = explode(':', $line, 2);
+            if (2 === count($parts)) {
+                $received[strtolower($parts[0])][] = trim($parts[1]);
+            }
+        });
+
+        return ['status' => $status, 'headers' => $received, 'body' => $body];
+    }
+
+    /**
+     * @param non-empty-string                $method
+     * @param list<string>                    $headers
+     * @param (\Closure(string): void)|null $line    gets each header line of the answer
+     *
      * @return array{int, string, string} the status, the body and where the answer redirects to
      */
-    private static function send(string $method, string $url, array $headers, ?string $body): array
+    private static function send(string $method, string $url, array $headers, ?string $body, ?\Closure $line = null): array
     {
         $curl = curl_init($url);
         if (false === $curl) {
@@ -60,6 +82,13 @@ final class Http
         ]);
         if (null !== $body) {
             curl_setopt($curl, CURLOPT_POSTFIELDS, $body);
+        }
+        if (null !== $line) {
+            curl_setopt($curl, CURLOPT_HEADERFUNCTION, static function (\CurlHandle $curl, string $header) use ($line): int {
+                $line($header);
+
+                return strlen($header);
+            });
         }
         $answer = curl_exec($curl);
         if (!is_string($answer)) {

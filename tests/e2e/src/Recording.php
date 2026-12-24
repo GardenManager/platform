@@ -75,6 +75,27 @@ final readonly class Recording
     }
 
     /**
+     * What the browser refused, or reported only, for the Content Security Policy of a page of web in this context.
+     *
+     * @return list<string>
+     */
+    public function policyViolations(): array
+    {
+        $lines = [];
+        foreach ($this->context->pages() as $page) {
+            foreach ($page->consoleMessages() as $message) {
+                $url = $message->location()['url'] ?? '';
+                $foreign = is_string($url) && 1 === preg_match('#^https?://#', $url) && !str_starts_with($url, Environment::app());
+                if (!$foreign && str_contains($message->text(), 'Content Security Policy')) {
+                    $lines[] = $message->text() . ' at ' . (is_string($url) && '' !== $url ? $url : $page->url());
+                }
+            }
+        }
+
+        return $lines;
+    }
+
+    /**
      * The console messages and uncaught errors of the page, one per line.
      */
     private function console(): string

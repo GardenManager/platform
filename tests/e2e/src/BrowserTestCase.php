@@ -38,12 +38,16 @@ abstract class BrowserTestCase extends TestCase
     /** @var array<string, string> the content of each file kept for a failure, by name */
     private array $kept = [];
 
+    /** @var list<string> */
+    private array $expectedViolations = [];
+
     private bool $passed = false;
 
     #[Before]
     final protected function startBrowserTest(): void
     {
         $this->passed = false;
+        $this->expectedViolations = [];
         $this->registerFailureType(AssertionException::class);
     }
 
@@ -53,6 +57,14 @@ abstract class BrowserTestCase extends TestCase
     #[PostCondition]
     final protected function markBrowserTestPassed(): void
     {
+        $violations = array_merge(...array_map(static fn(Recording $recording): array => $recording->policyViolations(), $this->recordings));
+        foreach ($this->expectedViolations as $expected) {
+            self::assertNotSame([], array_filter($violations, static fn(string $violation): bool => str_contains($violation, $expected)), sprintf('the policy of web refused no "%s"', $expected));
+        }
+        self::assertSame([], array_values(array_filter(
+            $violations,
+            fn(string $violation): bool => !array_any($this->expectedViolations, static fn(string $expected): bool => str_contains($violation, $expected)),
+        )), 'the pages of the test violate the Content Security Policy of web');
         $this->passed = true;
     }
 
@@ -104,6 +116,15 @@ abstract class BrowserTestCase extends TestCase
         $this->newUsers[] = $user;
 
         return $user;
+    }
+
+    /**
+     * Every test fails when one of its pages violates the Content Security Policy of web, but for the violations whose
+     * console message holds $part, of which there must be one.
+     */
+    final protected function expectPolicyViolation(string $part): void
+    {
+        $this->expectedViolations[] = $part;
     }
 
     /**
