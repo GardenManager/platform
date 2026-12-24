@@ -6,8 +6,10 @@ namespace GardenManager\Platform\Api\Audit;
 
 use GardenManager\PHPStan\WorkerState;
 use LogicException;
+use ReflectionClass;
 use Symfony\Component\Config\ConfigCacheFactoryInterface;
 use Symfony\Component\Config\ConfigCacheInterface;
+use Symfony\Component\Config\Resource\FileResource;
 use Symfony\Component\HttpKernel\CacheWarmer\CacheWarmerInterface;
 use Symfony\Component\Routing\RouterInterface;
 use UnexpectedValueException;
@@ -71,11 +73,19 @@ final class RouteAuditTable implements CacheWarmerInterface
         $cache = $this->cacheFactory->cache($cacheDir . '/' . self::FILE, function (ConfigCacheInterface $cache): void {
             $routes = $this->router->getRouteCollection();
             $table = [];
+            $files = [];
             foreach ($routes->all() as $name => $route) {
                 $audit = $this->classifier->classify($name, $route);
+                $file = self::fileOf($route->getDefault('_api_resource_class'));
+                if (null !== $file) {
+                    $files[$file] = new FileResource($file);
+                }
                 $table[$name] = is_string($audit) ? $audit : [$audit->classification->value, $audit->resource, $audit->id, $audit->filters, $audit->reason];
             }
-            $cache->write('<?php return ' . var_export($table, true) . ";\n", $routes->getResources());
+            $cache->write('<?php return ' . var_export($table, true) . ";\n", [
+                ...$routes->getResources(),
+                ...array_values($files),
+            ]);
         });
 
         $table = require $cache->getPath();
@@ -85,5 +95,15 @@ final class RouteAuditTable implements CacheWarmerInterface
 
         /** @var array<string, array{string, string|null, string|null, list<string>, string|null}|string> $table */
         return $table;
+    }
+
+    /**
+     * The file of a resource class, whose operations the routes do not track.
+     */
+    private static function fileOf(mixed $resource): ?string
+    {
+        $file = is_string($resource) && class_exists($resource) ? new ReflectionClass($resource)->getFileName() : false;
+
+        return false === $file ? null : $file;
     }
 }
