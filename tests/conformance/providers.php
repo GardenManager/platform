@@ -74,6 +74,16 @@ interface Provider
     public function tokenOfAnotherClient(): ?string;
 
     /**
+     * The client that OIDC_SERVICE_CLIENTS maps to audit.
+     */
+    public function serviceClient(): ServiceCredentials;
+
+    /**
+     * A client whose tokens the APIs refuse for their audience.
+     */
+    public function serviceClientOfAnotherAudience(): ServiceCredentials;
+
+    /**
      * Lets the claim groups of the later tokens of alice hold GROUP_VALUE, or not.
      */
     public function claimGroup(bool $held): void;
@@ -89,6 +99,21 @@ final readonly class IssuedToken
     public function __construct(
         public string $accessToken,
         public int $expiresAt,
+    ) {}
+}
+
+/**
+ * What a service takes from its environment to get access tokens with the client credentials grant.
+ */
+final readonly class ServiceCredentials
+{
+    /**
+     * @param string $audience empty when the client asks for none
+     */
+    public function __construct(
+        public string $clientId,
+        public string $secret,
+        public string $audience,
     ) {}
 }
 
@@ -173,6 +198,7 @@ final class AuthentikProvider implements Provider
     private const string EMAIL = 'alice@example.com';
     // A temporary client like web, created and deleted through the API.
     private const string OTHER_CLIENT = 'conformance-other-client';
+    private const string OTHER_SERVICE = 'conformance-other-service';
 
     private readonly string $base;
     private readonly Client $api;
@@ -269,16 +295,39 @@ final class AuthentikProvider implements Provider
 
     public function tokenOfAnotherClient(): string
     {
+        return text($this->codeFlow(self::OTHER_CLIENT, $this->createClient(self::OTHER_CLIENT), $this->base), 'access_token');
+    }
+
+    public function serviceClient(): ServiceCredentials
+    {
+        return new ServiceCredentials('service-audit', env('AUDIT_SERVICE_CLIENT_SECRET'), '');
+    }
+
+    public function serviceClientOfAnotherAudience(): ServiceCredentials
+    {
+        // Authentik writes the client into aud, whatever audience the client asks for.
+        return new ServiceCredentials(self::OTHER_SERVICE, $this->createClient(self::OTHER_SERVICE, ['client_credentials']), '');
+    }
+
+    /**
+     * Creates a client like web.
+     *
+     * @param list<string>|null $grantTypes those of web for null
+     *
+     * @return string its secret
+     */
+    private function createClient(string $clientId, ?array $grantTypes = null): string
+    {
         $web = one($this->api, '/api/v3/providers/oauth2/?client_id=' . rawurlencode(env('OIDC_CLIENT_ID')));
         $secret = base64url(random_bytes(32));
         $provider = $this->api->post('/api/v3/providers/oauth2/', [
-            'name' => self::OTHER_CLIENT,
+            'name' => $clientId,
             'authorization_flow' => field($web, 'authorization_flow'),
             'invalidation_flow' => field($web, 'invalidation_flow'),
             'client_type' => 'confidential',
-            'client_id' => self::OTHER_CLIENT,
+            'client_id' => $clientId,
             'client_secret' => $secret,
-            'grant_types' => field($web, 'grant_types'),
+            'grant_types' => $grantTypes ?? field($web, 'grant_types'),
             'redirect_uris' => [['matching_mode' => 'strict', 'url' => env('APP_URL') . '/oidc/callback', 'redirect_uri_type' => 'authorization']],
             'signing_key' => field($web, 'signing_key'),
             'access_token_validity' => field($web, 'access_token_validity'),
@@ -286,9 +335,9 @@ final class AuthentikProvider implements Provider
             'issuer_mode' => field($web, 'issuer_mode'),
             'sub_mode' => field($web, 'sub_mode'),
         ]);
-        $this->api->post('/api/v3/core/applications/', ['name' => self::OTHER_CLIENT, 'slug' => self::OTHER_CLIENT, 'provider' => field($provider, 'pk')]);
+        $this->api->post('/api/v3/core/applications/', ['name' => $clientId, 'slug' => $clientId, 'provider' => field($provider, 'pk')]);
 
-        return text($this->codeFlow(self::OTHER_CLIENT, $secret, $this->base), 'access_token');
+        return $secret;
     }
 
     public function claimGroup(bool $held): void
@@ -305,11 +354,13 @@ final class AuthentikProvider implements Provider
     {
         $this->restoreValidity();
         $this->claimGroup(false);
-        foreach (lookup($this->api, '/api/v3/core/applications/?slug=' . self::OTHER_CLIENT) as $application) {
-            $this->api->delete(sprintf('/api/v3/core/applications/%s/', is_array($application) ? text($application, 'slug') : '?'));
-        }
-        foreach (lookup($this->api, '/api/v3/providers/oauth2/?name=' . self::OTHER_CLIENT) as $provider) {
-            $this->api->delete(sprintf('/api/v3/providers/oauth2/%s/', is_array($provider) ? (string) field($provider, 'pk') : '?'));
+        foreach ([self::OTHER_CLIENT, self::OTHER_SERVICE] as $clientId) {
+            foreach (lookup($this->api, '/api/v3/core/applications/?slug=' . $clientId) as $application) {
+                $this->api->delete(sprintf('/api/v3/core/applications/%s/', is_array($application) ? text($application, 'slug') : '?'));
+            }
+            foreach (lookup($this->api, '/api/v3/providers/oauth2/?name=' . $clientId) as $provider) {
+                $this->api->delete(sprintf('/api/v3/providers/oauth2/%s/', is_array($provider) ? (string) field($provider, 'pk') : '?'));
+            }
         }
     }
 
@@ -359,6 +410,8 @@ final class HydraProvider implements Provider
         'email' => 'alice@example.com',
     ];
     private const string EXPIRING_CLIENT = 'conformance-expiring';
+    private const string SERVICE_CLIENT = 'garden-manager-audit';
+    private const string OTHER_AUDIENCE = 'conformance-other-api';
 
     private readonly string $admin;
 
@@ -384,6 +437,15 @@ final class HydraProvider implements Provider
         ];
         $this->putClient(env('OIDC_CLIENT_ID'), $client);
         $this->putClient(self::EXPIRING_CLIENT, $client);
+        $this->putClient(self::SERVICE_CLIENT, [
+            'client_secret' => env('AUDIT_SERVICE_CLIENT_SECRET'),
+            'grant_types' => ['client_credentials'],
+            'response_types' => [],
+            'scope' => '',
+            'token_endpoint_auth_method' => 'client_secret_basic',
+            'access_token_strategy' => 'jwt',
+            'audience' => [env('OIDC_CLIENT_ID'), self::OTHER_AUDIENCE],
+        ]);
         $lifespans = jsonRequest('PUT', sprintf('%s/admin/clients/%s/lifespans', $this->admin, self::EXPIRING_CLIENT), ['authorization_code_grant_access_token_lifespan' => '8s']);
         expect($lifespans['status'] === 200, sprintf('setting the token lifespans of %s answered %d', self::EXPIRING_CLIENT, $lifespans['status']));
     }
@@ -450,6 +512,17 @@ final class HydraProvider implements Provider
     public function tokenOfAnotherClient(): null
     {
         return null;
+    }
+
+    public function serviceClient(): ServiceCredentials
+    {
+        // Hydra leaves aud empty unless the client asks for one.
+        return new ServiceCredentials(self::SERVICE_CLIENT, env('AUDIT_SERVICE_CLIENT_SECRET'), env('OIDC_CLIENT_ID'));
+    }
+
+    public function serviceClientOfAnotherAudience(): ServiceCredentials
+    {
+        return new ServiceCredentials(self::SERVICE_CLIENT, env('AUDIT_SERVICE_CLIENT_SECRET'), self::OTHER_AUDIENCE);
     }
 
     public function claimGroup(bool $held): void

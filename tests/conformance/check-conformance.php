@@ -10,12 +10,14 @@ declare(strict_types=1);
 // `php check-conformance.php --map-groups` creates two groups in the tenant left there and leaves the mappings of the group
 // claim to them for identity, which `php check-conformance.php --group-claim <profile>` then checks and
 // `php check-conformance.php --delete-groups <profile>` deletes;
+// it also calls both as a service, with service-call.php;
 // `php check-conformance.php --other-providers` only checks those tokens. The settings come from the OIDC_* variables
 // of the profile; `make test-conformance` runs it.
 
 require '/docker/authentik/api.php';
 require '/tests/login/web.php';
 require '/tests/conformance/providers.php';
+require '/tests/conformance/service-call.php';
 
 const HANDOVER = '/handover';
 const ROUTE_TIMEOUT = 30;
@@ -101,6 +103,14 @@ function expectRefused(?string $accessToken, string $case, ?string $tenant): voi
 function expectUnauthenticated(array $answer, string $request): void
 {
     expect($answer['status'] === 401 && $answer['type'] === 'application/problem+json' && ($answer['body']['type'] ?? null) === 'unauthenticated', sprintf('%s answered %d %s: %s', $request, $answer['status'], $answer['type'], json_encode($answer['body'])));
+}
+
+/**
+ * @param array{status: int, type: string, body: array<mixed>} $answer
+ */
+function expectForbidden(array $answer, string $type): void
+{
+    expect($answer['status'] === 403 && ($answer['body']['type'] ?? null) === $type, sprintf('the request answered %d instead of the 403 %s: %s', $answer['status'], $type, json_encode($answer['body'])));
 }
 
 /**
@@ -511,6 +521,28 @@ $checks = [
         expectRefused($token, 'with a token of another client', $tenant);
 
         return sprintf('identity and audit refuse an access token of alice for %s, outside OIDC_AUDIENCES', json_encode($audiences));
+    },
+    'service' => static function () use ($provider, $valkey): string {
+        $credentials = $provider->serviceClient();
+        $token = serviceToken($credentials, $valkey);
+        expect(jwtClaims($token) !== null, 'the access token of the service is no JWT');
+        $catalog = callAsService($credentials, 'identity', 'permissions');
+        expect($catalog['status'] === 200, sprintf('GET /v1/permissions of identity with the token of service:audit answered %d: %s', $catalog['status'], json_encode($catalog['body'])));
+        // Nobody but the operator holds the permission, so only an authenticated principal gets this far.
+        $log = callAsService($credentials, 'audit', 'cell/audit-entries');
+        expect($log['status'] === 403 && ($log['body']['type'] ?? null) === 'permission-denied', sprintf('GET /v1/cell/audit-entries of audit with the token of service:audit answered %d: %s', $log['status'], json_encode($log['body'])));
+        expectForbidden(identity('GET', '/v1/me', $token), 'not-a-user');
+        expect(serviceToken($credentials) === $token, 'another process of the service got another token');
+
+        return sprintf('the client %s gets a JWT with the client credentials grant, which its processes share; identity answers it as a service without a user, and audit refuses it a permission, not the token', $credentials->clientId);
+    },
+    'service for another audience' => static function () use ($provider, $valkey): string {
+        $token = serviceToken($provider->serviceClientOfAnotherAudience(), $valkey);
+        $audience = jwtClaims($token)['aud'] ?? null;
+        expectUnauthenticated(identity('GET', '/v1/permissions', $token), 'GET /v1/permissions of identity with a service token of another audience');
+        expectUnauthenticated(api('audit', 'GET', '/v1/cell/audit-entries', $token), 'GET /v1/cell/audit-entries of audit with a service token of another audience');
+
+        return sprintf('identity and audit refuse a token of the client credentials grant for the audience %s', json_encode($audience));
     },
     'other providers' => static function () use ($profile, $lastLogin, $herTenant): string {
         $checked = checkOtherProviders();

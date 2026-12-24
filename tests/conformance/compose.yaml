@@ -51,6 +51,10 @@ services:
       OIDC_SUBJECT_CLAIM: ${OIDC_SUBJECT_CLAIM}
       OIDC_ACCESS_TOKEN_HANDLER: ${OIDC_ACCESS_TOKEN_HANDLER}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
+      OIDC_SERVICE_CLIENTS: ${OIDC_SERVICE_CLIENTS}
+      AUDIT_SERVICE_CLIENT_SECRET: ${AUDIT_SERVICE_CLIENT_SECRET}
+      # Read by the code of the services that service-call.php loads.
+      OTEL_SDK_DISABLED: "true"
       # How the check signs in and gets the tokens of the negative cases, per provider.
       AUTHENTIK_URL: https://auth.gm.localtest.me
       AUTHENTIK_INTERNAL_URL: http://authentik-server:9000
@@ -61,6 +65,9 @@ services:
       - ./tests/conformance:/tests/conformance:ro
       - ./tests/login:/tests/login:ro
       - ./docker/authentik:/docker/authentik:ro
+      # The dependencies of audit, for service-call.php.
+      - ./apps/audit:/srv/gm/apps/audit:ro
+      - ./packages:/srv/gm/packages:ro
       - type: bind
         source: ./docker/certs/rootCA.pem
         target: /usr/local/share/mkcert/rootCA.pem
