@@ -6,7 +6,8 @@
 # containers' security, the start of the Collector without a deprecation, its sums of the deltas of the request
 # workers, the limit of a client at Traefik, its access log for a link with a token and the settings it refuses to
 # render without.
-# kubeconform downloads the schemas from GitHub and tries again for up to 225 s in all while a download fails.
+# kubeconform downloads the schemas from GitHub and runs again, with waits of 225 s in all, while a download
+# fails.
 # Helm, at the version Argo CD renders with, kubeconform, yq, the Collector and Traefik run in containers. Run from the
 # repository root.
 set -u
@@ -27,6 +28,7 @@ waits='15 30 60 120'
 network=
 schemas=$(mktemp -d)
 trap 'rm -rf "$schemas"' EXIT
+trap 'exit 1' HUP INT TERM
 
 failures=0
 ok() { printf 'ok    %s\n' "$*"; }
@@ -126,8 +128,10 @@ refused() {
 topic=$(printf '%s\n' "$manifests" | yq 'select(.kind == "KafkaTopic" and .spec.topicName == "audit.events.v1")')
 refused 'a manifest that breaks its schema is refused' "at '/spec/partitions': got string, want integer" \
     "$(printf '%s\n' "$topic" | yq '.spec.partitions = "three"')"
+invalid=$output
 refused 'a manifest without a schema is refused' 'could not find schema for KafkaTopik' \
     "$(printf '%s\n' "$topic" | yq '.kind = "KafkaTopik"')"
+missing=$output
 # outage: validates the topic without a network for two tries, then with it and the waits that are left.
 outage() (
     waits="0 0 $waits"
@@ -145,6 +149,18 @@ if output=$(outage); then
 else
     fail 'schemas that download at a later try are validated'
     printf '%s\n' "$output" | sed 's/^/      /'
+fi
+# final <report>: a run of kubeconform that fails with the report is not repeated.
+final() (
+    report=$1
+    waits=0
+    docker() { cat > /dev/null; printf '%s\n' "$report"; return 1; }
+    ! validate "$topic" && [ "$waits" = 0 ]
+)
+if final "$invalid" && final "$invalid failed downloading schema at " && final "$missing"; then
+    ok 'an invalid manifest and one without a schema are not validated again'
+else
+    fail 'an invalid manifest and one without a schema are not validated again'
 fi
 waits=
 network=none
