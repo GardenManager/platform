@@ -20,7 +20,10 @@ cleanup() {
     exit_code=$?
     if [ "$exit_code" -ne 0 ]; then
         echo '== logs of the mock provider'
-        compose --profile core logs --no-color hydra-postgres hydra-migrate hydra
+        # The log of the migrations is every statement they ran; an error is at its end.
+        compose --profile core logs --no-color --tail 20 hydra-migrate
+        compose --profile core logs --no-color hydra-postgres
+        compose --profile core logs --no-color hydra
     fi
     # Left running, they would be orphans of every compose command without tests/conformance/compose.yaml.
     compose --profile core rm --stop --force hydra hydra-migrate hydra-postgres >/dev/null 2>&1
