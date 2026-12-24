@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tests\Integration\User\Infrastructure\Persisten
 
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Identity\User\Infrastructure\Persistence\DoctrineUserRepository;
 use GardenManager\Platform\Audit\Doctrine\EntityAudit;
 use GardenManager\Platform\Audit\Testing\CommandFlush;
@@ -79,6 +80,7 @@ final class ConcurrentProvisioningTest extends KernelTestCase
             self::assertSame($principalId->toRfc4122(), $answer['principalId']);
         }
         self::assertSame(1, $transaction->run(static fn(): mixed => $connection->fetchOne('SELECT count(*) FROM app_user WHERE principal_id = ?', [$principalId->toRfc4122()])));
+        self::assertSame(['create identity.user'], TenancyRows::cellChangesOf($principalId), 'Only the login hook that stored the record audits it.');
     }
 
     /**

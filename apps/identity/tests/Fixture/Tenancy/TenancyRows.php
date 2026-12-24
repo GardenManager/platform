@@ -211,6 +211,19 @@ final class TenancyRows
     }
 
     /**
+     * The data changes of the cell in the outbox whose actor is the user, each as its action and resource type, in the
+     * order they were written.
+     *
+     * @return list<string>
+     */
+    public static function cellChangesOf(Uuid $principalId): array
+    {
+        $rows = self::read("SELECT concat_ws(' ', payload#>>'{data,action}', payload#>>'{data,resourceType}') AS change FROM outbox WHERE payload->>'actor' = ? AND type = 'audit.cell-data.changed.v1' ORDER BY position", ['user:' . $principalId->toRfc4122()]);
+
+        return array_map(static fn(array $row): string => is_string($row['change'] ?? null) ? $row['change'] : '', $rows);
+    }
+
+    /**
      * The outbox events of the tenant whose actor is the service, in the order they were written.
      *
      * @return list<array{type: string, payload: string}>
