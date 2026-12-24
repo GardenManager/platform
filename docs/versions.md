@@ -9,14 +9,14 @@ Several of these versions are newer than most tooling and examples assume. When 
 | Component | Version | Notes |
 |---|---|---|
 | PHP | 8.6.0 | Released 2026-11-19. Thread-safe (ZTS) build from the FrankenPHP image; see [FrankenPHP base images](#frankenphp-base-images) |
-| Symfony | 8.2.1 | Requires PHP 8.4+. Native `oidc_login` authenticator is new in 8.2; see [Symfony security and OIDC](#symfony-security-and-oidc). Bundle and kernel base classes moved to `Symfony\Component\DependencyInjection\Kernel` in 8.1; see [platform-cqrs](#platform-cqrs) |
+| Symfony | 8.2.2 | The components with a security fix in 8.2.2; the others stay at the version they had, see [Security advisories](#security-advisories). Requires PHP 8.4+. Native `oidc_login` authenticator is new in 8.2; see [Symfony security and OIDC](#symfony-security-and-oidc). Bundle and kernel base classes moved to `Symfony\Component\DependencyInjection\Kernel` in 8.1; see [platform-cqrs](#platform-cqrs) |
 | API Platform | 5.0.13 | Breaking changes from 4.x; OpenAPI output defaults to 3.2. `api-platform/symfony`; see [Service template](#service-template) |
 | Doctrine ORM / DBAL | 3.8.0 / 4.6.0 | |
 | DoctrineBundle | 3.4.2 | |
 | DoctrineMigrationsBundle / Doctrine Migrations | 4.0.1 / 3.10.0 | |
 | FrankenPHP | 1.14.1 | Caddy 2.11.9. Worker mode supported natively since Symfony 7.4; image `dunglas/frankenphp:1.14.1-php8.6.0-trixie`, pinned by digest |
 | RoadRunner | 3.x | Only for Temporal workers |
-| Symfony UX | 3.9.0 | StimulusBundle, Turbo, TwigComponent and the UX Toolkit with the shadcn kit; pinned to 3.x by ADR-007. See [Web assets and design system](#web-assets-and-design-system) |
+| Symfony UX | 3.9.1 | Turbo, LiveComponent, TwigComponent, Icons and the UX Toolkit with the shadcn kit; StimulusBundle 3.9.0; pinned to 3.x by ADR-007. See [Web assets and design system](#web-assets-and-design-system) |
 | symfonycasts/tailwind-bundle | 1.0.0 | Tailwind CSS 4.3.5 without Node, from the standalone binary in the image of web |
 | Temporal PHP SDK | 2.21 | Workers require RoadRunner 3; `vanta/temporal-bundle` 0.5 for Symfony |
 | ext-opentelemetry | 1.5.0 | With the SDK 1.19.0 and `opentelemetry-auto-symfony` 1.7.2; see [Observability](#observability) |
@@ -882,7 +882,7 @@ Verified on 2026-12-10 by `GM-63` with the lockfile of `apps/web`: Symfony 8.2.1
 
 | Component | Version | Notes |
 |---|---|---|
-| Twig | 3.31.1 | Through TwigBundle 8.2.1 |
+| Twig | 3.32.1 | Through TwigBundle 8.2.1 |
 | web-token/jwt-library | 4.3.1 | Verifies the signature of the ID token for `oidc_login` |
 | libsodium | 1.0.18 | `ext-sodium` of the FrankenPHP image; XChaCha20-Poly1305 encrypts the token store |
 
@@ -1040,7 +1040,7 @@ Verified on 2026-12-11 by `GM-70` with the lockfile of `apps/web`: Symfony HttpC
 
 | Component | Version | Notes |
 |---|---|---|
-| Symfony HttpClient | 8.2.1 | One scoped client per API (`identity.client`), decorated by `BearerTokenHttpClient` of `platform-api-client`; OpenTelemetry's instrumentation sends the `traceparent` since GM-74 |
+| Symfony HttpClient | 8.2.2 | One scoped client per API (`identity.client`), decorated by `BearerTokenHttpClient` of `platform-api-client`; OpenTelemetry's instrumentation sends the `traceparent` since GM-74 |
 | W3C Trace Context | Level 1, version 00 | OpenTelemetry's `tracecontext` propagator since GM-74; until then `platform-observability` implemented it |
 
 Decided by the owner on 2026-12-11: the generic client code lives in two packages, `platform-api-client` and `platform-observability`, and the typed `IdentityApi` in `web`; a refused access token ends the session and starts a new login; a failed login hook undoes the login; `make up` applies the migrations of the services it starts.
@@ -1083,12 +1083,12 @@ Verified on 2026-12-11 by `GM-83` with the lockfile and the import map of `apps/
 | Component | Version | Notes |
 |---|---|---|
 | Symfony AssetMapper | 8.2.1 | Import maps without a build step; `symfony/asset` 8.2.0 is the latest release of the Asset component |
-| Symfony UX StimulusBundle, Turbo, TwigComponent | 3.9.0 | Released 2026-11-27 to 2026-12-11 |
-| Symfony UX LiveComponent | 3.9.0 | `DesignSystem:DataTable`; its controller comes from `vendor/` through `controllers.json`; `base.html.twig` links its `live.min.css` |
-| Symfony Form | 8.2.1 | Without Symfony Validator; the form theme is `templates/form/theme.html.twig`. Symfony Validator 8.2.1 is a development dependency of `platform-api-client` only |
-| Symfony UX Toolkit | 3.9.0 | Development only; `ux:install <recipe> --kit=shadcn` copies a recipe into `templates/components/ui` |
-| shadcn kit | UX Toolkit 3.9.0 | `button`, `input`, `label`, `card`, `badge`, `alert`, copied unchanged; `sidebar` with `sheet` and `dialog`, `dropdown-menu`, `breadcrumb`, `toast` and `separator` since GM-85, with their texts as keys of the translation domain `ui` and the backdrop as the token `--overlay`; `field`, `textarea`, `native-select`, `checkbox`, `table`, `pagination`, `empty` and `skeleton` since GM-92, the texts of `pagination` as keys of `ui` |
-| Symfony UX Icons | 3.9.0 | `iconify.on_demand: false`: the icons are files in `assets/icons`, which `ux:icons:import` takes from the Iconify API |
+| Symfony UX StimulusBundle, Turbo, TwigComponent | 3.9.0, 3.9.1, 3.9.1 | |
+| Symfony UX LiveComponent | 3.9.1 | `DesignSystem:DataTable`; its controller comes from `vendor/` through `controllers.json`; `base.html.twig` links its `live.min.css` |
+| Symfony Form | 8.2.2 | Without Symfony Validator; the form theme is `templates/form/theme.html.twig`. Symfony Validator 8.2.2 is a development dependency of `platform-api-client` only |
+| Symfony UX Toolkit | 3.9.1 | Development only; `ux:install <recipe> --kit=shadcn` copies a recipe into `templates/components/ui` |
+| shadcn kit | UX Toolkit 3.9.1 | `button`, `input`, `label`, `card`, `badge`, `alert`, copied unchanged; `sidebar` with `sheet` and `dialog`, `dropdown-menu`, `breadcrumb`, `toast` and `separator` since GM-85, with their texts as keys of the translation domain `ui` and the backdrop as the token `--overlay`; `field`, `textarea`, `native-select`, `checkbox`, `table`, `pagination`, `empty` and `skeleton` since GM-92, the texts of `pagination` as keys of `ui` |
+| Symfony UX Icons | 3.9.1 | `iconify.on_demand: false`: the icons are files in `assets/icons`, which `ux:icons:import` takes from the Iconify API |
 | Lucide icons | ISC (Feather icons MIT) | Through the Iconify API on 2026-12-11; the licence is `assets/icons/lucide/LICENSE` |
 | symfonycasts/tailwind-bundle | 1.0.0 | `binary: /usr/local/bin/tailwindcss`, so it never downloads one |
 | Tailwind CSS | 4.3.5 | Standalone binary `tailwindcss-linux-x64`, SHA-256 `e47695cee3f0d90623a91f3939b08bdee610eb5ad99340adff9d4145b284d6cc`, and `tailwindcss-linux-arm64`, SHA-256 `ffcd0d21dbd7c605dc12743ff0c0b47debc963c86b399674084c1c8f2c96ecad`, both from the release's `sha256sums.txt` and the GitHub API. The glibc builds; the image is Debian |
@@ -2316,6 +2316,24 @@ Measured on 2026-12-20 on this machine, each read on a fresh `docker:28.0.4-dind
 Decided by the owner on 2026-12-21 for `GM-141`, after the layer caches had hidden for days that the base images no longer built (see [PEAR](#pear)): [.github/workflows/cold-build.yaml](../.github/workflows/cold-build.yaml) builds the FrankenPHP base images without a layer cache every Monday at 04:17 UTC, by hand, and for a pull request that changes `docker/frankenphp/` or the workflow. Its job `cold-build` runs `make test-images` without `cache=` on a fresh runner, whose builder holds no cache: a step before the build fails unless `docker buildx du` reports a total of `0B`. It sets up Docker with `.github/actions/setup` without Composer, uses no layer or Composer cache, and stays out of `ci`, so it never blocks a merge. Only a build without a cache sees a download that broke, such as the PEAR installer or a package of PECL or Debian; the schedule finds one within a week.
 
 The first run, for pull request #83 on Docker Engine 28.0.4, [run 50757369126](https://github.com/GardenManager/platform/actions/runs/50757369126), passed in 2 min 20 s: the builder held `0B`, the PEAR step reported PEAR 1.10.18, the bundled extensions with opentelemetry and redis took 71 s, rdkafka and protobuf 26 s, the dev layer 15 s, and every check of `make test-images` passed.
+
+### Security advisories
+
+On 2026-12-24 `GM-161` updated every package with an advisory of Packagist, in every lockfile that held an affected version: 17 Symfony components to 8.2.2 (browser-kit, cache, dom-crawler, error-handler, form, http-client, http-foundation, http-kernel, mailer, mime, monolog-bridge, routing, security-bundle, security-core, security-http, serializer, validator), Twig to 3.32.1, the UX packages Icons, LiveComponent, Toolkit and Turbo to 3.9.1, and `spomky-labs/pki-framework` to 1.7.0, the version the template had; 1.6.5 has the fix too. TwigComponent 3.9.1 came along because LiveComponent 3.9.1 requires it. Nothing else moved, so FrameworkBundle, Config and other components without an advisory are at 8.2.1 in most lockfiles and at 8.2.2 in the newer ones.
+
+Decided by the owner on 2026-12-24 for `GM-161`: [.github/workflows/composer-audit.yaml](../.github/workflows/composer-audit.yaml) runs `make composer-audit` every Monday at 04:47 UTC, by hand, and for a pull request that changes the workflow; it stays out of `ci`, so an advisory published in the meantime blocks no pull request. An abandoned package is reported and fails nothing. `tests/qa/fixtures/composer-audit` keeps a lockfile with a known advisory on purpose.
+
+The advisories that concern a feature of this code base:
+
+| Advisory | Where it concerns us |
+|---|---|
+| CVE-2026-149601: a session handler without a lock let a concurrent request write a session back that a logout had destroyed | The sessions of `web` in Valkey. `RedisSessionHandler` writes a session it has read only while it still exists. `TokenStoreSessionHandlerTest` pins it |
+| CVE-2026-149602, CVE-2026-149622: malformed values, or several lines, of a trusted forwarded header let a client choose its address | The rate limits by address of `web`, behind Traefik |
+| CVE-2026-149629, CVE-2026-151728: a login kept, and a logout did not destroy, a session that was saved before | The login and logout of `web`. No code of ours saves the session earlier |
+| CVE-2026-149630: `{exception}` in the message of an exception was replaced with the whole exception in the log, once per occurrence | Every service logs exceptions with placeholders. `ProblemDetailsListener` of `platform-api` had the same flaw for the text of a client, such as a taken name or a reused idempotency key: nine occurrences made a line of 4.5 KB one of 45 KB. It breaks the placeholder up, as Symfony does |
+| CVE-2026-152709, CVE-2026-152722, CVE-2026-152727, CVE-2026-152733, CVE-2026-152734: props, redirects and error responses of Live Components | `DesignSystem:DataTable`. Its writable props are two strings, its actions share no name with a mutator, it has no child component and no redirect to a URL of a client |
+
+The other advisories are about features that no code here uses, such as `HttpCache`, remember-me, login links, `UriSigner`, Redis Sentinel and Cluster, S/MIME, uploads, the CSV and XML encoders and the sandbox of Twig, or about development tools.
 
 ### Run time
 
