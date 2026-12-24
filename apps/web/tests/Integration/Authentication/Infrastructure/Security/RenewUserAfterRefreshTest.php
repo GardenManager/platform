@@ -15,7 +15,7 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
- * The login hook after a request whose access token expired.
+ * The renewal of the session at identity after a request whose access token expired.
  */
 #[CoversClass(RenewUserAfterRefresh::class)]
 final class RenewUserAfterRefreshTest extends WebTestCase
@@ -39,7 +39,7 @@ final class RenewUserAfterRefreshTest extends WebTestCase
         CapturedLog::clear();
     }
 
-    public function testARequestThatRefreshedTheTokensCallsTheHookLastWithTheNewToken(): void
+    public function testARequestThatRefreshedTheTokensRenewsTheSessionLastWithTheNewTokenAndReportsNoLogin(): void
     {
         $before = count(StubIdentityApi::requests());
         self::expireAccessToken($this->sessionId);
@@ -50,14 +50,14 @@ final class RenewUserAfterRefreshTest extends WebTestCase
         self::assertSame(1, StubOidcProvider::acceptedRefreshes());
         $requests = array_slice(StubIdentityApi::requests(), $before);
         self::assertGreaterThan(1, count($requests));
-        self::assertSame([StubIdentityApi::SESSION], array_values(array_filter(array_column($requests, 'url'), static fn(string $url): bool => StubIdentityApi::SESSION === $url)));
+        self::assertSame(['PUT'], array_column(array_filter($requests, static fn(array $request): bool => StubIdentityApi::SESSION === $request['url']), 'method'));
         self::assertSame(StubIdentityApi::SESSION, StubIdentityApi::lastRequest()['url']);
         foreach ($requests as $request) {
             self::assertSame(['Bearer ' . StubOidcProvider::lastIssued()['access_token']], $request['headers']['authorization'] ?? null, $request['url']);
         }
     }
 
-    public function testARequestThatRefreshedNothingDoesNotCallTheHook(): void
+    public function testARequestThatRefreshedNothingRenewsNothing(): void
     {
         $before = count(StubIdentityApi::requests());
 
@@ -66,15 +66,15 @@ final class RenewUserAfterRefreshTest extends WebTestCase
         self::assertNotContains(StubIdentityApi::SESSION, array_column(array_slice(StubIdentityApi::requests(), $before), 'url'));
     }
 
-    public function testAFailedHookIsAWarningAndKeepsTheLogin(): void
+    public function testAFailedRenewalIsAWarningAndKeepsTheLogin(): void
     {
         self::expireAccessToken($this->sessionId);
-        StubIdentityApi::answer('POST', StubIdentityApi::SESSION, StubIdentityApi::problem(503, ['type' => 'service-unavailable', 'title' => 'Service Unavailable', 'status' => 503]));
+        StubIdentityApi::answer('PUT', StubIdentityApi::SESSION, StubIdentityApi::problem(503, ['type' => 'service-unavailable', 'title' => 'Service Unavailable', 'status' => 503]));
 
         $this->browser->request('GET', self::APP . '/');
 
         self::assertResponseIsSuccessful();
-        self::assertCount(1, array_filter(CapturedLog::messages('warning'), static fn(string $message): bool => str_starts_with($message, 'The login hook of identity failed after')));
+        self::assertCount(1, array_filter(CapturedLog::messages('warning'), static fn(string $message): bool => str_starts_with($message, 'identity did not renew the session after')));
         $this->browser->request('GET', self::APP . '/');
         self::assertResponseIsSuccessful();
         self::assertSame(1, StubOidcProvider::acceptedRefreshes());

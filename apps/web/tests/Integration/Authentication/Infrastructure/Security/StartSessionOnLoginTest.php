@@ -60,6 +60,7 @@ final class StartSessionOnLoginTest extends WebTestCase
         yield 'a 500 problem' => [StubIdentityApi::problem(500, ['type' => 'internal-server-error', 'title' => 'Internal Server Error', 'status' => 500])];
         yield 'a refused token' => [StubIdentityApi::problem(401, ['type' => 'unauthenticated', 'title' => 'Unauthenticated', 'status' => 401], ['WWW-Authenticate' => 'Bearer error="invalid_token"'])];
         yield 'a service principal' => [StubIdentityApi::problem(403, ['type' => 'not-a-user', 'title' => 'Not a user', 'status' => 403])];
+        yield 'a user over the limit of logins' => [StubIdentityApi::problem(429, ['type' => 'too-many-requests', 'title' => 'Too Many Requests', 'status' => 429], ['Retry-After' => '30'])];
         yield 'a 502 of the proxy' => [new MockResponse('Bad Gateway', ['http_code' => 502])];
         yield 'a timeout' => [new MockResponse((static function (): iterable {
             yield '';
