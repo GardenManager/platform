@@ -77,23 +77,41 @@ final class UnreachableValkeyTest extends WebTestCase
         self::assertResponseStatusCodeSame(503);
     }
 
-    public function testTheServiceIsNotReadyAndItsCachePoolsShareTheWait(): void
+    public function testEachReadinessCheckFailsAfterOneConnectTimeout(): void
     {
-        $_SERVER['LOG_LEVEL'] = 'emergency';
-        $kernel = new Kernel('prod', true);
-        $kernel->boot();
+        $this->inProduction($this->server->redisUrl(), function (Kernel $kernel): void {
+            $this->assertWaitsOnce(static fn() => self::assertNotReady($kernel));
+            $this->assertWaitsOnce(static fn() => self::assertNotReady($kernel));
+        });
+    }
 
-        try {
+    public function testTheCachePoolsShareTheWait(): void
+    {
+        // Two waits of this length take longer than one and WORK.
+        $this->inProduction($this->server->redisUrl() . '?timeout=2', function (Kernel $kernel): void {
             $pool = $kernel->getContainer()->get('cache.app');
             self::assertInstanceOf(CacheItemPoolInterface::class, $pool);
             $this->assertWaitsOnce(static function () use ($kernel, $pool): void {
-                foreach (['discovery', 'keys'] as $key) {
-                    self::assertFalse($pool->getItem($key)->isHit());
-                    self::assertFalse($pool->save($pool->getItem($key)->set('value')));
-                }
+                self::assertFalse($pool->getItem('key')->isHit());
+                self::assertFalse($pool->save($pool->getItem('key')->set('value')));
                 self::assertNotReady($kernel);
-            });
-            $this->assertWaitsOnce(static fn() => self::assertNotReady($kernel));
+            }, 2.0);
+        });
+    }
+
+    /**
+     * @param callable(Kernel): void $test
+     */
+    private function inProduction(string $url, callable $test): void
+    {
+        $_SERVER['REDIS_URL'] = $_ENV['REDIS_URL'] = $url;
+        // Production writes its log lines to the standard output.
+        $_SERVER['LOG_LEVEL'] = 'emergency';
+        // In debug mode the kernel notices a changed configuration.
+        $kernel = new Kernel('prod', true);
+        $kernel->boot();
+        try {
+            $test($kernel);
         } finally {
             unset($_SERVER['LOG_LEVEL']);
             $kernel->shutdown();
@@ -112,13 +130,13 @@ final class UnreachableValkeyTest extends WebTestCase
     /**
      * @param callable(): void $request
      */
-    private function assertWaitsOnce(callable $request): void
+    private function assertWaitsOnce(callable $request, float $seconds = ValkeyConnection::CONNECT_TIMEOUT): void
     {
         $start = hrtime(true);
         $request();
         $elapsed = (hrtime(true) - $start) / 1e9;
 
-        self::assertGreaterThan(ValkeyConnection::CONNECT_TIMEOUT * 0.9, $elapsed);
-        self::assertLessThan(ValkeyConnection::CONNECT_TIMEOUT + self::WORK, $elapsed);
+        self::assertGreaterThan($seconds * 0.9, $elapsed);
+        self::assertLessThan($seconds + self::WORK, $elapsed);
     }
 }

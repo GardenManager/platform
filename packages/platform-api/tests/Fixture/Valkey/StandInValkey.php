@@ -8,10 +8,12 @@ use LogicException;
 
 /**
  * A process in place of Valkey that a test ends and starts again on the same port. GET answers the number of the
- * connection since its start.
+ * connection since its start, and of the key LATE that key after the read timeout.
  */
 final class StandInValkey
 {
+    public const string LATE = 'late';
+
     /** @var resource|null */
     private $process;
 

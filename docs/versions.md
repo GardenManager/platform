@@ -1775,11 +1775,13 @@ Verified on 2026-12-24 by `GM-143` on linux/amd64 with PHP 8.6.0, phpredis 6.4.0
 Decided by the owner on 2026-12-24 for `GM-143`:
 
 - 0.5 s for a connect and 1 s for an answer. The readiness probe of Kubernetes gives up after 1 s, and `web` waits 5 s for an API. A command takes less than 1 ms here. Linux sends a lost packet of an open connection again after about 0.2 s, so 1 s survives two losses, but that of a connect only after 1 s, so one lost packet fails a connect;
-- one wait per request or message, not one per command, and no pause beyond the request, so that a Valkey that is back is used at once;
+- one wait per request or message, not one per command, and no pause beyond the request (one that runs longer than the 5 s of the pause may wait again), so that a Valkey that is back is used at once;
 - the connection recovers after an outage, which it did not before, although the story did not name it;
 - one place for the values, the shared `ValkeyConnection`, in place of `REDIS_URL` in every `.env` and in the chart, as the story had it.
 
 The implementing session chose: the cache pools on the `Redis` service instead of a connection of their own, since the tokens of a request are checked with the discovery documents and keys of `cache.security.discovery`; a pause of 5 s in a process without `kernel.reset`; one attempt to open a closed connection again; and a class that extends `RedisProxy` of Symfony Cache, which is `@internal`, since Symfony Lock, the session handler and `RedisAdapter` need a `Redis`.
+
+One wait per request has a price when Valkey only stalls: a command that takes longer than 1 s fails the rest of its request too, though Valkey answers again. A token refresh of `web` that meets this between the answer of the provider and the write loses the new tokens, and the user may have to sign in again. In `identity` a revocation cannot record that its user is to be checked with higher consistency, as without Valkey at all, so for up to 10 s that user may get a cached answer.
 
 ### Measured
 

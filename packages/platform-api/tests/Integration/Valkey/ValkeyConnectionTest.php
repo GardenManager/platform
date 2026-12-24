@@ -54,6 +54,23 @@ final class ValkeyConnectionTest extends TestCase
         self::assertWaits(0, InvalidArgumentException::class, static fn() => $redis->get('key'));
     }
 
+    public function testALateAnswerReachesNoLaterRequest(): void
+    {
+        $this->valkey = StandInValkey::onFreePort();
+        $redis = ValkeyConnection::fromUrl('redis://127.0.0.1:' . $this->valkey->port);
+        $first = $redis->get('key');
+
+        self::assertWaits(ValkeyConnection::READ_TIMEOUT, RedisException::class, static fn() => $redis->get(StandInValkey::LATE));
+        self::assertWaits(0, InvalidArgumentException::class, static fn() => $redis->get('key'));
+        usleep(500_000);
+        self::endRequest($redis);
+
+        $next = $redis->get('key');
+        self::assertIsString($next);
+        self::assertNotSame(StandInValkey::LATE, $next);
+        self::assertNotSame($first, $next);
+    }
+
     public function testAProcessWithoutResetTriesAgainAfterThePause(): void
     {
         $redis = ValkeyConnection::fromUrl($this->dropping()->redisUrl(), 1.0);

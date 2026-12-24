@@ -29,11 +29,9 @@ final class UnreachableValkeyTest extends TestCase
     {
         $this->url = $_SERVER['REDIS_URL'] ?? null;
         $this->server = UnansweringServer::droppingConnects();
-        $_SERVER['REDIS_URL'] = $_ENV['REDIS_URL'] = $this->server->redisUrl();
-        // Production writes its log lines to the standard output. In debug mode the kernel notices a changed configuration.
+        // Production writes its log lines to the standard output.
         $_SERVER['LOG_LEVEL'] = 'emergency';
-        $this->kernel = new Kernel('prod', true);
-        $this->kernel->boot();
+        $this->boot($this->server->redisUrl());
     }
 
     protected function tearDown(): void
@@ -48,24 +46,31 @@ final class UnreachableValkeyTest extends TestCase
         $this->server->stop();
     }
 
-    public function testTheServiceIsNotReadyAndItsCachePoolsShareTheWait(): void
+    public function testEachReadinessCheckFailsAfterOneConnectTimeout(): void
     {
+        for ($request = 0; $request < 2; ++$request) {
+            $start = hrtime(true);
+            $status = $this->statusOf(Request::create('/health/ready'));
+
+            self::assertWaited(ValkeyConnection::CONNECT_TIMEOUT, $start);
+            self::assertSame(503, $status);
+        }
+    }
+
+    public function testTheCachePoolsShareTheWait(): void
+    {
+        // Two waits of this length take longer than one and WORK.
+        $this->kernel->shutdown();
+        $this->boot($this->server->redisUrl() . '?timeout=2');
         $pool = $this->kernel->getContainer()->get('cache.app');
         self::assertInstanceOf(CacheItemPoolInterface::class, $pool);
 
         $start = hrtime(true);
-        foreach (['discovery', 'keys'] as $key) {
-            self::assertFalse($pool->getItem($key)->isHit());
-            self::assertFalse($pool->save($pool->getItem($key)->set('value')));
-        }
-        $status = $this->statusOf(Request::create('/health/ready'));
+        self::assertFalse($pool->getItem('key')->isHit());
+        self::assertFalse($pool->save($pool->getItem('key')->set('value')));
+        self::assertSame(503, $this->statusOf(Request::create('/health/ready')));
 
-        self::assertWaitedOnce($start);
-        self::assertSame(503, $status);
-
-        $start = hrtime(true);
-        $this->statusOf(Request::create('/health/ready'));
-        self::assertWaitedOnce($start);
+        self::assertWaited(2.0, $start);
     }
 
     private function statusOf(Request $request): int
@@ -76,11 +81,19 @@ final class UnreachableValkeyTest extends TestCase
         return $response->getStatusCode();
     }
 
-    private static function assertWaitedOnce(float|int $start): void
+    private function boot(string $url): void
+    {
+        $_SERVER['REDIS_URL'] = $_ENV['REDIS_URL'] = $url;
+        // In debug mode the kernel notices a changed configuration.
+        $this->kernel = new Kernel('prod', true);
+        $this->kernel->boot();
+    }
+
+    private static function assertWaited(float $seconds, float|int $start): void
     {
         $elapsed = (hrtime(true) - $start) / 1e9;
 
-        self::assertGreaterThan(ValkeyConnection::CONNECT_TIMEOUT * 0.9, $elapsed);
-        self::assertLessThan(ValkeyConnection::CONNECT_TIMEOUT + self::WORK, $elapsed);
+        self::assertGreaterThan($seconds * 0.9, $elapsed);
+        self::assertLessThan($seconds + self::WORK, $elapsed);
     }
 }

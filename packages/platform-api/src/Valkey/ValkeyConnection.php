@@ -14,9 +14,9 @@ use Symfony\Component\Cache\Traits\RedisProxy;
 /**
  * The lazy connection of an application to Valkey, its Redis service, with bounded waits.
  *
- * It connects at its first command. Once a connect or a command failed, every further command of the request or message
- * fails at once, in a process without kernel.reset for PAUSE seconds. kernel.reset drops a failed connection, so the next
- * request opens another one, and keeps a working one.
+ * It connects at its first command. Once a connect or a command failed, every further command fails at once until
+ * kernel.reset, before the next request or message, but for PAUSE seconds at most. kernel.reset drops a failed
+ * connection, so the next request opens another one, and keeps a working one.
  *
  * A connect that fails and a command during the pause throw the InvalidArgumentException of Symfony Cache, a command that
  * fails on an open connection a RedisException. RedisProxy passes every command on to initializeLazyObject().

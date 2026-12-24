@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-// The process of StandInValkey: php server.php <port>. It answers GET with the number of the connection that asks, and
-// any other command with OK.
+// The process of StandInValkey: php server.php <port>. It answers GET with the number of the connection that asks, GET
+// of the key "late" with that word after 1.3 s, and any other command with OK.
 
 $arguments = $_SERVER['argv'] ?? null;
 $port = is_array($arguments) ? $arguments[1] ?? null : null;
@@ -31,7 +31,15 @@ do {
             fclose($socket);
             continue;
         }
-        $number = (string) ($clients[get_resource_id($socket)]['number'] ?? 0);
-        fwrite($socket, str_contains($command, "\r\nGET\r\n") ? sprintf("$%d\r\n%s\r\n", strlen($number), $number) : "+OK\r\n");
+        if (!str_contains($command, "\r\nGET\r\n")) {
+            fwrite($socket, "+OK\r\n");
+            continue;
+        }
+        $answer = (string) ($clients[get_resource_id($socket)]['number'] ?? 0);
+        if (str_contains($command, "\r\nlate\r\n")) {
+            usleep(1_300_000);
+            $answer = 'late';
+        }
+        @fwrite($socket, sprintf("$%d\r\n%s\r\n", strlen($answer), $answer));
     }
 } while (false !== $ready);
