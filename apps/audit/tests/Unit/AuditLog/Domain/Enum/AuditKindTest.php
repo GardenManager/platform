@@ -13,9 +13,9 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(AuditAction::class)]
 final class AuditKindTest extends TestCase
 {
-    public function testLoginsAndLogoutsAreNeitherChangesNorReads(): void
+    public function testLoginsLogoutsAndSwitchesOfTheTenantAreNeitherChangesNorReads(): void
     {
-        self::assertSame([AuditAction::Login, AuditAction::Logout], AuditKind::Authentication->actions());
+        self::assertSame([AuditAction::Login, AuditAction::Logout, AuditAction::TenantSwitch], AuditKind::Authentication->actions());
         self::assertSame([AuditAction::SensitiveRead, AuditAction::Read], AuditKind::Read->actions());
         self::assertSame([AuditAction::Create, AuditAction::Update, AuditAction::Delete, AuditAction::AccessDenied, AuditAction::Grant, AuditAction::Revoke], AuditKind::Change->actions());
     }

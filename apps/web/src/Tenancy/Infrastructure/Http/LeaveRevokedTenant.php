@@ -21,10 +21,11 @@ use Throwable;
 
 /**
  * When a service API refuses the signed-in user a tenant with the problem tenant-access-revoked, forgets that tenant
- * as the last-used one and redirects to the landing page, which lists the user's tenants, with a warning, as
- * TenantAccessGate does for a tenant that is not one of the user's. The tenant is that of the URL of the call, else
- * that of the page. A Live Component follows the redirect with a visit of the landing page. A prefetch changes neither
- * the last-used tenant nor the flash messages, unless it comes from a page of the same tenant (OpenedPages).
+ * as the last-used one, reports no switch to it and redirects to the landing page, which lists the user's tenants, with
+ * a warning, as TenantAccessGate does for a tenant that is not one of the user's. The tenant is that of the URL of the
+ * call, else that of the page. A Live Component follows the redirect with a visit of the landing page. A prefetch
+ * changes neither the last-used tenant nor the flash messages, unless it comes from a page of the same tenant
+ * (OpenedPages).
  *
  * The refusal may be wrapped, as Twig wraps an exception of a template.
  */
@@ -53,6 +54,7 @@ final readonly class LeaveRevokedTenant
         }
 
         $request = $event->getRequest();
+        ReportTenantSwitch::cancel($request);
         $tenantId = self::tenantOf($refusal->url) ?? $this->context->current();
         $this->logger->notice('A service API refused the tenant {tenant} to the user; web returns to the landing page: {message}', [
             'tenant' => $tenantId?->toString(),

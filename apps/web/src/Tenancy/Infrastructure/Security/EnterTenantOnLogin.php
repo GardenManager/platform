@@ -73,12 +73,8 @@ final readonly class EnterTenantOnLogin
     {
         if ($this->selfSignUp && [] === $this->api->myTenants()->items) {
             $this->api->signUp();
-            $tenant = $this->api->myTenants()->items[0] ?? null;
-            if (null !== $tenant) {
-                $this->lastUsed->remember($principalId, $tenant->id);
-            }
 
-            return $tenant?->id;
+            return ($this->api->myTenants()->items[0] ?? null)?->id;
         }
 
         $last = $requested ? null : $this->lastUsed->of($principalId);

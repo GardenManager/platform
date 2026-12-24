@@ -16,6 +16,7 @@ final class EventTopicsTest extends TestCase
 {
     public const array CATALOG = [
         'audit.access.denied.v1' => 'audit.events.v1',
+        'audit.authentication.recorded.v1' => 'audit.events.v1',
         'audit.cell-access.denied.v1' => 'audit.events.v1',
         'audit.cell-authentication.recorded.v1' => 'audit.events.v1',
         'audit.cell-data.changed.v1' => 'audit.events.v1',

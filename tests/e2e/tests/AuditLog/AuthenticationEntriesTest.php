@@ -8,11 +8,7 @@ use GardenManager\E2e\Arrival;
 use GardenManager\E2e\CellAuditLog;
 use GardenManager\E2e\IdentityStore;
 use GardenManager\E2e\ProviderTokens;
-use GardenManager\E2e\Span;
 use GardenManager\E2e\Tests\Tenancy\TenancyTestCase;
-use GardenManager\E2e\Trace;
-use GardenManager\E2e\Traces;
-use GardenManager\E2e\TracesUnavailable;
 
 /**
  * The login and the logout of a user in the audit log of the cell, from web through the outbox of identity and Kafka to
@@ -65,26 +61,5 @@ final class AuthenticationEntriesTest extends TenancyTestCase
         self::assertSame($actions, array_column($entries, 'action'));
 
         return $entries;
-    }
-
-    /**
-     * The path of the request of web that started the trace.
-     */
-    private function requestOfWeb(string $traceId): string
-    {
-        $request = Arrival::await(
-            static function () use ($traceId): ?Span {
-                try {
-                    $trace = Traces::find($traceId);
-                } catch (TracesUnavailable) {
-                    return null;
-                }
-
-                return $trace instanceof Trace ? array_find($trace->spans('web', 'server'), static fn(Span $span): bool => null === $span->parentId) : null;
-            },
-            static fn(int $seconds): string => sprintf('The trace %s shows no request of web after %d s.', $traceId, $seconds),
-        );
-
-        return (string) parse_url((string) $request->tag('url.full'), PHP_URL_PATH);
     }
 }

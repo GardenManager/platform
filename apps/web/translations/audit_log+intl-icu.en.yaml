@@ -4,7 +4,7 @@ navigation:
     audit_log: 'Audit log'
 page:
     title: 'Audit log'
-    intro: 'Every change to the data and the permissions of this tenant, every denied request and, on demand, every read: who, when and what. Times are in UTC.'
+    intro: 'Every change to the data and the permissions of this tenant, every denied request and, on demand, every read and every user who switched to this tenant: who, when and what. Times are in UTC.'
 filter:
     heading: Filters
     submit: Filter
@@ -17,6 +17,7 @@ filter:
         help: 'Not used when an action is chosen.'
         change: 'Changes and denied requests'
         read: Reads
+        tenant_switch: 'Switches to this tenant'
         all: Everything
     action:
         label: Action
@@ -60,6 +61,7 @@ entry:
         revoke: Revoked
         sensitive_read: 'Read (sensitive)'
         read: Read
+        tenant_switch: 'Switched to this tenant'
     resource:
         label: Resource
         identity_tenant: Tenant

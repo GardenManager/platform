@@ -15,7 +15,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
  * personal tenant to a user without one, a new tenant is added, GET answers one of them with its ETag and
  * a rename with that ETag changes the name. In each of the tenants
  * the user holds the permissions that permissions() sets, every permission of the catalog after start(), and in any
- * other tenant the membership gate refuses. It knows the token of one invitation, which invitation() sets: accepting it
+ * other tenant the membership gate refuses, also the report that the user entered it. It knows the token of one invitation, which invitation() sets: accepting it
  * adds its tenant to the user's, once. StubGroupApi keeps the groups of the tenant, StubRoleApi its
  * roles and StubInvitationApi its invitations. It records every request it
  * receives.
@@ -112,6 +112,22 @@ final class StubIdentityApi
     public static function myPermissions(string $tenantId): string
     {
         return sprintf('%sv1/tenants/%s/me/permissions', self::BASE_URI, $tenantId);
+    }
+
+    /**
+     * The URL that takes the report that the user entered the tenant.
+     */
+    public static function enteredTenant(string $tenantId): string
+    {
+        return sprintf('%sv1/tenants/%s/me/session', self::BASE_URI, $tenantId);
+    }
+
+    /**
+     * @return list<string> the tenants that web reported the user to have entered, by URL
+     */
+    public static function reportedSwitches(): array
+    {
+        return array_column(array_filter(self::$requests, static fn(array $request): bool => 'POST' === $request['method'] && str_ends_with($request['url'], '/me/session') && self::SESSION !== $request['url']), 'url');
     }
 
     /**
@@ -220,6 +236,7 @@ final class StubIdentityApi
             'PATCH' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})$#', $path, $tenant) => self::rename($tenant[1], $name, $headers['if-match'][0] ?? ''),
             'GET' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})$#', $path, $tenant) => self::tenant($tenant[1]),
             'GET' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})/me/permissions$#', $path, $tenant) => self::permissionsIn($tenant[1]),
+            'POST' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})/me/session$#', $path, $tenant) => self::enter($tenant[1]),
             default => StubInvitationApi::answer($method, $path, $query, is_array($json) ? $json : [], in_array('can_manage_members', self::$permissions, true), $headers['idempotency-key'][0] ?? '') ?? StubGroupApi::ownership($method, $path, is_array($json) ? $json : [], in_array('can_manage_tenant', self::$permissions, true)) ?? StubRoleApi::answer($method, $path, $query, is_array($json) ? $json : [], self::$permissions, $headers['if-match'][0] ?? '') ?? StubGroupApi::answer($method, $path, $query, is_array($json) ? $json : [], in_array('can_manage_groups', self::$permissions, true), $headers['if-match'][0] ?? '') ?? self::problem(404, ['type' => 'not-found', 'title' => 'Not Found', 'status' => 404]),
         };
     }
@@ -303,7 +320,17 @@ final class StubIdentityApi
     {
         return in_array($tenantId, array_column(self::$tenants, 'id'), true)
             ? self::json(['permissions' => self::$permissions])
-            : self::problem(403, ['type' => 'tenant-access-revoked', 'title' => 'Tenant access revoked', 'status' => 403, 'detail' => 'You are no member of this tenant.']);
+            : self::revoked();
+    }
+
+    private static function enter(string $tenantId): MockResponse
+    {
+        return in_array($tenantId, array_column(self::$tenants, 'id'), true) ? new MockResponse('', ['http_code' => 204]) : self::revoked();
+    }
+
+    private static function revoked(): MockResponse
+    {
+        return self::problem(403, ['type' => 'tenant-access-revoked', 'title' => 'Tenant access revoked', 'status' => 403, 'detail' => 'You are no member of this tenant.']);
     }
 
     /**

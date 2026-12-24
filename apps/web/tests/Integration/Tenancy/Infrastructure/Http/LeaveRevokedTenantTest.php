@@ -75,6 +75,17 @@ final class LeaveRevokedTenantTest extends WebTestCase
         self::assertStringEndsWith('answered 403 tenant-access-revoked: You are no member of this tenant.', $notices[0]);
     }
 
+    public function testATenantWhoseCallIsRefusedOnTheFirstPageWasNotEntered(): void
+    {
+        $this->redis->del(LastUsedTenant::PREFIX . self::PRINCIPAL_ID);
+        StubAuditApi::answer(self::TENANT, self::revoked());
+
+        $this->browser->request('GET', self::AUDIT_LOG);
+
+        self::assertResponseRedirects('/', Response::HTTP_SEE_OTHER);
+        self::assertSame([], StubIdentityApi::reportedSwitches());
+    }
+
     public function testAFormWhoseCallIsRefusedLeadsToTheLandingPage(): void
     {
         $form = $this->browser->request('GET', self::APP . '/t/' . self::TENANT . '/settings')->filter('form[data-test="rename-form"]')->form();

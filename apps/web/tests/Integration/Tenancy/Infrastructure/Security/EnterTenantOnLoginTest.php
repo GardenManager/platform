@@ -78,6 +78,7 @@ final class EnterTenantOnLoginTest extends WebTestCase
         $this->browser->followRedirect();
         self::assertResponseIsSuccessful();
         self::assertSelectorTextSame('[data-test="tenant-name"]', 'East plots');
+        self::assertSame([], StubIdentityApi::reportedSwitches(), 'the user stays in the tenant they used last');
     }
 
     public function testTheLoginEntersTheLastUsedTenantThatTheUserOnlyAdministers(): void
@@ -181,8 +182,9 @@ final class EnterTenantOnLoginTest extends WebTestCase
             [['POST', StubIdentityApi::SESSION], ['GET', StubIdentityApi::MY_TENANTS], ['POST', StubIdentityApi::SIGN_UP], ['GET', StubIdentityApi::MY_TENANTS]],
             self::calls(),
         );
-        self::assertSame(StubIdentityApi::SIGNED_UP_TENANT_ID, $this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
         $this->browser->followRedirect();
+        self::assertSame(StubIdentityApi::SIGNED_UP_TENANT_ID, $this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
+        self::assertSame([StubIdentityApi::enteredTenant(StubIdentityApi::SIGNED_UP_TENANT_ID)], StubIdentityApi::reportedSwitches());
         self::assertSelectorTextSame('[data-test="tenant-name"]', 'Alice Example');
     }
 

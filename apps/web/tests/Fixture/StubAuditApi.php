@@ -151,7 +151,7 @@ final class StubAuditApi
         $resourceId = null === $resourceId ? null : (Ulid::isValid($resourceId, \Symfony\Component\Uid\Ulid::FORMAT_BASE_32) ? Ulid::fromString($resourceId)->toRfc4122() : strtolower($resourceId));
         $entries = array_values(array_filter(self::$entries[$tenant] ?? [], static fn(array $entry): bool => (!isset($query['actor']) || $entry['actor'] === $query['actor'])
             && (!isset($query['action']) || $entry['action'] === $query['action'])
-            && (!isset($query['kind']) || ('read' === $query['kind']) === in_array($entry['action'], ['sensitive-read', 'read'], true))
+            && (!isset($query['kind']) || $query['kind'] === self::kindOf($entry['action']))
             && (!isset($query['resourceType']) || $entry['resourceType'] === $query['resourceType'])
             && (null === $resourceId || $entry['resourceId'] === $resourceId)
             && (!isset($query['from']) || $entry['occurredAt'] >= $query['from'])
@@ -180,6 +180,15 @@ final class StubAuditApi
             'next' => null !== $last && $end < count($entries) ? 'a:' . $last : null,
             'previous' => null !== $first && $start > 0 ? 'b:' . $first : null,
         ], JSON_THROW_ON_ERROR), ['http_code' => 200, 'response_headers' => ['Content-Type' => 'application/json']]);
+    }
+
+    private static function kindOf(string $action): string
+    {
+        return match ($action) {
+            'sensitive-read', 'read' => 'read',
+            'login', 'logout', 'tenant-switch' => 'authentication',
+            default => 'change',
+        };
     }
 
     private static function invalid(string $parameter, string $message): MockResponse

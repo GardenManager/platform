@@ -48,7 +48,7 @@ final class OpenApiContractTest extends KernelTestCase
 
     public function testEveryPostDocumentsItsKeyAndEveryPatchItsVersion(): void
     {
-        $exempt = ['/v1/me/session', '/v1/me/sign-up', '/v1/me/redeem-bootstrap-token', '/v1/me/preview-invitation', '/v1/me/accept-invitation'];
+        $exempt = ['/v1/me/session', '/v1/tenants/{tenantId}/me/session', '/v1/me/sign-up', '/v1/me/redeem-bootstrap-token', '/v1/me/preview-invitation', '/v1/me/accept-invitation'];
         $keyed = 0;
         foreach ($this->member($this->committed(), 'paths') as $path => $item) {
             self::assertIsArray($item);
@@ -67,7 +67,7 @@ final class OpenApiContractTest extends KernelTestCase
                 }
             }
         }
-        self::assertSame(16, $keyed);
+        self::assertSame(17, $keyed);
         self::assertSame(['Idempotency-Replayed', 'ETag'], array_keys($this->member($this->member($this->member($this->post('/v1/tenants/{tenantId}/groups'), 'responses'), '201'), 'headers')));
     }
 

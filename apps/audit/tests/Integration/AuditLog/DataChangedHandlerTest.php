@@ -188,12 +188,13 @@ final class DataChangedHandlerTest extends KernelTestCase
         self::assertInstanceOf(AccessDeniedHandler::class, $handlers->for(AccessDeniedHandler::TYPE));
         self::assertInstanceOf(PermissionChangedHandler::class, $handlers->for(PermissionChangedHandler::TYPE));
         self::assertInstanceOf(ResourceReadHandler::class, $handlers->for(ResourceReadHandler::TYPE));
+        self::assertInstanceOf(AuthenticationHandler::class, $handlers->for(AuthenticationHandler::TYPE));
         self::assertInstanceOf(DataChangedHandler::class, $handlers->for(DataChangedHandler::CELL_TYPE));
         self::assertInstanceOf(AccessDeniedHandler::class, $handlers->for(AccessDeniedHandler::CELL_TYPE));
         self::assertInstanceOf(PermissionChangedHandler::class, $handlers->for(PermissionChangedHandler::CELL_TYPE));
         self::assertInstanceOf(ResourceReadHandler::class, $handlers->for(ResourceReadHandler::CELL_TYPE));
         self::assertInstanceOf(AuthenticationHandler::class, $handlers->for(AuthenticationHandler::CELL_TYPE));
-        self::assertCount(9, $handlers->types());
+        self::assertCount(10, $handlers->types());
         self::assertInstanceOf(LazyCommand::class, new Application($kernel)->find(ConsumeCommand::NAME));
     }
 

@@ -55,6 +55,11 @@ final class HttpTenancyApi implements TenancyApi, ResetInterface
         return $permissions;
     }
 
+    public function enterTenant(Ulid $tenantId): void
+    {
+        $this->api->request('POST', sprintf('v1/tenants/%s/me/session', $tenantId));
+    }
+
     public function signUp(): void
     {
         $this->firstPage = null;

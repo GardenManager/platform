@@ -10,6 +10,10 @@ use GardenManager\E2e\Environment;
 use GardenManager\E2e\Invitations;
 use GardenManager\E2e\NewUser;
 use GardenManager\E2e\ProviderTokens;
+use GardenManager\E2e\Span;
+use GardenManager\E2e\Trace;
+use GardenManager\E2e\Traces;
+use GardenManager\E2e\TracesUnavailable;
 use Playwright\Page\PageInterface;
 
 /**
@@ -120,5 +124,26 @@ abstract class TenancyTestCase extends BrowserTestCase
         self::assertMatchesRegularExpression(self::TENANT_HOME, $path);
 
         return substr($path, 3);
+    }
+
+    /**
+     * The path of the request of web that started the trace.
+     */
+    protected function requestOfWeb(string $traceId): string
+    {
+        $request = Arrival::await(
+            static function () use ($traceId): ?Span {
+                try {
+                    $trace = Traces::find($traceId);
+                } catch (TracesUnavailable) {
+                    return null;
+                }
+
+                return $trace instanceof Trace ? array_find($trace->spans('web', 'server'), static fn(Span $span): bool => null === $span->parentId) : null;
+            },
+            static fn(int $seconds): string => sprintf('The trace %s shows no request of web after %d s.', $traceId, $seconds),
+        );
+
+        return (string) parse_url((string) $request->tag('url.full'), PHP_URL_PATH);
     }
 }

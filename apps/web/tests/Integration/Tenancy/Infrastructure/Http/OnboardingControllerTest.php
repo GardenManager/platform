@@ -82,8 +82,9 @@ final class OnboardingControllerTest extends WebTestCase
 
         self::assertResponseRedirects('/t/' . StubIdentityApi::SIGNED_UP_TENANT_ID, Response::HTTP_SEE_OTHER);
         self::assertContains(['POST', StubIdentityApi::SIGN_UP], self::calls());
-        self::assertSame(StubIdentityApi::SIGNED_UP_TENANT_ID, Valkey::connect()->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
         $tenant = $this->browser->followRedirect();
+        self::assertSame(StubIdentityApi::SIGNED_UP_TENANT_ID, Valkey::connect()->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
+        self::assertSame([StubIdentityApi::enteredTenant(StubIdentityApi::SIGNED_UP_TENANT_ID)], StubIdentityApi::reportedSwitches());
         self::assertSame('Alice Example', $tenant->filter('[data-test="tenant-name"]')->text());
         self::assertSame([['success', 'Your tenant is ready.']], FlashToasts::typesAndTitles($tenant));
     }

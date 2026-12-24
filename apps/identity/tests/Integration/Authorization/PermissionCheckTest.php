@@ -18,6 +18,7 @@ use GardenManager\Identity\Tenancy\Application\Command\DeleteRoleCommand;
 use GardenManager\Identity\Tenancy\Application\Command\DemoteOwnerCommand;
 use GardenManager\Identity\Tenancy\Application\Command\GrantOrganizationAdminCommand;
 use GardenManager\Identity\Tenancy\Application\Command\PromoteMemberCommand;
+use GardenManager\Identity\Tenancy\Application\Command\RecordTenantSwitchCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RemoveGroupMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RemoveMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RenameTenantCommand;
@@ -172,6 +173,7 @@ final class PermissionCheckTest extends WebTestCase
             DemoteOwnerCommand::class => fn(): array => self::call($client, 'DELETE', $owner, $token),
             GrantOrganizationAdminCommand::class => fn(): array => self::call($client, 'PUT', self::admin($organization['id']), $token),
             PromoteMemberCommand::class => fn(): array => self::call($client, 'PUT', $owner, $token),
+            RecordTenantSwitchCommand::class => fn(): array => self::call($client, 'POST', sprintf('/v1/tenants/%s/me/session', $tenant), $token),
             RemoveGroupMemberCommand::class => fn(): array => self::call($client, 'DELETE', $member, $token),
             RemoveMemberCommand::class => fn(): array => self::call($client, 'DELETE', $tenantMembers . '/' . Uuid::v4()->toRfc4122(), $token),
             RenameTenantCommand::class => fn(): array => self::patch($client, '/v1/tenants/' . $tenant, $token, ['name' => 'South plots']),

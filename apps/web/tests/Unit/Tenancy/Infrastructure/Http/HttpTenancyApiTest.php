@@ -15,6 +15,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\JsonMockResponse;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\Uid\Ulid;
 
 #[CoversClass(HttpTenancyApi::class)]
@@ -54,6 +55,20 @@ final class HttpTenancyApiTest extends TestCase
         $api->myTenants();
 
         self::assertSame(['GET ' . self::BASE_URI . 'v1/me/tenants', 'GET ' . self::BASE_URI . 'v1/me/tenants?cursor=a1', 'GET ' . self::BASE_URI . 'v1/me/tenants'], $calls);
+    }
+
+    public function testReportsTheTenantThatTheUserEntered(): void
+    {
+        $calls = [];
+        $api = new HttpTenancyApi(new MockHttpClient(static function (string $method, string $url) use (&$calls): MockResponse {
+            $calls[] = $method . ' ' . $url;
+
+            return new MockResponse('', ['http_code' => 204]);
+        }, self::BASE_URI));
+
+        $api->enterTenant(Ulid::fromString(self::NORTH));
+
+        self::assertSame(['POST ' . self::BASE_URI . 'v1/tenants/' . self::NORTH . '/me/session'], $calls);
     }
 
     public function testEveryCallThatChangesTheTenantsReadsTheFirstPageAgain(): void

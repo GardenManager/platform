@@ -6797,6 +6797,109 @@
                     "required": true
                 }
             }
+        },
+        "/v1/tenants/{tenantId}/me/session": {
+            "post": {
+                "operationId": "enter_tenant",
+                "tags": [
+                    "TenantSession"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The switch is recorded.",
+                        "links": {}
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Permission denied, or Tenant access revoked, or Tenant suspended.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantAccessRevokedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem",
+                                            "tenant-access-revoked": "#/components/schemas/TenantAccessRevokedProblem",
+                                            "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found, or Tenant not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/TenantDeletingProblem"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequestsProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Enter a tenant.",
+                "description": "Records in the audit log of the tenant that the caller switched to it. For a client that knows the tenant the caller used last, and calls it only when that was another one or none.",
+                "parameters": [
+                    {
+                        "name": "tenantId",
+                        "in": "path",
+                        "description": "TenantSession identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            }
         }
     },
     "components": {
@@ -9734,6 +9837,10 @@
         {
             "name": "Tenant",
             "description": "Resource 'Tenant' operations."
+        },
+        {
+            "name": "TenantSession",
+            "description": "Resource 'TenantSession' operations."
         },
         {
             "name": "Me",

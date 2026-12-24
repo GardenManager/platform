@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tests\Integration\Http;
 
 use GardenManager\Identity\Kernel;
 use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationToken;
+use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OutboxTenantSwitchAudit;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
@@ -71,6 +72,11 @@ final class ServiceTokenTest extends WebTestCase
         self::assertResponseStatusCodeSame(403);
         self::assertSame('tenant-access-revoked', $problem['type'] ?? null);
         self::assertSame([AccessAuditEmitter::ACCESS_DENIED], array_column(TenancyRows::eventsOfService('audit', $tenant), 'type'));
+
+        $problem = self::call($client, 'POST', '/v1/tenants/' . $tenant . '/me/session', self::serviceToken());
+
+        self::assertSame([403, 'tenant-access-revoked'], [$client->getResponse()->getStatusCode(), $problem['type'] ?? null]);
+        self::assertNotContains(OutboxTenantSwitchAudit::TYPE, array_column(TenancyRows::eventsOfService('audit', $tenant), 'type'));
     }
 
     /**

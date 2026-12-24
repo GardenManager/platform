@@ -14,6 +14,7 @@ How `web` and the service APIs limit the requests of one client. `PlatformRateLi
 | `invitation-request` of `identity` | creating an invitation and sending it again, together, refused requests included | principal and minute | 30 | `INVITATION_REQUESTS_PER_USER_AND_MINUTE` | passes |
 | `login` of `identity` | `POST /v1/me/session`, a completed login, and not the renewal after a refresh | principal and minute | 30 | `LOGINS_PER_USER_AND_MINUTE` | passes |
 | `logout` of `identity` | `DELETE /v1/me/session` | principal and minute | 30 | `LOGOUTS_PER_USER_AND_MINUTE` | passes |
+| `tenant-switch` of `identity` | `POST /v1/tenants/{tenantId}/me/session`, a page of another tenant than the last one | principal and minute, in all tenants | 30 | `TENANT_SWITCHES_PER_USER_AND_MINUTE` | passes |
 | `bootstrap` of `identity` | `POST /v1/me/redeem-bootstrap-token` | principal and minute | 5 | none | 503 |
 | `invitation-sender` of `identity` | the emails of invitations that a user sends, in all of their tenants | principal and hour | 20 | `INVITATION_EMAILS_PER_USER_AND_HOUR` | 503 |
 | `invitation-tenant` of `identity` | the emails of invitations of a tenant | tenant and day | 100 | `INVITATION_EMAILS_PER_TENANT_AND_DAY` | 503 |
@@ -36,7 +37,7 @@ Everybody behind one address shares its limits, such as an office behind NAT. Wh
 
 - A limit is at least 1. A window begins with the first request and ends after its length. Refused requests count too, but do not extend it.
 - An API answers the 429 problem `too-many-requests` with `Retry-After`. The OpenAPI document declares it for each limited operation, and the 503 for one that is refused without Valkey.
-- `web` answers a page with the status 429, the seconds to wait and `Retry-After`, or a toast to a form that Turbo submits. A refused login start or callback starts no session. Reloading the page after the wait goes on with the login; after a callback only while the provider still takes its code, else the user signs in again. The page has `Referrer-Policy: no-referrer` and `no-store`, since its URL may hold the token of an invitation or that code. A 429 of an API shows the same way, but for that of a completed login: `web` undoes the login and answers a page of 500.
+- `web` answers a page with the status 429, the seconds to wait and `Retry-After`, or a toast to a form that Turbo submits. A refused login start or callback starts no session. Reloading the page after the wait goes on with the login; after a callback only while the provider still takes its code, else the user signs in again. The page has `Referrer-Policy: no-referrer` and `no-store`, since its URL may hold the token of an invitation or that code. A 429 of an API shows the same way, but for that of a completed login, which `web` undoes and answers with a page of 500, and that of a switch of the tenant: the page opens, and the switch has no entry in the audit log.
 - The metric `rate_limit.requests` counts the requests by `limiter` and `outcome`: `refused` over the limit, `uncounted` when Valkey did not count, also for an email of an invitation, whose limiter then is `invitation-email`. Requests within the limit are not in it.
 - The first refusal of a window is a warning in the log. Neither the log nor the metric names the address.
 

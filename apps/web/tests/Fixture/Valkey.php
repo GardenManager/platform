@@ -31,9 +31,9 @@ final class Valkey
     /**
      * The number that INCR left under the key, 0 without one.
      */
-    public static function count(string $key): int
+    public static function count(string $key, ?Redis $redis = null): int
     {
-        $count = self::connect()->get($key);
+        $count = ($redis ?? self::connect())->get($key);
 
         return is_numeric($count) ? (int) $count : 0;
     }

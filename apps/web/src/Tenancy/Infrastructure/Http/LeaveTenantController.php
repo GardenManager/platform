@@ -53,6 +53,7 @@ final readonly class LeaveTenantController
         }
 
         $this->lastUsed->forget($this->membership->userId(), $tenant->id);
+        ReportTenantSwitch::cancel($request);
         self::toast($request, 'success', new TranslatableMessage('leave.success', ['tenant' => $tenant->name], 'tenancy'));
 
         return new RedirectResponse($this->urls->generate('home_landing'), Response::HTTP_SEE_OTHER);
