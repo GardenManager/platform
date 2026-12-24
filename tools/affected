@@ -142,11 +142,16 @@ classify() {
     esac
     # The chart renders its topics from the Kafka catalog and its rules from those of vmalert, and its Collector adds up
     # metrics as the one of development does. Its check also requests the routes of web in the development stack and
-    # compares the rate limits of the cell with those of the Symfony .env files.
+    # compares the rate limits of the cell with those of the Symfony .env files and of the development Traefik.
     case $1 in
         deploy/* | tests/chart/* | contracts/events/topics.csv | docker/vmalert/rules/* | docker/otel-collector/* | \
-        apps/web/compose.yaml | apps/web/.env | apps/identity/.env) \
+        apps/web/compose.yaml | apps/web/.env | apps/identity/.env | docker/traefik/dynamic/client-limit.yaml) \
             turn_on test-chart ;;
+    esac
+    # The edge check reads the routers of web, the services and the template, and the metrics of Traefik behind the
+    # Collector.
+    case $1 in
+        apps/*/compose.yaml | templates/service/compose.yaml | docker/otel-collector/*) turn_on test-edge ;;
     esac
     # The tests of the generated service validate against the event contracts and ask OpenFGA with the authorization
     # model, and its check signs alice in with the helpers of the login and the conformance check and takes her tenant
@@ -200,6 +205,10 @@ classify() {
         tests/e2e/*) turn_on test-e2e ;;
         tests/isolation/* | tests/ci/* | tests/kafka-client/* | tests/authz-bench/* | tests/events/* | tests/chart/* | \
         tests/build-cache/* | deploy/*) ;;
+        # The settings of the routers, such as the limit of a client, reach every check that goes through Traefik.
+        docker/traefik/dynamic/*)
+            turn_on test-edge test-new-service test-identity-events test-login test-obs test-conformance test-e2e
+            ;;
         docker/traefik/* | docker/mkcert/* | docker/doctor.sh | docker/check-doctor.sh) turn_on test-edge ;;
         # make doctor and make up refuse profiles that start identity or audit without authz.
         docker/require-authz.sh) turn_on test-edge test-new-service ;;
