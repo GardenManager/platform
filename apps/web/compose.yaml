@@ -67,11 +67,11 @@ services:
       traefik.enable: "true"
       traefik.http.routers.web.rule: Host(`app.gm.localtest.me`)
       # A request from a browser starts a new trace: web does not continue a trace context it sends.
-      traefik.http.routers.web.middlewares: web-new-trace
+      traefik.http.routers.web.middlewares: client-limit@file,web-new-trace
       # A link with a secret, such as that of an invitation, carries it as `token`: Traefik writes no access log and no
       # trace of such a request. The longer rule wins.
       traefik.http.routers.web-secret.rule: Host(`app.gm.localtest.me`) && QueryRegexp(`token`, `.`)
-      traefik.http.routers.web-secret.middlewares: web-new-trace
+      traefik.http.routers.web-secret.middlewares: client-limit@file,web-new-trace
       traefik.http.routers.web-secret.observability.accesslogs: "false"
       traefik.http.routers.web-secret.observability.tracing: "false"
       traefik.http.middlewares.web-new-trace.headers.customrequestheaders.traceparent: ""

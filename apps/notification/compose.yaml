@@ -49,7 +49,7 @@ services:
     labels:
       traefik.enable: "true"
       traefik.http.routers.notification.rule: Host(`api.gm.localtest.me`) && PathPrefix(`/notification/`)
-      traefik.http.routers.notification.middlewares: notification-prefix
+      traefik.http.routers.notification.middlewares: client-limit@file,notification-prefix
       traefik.http.middlewares.notification-prefix.stripprefix.prefixes: /notification
       traefik.http.services.notification.loadbalancer.server.port: "8080"
     healthcheck:

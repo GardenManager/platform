@@ -66,7 +66,7 @@ services:
     labels:
       traefik.enable: "true"
       traefik.http.routers.audit.rule: Host(`api.gm.localtest.me`) && PathPrefix(`/audit/`)
-      traefik.http.routers.audit.middlewares: audit-prefix
+      traefik.http.routers.audit.middlewares: client-limit@file,audit-prefix
       traefik.http.middlewares.audit-prefix.stripprefix.prefixes: /audit
       traefik.http.services.audit.loadbalancer.server.port: "8080"
     healthcheck:

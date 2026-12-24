@@ -1,0 +1,18 @@
+# The requests one client may send to web and the service APIs: 50 a second, 250 at once. The values of the chart hold
+# the same defaults. Valkey keeps one count of a client for every router and instance; without it Traefik answers 500.
+http:
+  middlewares:
+    client-limit:
+      rateLimit:
+        average: 50
+        period: 1s
+        burst: 250
+        sourceCriterion:
+          # The peer of the connection, never X-Forwarded-For; an IPv6 client counts by its network.
+          ipStrategy:
+            ipv6Subnet: 64
+        redis:
+          endpoints: ["valkey:6379"]
+          dialTimeout: 500ms
+          readTimeout: 1s
+          writeTimeout: 1s

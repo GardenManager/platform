@@ -20,4 +20,24 @@ services:
       traefik.http.routers.edge-check.rule: Host(`api.gm.localtest.me`)
       # Below every other router, so that running services keep their routes.
       traefik.http.routers.edge-check.priority: "1"
+      traefik.http.routers.edge-check.middlewares: client-limit@file
       traefik.http.services.edge-check.loadbalancer.server.port: "8080"
+
+  # Another client, with an address of its own.
+  edge-client:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [core]
+    command: ["sleep", "infinity"]
+    init: true
+    user: "10000:10000"
+    volumes:
+      - type: bind
+        source: ./docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      disable: true
