@@ -9,7 +9,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 
 /**
  * The API of identity in the kernel tests, as the mock response factory of its scoped client. Like identity it answers
- * the login hook and GET /v1/me with the user that start() sets, and a request without a bearer token with a 401
+ * the login hook, the renewal of the session and GET /v1/me with the user that start() sets, and a request without a bearer token with a 401
  * problem; answer() replaces the answer of one endpoint. It keeps the tenants of the user, one active tenant after
  * start(), which tenants() replaces: GET /v1/me/tenants lists them in pages of TENANTS_PER_PAGE, the sign-up adds a
  * personal tenant to a user without one, a new tenant is added, GET answers one of them with its ETag and
@@ -208,7 +208,7 @@ final class StubIdentityApi
         $token = is_array($json) && is_string($json['token'] ?? null) ? $json['token'] : '';
 
         return match (true) {
-            'POST ' . self::SESSION === $method . ' ' . $path, 'GET ' . self::ME === $method . ' ' . $path => self::json(self::user()),
+            'POST ' . self::SESSION === $method . ' ' . $path, 'PUT ' . self::SESSION === $method . ' ' . $path, 'GET ' . self::ME === $method . ' ' . $path => self::json(self::user()),
             'DELETE ' . self::SESSION === $method . ' ' . $path => new MockResponse('', ['http_code' => 204]),
             'GET ' . self::MY_TENANTS === $method . ' ' . $path => self::page(is_string($query['cursor'] ?? null) ? $query['cursor'] : null),
             'POST ' . self::SIGN_UP === $method . ' ' . $path => self::signUp(),

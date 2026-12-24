@@ -79,6 +79,17 @@ final class CellAuditEntriesApiTest extends WebTestCase
         self::assertSame([$created->toBase32()], self::ids($this->list(['actor' => $this->actor, 'action' => 'create'])));
     }
 
+    public function testTheKindSelectsTheLoginsAndLogoutsTheChangesOrTheReads(): void
+    {
+        $ids = StoredAuditEntries::addAll(null, array_map(fn(string $action, int $day): array => [self::at($day), ['actor' => $this->actor, 'action' => $action]], ['login', 'update', 'sensitive-read', 'logout'], range(1, 4)));
+        [$login, $update, $read, $logout] = array_map(static fn(Ulid $id): string => $id->toBase32(), $ids) + [null, null, null, null];
+
+        self::assertSame([$logout, $login], self::ids($this->list(['actor' => $this->actor, 'kind' => 'authentication'])));
+        self::assertSame([$update], self::ids($this->list(['actor' => $this->actor, 'kind' => 'change'])));
+        self::assertSame([$read], self::ids($this->list(['actor' => $this->actor, 'kind' => 'read'])));
+        self::assertSame([$login], self::ids($this->list(['actor' => $this->actor, 'action' => 'login'])));
+    }
+
     public function testTheCursorsLeadThroughEveryEntryOnceAndBack(): void
     {
         $ids = StoredAuditEntries::addAll(null, array_map(fn(int $day): array => [self::at($day), ['actor' => $this->actor]], range(1, 5)));

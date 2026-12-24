@@ -9,7 +9,7 @@ use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\User\Infrastructure\Http\Api\MeProvider;
 use GardenManager\Identity\User\Infrastructure\Http\Api\MeResource;
-use GardenManager\Identity\User\Infrastructure\Http\Api\StartSessionProcessor;
+use GardenManager\Identity\User\Infrastructure\Http\Api\SessionProcessor;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -21,7 +21,7 @@ use Symfony\Component\Uid\Uuid;
  */
 #[CoversClass(MeResource::class)]
 #[CoversClass(MeProvider::class)]
-#[CoversClass(StartSessionProcessor::class)]
+#[CoversClass(SessionProcessor::class)]
 final class MeApiTest extends WebTestCase
 {
     use ApiRequests;

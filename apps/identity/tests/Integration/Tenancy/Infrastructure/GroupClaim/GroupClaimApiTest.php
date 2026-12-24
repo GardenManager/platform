@@ -83,7 +83,7 @@ final class GroupClaimApiTest extends WebTestCase
         $this->login(['groups' => ['plots-prune']]);
         $rows = TenancyRows::everything();
 
-        $this->login(['groups' => ['plots-prune']]);
+        $this->renew(['groups' => ['plots-prune']]);
 
         self::assertSame($rows, TenancyRows::everything());
         self::assertSame([], TenancyRows::originsOf($this->group));
@@ -103,6 +103,18 @@ final class GroupClaimApiTest extends WebTestCase
         self::assertSame([], TenancyRows::originsOf($this->group));
         self::assertFalse($this->holdsTheGroup());
         self::assertSame([[0, 3]], array_map(static fn(array $row): array => [$row['member_count'], $row['version']], TenancyRows::groupsOf($this->tenant)));
+    }
+
+    public function testTheRenewalAfterARefreshFollowsTheClaimAsALoginDoes(): void
+    {
+        self::followGroupClaim(['plots-prune', $this->tenant, $this->group]);
+        $this->login([]);
+
+        $this->renew(['groups' => ['plots-prune']]);
+        self::assertSame([$this->member->toRfc4122() => 'claim'], TenancyRows::originsOf($this->group));
+
+        $this->renew([]);
+        self::assertSame([], TenancyRows::originsOf($this->group));
     }
 
     public function testTheRolesOfTheGroupComeWithTheClaimAndGoWithIt(): void
@@ -195,7 +207,7 @@ final class GroupClaimApiTest extends WebTestCase
             [OutboxTenancyEvents::GROUP_MEMBER_REMOVED, (object) ['userId' => $this->member->toRfc4122()]],
             [AccessAuditEmitter::PERMISSION_CHANGED, $relation('revoke', $this->member, $this->tenant, $this->group)],
         ], $events);
-        self::assertSame([], TenancyRows::eventsOf($this->member));
+        self::assertSame([], TenancyRows::eventsOf($this->member, tenantId: $this->tenant));
     }
 
     /**
@@ -450,6 +462,15 @@ final class GroupClaimApiTest extends WebTestCase
     private function login(array $claims): void
     {
         self::startSession($this->client, StubOidcProvider::accessToken($this->subject, $claims));
+    }
+
+    /**
+     * @param array<string, mixed> $claims
+     */
+    private function renew(array $claims): void
+    {
+        self::call($this->client, 'PUT', '/v1/me/session', StubOidcProvider::accessToken($this->subject, $claims));
+        self::assertResponseStatusCodeSame(200);
     }
 
     /**

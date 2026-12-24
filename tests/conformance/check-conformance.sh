@@ -6,7 +6,8 @@
 # checks the groups of two more logins, and runs tests/conformance/check-backchannel.php against the provider. Restores
 # the three as `make up` starts them, empties the caches again, checks that identity and audit then refuse the tokens of
 # the other providers and accept their own, and removes the mock provider, also when a step fails, after printing its
-# logs then. Run from the repository root.
+# logs then. A running identity-relay is stopped meanwhile, so that the outbox of identity keeps the events the check
+# reads. Run from the repository root.
 
 set -u
 
@@ -16,6 +17,8 @@ compose() {
 
 # The access tokens each profile leaves for the others.
 handover=$(mktemp -d) || exit 1
+# The container of identity-relay, when it ran before the check.
+relay=
 cleanup() {
     exit_code=$?
     if [ "$exit_code" -ne 0 ]; then
@@ -27,9 +30,11 @@ cleanup() {
     fi
     # Left running, they would be orphans of every compose command without tests/conformance/compose.yaml.
     compose --profile core rm --stop --force hydra hydra-migrate hydra-postgres >/dev/null 2>&1
+    [ -z "$relay" ] || compose --profile core --profile events start identity-relay
     rm -rf "$handover"
 }
 trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
 start_apps() {
     compose --profile core up --detach --wait --no-deps --force-recreate web identity audit || return 1
@@ -81,6 +86,9 @@ if ! compose --profile core up --detach --wait web identity audit hydra \
     exit 1
 fi
 compose --profile core build --quiet conformance-check || exit 1
+
+relay=$(compose --profile core --profile events ps --quiet --status running identity-relay)
+[ -z "$relay" ] || compose --profile core --profile events stop identity-relay || exit 1
 
 status=0
 for profile in "$@"; do

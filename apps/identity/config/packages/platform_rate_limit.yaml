@@ -17,6 +17,11 @@ platform_rate_limit:
             by: principal
             without_valkey: allow
             routes: [create_invitation, resend_invitation]
+        login:
+            limit: '%env(int:LOGINS_PER_USER_AND_MINUTE)%'
+            by: principal
+            without_valkey: allow
+            routes: [start_session]
         logout:
             limit: '%env(int:LOGOUTS_PER_USER_AND_MINUTE)%'
             by: principal

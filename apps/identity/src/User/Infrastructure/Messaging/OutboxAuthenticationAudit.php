@@ -19,8 +19,18 @@ final readonly class OutboxAuthenticationAudit implements AuthenticationAudit
 
     public function __construct(private OutboxEmitter $outbox) {}
 
+    public function loggedIn(Uuid $userId): void
+    {
+        $this->emit('login', $userId);
+    }
+
     public function loggedOut(Uuid $userId): void
     {
-        $this->outbox->emitWithoutTenant(self::TYPE, new Ulid(), self::VERSION, ['action' => 'logout', 'userId' => $userId->toRfc4122()]);
+        $this->emit('logout', $userId);
+    }
+
+    private function emit(string $action, Uuid $userId): void
+    {
+        $this->outbox->emitWithoutTenant(self::TYPE, new Ulid(), self::VERSION, ['action' => $action, 'userId' => $userId->toRfc4122()]);
     }
 }

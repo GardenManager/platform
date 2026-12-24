@@ -92,7 +92,7 @@ final class TenantContextTest extends WebTestCase
         self::call($this->client, 'GET', '/v1/tenants/' . StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($this->token)) . '/tenancy-probe', $this->token);
         CapturedLog::clear();
 
-        self::call($this->client, 'POST', '/v1/me/session', $this->token);
+        self::call($this->client, 'PUT', '/v1/me/session', $this->token);
 
         self::assertResponseIsSuccessful();
         self::assertNotSame([], CapturedLog::records());

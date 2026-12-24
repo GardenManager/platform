@@ -53,7 +53,7 @@ final class ConcurrentRefreshTest extends WebTestCase
         self::assertNotSame($expired->refreshToken, $tokens->refreshToken);
         $calls = array_merge(...array_column($answers, 'calls'));
         self::assertSame(['Bearer ' . $tokens->accessToken], array_values(array_unique(array_column($calls, 'authorization'))));
-        self::assertCount(1, array_keys(array_column($calls, 'url'), StubIdentityApi::SESSION, true), 'one login hook follows the refresh');
+        self::assertCount(1, array_keys(array_column($calls, 'url'), StubIdentityApi::SESSION, true), 'one renewal follows the refresh');
 
         $log = implode('', array_column($answers, 'log'));
         self::assertNotSame('', $log);

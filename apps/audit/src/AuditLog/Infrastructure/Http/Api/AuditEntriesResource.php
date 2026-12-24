@@ -61,13 +61,13 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         'action' => new QueryParameter(
             schema: ['type' => 'string', 'enum' => self::ACTIONS],
-            description: 'Only the entries of this action: a change, a denied request, a grant or revocation of a relation, a read, sensitive-read for one that is recorded for certain and read for one that may be lost, or the logout of a user, which only the log of the cell holds.',
+            description: 'Only the entries of this action: a change, a denied request, a grant or revocation of a relation, a read, sensitive-read for one that is recorded for certain and read for one that may be lost, or the login or logout of a user, which only the log of the cell holds.',
             required: false,
             constraints: [new Assert\Choice(choices: self::ACTIONS)],
         ),
         'kind' => new QueryParameter(
             schema: ['type' => 'string', 'enum' => self::KINDS],
-            description: 'read for the reads only, change for every other entry; all of them without it.',
+            description: 'read for the reads only, authentication for the logins and logouts, which only the log of the cell holds, change for every other entry; all of them without it.',
             required: false,
             constraints: [new Assert\Choice(choices: self::KINDS)],
         ),
@@ -130,13 +130,14 @@ final readonly class AuditEntriesResource implements ReportsRead
         AuditAction::Revoke->value,
         AuditAction::SensitiveRead->value,
         AuditAction::Read->value,
+        AuditAction::Login->value,
         AuditAction::Logout->value,
     ];
     /**
      * The query parameters whose values the audit log may show: ids, names of the platform and instants.
      */
     private const array FILTERS = ['actor', 'action', 'kind', 'resourceType', 'resourceId', 'from', 'to'];
-    private const array KINDS = [AuditKind::Change->value, AuditKind::Read->value];
+    private const array KINDS = [AuditKind::Change->value, AuditKind::Read->value, AuditKind::Authentication->value];
 
     /**
      * @param list<AuditEntryResource> $items

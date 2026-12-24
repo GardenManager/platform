@@ -83,14 +83,15 @@ for service in web identity; do
 done
 
 check metrics || status=1
+identity_token=$(check token) || status=1
 if start_service identity compose.worker.yaml compose.untraced.yaml; then
-    identity_untraced=$(check measure-identity untraced) || status=1
+    identity_untraced=$(printf '%s\n' "$identity_token" | check measure-identity untraced) || status=1
     printf '%s\n' "$identity_untraced"
 else
     status=1
 fi
 if start_service identity compose.worker.yaml; then
-    check measure-identity traced "$(p95 "${identity_untraced:-}")" || status=1
+    printf '%s\n' "$identity_token" | check measure-identity traced "$(p95 "${identity_untraced:-}")" || status=1
 else
     status=1
 fi

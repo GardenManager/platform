@@ -75,6 +75,8 @@ services:
       API_URL: https://api.gm.localtest.me
       VALKEY_HOST: valkey
       CELL_NAMESPACE: ${CELL_NAMESPACE}
+      # Reads the authentication events of the cell in the outbox, as the app role of identity.
+      IDENTITY_DATABASE_URL: pgsql:host=postgres;port=5432;dbname=identity;user=identity_app;password=${POSTGRES_PASSWORD}
       WEB_TOKEN_KEY: ${WEB_TOKEN_KEY}
       WEB_OIDC_CLIENT_SECRET: ${WEB_OIDC_CLIENT_SECRET}
       # The profile under check, as web, identity and audit run with it.

@@ -20,7 +20,7 @@ final class HttpIdentityApiTest extends TestCase
     private const string BASE_URI = 'https://api.test/identity/';
     private const string PRINCIPAL_ID = 'cec7633c-828d-5577-8a4a-bbc0cc5aacfe';
 
-    public function testReadsTheUserRecordOfMeAndOfTheLoginHook(): void
+    public function testReadsTheUserRecordOfMeOfTheLoginHookAndOfTheRenewal(): void
     {
         $calls = [];
         $client = new MockHttpClient(static function (string $method, string $url) use (&$calls): JsonMockResponse {
@@ -32,8 +32,9 @@ final class HttpIdentityApiTest extends TestCase
 
         $expected = new CurrentUser(self::PRINCIPAL_ID, 'Alice Example', null);
         self::assertEquals($expected, $api->startSession());
+        self::assertEquals($expected, $api->renewSession());
         self::assertEquals($expected, $api->me());
-        self::assertSame(['POST ' . self::BASE_URI . 'v1/me/session', 'GET ' . self::BASE_URI . 'v1/me'], $calls);
+        self::assertSame(['POST ' . self::BASE_URI . 'v1/me/session', 'PUT ' . self::BASE_URI . 'v1/me/session', 'GET ' . self::BASE_URI . 'v1/me'], $calls);
     }
 
     /**

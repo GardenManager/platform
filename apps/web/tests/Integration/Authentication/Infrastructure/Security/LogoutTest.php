@@ -207,7 +207,7 @@ final class LogoutTest extends WebTestCase
         self::assertSame(['Bearer ' . $refreshed['access_token']], self::reportedLogouts());
         self::assertSame($refreshed['id_token'], $query['id_token_hint']);
         self::assertSame([$refreshed['refresh_token']], array_column(StubOidcProvider::revocations(), 'token'));
-        self::assertNotContains('The login hook of identity failed after the tokens were refreshed: {message}', CapturedLog::messages(), 'the login hook is for a session that goes on');
+        self::assertNotContains('PUT', array_column(StubIdentityApi::requests(), 'method'), 'only a session that goes on is renewed');
         self::assertSame('DELETE', StubIdentityApi::lastRequest()['method']);
     }
 

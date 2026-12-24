@@ -1,6 +1,6 @@
 platform_api:
     routes_without_idempotency_key:
-        start_session: 'The login hook stores what the access token says, so repeating it changes nothing.'
+        start_session: 'Each call reports one completed login, and web repeats none; the record it stores is what the access token says.'
         sign_up: 'A principal has one personal organization, which every repetition answers.'
         redeem_bootstrap_token: 'The token works once, and a repetition is a problem on purpose, also for its first user.'
         preview_invitation: 'It changes nothing and is a POST only to keep the token out of the URL.'

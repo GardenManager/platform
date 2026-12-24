@@ -145,6 +145,7 @@ final class AuditEntriesApiTest extends WebTestCase
         yield 'action' => [['action' => 'delete'], ['other-delete']];
         yield 'the reads' => [['kind' => 'read'], ['list-read', 'tenant-read']];
         yield 'everything but the reads' => [['kind' => 'change'], ['other-delete', 'service-membership', 'other-update', 'actor-create']];
+        yield 'the logins and logouts, which only the cell has' => [['kind' => 'authentication'], []];
         yield 'a kind and an action of the other' => [['kind' => 'change', 'action' => 'read'], []];
         yield 'resource type' => [['resourceType' => 'identity.membership'], ['service-membership']];
         yield 'resource id as a ULID' => [['resourceId' => 'tenant-ulid'], ['other-update', 'actor-create']];
@@ -196,6 +197,7 @@ final class AuditEntriesApiTest extends WebTestCase
         yield 'an actor in upper case' => [['actor' => strtoupper(StoredAuditEntries::ACTOR)], 422, 'validation-failed', 'actor'];
         yield 'two actors' => [['actor' => [StoredAuditEntries::ACTOR, self::SERVICE]], 422, 'validation-failed', 'actor'];
         yield 'an unknown action' => [['action' => 'rename'], 422, 'validation-failed', 'action'];
+        yield 'an unknown kind' => [['kind' => 'login'], 422, 'validation-failed', 'kind'];
         yield 'a resource type without its service' => [['resourceType' => 'tenant'], 422, 'validation-failed', 'resourceType'];
         yield 'a resource id that is no id' => [['resourceId' => '42'], 422, 'validation-failed', 'resourceId'];
         yield 'a time without a zone' => [['from' => '2026-12-01T00:00:00'], 422, 'validation-failed', 'from'];

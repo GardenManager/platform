@@ -282,8 +282,8 @@ function api(string $service, string $method, string $path, ?string $accessToken
         $headers[] = 'Authorization: Bearer ' . $accessToken;
     }
     curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30, CURLOPT_HTTPHEADER => $headers]);
-    if ($method === 'POST') {
-        curl_setopt_array($curl, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => '']);
+    if ($method !== 'GET') {
+        curl_setopt_array($curl, [CURLOPT_CUSTOMREQUEST => $method, CURLOPT_POSTFIELDS => '']);
     }
     $answer = curl_exec($curl);
     expect(is_string($answer), sprintf('%s %s of %s failed: %s', $method, $path, $service, curl_error($curl)));

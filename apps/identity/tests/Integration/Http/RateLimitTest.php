@@ -21,7 +21,7 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The limits of a principal on the tokens and the requests of invitations and on the logouts, with a limit of 2 in
+ * The limits of a principal on the tokens and the requests of invitations, on the logins and on the logouts, with a limit of 2 in
  * Valkey.
  */
 #[CoversClass(ValkeyInvitationLimits::class)]
@@ -30,7 +30,7 @@ final class RateLimitTest extends WebTestCase
     use ApiRequests;
     use RecordsSpans;
 
-    private const array LIMITS = ['INVITATION_TOKENS_PER_USER_AND_MINUTE', 'INVITATION_REQUESTS_PER_USER_AND_MINUTE', 'LOGOUTS_PER_USER_AND_MINUTE'];
+    private const array LIMITS = ['INVITATION_TOKENS_PER_USER_AND_MINUTE', 'INVITATION_REQUESTS_PER_USER_AND_MINUTE', 'LOGINS_PER_USER_AND_MINUTE', 'LOGOUTS_PER_USER_AND_MINUTE'];
 
     /** @var array<string, mixed> */
     private array $settings = [];
@@ -49,7 +49,8 @@ final class RateLimitTest extends WebTestCase
         $this->client = self::createClient();
         $this->token = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122(), ['name' => 'Alex Gardener']);
         $this->tenant = StoredTenants::create(self::getContainer(), owner: AuthorizationTuples::principalOf($this->token), name: 'North plots');
-        self::startSession($this->client, $this->token);
+        // The renewal stores the user record as a login does, and counts under no limit.
+        self::call($this->client, 'PUT', '/v1/me/session', $this->token);
         CapturedLog::clear();
     }
 
@@ -74,6 +75,10 @@ final class RateLimitTest extends WebTestCase
         yield 'invitations, refused ones included' => ['invitation-request', [
             ['POST', '/v1/tenants/{tenant}/invitations', ['email' => 'no address'], 422],
             ['POST', '/v1/tenants/{tenant}/invitations/01JFX2C6R8Q4N7V5M3K1H9G0ZB/resend', null, 404],
+        ]];
+        yield 'the login' => ['login', [
+            ['POST', '/v1/me/session', null, 200],
+            ['POST', '/v1/me/session', null, 200],
         ]];
         yield 'the logout' => ['logout', [
             ['DELETE', '/v1/me/session', null, 204],

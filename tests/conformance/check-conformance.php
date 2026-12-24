@@ -288,6 +288,77 @@ function checkGroupClaim(Provider $provider, Redis $valkey): string
 }
 
 /**
+ * The authentication events of the cell for a principal in the outbox of identity, in their order, which keeps them while
+ * no relay runs.
+ *
+ * @return list<string> their payloads
+ */
+function authenticationEvents(PDO $identity, string $principalId): array
+{
+    $rows = $identity->prepare("SELECT payload FROM outbox WHERE type = 'audit.cell-authentication.recorded.v1' AND payload->'data'->>'userId' = ? ORDER BY position");
+    $rows->execute([$principalId]);
+
+    return $rows->fetchAll(PDO::FETCH_COLUMN);
+}
+
+/**
+ * Signs alice in, lets her tokens be refreshed and logs her out, and expects identity to have recorded one login, nothing
+ * for the refresh and one logout. The name that identity holds of her is changed before the refresh, so that the renewal
+ * of her record shows.
+ */
+function checkRecordedAuthentication(Provider $provider, Redis $valkey): string
+{
+    $identity = new PDO(env('IDENTITY_DATABASE_URL'), options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $signIn = static fn(): Login => loginToWeb($valkey, text(discovery(), 'authorization_endpoint'), $provider->signIn(...), $provider->subject(), $provider->displayName());
+    $principalId = uuid5(env('CELL_NAMESPACE'), $provider->subject());
+    $seen = count(authenticationEvents($identity, $principalId));
+    $recorded = static fn(): array => array_slice(authenticationEvents($identity, $principalId), $seen);
+    $actions = static fn(): array => array_map(static fn(string $payload): mixed => json_decode($payload, true)['data']['action'] ?? null, $recorded());
+
+    $login = $signIn();
+    expect($actions() === ['login'], sprintf('after a login of web identity recorded %s', json_encode($actions())));
+
+    $identity->prepare("UPDATE app_user SET display_name = 'Not renewed' WHERE principal_id = ?")->execute([$principalId]);
+    changeTokens($valkey, $login->sessionId, ['access_token_expires_at' => time() - 1]);
+    landedPage($login->browser, env('APP_URL'), '/');
+    $accessToken = (string) storedTokens($valkey, $login->sessionId)['access_token'];
+    expect($accessToken !== $login->tokens['access_token'], 'the tokens were not refreshed');
+    // web renews the session at identity after it sent the page.
+    $deadline = time() + 10;
+    do {
+        $name = identity('GET', '/v1/me', $accessToken)['body']['displayName'] ?? null;
+    } while ($name !== $provider->displayName() && time() < $deadline && usleep(200_000) === null);
+    expect($name === $provider->displayName(), 'identity did not renew the record of alice within 10 s of the refresh');
+    expect($actions() === ['login'], sprintf('after a refresh of the tokens identity had recorded %s', json_encode($actions())));
+
+    logOut($login, env('APP_URL'));
+    expect($actions() === ['login', 'logout'], sprintf('after a login, a refresh and a logout identity had recorded %s', json_encode($actions())));
+    foreach ($recorded() as $payload) {
+        $event = json_decode($payload, true);
+        expect(($event['actor'] ?? null) === 'user:' . $principalId && !isset($event['tenant']), sprintf('the event names another actor than alice, or a tenant: %s', $payload));
+        expect(array_keys($event['data']) === ['action', 'userId'], sprintf('the event holds more than the action and the user: %s', $payload));
+        foreach ([$provider->displayName(), $provider->email()] as $personal) {
+            expect($personal === null || !str_contains($payload, $personal), sprintf('the event holds the name or the email of alice: %s', $payload));
+        }
+    }
+
+    return 'a login of web is one event of the audit log of the cell with alice as the actor, a refresh of the tokens, after which identity renewed her record, none, and her logout one more; none holds her name or email';
+}
+
+/**
+ * Submits the logout form of the user menu.
+ *
+ * @return array{status: int, location: string|null, cookies: list<string>, body: string}
+ */
+function logOut(Login $login, string $app): array
+{
+    $page = landedPage($login->browser, $app, '/')['body'];
+    expect(preg_match('#<form id="shell-sign-out" method="post" action="(/[^"]*)"[^>]*>\s*<input type="hidden" name="([^"]+)" value="([^"]+)">#', $page, $form) === 1, 'the user menu has no form that logs out');
+
+    return $login->browser->post($app . $form[1], [$form[2] => $form[3]], $app);
+}
+
+/**
  * Signs alice in once more, logs her out through the user menu of web and follows the browser to the provider and back.
  * Before the logout the provider answers a new authorization request without a login, after it no more.
  */
@@ -308,10 +379,8 @@ function checkLogout(Provider $provider, Redis $valkey): string
     expect($refused['status'] === 403, sprintf('a logout without a CSRF token answered %d', $refused['status']));
     expect($valkey->exists(SESSION_PREFIX . $login->sessionId, TOKEN_PREFIX . $login->sessionId) === 2, 'a logout without a CSRF token ended the session');
 
-    $page = landedPage($login->browser, $app, '/')['body'];
-    expect(preg_match('#<form id="shell-sign-out" method="post" action="(/[^"]*)"[^>]*>\s*<input type="hidden" name="([^"]+)" value="([^"]+)">#', $page, $form) === 1, 'the user menu has no form that logs out');
     $refreshToken = (string) storedTokens($valkey, $login->sessionId)['refresh_token'];
-    $logout = $login->browser->post($app . $form[1], [$form[2] => $form[3]], $app);
+    $logout = logOut($login, $app);
     expect($logout['status'] === 303 && str_starts_with((string) $logout['location'], text($discovery, 'end_session_endpoint') . '?'), sprintf('the logout answered %d to %s', $logout['status'], strtok($logout['location'] ?? 'nowhere', '?')));
     expect(preg_match('/^' . SESSION_COOKIE . '=deleted;.* Max-Age=0;/i', implode("\n", array_filter($logout['cookies'], static fn(string $cookie): bool => str_starts_with($cookie, SESSION_COOKIE . '=')))) === 1, sprintf('the logout did not expire the session cookie: %s', implode(' | ', $logout['cookies'])));
     expect($valkey->exists(SESSION_PREFIX . $login->sessionId, TOKEN_PREFIX . $login->sessionId) === 0, 'the session or its tokens outlived the logout');
@@ -433,16 +502,17 @@ $checks = [
         return checkRefusedRefresh($valkey, $logins[0], text(discovery(), 'authorization_endpoint'));
     },
     'logout' => static fn(): string => checkLogout($provider, $valkey),
+    'recorded authentication' => static fn(): string => checkRecordedAuthentication($provider, $valkey),
     'identity' => static function () use ($provider, $lastLogin): string {
         $login = $lastLogin();
         $accessToken = (string) $login->tokens['access_token'];
         $expected = ['principalId' => $login->principalId, 'displayName' => $provider->displayName(), 'email' => $provider->email()];
-        foreach ([['GET', '/v1/me'], ['POST', '/v1/me/session'], ['GET', '/v1/me']] as [$method, $path]) {
+        foreach ([['GET', '/v1/me'], ['PUT', '/v1/me/session'], ['GET', '/v1/me']] as [$method, $path]) {
             $answer = identity($method, $path, $accessToken);
             expect($answer['status'] === 200 && $answer['body'] === $expected, sprintf('%s %s answered %d: %s', $method, $path, $answer['status'], json_encode($answer['body'])));
         }
 
-        return sprintf('with the %s access token web stored, GET /v1/me and the login hook answer the record web created at login: %s', jwtClaims($accessToken) === null ? 'opaque' : 'JWT', json_encode($expected));
+        return sprintf('with the %s access token web stored, GET /v1/me and the renewal of the session, PUT /v1/me/session, answer the record web created at login: %s', jwtClaims($accessToken) === null ? 'opaque' : 'JWT', json_encode($expected));
     },
     'tenant' => static function () use ($provider, $lastLogin, &$tenant): string {
         $accessToken = (string) $lastLogin()->tokens['access_token'];

@@ -1,6 +1,6 @@
 {
     "$schema": "http://json-schema.org/draft-07/schema#",
-    "description": "A user signed out of the web application. A fact of the cell, which has no tenant. The actor is the principal that reported it; the subject is a ULID of its own per event, so the events have no order between them on the topic.",
+    "description": "A user signed in to the web application or out of it. A fact of the cell, which has no tenant. The actor is the principal that reported it; the subject is a ULID of its own per event, so the events have no order between them on the topic.",
     "allOf": [
         {
             "$ref": "../envelope.schema.json"
@@ -27,9 +27,10 @@
             ],
             "properties": {
                 "action": {
-                    "description": "What happened: logout, the user ended their session.",
+                    "description": "What happened: login, the user completed a login, which a refresh of the tokens is not; logout, the user ended their session.",
                     "type": "string",
                     "enum": [
+                        "login",
                         "logout"
                     ]
                 },

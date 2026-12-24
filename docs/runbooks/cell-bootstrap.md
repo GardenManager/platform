@@ -22,7 +22,7 @@ The token expires after 24 hours. If it expires unused, run the command with `--
 
 ## Redeem
 
-1. Authenticate with the cell's provider and complete the login hook (`POST /identity/v1/me/session`, also called by `web` at login).
+1. Sign in to `web`, which creates the user record. Without `web`, send `PUT /identity/v1/me/session` with the bearer access token of the cell's provider; `POST` on that path would record a login.
 2. With the same user's bearer access token, send `POST /identity/v1/me/redeem-bootstrap-token` on the API host. The JSON body has one string field, `token`. Use a client that keeps it out of history and logs. Keep it out of the URL.
 3. Expect 204 with no body. A second request fails, also with an `Idempotency-Key`, which this endpoint ignores. The user is then the operator of the cell: the row of the cell names them, and OpenFGA holds `cell:<CELL_NAMESPACE>#operator@user:<principal id>`. When OpenFGA does not answer, the request succeeds all the same, and the projector of `identity` or its daily reconcile writes the tuple. An unknown, expired, replaced or spent token returns 400 `bootstrap-token-invalid`. A missing login record returns 404 `user-not-found`. A missing or rejected bearer token returns 401.
 

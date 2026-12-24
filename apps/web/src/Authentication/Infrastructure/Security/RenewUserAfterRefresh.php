@@ -14,9 +14,9 @@ use Symfony\Component\HttpKernel\Event\TerminateEvent;
 use Throwable;
 
 /**
- * Calls the login hook of identity after the response of a request that refreshed the tokens, so that the name, the
- * email and the groups of the claim follow the provider during a session. A failure is a warning: the next refresh
- * calls it again.
+ * Renews the session at identity after the response of a request that refreshed the tokens, so that the name, the email
+ * and the groups of the claim follow the provider during a session. A failure is a warning: the next refresh renews it
+ * again.
  */
 #[AsEventListener]
 final readonly class RenewUserAfterRefresh
@@ -27,7 +27,7 @@ final readonly class RenewUserAfterRefresh
         private LoggerInterface $logger,
     ) {}
 
-    #[HandlesApiFailures(reason: 'The response is sent and the login stands; the next refresh calls the login hook again.')]
+    #[HandlesApiFailures(reason: 'The response is sent and the login stands; the next refresh renews the session again.')]
     public function __invoke(TerminateEvent $event): void
     {
         $request = $event->getRequest();
@@ -37,9 +37,9 @@ final readonly class RenewUserAfterRefresh
         // The kernel took the request off the stack, where the access token source finds its session.
         $this->requests->push($request);
         try {
-            $this->identity->startSession();
+            $this->identity->renewSession();
         } catch (Throwable $exception) {
-            $this->logger->warning('The login hook of identity failed after the tokens were refreshed: {message}', ['message' => $exception->getMessage()]);
+            $this->logger->warning('identity did not renew the session after the tokens were refreshed: {message}', ['message' => $exception->getMessage()]);
         } finally {
             $this->requests->pop();
         }

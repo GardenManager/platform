@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace GardenManager\Audit\AuditLog\Domain\Enum;
 
 /**
- * The two kinds of entries: what was read, and every other one.
+ * The kinds of entries, one of each action: what was read, how a user signed in or out, and every other one.
  */
 enum AuditKind: string
 {
     case Change = 'change';
     case Read = 'read';
+    case Authentication = 'authentication';
 
     /**
      * @return list<AuditAction>
