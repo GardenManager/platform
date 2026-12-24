@@ -1,0 +1,16 @@
+{
+    "specversion": "1.0",
+    "id": "01KCF2A7Q9D1F3H5K7N9Q1S3VA",
+    "source": "urn:gm:identity",
+    "type": "identity.cell-operator.granted.v1",
+    "subject": "019b1e25-1ee4-6d1c-8a3e-2f9a4c51b7d2",
+    "time": "2026-12-21T12:00:00Z",
+    "datacontenttype": "application/json",
+    "actor": "user:5c2f8e1a-3b4d-5e6f-9a7b-8c9d0e1f2a3b",
+    "aggregateversion": 1,
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    "data": {
+        "cellId": "7d0c5a3e-9b1f-4c62-8e47-2a6f0d9b3c15",
+        "userId": "5c2f8e1a-3b4d-5e6f-9a7b-8c9d0e1f2a3b"
+    }
+}

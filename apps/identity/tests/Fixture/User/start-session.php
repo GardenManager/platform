@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 use Doctrine\Persistence\ManagerRegistry;
 use GardenManager\Identity\Kernel;
+use GardenManager\Platform\Observability\Testing\RecordedSpans;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
 use Symfony\Component\Dotenv\Dotenv;
 use Symfony\Component\HttpFoundation\Request;
@@ -46,6 +47,9 @@ $connection->transactional(static function (Doctrine\DBAL\Connection $connection
     $connection->executeQuery('SELECT pg_advisory_unlock_shared(CAST(? AS BIGINT))', [$lock]);
 });
 
+// The record of the user is audited in the outbox, which needs the span of the request.
+$spans = RecordedSpans::start();
 $response = $kernel->handle($request);
 echo json_encode(['status' => $response->getStatusCode(), 'body' => $response->getContent()], JSON_THROW_ON_ERROR);
 $kernel->terminate($request, $response);
+$spans->stop();

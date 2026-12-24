@@ -16,14 +16,17 @@ use Symfony\Component\Uid\Ulid;
 
 /**
  * Records who was denied what and who changed who may do what in a tenant, as the audit events audit.access.denied.v1
- * and audit.permission.changed.v1 of the tenant in the outbox, in the transaction of the command. The actor of the
- * envelope is the principal of the command: the principal that was denied, or the one that changed the permission.
- * Each event is an aggregate of its own, as an audit event of a data change is.
+ * and audit.permission.changed.v1 of the tenant, and outside every tenant, for which the tenant is null, as
+ * audit.cell-access.denied.v1 and audit.cell-permission.changed.v1 of the cell, in the outbox, in the transaction of the
+ * command. The actor of the envelope is the principal of the command: the principal that was denied, or the one that
+ * changed the permission. Each event is an aggregate of its own, as an audit event of a data change is.
  */
 final readonly class AccessAuditEmitter
 {
     public const string ACCESS_DENIED = 'audit.access.denied.v1';
     public const string PERMISSION_CHANGED = 'audit.permission.changed.v1';
+    public const string CELL_ACCESS_DENIED = 'audit.cell-access.denied.v1';
+    public const string CELL_PERMISSION_CHANGED = 'audit.cell-permission.changed.v1';
 
     private const int VERSION = 1;
     private const string RELATION = '/^[a-z][a-z0-9_]*$/D';
@@ -37,7 +40,7 @@ final readonly class AccessAuditEmitter
      * @param string      $route        the name of the route of the denied request
      * @param string|null $messageClass the command or query whose permission was denied, for DeniedBy::Permission only
      */
-    public function denied(Ulid $tenantId, string $permission, ObjectReference $object, DeniedBy $deniedBy, string $route, ?string $messageClass = null): Ulid
+    public function denied(?Ulid $tenantId, string $permission, ObjectReference $object, DeniedBy $deniedBy, string $route, ?string $messageClass = null): Ulid
     {
         if ('' === $route || strlen($route) > self::MAX_LENGTH) {
             throw new InvalidArgumentException('A denied request names its route, of at most 255 bytes.');
@@ -50,7 +53,7 @@ final readonly class AccessAuditEmitter
         }
         $data = [
             'permission' => self::relation($permission),
-            'object' => self::object($object),
+            'object' => self::object($tenantId, $object),
             'deniedBy' => $deniedBy->value,
             'route' => $route,
         ];
@@ -58,13 +61,13 @@ final readonly class AccessAuditEmitter
             $data['messageClass'] = $messageClass;
         }
 
-        return $this->outbox->emitIn($tenantId, self::ACCESS_DENIED, new Ulid(), self::VERSION, $data);
+        return $this->emit($tenantId, self::ACCESS_DENIED, self::CELL_ACCESS_DENIED, $data);
     }
 
     /**
      * @param Principal|Userset $subject the user, or the users of a role or group, who gained $relation on $object
      */
-    public function granted(Ulid $tenantId, Principal|Userset $subject, string $relation, ObjectReference|TenantObject $object): Ulid
+    public function granted(?Ulid $tenantId, Principal|Userset $subject, string $relation, ObjectReference|TenantObject $object): Ulid
     {
         return $this->changed($tenantId, 'grant', $subject, $relation, $object);
     }
@@ -72,30 +75,40 @@ final readonly class AccessAuditEmitter
     /**
      * @param Principal|Userset $subject the user, or the users of a role or group, who lost $relation on $object
      */
-    public function revoked(Ulid $tenantId, Principal|Userset $subject, string $relation, ObjectReference|TenantObject $object): Ulid
+    public function revoked(?Ulid $tenantId, Principal|Userset $subject, string $relation, ObjectReference|TenantObject $object): Ulid
     {
         return $this->changed($tenantId, 'revoke', $subject, $relation, $object);
     }
 
-    private function changed(Ulid $tenantId, string $change, Principal|Userset $subject, string $relation, ObjectReference|TenantObject $object): Ulid
+    private function changed(?Ulid $tenantId, string $change, Principal|Userset $subject, string $relation, ObjectReference|TenantObject $object): Ulid
     {
         if ($subject instanceof Principal && PrincipalType::User !== $subject->type) {
             throw new InvalidArgumentException(sprintf('Only a user, or the users of a role or group, gains or loses a permission, not %s.', $subject));
         }
         if ($subject instanceof Userset && !$subject->tenantId->equals($tenantId)) {
-            throw new InvalidArgumentException(sprintf('%s belongs to another tenant than %s.', $subject, $tenantId));
+            throw new InvalidArgumentException(sprintf('%s belongs to another tenant than %s.', $subject, $tenantId ?? 'the cell, which has none'));
         }
 
         if ($object instanceof TenantObject && !$object->tenantId->equals($tenantId)) {
-            throw new InvalidArgumentException(sprintf('%s belongs to another tenant than %s.', $object, $tenantId));
+            throw new InvalidArgumentException(sprintf('%s belongs to another tenant than %s.', $object, $tenantId ?? 'the cell, which has none'));
         }
 
-        return $this->outbox->emitIn($tenantId, self::PERMISSION_CHANGED, new Ulid(), self::VERSION, [
+        return $this->emit($tenantId, self::PERMISSION_CHANGED, self::CELL_PERMISSION_CHANGED, [
             'change' => $change,
             'subject' => (string) $subject,
             'relation' => self::relation($relation),
-            'object' => self::object($object),
+            'object' => self::object($tenantId, $object),
         ]);
+    }
+
+    /**
+     * @param array<string, string> $data
+     */
+    private function emit(?Ulid $tenantId, string $type, string $cellType, array $data): Ulid
+    {
+        return null === $tenantId
+            ? $this->outbox->emitWithoutTenant($cellType, new Ulid(), self::VERSION, $data)
+            : $this->outbox->emitIn($tenantId, $type, new Ulid(), self::VERSION, $data);
     }
 
     private static function relation(string $relation): string
@@ -107,15 +120,18 @@ final readonly class AccessAuditEmitter
         return $relation;
     }
 
-    private static function object(ObjectReference|TenantObject $object): string
+    /**
+     * The object as the authorization model names it: a tenant knows objects with a ULID only, the cell itself has a UUID.
+     */
+    private static function object(?Ulid $tenantId, ObjectReference|TenantObject $object): string
     {
         if ($object instanceof TenantObject) {
             return (string) $object;
         }
-        if (!$object->id instanceof Ulid) {
+        if (null !== $tenantId && !$object->id instanceof Ulid) {
             throw new InvalidArgumentException(sprintf('The object %s has no ULID, which an audit event of access needs.', $object));
         }
 
-        return $object->type . ':' . $object->id->toBase32();
+        return $object->type . ':' . ($object->id instanceof Ulid ? $object->id->toBase32() : $object->id->toRfc4122());
     }
 }

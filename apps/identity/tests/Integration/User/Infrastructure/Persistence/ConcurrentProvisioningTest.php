@@ -6,7 +6,10 @@ namespace GardenManager\Identity\Tests\Integration\User\Infrastructure\Persisten
 
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Identity\User\Infrastructure\Persistence\DoctrineUserRepository;
+use GardenManager\Platform\Audit\Doctrine\EntityAudit;
+use GardenManager\Platform\Audit\Testing\CommandFlush;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Security\PrincipalIdFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -48,7 +51,9 @@ final class ConcurrentProvisioningTest extends KernelTestCase
         $callers = [];
         $atTheInsert = 0;
         try {
-            new DoctrineUserRepository($this->entityManager(), new NativeClock())->provision($principalId, null, null);
+            CommandFlush::run(self::getContainer(), function () use ($principalId): void {
+                new DoctrineUserRepository($this->entityManager(), new NativeClock(), $this->audit())->provision($principalId, null, null);
+            });
             for ($i = 0; $i < self::CALLERS; ++$i) {
                 $callers[] = $this->start($subject, $lock);
             }
@@ -75,6 +80,7 @@ final class ConcurrentProvisioningTest extends KernelTestCase
             self::assertSame($principalId->toRfc4122(), $answer['principalId']);
         }
         self::assertSame(1, $transaction->run(static fn(): mixed => $connection->fetchOne('SELECT count(*) FROM app_user WHERE principal_id = ?', [$principalId->toRfc4122()])));
+        self::assertSame(['create identity.user'], TenancyRows::cellChangesOf($principalId), 'Only the login hook that stored the record audits it.');
     }
 
     /**
@@ -163,5 +169,13 @@ final class ConcurrentProvisioningTest extends KernelTestCase
         self::assertIsString($cellNamespace);
 
         return new PrincipalIdFactory($cellNamespace);
+    }
+
+    private function audit(): EntityAudit
+    {
+        $audit = self::getContainer()->get(EntityAudit::class);
+        self::assertInstanceOf(EntityAudit::class, $audit);
+
+        return $audit;
     }
 }

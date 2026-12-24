@@ -15,7 +15,7 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The tuples that the rows of every tenant and organization grant, read across tenants on the system connection for
+ * The tuples that the rows of the cell and of every tenant and organization grant, read across tenants on the system connection for
  * the reconcile.
  */
 final readonly class SystemAccessGrants
@@ -65,6 +65,11 @@ final readonly class SystemAccessGrants
         }
         foreach ($this->rows('organization_admin', 'organization_id', 'user_id') as $row) {
             $add(TenancyTuples::ofOrganizationAdmin(Ulid::fromString(self::text($row, 'organization_id')), Uuid::fromString(self::text($row, 'user_id'))));
+        }
+        foreach ($this->rows('cell_bootstrap', 'cell_namespace', 'operator_id') as $row) {
+            if (null !== ($row['operator_id'] ?? null)) {
+                $add(TenancyTuples::ofCellOperator(Uuid::fromString(self::text($row, 'cell_namespace')), Uuid::fromString(self::text($row, 'operator_id'))));
+            }
         }
 
         return $grants;

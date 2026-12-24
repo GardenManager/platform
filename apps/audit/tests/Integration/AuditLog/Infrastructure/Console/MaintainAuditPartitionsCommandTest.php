@@ -9,8 +9,10 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Tools\DsnParser;
+use GardenManager\Audit\AuditLog\Domain\Enum\PartitionedLog;
 use GardenManager\Audit\AuditLog\Infrastructure\Console\MaintainAuditPartitionsCommand;
 use GardenManager\Audit\AuditLog\Infrastructure\Observability\AuditPartitionMetrics;
+use GardenManager\Audit\Tests\Fixture\AuditLog\AuditLogTables;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Platform\Observability\Testing\RecordedMetrics;
 use GardenManager\Platform\Observability\Testing\RecordedSpans;
@@ -47,6 +49,10 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
      */
     private array $partitionsBefore;
     /**
+     * @var list<string>
+     */
+    private array $cellPartitionsBefore;
+    /**
      * @var array<string, array{server: mixed, env: mixed}>
      */
     private array $settingsBefore = [];
@@ -57,7 +63,8 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
             $this->settingsBefore[$name] = ['server' => $_SERVER[$name] ?? null, 'env' => $_ENV[$name] ?? null];
         }
         $this->owner = self::connect(self::url('MIGRATIONS_DATABASE_URL'));
-        $this->partitionsBefore = $this->partitions();
+        $this->partitionsBefore = AuditLogTables::partitions();
+        $this->cellPartitionsBefore = AuditLogTables::partitions(PartitionedLog::Cell);
         $this->owner->executeStatement('DELETE FROM audit_partition_change');
         self::setting('AUDIT_RETENTION_MONTHS', '12');
         CapturedLog::clear();
@@ -69,7 +76,8 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         foreach ($this->settingsBefore as $name => ['server' => $server, 'env' => $env]) {
             self::setting($name, is_string($server) ? $server : null, is_string($env) ? $env : null);
         }
-        $this->onlyPartitions(...$this->partitionsBefore);
+        AuditLogTables::onlyPartitions(PartitionedLog::Tenants, ...$this->partitionsBefore);
+        AuditLogTables::onlyPartitions(PartitionedLog::Cell, ...$this->cellPartitionsBefore);
         $this->owner->executeStatement('DELETE FROM audit_partition_change');
         $this->owner->close();
         parent::tearDown();
@@ -83,7 +91,7 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         $first = $this->maintain(['--months-ahead' => '3']);
 
         self::assertSame(Command::SUCCESS, $first->getStatusCode(), $first->getDisplay());
-        self::assertSame(['audit_entry_2098_11', 'audit_entry_2098_12', 'audit_entry_2099_01', 'audit_entry_2099_02'], $this->partitions());
+        self::assertSame(['audit_entry_2098_11', 'audit_entry_2098_12', 'audit_entry_2099_01', 'audit_entry_2099_02'], AuditLogTables::partitions());
         self::assertStringContainsString("Created audit_entry_2098_12.\nCreated audit_entry_2099_01.\nCreated audit_entry_2099_02.\n", $first->getDisplay());
         self::assertSame([
             ['create', 'audit_entry_2098_12', '2098-12-01', null, '2098-11-20 08:30:00+00'],
@@ -98,6 +106,7 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         self::assertSame("Every partition is in place, and none is past the retention.\n", $second->getDisplay());
         self::assertSame($tables, $this->tables(), 'the same tables, none created again');
         self::assertCount(3, $this->changes());
+        $this->assertTheLogOfTheCellIsInStep();
     }
 
     public function testWithARetentionOf12MonthsExactlyThePartitionsOlderThan12MonthsAreDropped(): void
@@ -113,7 +122,7 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         $tester = $this->maintain();
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
-        self::assertSame([...self::monthsFrom('2099_06', 13), 'audit_entry_2100_07', 'audit_entry_2100_08', 'audit_entry_2100_09'], $this->partitions());
+        self::assertSame([...self::monthsFrom('2099_06', 13), 'audit_entry_2100_07', 'audit_entry_2100_08', 'audit_entry_2100_09'], AuditLogTables::partitions());
         self::assertStringContainsString("Dropped audit_entry_2099_03.\nDropped audit_entry_2099_04.\nDropped audit_entry_2099_05.\n", $tester->getDisplay());
         self::assertSame([
             ['create', 'audit_entry_2100_07', '2100-07-01', null, '2100-06-01 00:00:00+00'],
@@ -125,6 +134,7 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         ], $this->changes());
         self::assertSame([$kept], $this->entries($tenant), 'the entry of the dropped month is gone, the one of the month after stays');
         self::assertNotContains($expired, $this->entries($tenant));
+        $this->assertTheLogOfTheCellIsInStep();
     }
 
     public function testAMonthMissingSinceTheOldestPartitionIsCreatedAndNoneBeforeIt(): void
@@ -136,8 +146,10 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         $tester = $this->maintain();
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
-        self::assertSame(self::monthsFrom('2100_02', 6), $this->partitions());
-        self::assertSame("Created audit_entry_2100_03.\nCreated audit_entry_2100_05.\nCreated audit_entry_2100_07.\n", $tester->getDisplay());
+        self::assertSame(self::monthsFrom('2100_02', 6), AuditLogTables::partitions());
+        $created = "Created audit_entry_2100_03.\nCreated audit_entry_2100_05.\nCreated audit_entry_2100_07.\n";
+        self::assertSame($created . implode('', self::ofTheCell([$created])), $tester->getDisplay());
+        $this->assertTheLogOfTheCellIsInStep();
         self::assertSame(['audit_entry_2100_03', 'audit_entry_2100_05', 'audit_entry_2100_07'], array_column($this->changes(), 1));
     }
 
@@ -157,14 +169,15 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         }
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
-        self::assertSame(implode("\n", [
+        $planned = implode("\n", [
             'Would create audit_entry_2100_07.',
             'Would create audit_entry_2100_08.',
             'Would create audit_entry_2100_09.',
             'Would drop audit_entry_2099_03.',
             'Would drop audit_entry_2099_04.',
             'Would drop audit_entry_2099_05.',
-        ]) . "\n", $tester->getDisplay());
+        ]) . "\n";
+        self::assertSame($planned . implode('', self::ofTheCell([$planned])), $tester->getDisplay());
         self::assertSame($tables, $this->tables(), 'the same tables');
         self::assertSame([], $this->changes());
         self::assertSame([], CapturedLog::messages('notice'));
@@ -190,23 +203,47 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         self::assertCount(1, $run);
         $traceId = $run[0]->getTraceId();
         self::assertMatchesRegularExpression(self::TRACE_ID, $traceId);
-        self::assertSame([$traceId, $traceId, $traceId], $this->owner->fetchFirstColumn('SELECT trace_id FROM audit_partition_change ORDER BY id'));
+        self::assertSame(array_fill(0, 6, $traceId), $this->owner->fetchFirstColumn('SELECT trace_id FROM audit_partition_change ORDER BY id'));
         $logged = array_values(array_filter(CapturedLog::records(), static fn(array $record): bool => 'notice' === ($record['level'] ?? null)));
-        self::assertSame([
+        $messages = [
             'Created the audit log partition audit_entry_2098_12.',
             'Created the audit log partition audit_entry_2099_01.',
             'Dropped the audit log partition audit_entry_2097_10, past the retention of 12 months.',
-        ], array_column($logged, 'message'));
-        self::assertSame([$traceId, $traceId, $traceId], array_column($logged, 'trace_id'));
-        self::assertSame(['2098-12', '2099-01', '2097-10'], array_map(static fn(array $record): mixed => is_array($record['context'] ?? null) ? $record['context']['month'] ?? null : null, $logged));
+        ];
+        self::assertSame([...$messages, ...self::ofTheCell($messages)], array_column($logged, 'message'));
+        self::assertSame(array_fill(0, 6, $traceId), array_column($logged, 'trace_id'));
+        self::assertSame(['2098-12', '2099-01', '2097-10', '2098-12', '2099-01', '2097-10'], array_map(static fn(array $record): mixed => is_array($record['context'] ?? null) ? $record['context']['month'] ?? null : null, $logged));
         self::assertSame(2, $ahead);
         self::assertSame(new DateTimeImmutable('2099-01-01T00:00:00Z')->getTimestamp(), $newest);
+    }
+
+    public function testALogWithoutAPartitionThatTheOtherOneHasGetsItAndTheReachIsThatOfBoth(): void
+    {
+        self::mockTime('2098-11-20 08:30:00 UTC');
+        $this->onlyPartitions('audit_entry_2098_11', 'audit_entry_2098_12');
+        AuditLogTables::onlyPartitions(PartitionedLog::Cell, 'cell_audit_entry_2098_11');
+        $metrics = RecordedMetrics::start();
+        try {
+            $this->maintain(['--dry-run' => true, '--months-ahead' => '1']);
+            $before = $metrics->last(AuditPartitionMetrics::AHEAD);
+            $tester = $this->maintain(['--months-ahead' => '1']);
+            $after = $metrics->last(AuditPartitionMetrics::AHEAD);
+        } finally {
+            $metrics->stop();
+        }
+
+        self::assertSame("Created cell_audit_entry_2098_12.\n", $tester->getDisplay());
+        self::assertSame([0, 1], [$before, $after]);
+        self::assertSame([], $this->changes());
+        self::assertSame(['cell_audit_entry_2098_12'], array_column($this->changes(PartitionedLog::Cell), 1));
     }
 
     public function testAChangeThatWaitsTooLongForItsLockFailsTheRunAndChangesNothing(): void
     {
         self::mockTime('2098-11-20 08:30:00 UTC');
         $this->onlyPartitions('audit_entry_2097_10', 'audit_entry_2098_11');
+        // Nothing to change in the log of the cell.
+        AuditLogTables::onlyPartitions(PartitionedLog::Cell, 'cell_audit_entry_2098_11', 'cell_audit_entry_2098_12');
         $tables = $this->tables();
         $reader = self::connect(self::url('MIGRATIONS_DATABASE_URL'));
         try {
@@ -237,7 +274,7 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         $released = $this->maintain(['--months-ahead' => '1']);
 
         self::assertSame(Command::SUCCESS, $released->getStatusCode(), $released->getDisplay());
-        self::assertSame(['audit_entry_2098_11', 'audit_entry_2098_12'], $this->partitions());
+        self::assertSame(['audit_entry_2098_11', 'audit_entry_2098_12'], AuditLogTables::partitions());
     }
 
     public function testARunWaitsForAnotherRunToChangeThePartitions(): void
@@ -258,7 +295,7 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
         self::assertSame(Command::FAILURE, $blocked->getStatusCode());
         self::assertStringContainsString('Failed to create audit_entry_2098_12: ', $blocked->getErrorOutput());
         self::assertStringContainsString('lock timeout', $blocked->getErrorOutput());
-        self::assertSame(['audit_entry_2098_11'], $this->partitions());
+        self::assertSame(['audit_entry_2098_11'], AuditLogTables::partitions());
         self::assertSame([], $this->changes());
     }
 
@@ -304,6 +341,16 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
                 fn(string $privilege): bool => true === $this->owner->fetchOne('SELECT has_table_privilege(?, ?, ?)', [$role, 'audit_partition_change', $privilege]),
             )), $role);
         }
+    }
+
+    /**
+     * The partitions of the log of the cell are those of the log of the tenants, and so are their recorded changes.
+     */
+    private function assertTheLogOfTheCellIsInStep(): void
+    {
+        self::assertSame(self::ofTheCell(AuditLogTables::partitions()), AuditLogTables::partitions(PartitionedLog::Cell));
+        $mirrored = array_map(static fn(array $change): array => [$change[0], implode('', self::ofTheCell([$change[1]])), $change[2], $change[3], $change[4]], $this->changes());
+        self::assertSame($mirrored, $this->changes(PartitionedLog::Cell));
     }
 
     /**
@@ -389,16 +436,25 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
     }
 
     /**
-     * Leaves exactly the partitions named, creating those that are missing.
+     * Leaves exactly the partitions named, creating those that are missing, and those of the same months in the log of the
+     * cell.
      */
     private function onlyPartitions(string ...$names): void
     {
-        foreach (array_diff($this->partitions(), $names) as $name) {
-            $this->owner->executeStatement('DROP TABLE ' . $this->owner->quoteSingleIdentifier($name));
-        }
-        foreach (array_diff($names, $this->partitions()) as $name) {
-            $this->owner->fetchOne('SELECT audit_entry_create_partition(?)', [substr($name, strlen('audit_entry_'), 4) . '-' . substr($name, -2) . '-01']);
-        }
+        AuditLogTables::onlyPartitions(PartitionedLog::Tenants, ...$names);
+        AuditLogTables::onlyPartitions(PartitionedLog::Cell, ...self::ofTheCell(array_values($names)));
+    }
+
+    /**
+     * What stands for the log of the tenants in $texts, for the log of the cell.
+     *
+     * @param list<string> $texts
+     *
+     * @return list<string>
+     */
+    private static function ofTheCell(array $texts): array
+    {
+        return str_replace('audit_entry_', 'cell_audit_entry_', $texts);
     }
 
     /**
@@ -417,17 +473,6 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
     }
 
     /**
-     * @return list<string>
-     */
-    private function partitions(): array
-    {
-        return array_map(
-            static fn(mixed $name): string => is_string($name) ? $name : throw new RuntimeException('Expected a partition.'),
-            $this->owner->fetchFirstColumn("SELECT inhrelid::regclass::text FROM pg_inherits WHERE inhparent = 'audit_entry'::regclass ORDER BY 1"),
-        );
-    }
-
-    /**
      * The tables of the schema with their oids, which a table created again does not keep.
      *
      * @return array<mixed>
@@ -438,11 +483,13 @@ final class MaintainAuditPartitionsCommandTest extends KernelTestCase
     }
 
     /**
+     * The changes recorded of the partitions of a log.
+     *
      * @return list<array{string, string, string, int|null, string}>
      */
-    private function changes(): array
+    private function changes(PartitionedLog $log = PartitionedLog::Tenants): array
     {
-        $rows = $this->owner->fetchAllNumeric("SELECT action, partition_name, first_day::text, retention_months, (occurred_at AT TIME ZONE 'UTC')::text || '+00' FROM audit_partition_change ORDER BY action, partition_name");
+        $rows = $this->owner->fetchAllNumeric("SELECT action, partition_name, first_day::text, retention_months, (occurred_at AT TIME ZONE 'UTC')::text || '+00' FROM audit_partition_change WHERE partition_name ~ ('^' || ? || '_\\d') ORDER BY action, partition_name", [$log->value]);
 
         return array_map(static function (array $row): array {
             [$action, $partition, $day, $months, $at] = $row + [null, null, null, null, null];

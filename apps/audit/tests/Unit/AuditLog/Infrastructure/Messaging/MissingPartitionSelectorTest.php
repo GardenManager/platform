@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\Audit\Tests\Unit\AuditLog\Infrastructure\Messaging;
 
 use DateTimeImmutable;
+use GardenManager\Audit\AuditLog\Application\View\AuditPartitionsView;
+use GardenManager\Audit\AuditLog\Domain\Enum\PartitionedLog;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionMonth;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionPolicy;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionRetention;
@@ -37,6 +39,17 @@ final class MissingPartitionSelectorTest extends TestCase
         self::assertSame($decision, self::selector()->select(self::letter(sprintf('{"time":"%s"}', $time))));
     }
 
+    public function testAnEventOfTheCellIsDecidedByThePartitionsOfItsLog(): void
+    {
+        $missing = str_replace('"audit_entry"', '"cell_audit_entry"', self::MISSING_PARTITION);
+        $december = PartitionMonth::of(new DateTimeImmutable('2026-12-01T00:00:00Z'));
+        $letter = self::letter('{"time":"2026-12-16T09:59:59Z"}', message: $missing);
+        $select = static fn(AuditPartitionsView $partitions): ReplayDecision => new MissingPartitionSelector(new PartitionPolicy(2, new PartitionRetention(12)), $partitions, new DateTimeImmutable('2026-12-16T10:00:00Z'), new NullLogger())->select($letter);
+
+        self::assertSame(ReplayDecision::Replay, $select(new AuditPartitionsView([], [$december], false)));
+        self::assertSame(ReplayDecision::Wait, $select(new AuditPartitionsView([$december], [], false)));
+    }
+
     #[TestWith([DeadLetterReason::SchemaInvalid, self::MISSING_PARTITION])]
     #[TestWith([DeadLetterReason::Unprocessable, self::MISSING_PARTITION])]
     #[TestWith([DeadLetterReason::RetriesExhausted, 'An exception occurred while executing a query: SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint "audit_entry_source_event"'])]
@@ -58,9 +71,9 @@ final class MissingPartitionSelectorTest extends TestCase
 
     private static function selector(): MissingPartitionSelector
     {
-        $months = array_map(static fn(string $name): PartitionMonth => PartitionMonth::fromPartitionName($name) ?? self::fail($name), ['audit_entry_2025_01', 'audit_entry_2026_06', 'audit_entry_2026_12']);
+        $months = array_map(static fn(string $name): PartitionMonth => PartitionMonth::fromPartitionName(PartitionedLog::Tenants, $name) ?? self::fail($name), ['audit_entry_2025_01', 'audit_entry_2026_06', 'audit_entry_2026_12']);
 
-        return new MissingPartitionSelector(new PartitionPolicy(2, new PartitionRetention(12)), $months, new DateTimeImmutable('2026-12-16T10:00:00Z'), new NullLogger());
+        return new MissingPartitionSelector(new PartitionPolicy(2, new PartitionRetention(12)), new AuditPartitionsView($months, [], false), new DateTimeImmutable('2026-12-16T10:00:00Z'), new NullLogger());
     }
 
     private static function letter(string $value, DeadLetterReason $reason = DeadLetterReason::RetriesExhausted, string $message = self::MISSING_PARTITION): DeadLetterRecord

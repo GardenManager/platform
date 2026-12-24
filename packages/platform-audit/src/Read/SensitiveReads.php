@@ -18,7 +18,7 @@ use Symfony\Component\HttpFoundation\RequestStack;
 /**
  * Records the sensitive read of the current request in the outbox, in the open tenant transaction. ReadRecorder calls
  * it for every route with a request transaction; a handler that opens the transaction of its route itself calls it
- * inside that transaction.
+ * inside that transaction. A read outside every tenant is recorded in the audit log of the cell.
  */
 final readonly class SensitiveReads
 {
@@ -45,7 +45,7 @@ final readonly class SensitiveReads
         $this->doctrine->getManager()->clear();
         $this->commands->dispatch(new RecordSensitiveReadCommand(
             $this->principal->get(),
-            $this->tenants->tenantId(),
+            $this->tenants->current(),
             AuditedRead::of($request, $audit, $report, $this->prefix->variable),
         ));
         $request->attributes->set(self::RECORDED, true);

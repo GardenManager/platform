@@ -45,6 +45,7 @@ final class ConcurrentSignUpTest extends KernelTestCase
 
         $organizations = TenancyRows::personalOrganizationsOf($principalId);
         self::assertCount(1, $organizations);
+        self::assertSame(['create identity.organization'], TenancyRows::cellChangesOf($principalId), 'Only the sign-up that stored it records it.');
         $tenants = TenancyRows::tenantsOf($organizations[0]['id']);
         self::assertCount(1, $tenants);
         self::assertSame([['user_id' => $principalId->toRfc4122(), 'role' => 'owner']], TenancyRows::membershipsOf($tenants[0]['tenant_id']));

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Audit\Tests\Unit\AuditLog\Application\Query;
 
 use DateTimeImmutable;
+use GardenManager\Audit\AuditLog\Application\Dto\AuditPage;
 use GardenManager\Audit\AuditLog\Application\Query\ListAuditEntriesQuery;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\AuditEntryPosition;
 use GardenManager\Platform\Cqrs\Attribute\RequiresPermission;
@@ -18,6 +19,7 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(ListAuditEntriesQuery::class)]
+#[CoversClass(AuditPage::class)]
 final class ListAuditEntriesQueryTest extends TestCase
 {
     public function testReadingTheAuditLogOfATenantNeedsThePermissionToViewItOnThatTenant(): void
@@ -34,7 +36,7 @@ final class ListAuditEntriesQueryTest extends TestCase
         $position = new AuditEntryPosition(new DateTimeImmutable('2026-12-15T10:00:00Z'), new Ulid());
 
         $this->expectException(InvalidArgumentException::class);
-        new ListAuditEntriesQuery(self::principal(), new Ulid(), after: $position, before: $position);
+        new AuditPage(after: $position, before: $position);
     }
 
     #[TestWith([0])]
@@ -42,13 +44,13 @@ final class ListAuditEntriesQueryTest extends TestCase
     public function testAPageHoldsOneToAHundredEntries(int $limit): void
     {
         $this->expectException(InvalidArgumentException::class);
-        new ListAuditEntriesQuery(self::principal(), new Ulid(), limit: $limit);
+        new AuditPage(limit: $limit);
     }
 
     public function testAPageHoldsFiftyEntriesUnlessToldOtherwise(): void
     {
-        self::assertSame(50, new ListAuditEntriesQuery(self::principal(), new Ulid())->limit);
-        self::assertSame(100, new ListAuditEntriesQuery(self::principal(), new Ulid(), limit: 100)->limit);
+        self::assertSame(50, new ListAuditEntriesQuery(self::principal(), new Ulid())->page->limit);
+        self::assertSame(100, new AuditPage(limit: 100)->limit);
     }
 
     private static function principal(): Principal

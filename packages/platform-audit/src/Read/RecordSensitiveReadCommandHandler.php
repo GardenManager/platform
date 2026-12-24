@@ -15,6 +15,8 @@ final readonly class RecordSensitiveReadCommandHandler
 
     public function __invoke(RecordSensitiveReadCommand $command): void
     {
-        $this->outbox->emitIn($command->tenantId, AuditedRead::TYPE, new Ulid(), AuditedRead::VERSION, $command->read->data());
+        null === $command->tenantId
+            ? $this->outbox->emitWithoutTenant(AuditedRead::CELL_TYPE, new Ulid(), AuditedRead::VERSION, $command->read->data())
+            : $this->outbox->emitIn($command->tenantId, AuditedRead::TYPE, new Ulid(), AuditedRead::VERSION, $command->read->data());
     }
 }

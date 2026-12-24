@@ -1,0 +1,67 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "A request outside every tenant was denied: the principal lacks the permission a command, a query or a voter checked. A fact of the cell, which has no tenant. The actor is the principal that was denied; the subject is a ULID of its own per event, so the denials have no order between them on the topic.",
+    "allOf": [
+        {
+            "$ref": "../envelope.schema.json"
+        }
+    ],
+    "type": "object",
+    "required": [
+        "time"
+    ],
+    "properties": {
+        "type": {
+            "const": "audit.cell-access.denied.v1"
+        },
+        "tenant": false,
+        "time": {
+            "$ref": "../envelope.schema.json#/properties/time"
+        },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "permission",
+                "object",
+                "deniedBy",
+                "route"
+            ],
+            "properties": {
+                "permission": {
+                    "description": "The relation of the authorization model the principal does not hold on the object, such as can_create_tenant.",
+                    "type": "string",
+                    "maxLength": 255,
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                },
+                "object": {
+                    "description": "The object of the check, <type>:<id> as the authorization model names it: a ULID, such as organization:01KCD8MPQJBE4YJ8JPWBRPVT1Z, or the UUID of the cell itself, cell:<CELL_NAMESPACE>.",
+                    "type": "string",
+                    "maxLength": 255,
+                    "pattern": "^[a-z][a-z0-9_]*:([0-7][0-9A-HJKMNP-TV-Z]{25}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
+                },
+                "deniedBy": {
+                    "description": "What denied the request: the permission declared by a command or a query, or a voter.",
+                    "type": "string",
+                    "enum": [
+                        "permission",
+                        "voter"
+                    ]
+                },
+                "route": {
+                    "description": "The name of the route of the request.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                },
+                "messageClass": {
+                    "description": "The class of the command or query whose permission was denied, present when deniedBy is permission.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\\\[A-Za-z_][A-Za-z0-9_]*)*$"
+                }
+            }
+        }
+    }
+}

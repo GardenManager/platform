@@ -17,7 +17,7 @@ use Symfony\Component\Uid\Uuid;
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'organization')]
-#[Audit\NotAudited(reason: 'An organization belongs to no tenant, and the audit log holds the entries of a tenant only.')]
+#[Audit\Audited('identity.organization', cell: true)]
 #[ORM\UniqueConstraint(name: 'organization_personal_principal_id', columns: ['personal_principal_id'])]
 final class Organization
 {
@@ -26,6 +26,7 @@ final class Organization
         #[ORM\Column(type: 'ulid')]
         private Ulid $id,
         #[ORM\Column(type: Types::STRING, length: 255)]
+        #[Audit\Mask]
         private string $name,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
         private DateTimeImmutable $createdAt,

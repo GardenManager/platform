@@ -7,12 +7,14 @@ namespace GardenManager\Identity\User\Infrastructure\Persistence;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\User\Domain\Entity\User;
 use GardenManager\Identity\User\Domain\Enum\Provisioning;
 use GardenManager\Identity\User\Domain\Exception\UserNotFound;
 use GardenManager\Identity\User\Domain\Persistence\UserRepository;
+use GardenManager\Platform\Audit\Doctrine\EntityAudit;
 use LogicException;
 use Psr\Clock\ClockInterface;
 use Symfony\Bridge\Doctrine\Types\UuidType;
@@ -25,24 +27,33 @@ final readonly class DoctrineUserRepository implements UserRepository
     public function __construct(
         private EntityManagerInterface $entityManager,
         private ClockInterface $clock,
+        private EntityAudit $audit,
     ) {}
 
     public function provision(Uuid $principalId, ?string $displayName, ?string $email): Provisioning
     {
-        $profile = $this->profile($principalId);
-        if (null === $profile) {
-            if ($this->insert($principalId, $displayName, $email)) {
+        $user = $this->entityManager->find(User::class, $principalId);
+        if (null === $user) {
+            $now = $this->clock->now();
+            $created = new User($principalId, $displayName, $email, $now, $now);
+            if ($this->insert($created)) {
+                $this->audit->created($created);
+
                 return Provisioning::Created;
             }
 
-            $profile = $this->profile($principalId) ?? throw new LogicException(\sprintf('The record of principal %s vanished after a concurrent insert.', $principalId->toRfc4122()));
+            $user = $this->entityManager->find(User::class, $principalId) ?? throw new LogicException(\sprintf('The record of principal %s vanished after a concurrent insert.', $principalId->toRfc4122()));
         }
 
-        if (($profile['display_name'] ?? null) === $displayName && ($profile['email'] ?? null) === $email) {
+        if ($user->hasProfile($displayName, $email)) {
             return Provisioning::Unchanged;
         }
-
-        $this->update($principalId, $displayName, $email);
+        // A concurrent call may have stored the same profile meanwhile, which is one change.
+        $this->entityManager->refresh($user, LockMode::PESSIMISTIC_WRITE);
+        if ($user->hasProfile($displayName, $email)) {
+            return Provisioning::Unchanged;
+        }
+        $user->changeProfile($displayName, $email, $this->clock->now());
 
         return Provisioning::Refreshed;
     }
@@ -66,40 +77,24 @@ final readonly class DoctrineUserRepository implements UserRepository
     }
 
     /**
-     * @return array<string, mixed>|null
-     */
-    private function profile(Uuid $principalId): ?array
-    {
-        $query = $this->connection()->createQueryBuilder();
-        $profile = $query
-            ->select('display_name', 'email')
-            ->from(self::TABLE)
-            ->where($query->expr()->eq('principal_id', ':principalId'))
-            ->setParameter('principalId', $principalId, UuidType::NAME)
-            ->fetchAssociative();
-
-        return false === $profile ? null : $profile;
-    }
-
-    /**
      * False when a concurrent request inserted the record of the same principal first.
      */
-    private function insert(Uuid $principalId, ?string $displayName, ?string $email): bool
+    private function insert(User $user): bool
     {
-        $now = $this->clock->now();
         $query = $this->connection()->createQueryBuilder()
             ->insert(self::TABLE)
             ->values([
                 'principal_id' => ':principalId',
                 'display_name' => ':displayName',
                 'email' => ':email',
-                'created_at' => ':now',
-                'updated_at' => ':now',
+                'created_at' => ':createdAt',
+                'updated_at' => ':updatedAt',
             ])
-            ->setParameter('principalId', $principalId, UuidType::NAME)
-            ->setParameter('displayName', $displayName)
-            ->setParameter('email', $email)
-            ->setParameter('now', $now, Types::DATETIMETZ_IMMUTABLE);
+            ->setParameter('principalId', $user->principalId(), UuidType::NAME)
+            ->setParameter('displayName', $user->displayName())
+            ->setParameter('email', $user->email())
+            ->setParameter('createdAt', $user->createdAt(), Types::DATETIMETZ_IMMUTABLE)
+            ->setParameter('updatedAt', $user->updatedAt(), Types::DATETIMETZ_IMMUTABLE);
 
         try {
             // A savepoint keeps the surrounding transaction usable after the unique violation.
@@ -109,22 +104,6 @@ final readonly class DoctrineUserRepository implements UserRepository
         }
 
         return true;
-    }
-
-    private function update(Uuid $principalId, ?string $displayName, ?string $email): void
-    {
-        $query = $this->connection()->createQueryBuilder();
-        $query
-            ->update(self::TABLE)
-            ->set('display_name', ':displayName')
-            ->set('email', ':email')
-            ->set('updated_at', ':now')
-            ->where($query->expr()->eq('principal_id', ':principalId'))
-            ->setParameter('principalId', $principalId, UuidType::NAME)
-            ->setParameter('displayName', $displayName)
-            ->setParameter('email', $email)
-            ->setParameter('now', $this->clock->now(), Types::DATETIMETZ_IMMUTABLE)
-            ->executeStatement();
     }
 
     private function connection(): Connection

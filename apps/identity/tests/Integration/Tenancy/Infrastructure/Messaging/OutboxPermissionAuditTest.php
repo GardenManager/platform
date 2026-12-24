@@ -269,7 +269,7 @@ final class OutboxPermissionAuditTest extends WebTestCase
         self::assertSame([], $this->changesOf($lastSubject), 'The last owner keeps the tenant.');
     }
 
-    public function testGrantingAndRevokingAnAdminOfAnOrganizationRecordNothingUntilALogOfTheCellExists(): void
+    public function testTheAdminsOfAnOrganizationAreGrantsAndRevocationsOfTheCell(): void
     {
         $organization = self::createOrganization($this->client, $this->token);
         self::assertIsString($organization['id'] ?? null);
@@ -277,12 +277,51 @@ final class OutboxPermissionAuditTest extends WebTestCase
         self::startSession($this->client, StubOidcProvider::accessToken($other));
         $admin = sprintf('/v1/organizations/%s/admins/%s', $organization['id'], self::principalIdOf($other)->toRfc4122());
 
-        self::call($this->client, 'PUT', $admin, $this->token);
-        self::assertResponseStatusCodeSame(204);
-        self::call($this->client, 'DELETE', $admin, $this->token);
-        self::assertResponseStatusCodeSame(204);
+        foreach (['PUT', 'PUT', 'DELETE'] as $method) {
+            self::call($this->client, $method, $admin, $this->token);
+            self::assertResponseStatusCodeSame(204);
+        }
 
         self::assertSame([], $this->changesOf($this->subject));
+        self::assertEquals(array_map(static fn(array $change): stdClass => (object) [
+            'change' => $change[0],
+            'subject' => 'user:' . self::principalIdOf($change[1])->toRfc4122(),
+            'relation' => 'admin',
+            'object' => 'organization:' . $organization['id'],
+        ], [['grant', $this->subject], ['grant', $other], ['revoke', $other]]), $this->cellChangesOf($this->subject));
+    }
+
+    public function testASignUpRecordsTheAdminOfThePersonalOrganizationInTheCell(): void
+    {
+        self::call($this->client, 'POST', '/v1/me/sign-up', $this->token);
+        self::assertResponseStatusCodeSame(200);
+
+        $changes = $this->cellChangesOf($this->subject);
+        self::assertCount(1, $changes);
+        self::assertSame(['grant', 'admin'], [$changes[0]->change ?? null, $changes[0]->relation ?? null]);
+    }
+
+    /**
+     * The data of the grants and revocations of the cell whose actor is the subject, each valid against its contract and
+     * without a tenant.
+     *
+     * @return list<stdClass>
+     */
+    private function cellChangesOf(string $subject): array
+    {
+        $changes = [];
+        foreach (TenancyRows::eventsOf(self::principalIdOf($subject), 'audit.events.v1') as $row) {
+            if (AccessAuditEmitter::CELL_PERMISSION_CHANGED === $row['type']) {
+                $event = json_decode($row['payload'], flags: JSON_THROW_ON_ERROR);
+                self::assertInstanceOf(stdClass::class, $event);
+                new EventContract(dirname(__DIR__, 7) . '/contracts/events', $row['type'])->assertProduced($event);
+                self::assertNull($row['tenant_id']);
+                self::assertInstanceOf(stdClass::class, $event->data ?? null);
+                $changes[] = $event->data;
+            }
+        }
+
+        return $changes;
     }
 
     /**

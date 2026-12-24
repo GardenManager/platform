@@ -55,6 +55,16 @@ final class AuthorizationObjectTest extends TestCase
         self::assertSame(['identity.' . $type, $id->toRfc4122()], [$object->resourceType, $object->resourceId->toRfc4122()]);
     }
 
+    public function testTheCellIsTheResourceOfItsNamespace(): void
+    {
+        $object = AuthorizationObject::parse('cell:7d0c5a3e-9b1f-4c62-8e47-2a6f0d9b3c15');
+
+        self::assertNotNull($object);
+        self::assertSame(['identity.cell', '7d0c5a3e-9b1f-4c62-8e47-2a6f0d9b3c15'], [$object->resourceType, $object->resourceId->toRfc4122()]);
+    }
+
+    #[TestWith(['cell:01KCD8MPQJBE4YJ8JPWBRPVT1Z'])]
+    #[TestWith(['organization:7d0c5a3e-9b1f-4c62-8e47-2a6f0d9b3c15'])]
     #[TestWith(['greenhouse:01KCD8MPQJBE4YJ8JPWBRPVT1Z'])]
     #[TestWith(['tenant:01kcd8mpqjbe4yj8jpwbrpvt1z'])]
     #[TestWith(['role:01KCD8MPQJBE4YJ8JPWBRPVT1Z'])]

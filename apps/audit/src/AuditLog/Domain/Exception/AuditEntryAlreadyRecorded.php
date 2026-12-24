@@ -9,11 +9,11 @@ use Symfony\Component\Uid\Ulid;
 
 final class AuditEntryAlreadyRecorded extends ProblemException
 {
-    public static function ofSourceEvent(Ulid $tenantId, Ulid $sourceEventId): self
+    public static function ofSourceEvent(?Ulid $tenantId, Ulid $sourceEventId): self
     {
         return new self(
-            sprintf('The audit log of tenant %s holds the entry of the audit event %s already.', $tenantId, $sourceEventId),
-            ['tenant_id' => $tenantId->toBase32(), 'source_event_id' => $sourceEventId->toBase32()],
+            sprintf('The audit log of %s holds the entry of the audit event %s already.', null === $tenantId ? 'the cell' : 'tenant ' . $tenantId, $sourceEventId),
+            ['tenant_id' => $tenantId?->toBase32(), 'source_event_id' => $sourceEventId->toBase32()],
         );
     }
 

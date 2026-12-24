@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Application;
 
+use GardenManager\Identity\Tenancy\Domain\Entity\CellBootstrap;
 use GardenManager\Identity\Tenancy\Domain\Entity\Group;
 use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
@@ -12,6 +13,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * The access that the rows of the Tenancy module grant, as authorization tuples, a projection of those rows. A grant
@@ -25,7 +27,7 @@ interface TenancyAccess
      * unless another command revoked it meanwhile. A write that fails is logged; the projector writes it from the event
      * of the command.
      */
-    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|Role|Group|GroupMember ...$rows): void;
+    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember ...$rows): void;
 
     /**
      * Deletes the access of rows at once, before the commit. A command calls it after it removed or changed the rows in
@@ -59,4 +61,10 @@ interface TenancyAccess
      * ends. It runs outside every tenant.
      */
     public function syncOrganization(Ulid $organizationId): AccessRepair;
+
+    /**
+     * Makes the tuples of the cell, by its namespace, what the row of its bootstrap grants, the row locked for share until
+     * the transaction ends; those of any other cell go. It runs outside every tenant.
+     */
+    public function syncCell(Uuid $cellId): AccessRepair;
 }

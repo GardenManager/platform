@@ -22,13 +22,13 @@ use Symfony\Component\Uid\Ulid;
 use Throwable;
 
 /**
- * Records a request of a tenant that was denied as audit.access.denied.v1 of the tenant, in a transaction of its own
- * after the transaction of the request rolled back: a refusal of the membership gate, the denial of the permission a
- * command or a query declares, and the denial of a voter whose exception names the permission and the object. The
- * audit log records the denials of a principal up to the limits of DenialLimit per minute, in a tenant and in every
- * tenant, and counts the rest. A denial on a tenant-less route is not recorded, as the audit log holds the entries of a
- * tenant only. The changes the denied request left in the entity manager are cleared first, so that none of them
- * commits with the record. A failure to record is logged and leaves the answer to the request as it is.
+ * Records a request of a tenant that was denied as audit.access.denied.v1 of the tenant, and one outside every tenant as
+ * audit.cell-access.denied.v1 of the cell, in a transaction of its own after the transaction of the request rolled back:
+ * a refusal of the membership gate, the denial of the permission a command or a query declares, and the denial of a voter
+ * whose exception names the permission and the object. The audit log records the denials of a principal up to the limits
+ * of DenialLimit per minute and counts the rest. The changes the denied request left in the entity manager are cleared
+ * first, so that none of them commits with the record. A failure to record is logged and leaves the answer to the
+ * request as it is.
  */
 final readonly class DeniedAccessRecorder
 {
@@ -58,7 +58,7 @@ final readonly class DeniedAccessRecorder
     {
         $tenantId = $this->tenants->current();
         $route = $event->getRequest()->attributes->get('_route');
-        if (!$event->isMainRequest() || null === $tenantId || !is_string($route) || '' === $route) {
+        if (!$event->isMainRequest() || !is_string($route) || '' === $route) {
             return;
         }
         $command = $this->commandOf($event->getThrowable(), $tenantId, $route);
@@ -89,7 +89,7 @@ final readonly class DeniedAccessRecorder
         $this->metrics->denied(DenialMetrics::RECORDED);
     }
 
-    private function commandOf(Throwable $exception, Ulid $tenantId, string $route): ?RecordDeniedAccessCommand
+    private function commandOf(Throwable $exception, ?Ulid $tenantId, string $route): ?RecordDeniedAccessCommand
     {
         if ($exception instanceof PermissionDenied) {
             return new RecordDeniedAccessCommand($exception->principal, $tenantId, $exception->permission, $exception->object, DeniedBy::Permission, $route, $exception->messageClass);
@@ -117,7 +117,7 @@ final readonly class DeniedAccessRecorder
     /**
      * A denial of the voter names one permission and its object, as denyAccessUnlessGranted() and #[IsGranted] do.
      */
-    private function ofVoter(AccessDeniedException $exception, Ulid $tenantId, string $route): ?RecordDeniedAccessCommand
+    private function ofVoter(AccessDeniedException $exception, ?Ulid $tenantId, string $route): ?RecordDeniedAccessCommand
     {
         $attributes = $exception->getAttributes();
         $permission = 1 === count($attributes) ? reset($attributes) : null;
@@ -152,7 +152,7 @@ final readonly class DeniedAccessRecorder
             return true;
         }
         if (DenialLimit::TENANT_LIMIT + 1 === $count->inTenant) {
-            $this->logger->warning('{principal} was denied more than {limit} requests of the tenant in a minute; the audit log records no more of them in this minute.', [
+            $this->logger->warning('{principal} was denied more than {limit} requests ' . (null === $command->tenantId ? 'outside every tenant' : 'of the tenant') . ' in a minute; the audit log records no more of them in this minute.', [
                 'principal' => (string) $command->principal,
                 'limit' => DenialLimit::TENANT_LIMIT,
             ]);

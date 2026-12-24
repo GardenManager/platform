@@ -88,7 +88,7 @@ final class LeaveTenantApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(204);
         $user = 'user:' . $samId->toRfc4122();
         $data = [];
-        foreach (TenancyRows::eventsOf($samId) as $event) {
+        foreach (TenancyRows::eventsOf($samId, tenantId: $this->tenant) as $event) {
             $payload = json_decode($event['payload'], true, flags: JSON_THROW_ON_ERROR);
             self::assertIsArray($payload);
             self::assertSame([$user, (string) $this->tenant], [$payload['actor'] ?? null, $payload['tenant'] ?? null]);

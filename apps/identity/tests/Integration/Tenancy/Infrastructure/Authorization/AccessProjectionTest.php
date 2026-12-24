@@ -10,6 +10,7 @@ use GardenManager\Identity\Tenancy\Application\Command\SyncTenantAccessCommandHa
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\OpenFgaTenancyAccess;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\AccessProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\AuthorizationStoreUnavailable;
+use GardenManager\Identity\Tenancy\Infrastructure\Messaging\CellOperatorGrantedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\GroupCreatedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\GroupDeletedProjector;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\GroupMemberAddedProjector;
@@ -31,6 +32,7 @@ use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Authorization\TupleReads;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
+use GardenManager\Identity\Tests\Fixture\Tenancy\StoredCell;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Authz\OpenFgaClient;
@@ -256,6 +258,7 @@ final class AccessProjectionTest extends WebTestCase
         self::assertInstanceOf(MembershipRevokedProjector::class, $handlers->for(OutboxTenancyEvents::MEMBERSHIP_REVOKED));
         self::assertInstanceOf(OrganizationAdminGrantedProjector::class, $handlers->for(OutboxTenancyEvents::ORGANIZATION_ADMIN_GRANTED));
         self::assertInstanceOf(OrganizationAdminRevokedProjector::class, $handlers->for(OutboxTenancyEvents::ORGANIZATION_ADMIN_REVOKED));
+        self::assertInstanceOf(CellOperatorGrantedProjector::class, $handlers->for(OutboxTenancyEvents::CELL_OPERATOR_GRANTED));
         self::assertInstanceOf(RoleCreatedProjector::class, $handlers->for(OutboxTenancyEvents::ROLE_CREATED));
         self::assertInstanceOf(RoleChangedProjector::class, $handlers->for(OutboxTenancyEvents::ROLE_CHANGED));
         self::assertInstanceOf(RoleDeletedProjector::class, $handlers->for(OutboxTenancyEvents::ROLE_DELETED));
@@ -449,6 +452,37 @@ final class AccessProjectionTest extends WebTestCase
         self::assertSame(ProcessOutcome::Handled, $this->consume($revoked[0]));
 
         self::assertSame([sprintf('organization:%s#admin@%s', $organization, $user)], TupleReads::of(self::getContainer(), 'organization:' . $organization));
+    }
+
+    public function testTheEventOfTheOperatorOfTheCellMakesTheTuplesOfTheCellWhatItsBootstrapGrants(): void
+    {
+        self::bootKernel();
+        $operator = Uuid::v5(Uuid::v4(), 'operator');
+        StoredTenants::storeUser(self::getContainer(), $operator);
+        $cell = StoredCell::redeemedBy(self::getContainer(), $operator);
+        $object = 'cell:' . $cell->toRfc4122();
+        $openFga = self::getContainer()->get(OpenFgaClient::class);
+        self::assertInstanceOf(OpenFgaClient::class, $openFga);
+        $openFga->write([new TupleKey('user:' . Uuid::v4()->toRfc4122(), 'operator', $object)]);
+        $event = json_encode([
+            'specversion' => '1.0',
+            'id' => new Ulid()->toBase32(),
+            'source' => 'urn:gm:identity',
+            'type' => OutboxTenancyEvents::CELL_OPERATOR_GRANTED,
+            'subject' => new Ulid()->toRfc4122(),
+            'actor' => 'user:' . $operator->toRfc4122(),
+            'aggregateversion' => 1,
+            'traceparent' => '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
+            'data' => ['cellId' => $cell->toRfc4122(), 'userId' => $operator->toRfc4122()],
+        ], JSON_THROW_ON_ERROR);
+
+        try {
+            self::assertSame(ProcessOutcome::Handled, $this->consume(new Record('identity.events.v1', 0, 0, null, $event)));
+        } finally {
+            StoredCell::remove();
+        }
+
+        self::assertSame([sprintf('%s#operator@user:%s', $object, $operator->toRfc4122())], TupleReads::of(self::getContainer(), $object));
     }
 
     /**

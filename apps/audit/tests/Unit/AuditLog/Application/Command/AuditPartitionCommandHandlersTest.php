@@ -9,6 +9,7 @@ use GardenManager\Audit\AuditLog\Application\Command\CreateAuditPartitionCommand
 use GardenManager\Audit\AuditLog\Application\Command\CreateAuditPartitionCommandHandler;
 use GardenManager\Audit\AuditLog\Application\Command\DropAuditPartitionCommand;
 use GardenManager\Audit\AuditLog\Application\Command\DropAuditPartitionCommandHandler;
+use GardenManager\Audit\AuditLog\Domain\Enum\PartitionedLog;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionMonth;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionRetention;
 use GardenManager\Audit\Tests\Fixture\AuditLog\InMemoryAuditPartitions;
@@ -30,8 +31,8 @@ final class AuditPartitionCommandHandlersTest extends TestCase
         $partitions = new InMemoryAuditPartitions([self::month('2099_01')]);
         $handler = new CreateAuditPartitionCommandHandler($partitions, new MockClock('2098-12-16 10:00:00 UTC'), self::traced(), new NullLogger());
 
-        $handler(new CreateAuditPartitionCommand(Principal::service('audit'), $month));
-        $handler(new CreateAuditPartitionCommand(Principal::service('audit'), $month));
+        $handler(new CreateAuditPartitionCommand(Principal::service('audit'), PartitionedLog::Tenants, $month));
+        $handler(new CreateAuditPartitionCommand(Principal::service('audit'), PartitionedLog::Tenants, $month));
 
         self::assertSame(['lock', 'create audit_entry_2099_02', 'lock'], $partitions->calls);
         self::assertCount(1, $partitions->changes);
@@ -43,12 +44,12 @@ final class AuditPartitionCommandHandlersTest extends TestCase
         $partitions = new InMemoryAuditPartitions([$month, self::month('2099_06')]);
         $handler = new DropAuditPartitionCommandHandler($partitions, new MockClock('2100-06-01 00:00:00 UTC'), self::traced(), new NullLogger());
 
-        $handler(new DropAuditPartitionCommand(Principal::service('audit'), $month, new PartitionRetention(12)));
-        $handler(new DropAuditPartitionCommand(Principal::service('audit'), $month, new PartitionRetention(12)));
+        $handler(new DropAuditPartitionCommand(Principal::service('audit'), PartitionedLog::Tenants, $month, new PartitionRetention(12)));
+        $handler(new DropAuditPartitionCommand(Principal::service('audit'), PartitionedLog::Tenants, $month, new PartitionRetention(12)));
 
         self::assertSame(['lock', 'drop audit_entry_2099_05', 'lock'], $partitions->calls);
         self::assertCount(1, $partitions->changes);
-        self::assertSame(['audit_entry_2099_06'], array_map(static fn(PartitionMonth $kept): string => $kept->partitionName(), $partitions->months()));
+        self::assertSame(['audit_entry_2099_06'], array_map(static fn(PartitionMonth $kept): string => $kept->partitionName(PartitionedLog::Tenants), $partitions->months(PartitionedLog::Tenants)));
     }
 
     public function testAMonthWithinTheRetentionIsNeverDropped(): void
@@ -58,7 +59,7 @@ final class AuditPartitionCommandHandlersTest extends TestCase
         $handler = new DropAuditPartitionCommandHandler($partitions, new MockClock('2100-06-30 23:59:59 UTC'), self::traced(), new NullLogger());
 
         try {
-            $handler(new DropAuditPartitionCommand(Principal::service('audit'), $month, new PartitionRetention(12)));
+            $handler(new DropAuditPartitionCommand(Principal::service('audit'), PartitionedLog::Tenants, $month, new PartitionRetention(12)));
             self::fail('The partition of a month within the retention was dropped.');
         } catch (DomainException $refused) {
             self::assertSame('The partition audit_entry_2099_06 holds entries younger than 12 months.', $refused->getMessage());
@@ -70,7 +71,7 @@ final class AuditPartitionCommandHandlersTest extends TestCase
 
     private static function month(string $suffix): PartitionMonth
     {
-        return PartitionMonth::fromPartitionName('audit_entry_' . $suffix) ?? self::fail('No month: ' . $suffix);
+        return PartitionMonth::fromPartitionName(PartitionedLog::Tenants, 'audit_entry_' . $suffix) ?? self::fail('No month: ' . $suffix);
     }
 
     private static function traced(): TraceContext

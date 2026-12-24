@@ -11,6 +11,7 @@ use GardenManager\Platform\Audit\Access\DenialMetrics;
 use GardenManager\Platform\Audit\Access\DeniedAccessRecorder;
 use GardenManager\Platform\Audit\Access\RecordDeniedAccessCommandHandler;
 use GardenManager\Platform\Audit\Doctrine\AuditListener;
+use GardenManager\Platform\Audit\Doctrine\EntityAudit;
 use GardenManager\Platform\Audit\Messenger\FlushInCommand;
 use GardenManager\Platform\Audit\Read\ReadMetrics;
 use GardenManager\Platform\Audit\Read\ReadRecorder;
@@ -37,14 +38,14 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\inline_se
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 /**
- * The audit of data changes: AuditEmitter records a change of a resource of a tenant as an audit event in the outbox
- * of PlatformMessagingBundle, and the listener of the entity manager records the creations, changes and deletions of
- * the entities marked #[Audited] with it, on every flush. On command.bus, right after CommandScope, FlushInCommand
- * flushes when the handler returns, so that the changes are recorded in the scope of their command.
+ * The audit of data changes: AuditEmitter records a change of a resource of a tenant or of the cell as an audit event in
+ * the outbox of PlatformMessagingBundle, and the listener of the entity manager records the creations, changes and
+ * deletions of the entities marked #[Audited] with it, on every flush. On command.bus, right after CommandScope,
+ * FlushInCommand flushes when the handler returns, so that the changes are recorded in the scope of their command.
  *
  * The audit of access: AccessAuditEmitter records the grants and revocations of permissions that a command makes, and
- * DeniedAccessRecorder every request of a tenant that the membership gate, a declared permission or a voter denied, in
- * a transaction of its own, up to the limits of DenialLimit a minute for a principal in a tenant and in every tenant,
+ * DeniedAccessRecorder every request that the membership gate, a declared permission or a voter denied, in a transaction
+ * of its own, up to the limits of DenialLimit a minute for a principal in a tenant, outside every tenant and in all,
  * counted in Valkey through the application's Redis service.
  *
  * The audit of reads: ReadRecorder records every answer of a route classified as a read, by RouteAudit of platform-api.
@@ -68,6 +69,7 @@ final class PlatformAuditBundle extends AbstractBundle
             ->tag('doctrine.event_listener', ['event' => Events::onFlush])
             ->tag('doctrine.event_listener', ['event' => Events::postFlush])
             ->tag('kernel.reset', ['method' => 'reset']);
+        $services->set(EntityAudit::class)->args([service('doctrine.orm.entity_manager'), service(AuditEmitter::class)]);
         $services->set(FlushInCommand::class)
             ->args([service('doctrine')])
             ->tag('messenger.middleware', ['bus' => 'command.bus', 'after' => CommandScope::class]);

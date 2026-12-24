@@ -11,6 +11,7 @@ use GardenManager\Platform\Audit\Access\DenialMetrics;
 use GardenManager\Platform\Audit\Access\DeniedAccessRecorder;
 use GardenManager\Platform\Audit\AccessAuditEmitter;
 use GardenManager\Platform\Audit\AuditEmitter;
+use GardenManager\Platform\Audit\Doctrine\EntityAudit;
 use GardenManager\Platform\Audit\Read\ReadRecorder;
 use GardenManager\Platform\Audit\Tests\Fixture\Command\ChangeBedHandler;
 use GardenManager\Platform\Audit\Tests\Fixture\Command\PlantBedHandler;
@@ -47,6 +48,7 @@ final class AuditKernel extends Kernel implements CompilerPassInterface
         TenantTransaction::class,
         TenantContext::class,
         AuditEmitter::class,
+        EntityAudit::class,
         AccessAuditEmitter::class,
         CommandScope::class,
         CurrentPrincipal::class,
@@ -129,6 +131,7 @@ final class AuditKernel extends Kernel implements CompilerPassInterface
                 ->controller([BedsController::class, $action])
                 ->methods(['GET']);
         }
+        $routes->add('nurseries', '/v1/nurseries')->controller([BedsController::class, 'nurseries'])->methods(['GET']);
         $routes->add('beds_outside', '/v1/beds')->controller([BedsController::class, 'outside'])->methods(['GET']);
     }
 }

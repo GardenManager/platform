@@ -8,7 +8,7 @@ use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\QueryParameter;
-use GardenManager\Audit\AuditLog\Application\Query\ListAuditEntriesQuery;
+use GardenManager\Audit\AuditLog\Application\Dto\AuditPage;
 use GardenManager\Audit\AuditLog\Application\View\AuditEntriesView;
 use GardenManager\Audit\AuditLog\Domain\Enum\AuditAction;
 use GardenManager\Audit\AuditLog\Domain\Enum\AuditKind;
@@ -20,8 +20,8 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /**
- * A page of the audit log of the tenant of the URL, newest first by the time of the change, with the opaque cursors of
- * the next, older, and the previous, newer, page, null at the ends.
+ * A page of the audit log of the tenant of the URL, or of that of the cell, newest first by the time of the change, with
+ * the opaque cursors of the next, older, and the previous, newer, page, null at the ends.
  */
 #[ApiResource(
     shortName: 'AuditEntries',
@@ -32,73 +32,84 @@ use Symfony\Component\Validator\Constraints as Assert;
             requirements: ['tenantId' => Requirement::ULID],
             description: 'A page of the audit log of the tenant that matches every filter given, newest first by the time of the change.',
             provider: AuditEntriesProvider::class,
-            parameters: [
-                'actor' => new QueryParameter(
-                    schema: ['type' => 'string', 'pattern' => self::ACTOR, 'maxLength' => 255],
-                    description: 'Only the changes of this principal: user:<principal id> or service:<name>.',
-                    required: false,
-                    constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Length(max: 255), new Assert\Regex(self::ACTOR_REGEX)])],
-                ),
-                'action' => new QueryParameter(
-                    schema: ['type' => 'string', 'enum' => self::ACTIONS],
-                    description: 'Only the entries of this action: a change, a denied request, a grant or revocation of a relation, or a read, sensitive-read for one that is recorded for certain and read for one that may be lost.',
-                    required: false,
-                    constraints: [new Assert\Choice(choices: self::ACTIONS)],
-                ),
-                'kind' => new QueryParameter(
-                    schema: ['type' => 'string', 'enum' => self::KINDS],
-                    description: 'read for the reads only, change for every other entry; all of them without it.',
-                    required: false,
-                    constraints: [new Assert\Choice(choices: self::KINDS)],
-                ),
-                'resourceType' => new QueryParameter(
-                    schema: ['type' => 'string', 'pattern' => self::RESOURCE_TYPE, 'maxLength' => 255],
-                    description: 'Only the changes of resources of this type, <service>.<resource>, such as identity.tenant.',
-                    required: false,
-                    constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Length(max: 255), new Assert\Regex(self::RESOURCE_TYPE_REGEX)])],
-                ),
-                'resourceId' => new QueryParameter(
-                    schema: ['type' => 'string', 'pattern' => self::RESOURCE_ID],
-                    description: 'Only the changes of the resource with this id, a ULID or a UUID.',
-                    required: false,
-                    constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Regex(self::RESOURCE_ID_REGEX)])],
-                ),
-                'from' => new QueryParameter(
-                    schema: ['type' => 'string', 'format' => 'date-time', 'pattern' => self::INSTANT],
-                    description: 'Only the changes from this instant on, RFC 3339 to the second, in the years 1 to 9999 in UTC.',
-                    required: false,
-                    constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Regex(self::INSTANT_REGEX)])],
-                ),
-                'to' => new QueryParameter(
-                    schema: ['type' => 'string', 'format' => 'date-time', 'pattern' => self::INSTANT],
-                    description: 'Only the changes before this instant, RFC 3339 to the second, in the years 1 to 9999 in UTC; after from.',
-                    required: false,
-                    constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Regex(self::INSTANT_REGEX)])],
-                ),
-                'limit' => new QueryParameter(
-                    schema: ['type' => 'integer', 'minimum' => 1, 'maximum' => ListAuditEntriesQuery::MAX_LIMIT, 'default' => ListAuditEntriesQuery::DEFAULT_LIMIT],
-                    description: 'The most entries of a page.',
-                    required: false,
-                    constraints: [new Assert\Sequentially([
-                        new Assert\Regex('/^[0-9]{1,3}$/D'),
-                        new Assert\Range(min: 1, max: ListAuditEntriesQuery::MAX_LIMIT),
-                    ])],
-                ),
-                'cursor' => new QueryParameter(
-                    schema: ['type' => 'string'],
-                    description: 'The next or previous cursor of a page, with the same filters; the first page without it.',
-                    required: false,
-                ),
-            ],
             strictQueryParameterValidation: true,
             extraProperties: [
                 'problems' => [400],
-                'audit' => new RouteAudit(AuditClassification::SensitiveRead, 'audit.entry', filters: ['actor', 'action', 'kind', 'resourceType', 'resourceId', 'from', 'to']),
+                'audit' => new RouteAudit(AuditClassification::SensitiveRead, 'audit.entry', filters: self::FILTERS),
             ],
             name: 'audit_entries',
         ),
+        new Get(
+            uriTemplate: '/cell/audit-entries',
+            description: 'A page of the audit log of the cell, whose entries belong to no tenant, that matches every filter given, newest first by the time of the change. Only the operator of the cell reads it.',
+            provider: CellAuditEntriesProvider::class,
+            strictQueryParameterValidation: true,
+            extraProperties: [
+                'problems' => [400],
+                'audit' => new RouteAudit(AuditClassification::SensitiveRead, 'audit.cell-entry', filters: self::FILTERS),
+            ],
+            name: 'cell_audit_entries',
+        ),
     ],
     normalizationContext: ['skip_null_values' => false],
+    parameters: [
+        'actor' => new QueryParameter(
+            schema: ['type' => 'string', 'pattern' => self::ACTOR, 'maxLength' => 255],
+            description: 'Only the changes of this principal: user:<principal id> or service:<name>.',
+            required: false,
+            constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Length(max: 255), new Assert\Regex(self::ACTOR_REGEX)])],
+        ),
+        'action' => new QueryParameter(
+            schema: ['type' => 'string', 'enum' => self::ACTIONS],
+            description: 'Only the entries of this action: a change, a denied request, a grant or revocation of a relation, or a read, sensitive-read for one that is recorded for certain and read for one that may be lost.',
+            required: false,
+            constraints: [new Assert\Choice(choices: self::ACTIONS)],
+        ),
+        'kind' => new QueryParameter(
+            schema: ['type' => 'string', 'enum' => self::KINDS],
+            description: 'read for the reads only, change for every other entry; all of them without it.',
+            required: false,
+            constraints: [new Assert\Choice(choices: self::KINDS)],
+        ),
+        'resourceType' => new QueryParameter(
+            schema: ['type' => 'string', 'pattern' => self::RESOURCE_TYPE, 'maxLength' => 255],
+            description: 'Only the changes of resources of this type, <service>.<resource>, such as identity.tenant.',
+            required: false,
+            constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Length(max: 255), new Assert\Regex(self::RESOURCE_TYPE_REGEX)])],
+        ),
+        'resourceId' => new QueryParameter(
+            schema: ['type' => 'string', 'pattern' => self::RESOURCE_ID],
+            description: 'Only the changes of the resource with this id, a ULID or a UUID.',
+            required: false,
+            constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Regex(self::RESOURCE_ID_REGEX)])],
+        ),
+        'from' => new QueryParameter(
+            schema: ['type' => 'string', 'format' => 'date-time', 'pattern' => self::INSTANT],
+            description: 'Only the changes from this instant on, RFC 3339 to the second, in the years 1 to 9999 in UTC.',
+            required: false,
+            constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Regex(self::INSTANT_REGEX)])],
+        ),
+        'to' => new QueryParameter(
+            schema: ['type' => 'string', 'format' => 'date-time', 'pattern' => self::INSTANT],
+            description: 'Only the changes before this instant, RFC 3339 to the second, in the years 1 to 9999 in UTC; after from.',
+            required: false,
+            constraints: [new Assert\Sequentially([new Assert\NotBlank(allowNull: true), new Assert\Regex(self::INSTANT_REGEX)])],
+        ),
+        'limit' => new QueryParameter(
+            schema: ['type' => 'integer', 'minimum' => 1, 'maximum' => AuditPage::MAX_LIMIT, 'default' => AuditPage::DEFAULT_LIMIT],
+            description: 'The most entries of a page.',
+            required: false,
+            constraints: [new Assert\Sequentially([
+                new Assert\Regex('/^[0-9]{1,3}$/D'),
+                new Assert\Range(min: 1, max: AuditPage::MAX_LIMIT),
+            ])],
+        ),
+        'cursor' => new QueryParameter(
+            schema: ['type' => 'string'],
+            description: 'The next or previous cursor of a page, with the same filters; the first page without it.',
+            required: false,
+        ),
+    ],
 )]
 final readonly class AuditEntriesResource implements ReportsRead
 {
@@ -120,6 +131,10 @@ final readonly class AuditEntriesResource implements ReportsRead
         AuditAction::SensitiveRead->value,
         AuditAction::Read->value,
     ];
+    /**
+     * The query parameters whose values the audit log may show: ids, names of the platform and instants.
+     */
+    private const array FILTERS = ['actor', 'action', 'kind', 'resourceType', 'resourceId', 'from', 'to'];
     private const array KINDS = [AuditKind::Change->value, AuditKind::Read->value];
 
     /**

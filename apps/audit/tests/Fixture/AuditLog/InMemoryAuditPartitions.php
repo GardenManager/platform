@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace GardenManager\Audit\Tests\Fixture\AuditLog;
 
 use GardenManager\Audit\AuditLog\Domain\Entity\AuditPartitionChange;
+use GardenManager\Audit\AuditLog\Domain\Enum\PartitionedLog;
 use GardenManager\Audit\AuditLog\Domain\Persistence\AuditPartitionRepository;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionMonth;
 
 /**
- * Partitions in memory that remember what was asked of them.
+ * Partitions of both audit logs in memory that remember what was asked of them.
  */
 final class InMemoryAuditPartitions implements AuditPartitionRepository
 {
@@ -23,10 +24,12 @@ final class InMemoryAuditPartitions implements AuditPartitionRepository
     public array $changes = [];
 
     /**
-     * @param list<PartitionMonth> $months
+     * @param list<PartitionMonth> $months those of the log of the tenants
+     * @param list<PartitionMonth> $cell
      */
     public function __construct(
         private array $months = [],
+        private array $cell = [],
     ) {}
 
     public function mayChangePartitions(): bool
@@ -34,9 +37,9 @@ final class InMemoryAuditPartitions implements AuditPartitionRepository
         return true;
     }
 
-    public function months(): array
+    public function months(PartitionedLog $log): array
     {
-        return $this->months;
+        return PartitionedLog::Cell === $log ? $this->cell : $this->months;
     }
 
     public function lockPartitions(): void
@@ -44,20 +47,32 @@ final class InMemoryAuditPartitions implements AuditPartitionRepository
         $this->calls[] = 'lock';
     }
 
-    public function create(PartitionMonth $month): void
+    public function create(PartitionedLog $log, PartitionMonth $month): void
     {
-        $this->calls[] = 'create ' . $month->partitionName();
-        $this->months[] = $month;
+        $this->calls[] = 'create ' . $month->partitionName($log);
+        $this->replace($log, [...$this->months($log), $month]);
     }
 
-    public function drop(PartitionMonth $month): void
+    public function drop(PartitionedLog $log, PartitionMonth $month): void
     {
-        $this->calls[] = 'drop ' . $month->partitionName();
-        $this->months = array_values(array_filter($this->months, static fn(PartitionMonth $kept): bool => !$kept->equals($month)));
+        $this->calls[] = 'drop ' . $month->partitionName($log);
+        $this->replace($log, array_values(array_filter($this->months($log), static fn(PartitionMonth $kept): bool => !$kept->equals($month))));
     }
 
     public function record(AuditPartitionChange $change): void
     {
         $this->changes[] = $change;
+    }
+
+    /**
+     * @param list<PartitionMonth> $months
+     */
+    private function replace(PartitionedLog $log, array $months): void
+    {
+        if (PartitionedLog::Cell === $log) {
+            $this->cell = $months;
+        } else {
+            $this->months = $months;
+        }
     }
 }

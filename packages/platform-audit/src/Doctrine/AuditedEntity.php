@@ -23,7 +23,7 @@ use Symfony\Component\Uid\Ulid;
  * column tenant_id, one of its identifier first, the resource its identifier besides the tenant, or the tenant itself;
  * every field and owning to-one association not mapped to tenant_id is recorded unless #[Exclude] leaves it out. An
  * association is recorded by the identifier of its entity found the same way; a tenant it leaves out must be the
- * tenant of the entity.
+ * tenant of the entity. An entity of the cell maps no tenant and refers to no entity keyed by one.
  */
 final readonly class AuditedEntity
 {
@@ -39,7 +39,7 @@ final readonly class AuditedEntity
         public string $resourceType,
         private EntityManagerInterface $entityManager,
         private ClassMetadata $metadata,
-        private string $tenantField,
+        private ?string $tenantField,
         private string $idField,
         private array $fields,
         private array $associations,
@@ -66,8 +66,11 @@ final readonly class AuditedEntity
             }
         }
         $tenantFields = self::tenantFields($metadata);
-        $tenantField = $tenantFields[0]
-            ?? throw new LogicException(sprintf('The audited entity %s maps no tenant to the column %s.', $class->getName(), self::TENANT_COLUMN));
+        $tenantField = $tenantFields[0] ?? null;
+        $attribute = $audited[0]->newInstance();
+        if ($attribute->cell !== (null === $tenantField)) {
+            throw new LogicException(sprintf($attribute->cell ? 'The audited entity %s of the cell maps a tenant to the column %s.' : 'The audited entity %s maps no tenant to the column %s.', $class->getName(), self::TENANT_COLUMN));
+        }
         $idField = self::idField($metadata, $tenantField)
             ?? throw new LogicException(sprintf('The audited entity %s has more than one identifier besides its tenant.', $class->getName()));
 
@@ -86,11 +89,17 @@ final readonly class AuditedEntity
             $recorded[$field] = self::masked($class, $field);
         }
 
-        return new self($audited[0]->newInstance()->resourceType, $entityManager, $metadata, $tenantField, $idField, $recorded, $associations);
+        return new self($attribute->resourceType, $entityManager, $metadata, $tenantField, $idField, $recorded, $associations);
     }
 
-    public function tenantId(object $entity): Ulid
+    /**
+     * The tenant of $entity, or null for an entity of the cell.
+     */
+    public function tenantId(object $entity): ?Ulid
     {
+        if (null === $this->tenantField) {
+            return null;
+        }
         $tenant = $this->key($entity, $this->tenantField);
         if (!$tenant instanceof Ulid) {
             throw new LogicException(sprintf('The tenant of an audited %s is no ULID.', $this->resourceType));
@@ -170,7 +179,7 @@ final readonly class AuditedEntity
      * The value of a recorded field as an event holds it, before it is masked: an association by the identifier of its
      * entity, whose tenant, when left out, is $tenantId.
      */
-    private function plain(string $field, mixed $value, Ulid $tenantId): mixed
+    private function plain(string $field, mixed $value, ?Ulid $tenantId): mixed
     {
         if (!isset($this->associations[$field])) {
             return Values::of($value, $this->metadata->getTypeOfField($field));
@@ -181,7 +190,7 @@ final readonly class AuditedEntity
         [$idField, $tenantField] = $this->associations[$field];
         if (null !== $tenantField) {
             $tenant = $this->key($value, $tenantField);
-            if (!$tenant instanceof AbstractUid || $tenant->toBinary() !== $tenantId->toBinary()) {
+            if (!$tenant instanceof AbstractUid || $tenant->toBinary() !== $tenantId?->toBinary()) {
                 throw new LogicException(sprintf('The audit records an association to an entity of its own tenant only, and %s::$%s refers to another tenant.', $this->metadata->getName(), $field));
             }
         }

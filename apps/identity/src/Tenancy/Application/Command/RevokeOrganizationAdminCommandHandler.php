@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Application\Command;
 
+use GardenManager\Identity\Tenancy\Application\PermissionAudit;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
 use GardenManager\Identity\Tenancy\Application\TenancyEvents;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationNotFound;
@@ -21,6 +22,7 @@ final readonly class RevokeOrganizationAdminCommandHandler
         private LastAdminPolicy $lastAdmin,
         private TenancyEvents $events,
         private TenancyAccess $access,
+        private PermissionAudit $audit,
     ) {}
 
     /**
@@ -33,6 +35,7 @@ final readonly class RevokeOrganizationAdminCommandHandler
 
         $this->admins->remove($admin);
         $this->events->organizationAdminRevoked($admin);
+        $this->audit->organizationAdminRevoked($admin);
         $this->access->revokeNow($admin);
     }
 }

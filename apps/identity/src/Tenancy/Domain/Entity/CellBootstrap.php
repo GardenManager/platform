@@ -13,14 +13,19 @@ use GardenManager\Platform\Audit\Attribute as Audit;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
+/**
+ * The namespace of the cell and its first operator, who redeemed the one-time token whose hash it holds until then. The
+ * audit log of the cell shows each token issued, replaced and redeemed as a change of it.
+ */
 #[ORM\Entity]
 #[ORM\Table(name: 'cell_bootstrap')]
-#[Audit\NotAudited(reason: 'The bootstrap of the cell belongs to no tenant; bootstrap_audit records it.')]
+#[Audit\Audited('identity.cell-bootstrap', cell: true)]
 #[ORM\UniqueConstraint(name: 'one_cell', columns: ['singleton'])]
 #[ORM\Index(name: 'cell_operator', columns: ['operator_id'])]
 final class CellBootstrap
 {
     #[ORM\Column]
+    #[Audit\Exclude]
     private bool $singleton = true;
 
     #[ORM\Column(type: 'uuid', nullable: true)]
@@ -33,10 +38,32 @@ final class CellBootstrap
         #[ORM\Column(type: 'uuid')]
         private Uuid $cellNamespace,
         #[ORM\Column(length: 64, nullable: true)]
+        #[Audit\Mask]
         private ?string $tokenHash,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
         private DateTimeImmutable $expiresAt,
     ) {}
+
+    public function id(): Ulid
+    {
+        return $this->id;
+    }
+
+    /**
+     * The id of the cell: the namespace of its principal ids.
+     */
+    public function cellNamespace(): Uuid
+    {
+        return $this->cellNamespace;
+    }
+
+    /**
+     * The principal id of the operator, null until the token is redeemed.
+     */
+    public function operatorId(): ?Uuid
+    {
+        return $this->operatorId;
+    }
 
     public static function issue(Uuid $cellNamespace, string $hash, DateTimeImmutable $now): self
     {

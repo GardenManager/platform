@@ -24,12 +24,16 @@ The token expires after 24 hours. If it expires unused, run the command with `--
 
 1. Authenticate with the cell's provider and complete the login hook (`POST /identity/v1/me/session`, also called by `web` at login).
 2. With the same user's bearer access token, send `POST /identity/v1/me/redeem-bootstrap-token` on the API host. The JSON body has one string field, `token`. Use a client that keeps it out of history and logs. Keep it out of the URL.
-3. Expect 204 with no body. A second request fails, also with an `Idempotency-Key`, which this endpoint ignores. An unknown, expired, replaced or spent token returns 400 `bootstrap-token-invalid`. A missing login record returns 404 `user-not-found`. A missing or rejected bearer token returns 401.
+3. Expect 204 with no body. A second request fails, also with an `Idempotency-Key`, which this endpoint ignores. The user is then the operator of the cell: the row of the cell names them, and OpenFGA holds `cell:<CELL_NAMESPACE>#operator@user:<principal id>`. When OpenFGA does not answer, the request succeeds all the same, and the projector of `identity` or its daily reconcile writes the tuple. An unknown, expired, replaced or spent token returns 400 `bootstrap-token-invalid`. A missing login record returns 404 `user-not-found`. A missing or rejected bearer token returns 401.
 
 Each principal has five attempts in a fixed one-minute window across replicas. On 429 `too-many-requests`, wait for the seconds in `Retry-After`. A failed limiter returns 503 and grants nothing.
 
 The authenticated operator with a verified email may create an organization through `POST /identity/v1/organizations` even with `SELF_SIGNUP=false`. This does not enable personal sign-up or grant tenant permissions. Until the authorization integration is available, the production permission checker denies the follow-up organization read. The resulting 403 rolls back the entire request, so no organization is created. The bootstrap endpoint itself needs no OpenFGA permission.
 
+The operator reads the [audit log of the cell](../conventions/audit.md#the-audit-log-of-the-cell) with `GET /audit/v1/cell/audit-entries` on the API host and their bearer access token. Nobody else can. It needs OpenFGA, which the chart does not run yet, so until then a cell answers 503.
+
 ## Verify
 
-As the identity application role, check `cell_bootstrap.operator_id` against the intended principal ID and check the ordered `bootstrap_audit` events. The digest is cleared at redemption. The local audit records issuance, replacement and redemption in the transaction that changes the cell. It contains no token or digest.
+As the identity application role, check `cell_bootstrap.operator_id` against the intended principal ID. The digest is cleared at redemption.
+
+The audit log of the cell shows the rest: `GET /audit/v1/cell/audit-entries?resourceType=identity.cell-bootstrap` lists the issue as a `create` and each replacement and the redemption as an `update`, and `resourceType=identity.cell` the grant of the operator. `identity` writes each event in the transaction that changes the cell, and it contains no token or digest. The entries appear once `identity-relay` and `audit-consumer` run, so those of a token issued before the cell serves traffic wait in the outbox until then. The retention of the audit log drops them in time.

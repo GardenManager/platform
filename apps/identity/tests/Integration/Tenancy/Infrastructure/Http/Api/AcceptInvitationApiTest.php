@@ -99,7 +99,7 @@ final class AcceptInvitationApiTest extends WebTestCase
         $this->present(self::PREVIEW, $token);
         $this->assertRefused(InvitationToken::generate()->reveal(), 'invitation-not-found', 404);
 
-        $events = TenancyRows::eventsOf($this->guest);
+        $events = TenancyRows::eventsOf($this->guest, tenantId: $this->tenant);
         self::assertSame([[AuditedRead::TYPE, $this->tenant->toRfc4122()]], array_map(static fn(array $event): array => [$event['type'], $event['tenant_id']], $events));
         $id = Ulid::fromString($invitation)->toRfc4122();
         self::assertEquals(
@@ -122,7 +122,7 @@ final class AcceptInvitationApiTest extends WebTestCase
             self::assertStringNotContainsString('Alex Gardener', $answer);
         });
 
-        self::assertSame([], TenancyRows::eventsOf($this->guest));
+        self::assertSame([], TenancyRows::eventsOf($this->guest, tenantId: $this->tenant));
     }
 
     public function testAPrincipalWithAnotherAddressBecomesAMemberAndEntersTheTenantAtOnce(): void
@@ -152,7 +152,7 @@ final class AcceptInvitationApiTest extends WebTestCase
         $token = $this->invite();
         $this->present(self::ACCEPT, $token);
 
-        $events = TenancyRows::eventsOf($this->guest);
+        $events = TenancyRows::eventsOf($this->guest, tenantId: $this->tenant);
         foreach ($events as $event) {
             self::assertSame($this->tenant->toRfc4122(), $event['tenant_id']);
             $payload = json_decode($event['payload'], flags: JSON_THROW_ON_ERROR);
@@ -182,9 +182,8 @@ final class AcceptInvitationApiTest extends WebTestCase
         $token = $this->invite();
         $this->present(self::ACCEPT, $token);
         self::assertResponseStatusCodeSame(200);
-        $rows = TenancyRows::everything();
         [$otherToken] = $this->guest('kim@example.net');
-        $rows['app_user'] = TenancyRows::everything()['app_user'] ?? '';
+        $rows = TenancyRows::everything();
 
         foreach ([$this->guestToken, $otherToken] as $principal) {
             $this->assertRefused($token, 'invitation-already-accepted', 410, $principal);
@@ -300,7 +299,7 @@ final class AcceptInvitationApiTest extends WebTestCase
         foreach ($places as $name => $content) {
             self::assertStringNotContainsString($token, $content, $name);
         }
-        foreach (TenancyRows::eventsOf($this->guest) as $event) {
+        foreach (TenancyRows::eventsOf($this->guest, tenantId: $this->tenant) as $event) {
             self::assertStringNotContainsString(hash('sha256', $token), $event['payload'], $event['type']);
             self::assertStringNotContainsString('jo@example.com', $event['payload'], $event['type']);
         }

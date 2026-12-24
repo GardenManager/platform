@@ -6,7 +6,9 @@ namespace GardenManager\Audit\AuditLog\Infrastructure\Messaging;
 
 use DateTimeImmutable;
 use Exception;
+use GardenManager\Audit\AuditLog\Application\View\AuditPartitionsView;
 use GardenManager\Audit\AuditLog\Domain\Enum\Admission;
+use GardenManager\Audit\AuditLog\Domain\Enum\PartitionedLog;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionMonth;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionPolicy;
 use GardenManager\Platform\Messaging\Consumer\DeadLetterReason;
@@ -16,7 +18,7 @@ use GardenManager\Platform\Messaging\DeadLetter\ReplayDecision;
 use Psr\Log\LoggerInterface;
 
 /**
- * Picks the audit events that were dead-lettered because the audit log had no partition for their month: it replays
+ * Picks the audit events that were dead-lettered because their audit log had no partition for their month: it replays
  * one whose month has a partition within the retention now, waits with one whose partition the partition job creates
  * on its next run, and leaves one whose month is past the retention, before the oldest partition or beyond the months
  * ahead, as it leaves every other dead letter.
@@ -24,14 +26,14 @@ use Psr\Log\LoggerInterface;
 final readonly class MissingPartitionSelector implements DeadLetterSelector
 {
     public const string SQLSTATE = 'SQLSTATE[23514]';
-    public const string NO_PARTITION = 'no partition of relation "audit_entry" found for row';
+    public const string NO_PARTITION = '/no partition of relation "(audit_entry|cell_audit_entry)" found for row/';
 
     /**
-     * @param list<PartitionMonth> $months the months that have a partition
+     * @param AuditPartitionsView $partitions the months that have a partition of each log
      */
     public function __construct(
         private PartitionPolicy $policy,
-        private array $months,
+        private AuditPartitionsView $partitions,
         private DateTimeImmutable $now,
         private LoggerInterface $logger,
     ) {}
@@ -39,16 +41,17 @@ final readonly class MissingPartitionSelector implements DeadLetterSelector
     public function select(DeadLetterRecord $letter): ReplayDecision
     {
         $message = $letter->message();
-        if (DeadLetterReason::RetriesExhausted !== $letter->reason() || !str_contains($message, self::SQLSTATE) || !str_contains($message, self::NO_PARTITION)) {
+        if (DeadLetterReason::RetriesExhausted !== $letter->reason() || !str_contains($message, self::SQLSTATE) || 1 !== preg_match(self::NO_PARTITION, $message, $relation)) {
             return ReplayDecision::Leave;
         }
         $time = self::time($letter->record->value);
         if (null === $time) {
             return ReplayDecision::Leave;
         }
+        $log = PartitionedLog::from($relation[1]);
         $month = PartitionMonth::of($time);
-        $admission = $this->policy->admits($month, $this->months, $this->now);
-        $context = ['position' => $letter->record->position(), 'partition' => $month->partitionName()];
+        $admission = $this->policy->admits($month, $this->partitions->months($log), $this->now);
+        $context = ['position' => $letter->record->position(), 'partition' => $month->partitionName($log)];
         if (Admission::Later === $admission) {
             $this->logger->warning('The audit event dead-lettered at {position} waits for the partition {partition}, which the partition job creates.', $context);
         } elseif (Admission::Never === $admission) {

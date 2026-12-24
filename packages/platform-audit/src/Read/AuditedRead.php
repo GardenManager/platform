@@ -16,12 +16,13 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * One read of a tenant as the audit log records it: the type and the number of the resources in the answer, the ids of
+ * One read of a tenant or of the cell as the audit log records it: the type and the number of the resources in the answer, the ids of
  * the first MAX_IDS of them and what selected them.
  */
 final readonly class AuditedRead
 {
     public const string TYPE = 'audit.resource.read.v1';
+    public const string CELL_TYPE = 'audit.cell-resource.read.v1';
     public const int VERSION = 1;
     public const int MAX_IDS = 100;
 

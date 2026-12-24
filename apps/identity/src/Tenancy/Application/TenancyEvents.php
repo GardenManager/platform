@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Application;
 
+use GardenManager\Identity\Tenancy\Domain\Entity\CellBootstrap;
 use GardenManager\Identity\Tenancy\Domain\Entity\Group;
 use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Invitation;
@@ -45,6 +46,11 @@ interface TenancyEvents
     public function organizationAdminGranted(OrganizationAdmin $admin): void;
 
     public function organizationAdminRevoked(OrganizationAdmin $admin): void;
+
+    /**
+     * The user who redeemed the bootstrap token became the operator of the cell.
+     */
+    public function cellOperatorGranted(CellBootstrap $cell): void;
 
     public function roleCreated(Role $role): void;
 

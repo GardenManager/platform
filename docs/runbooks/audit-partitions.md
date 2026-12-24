@@ -1,8 +1,9 @@
 # Audit partitions
 
-`audit_entry` of `audit` holds one partition per month in UTC and no DEFAULT partition, so an audit event of a month
-without its partition is refused with SQLSTATE 23514: `audit-consumer` dead-letters it after five attempts. The
-partition job `audit:partitions:maintain` keeps the partitions of the current month, the next months and every month
+The two audit logs of `audit`, `audit_entry` of the tenants and `cell_audit_entry` of the cell, hold one partition per
+month in UTC and no DEFAULT partition, so an audit event of a month without its partition is refused with SQLSTATE 23514:
+`audit-consumer` dead-letters it after five attempts. The partition job `audit:partitions:maintain` keeps for both the
+partitions of the current month, the next months and every month
 since its oldest partition, and drops those past the retention. The replay `audit:dead-letters:replay` sends the
 dead-lettered events of a month back once the job created it. This runbook covers their alerts and running them by hand.
 
@@ -12,9 +13,9 @@ dead-lettered events of a month back once the job created it. This runbook cover
 
 The job records two gauges after every run, a dry run included, which reach VictoriaMetrics with the `obs` profile:
 
-- `audit.partitions.ahead` is the number of months after the current one that have a partition, counted up to the
-  first gap. It is the configured `AUDIT_PARTITIONS_AHEAD_MONTHS` after a successful run.
-- `audit.partitions.newest` is the first day of the newest month that has a partition, in Unix time.
+- `audit.partitions.ahead` is the number of months after the current one that have a partition of both logs, counted up to
+  the first gap. It is the configured `AUDIT_PARTITIONS_AHEAD_MONTHS` after a successful run.
+- `audit.partitions.newest` is the first day of the newest month that has a partition of both logs, in Unix time.
 
 vmalert evaluates the rules of [docker/vmalert/rules/audit.yaml](../../docker/vmalert/rules/audit.yaml):
 
@@ -33,7 +34,7 @@ The job writes why it did not create the month to its standard error and as a lo
 
 | Log or output | Cause | Fix |
 |---|---|---|
-| `Failed to create audit_entry_<YYYY>_<MM>: … lock timeout` | A long transaction on `audit_entry` held its lock for more than 5 seconds; creating or dropping a partition needs `ACCESS EXCLUSIVE` on the parent. | Run the job again. If it keeps failing, find the transaction with `SELECT pid, state, xact_start, query FROM pg_stat_activity WHERE datname = 'audit' ORDER BY xact_start` |
+| `Failed to create audit_entry_<YYYY>_<MM>: … lock timeout`, or `cell_audit_entry_…` | A long transaction on that log held its lock for more than 5 seconds; creating or dropping a partition needs `ACCESS EXCLUSIVE` on the parent. | Run the job again. If it keeps failing, find the transaction with `SELECT pid, state, xact_start, query FROM pg_stat_activity WHERE datname = 'audit' ORDER BY xact_start` |
 | `The partitions of the audit log are changed by its owner role only` | The job runs with another role than `audit_owner`. | Give it the owner URL, as `audit-migrate` has |
 | `Set AUDIT_RETENTION_MONTHS.`, `Set AUDIT_PARTITIONS_AHEAD_MONTHS …` or `… must be a whole number of months …` | A setting is missing or invalid: the retention is at least 1 month, the months ahead 1 to 24. | Set it; the job changes nothing until it is valid |
 | `The partition job waits until the migrations of audit are applied` | The migrations of `audit` are not applied. | `make migrate service=audit` |

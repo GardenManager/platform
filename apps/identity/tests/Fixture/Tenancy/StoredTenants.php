@@ -65,12 +65,13 @@ final class StoredTenants
         }
 
         $context->reset();
+        if (null === $organizationId) {
+            // An organization belongs to the cell, so its audit event is written outside every tenant.
+            $transaction->run(static fn() => CommandFlush::run($container, static fn() => $entityManager->persist($organization)));
+        }
         $context->enter($tenant->tenantId());
         try {
-            $transaction->run(static fn() => CommandFlush::run($container, static function () use ($entityManager, $organization, $organizationId, $tenant, $owner, $now): void {
-                if (null === $organizationId) {
-                    $entityManager->persist($organization);
-                }
+            $transaction->run(static fn() => CommandFlush::run($container, static function () use ($entityManager, $tenant, $owner, $now): void {
                 $entityManager->persist($tenant);
                 if (null !== $owner) {
                     $entityManager->persist(Membership::owner($tenant, Membership::newId(), $owner, $now));
@@ -223,16 +224,22 @@ final class StoredTenants
     }
 
     /**
-     * Stores the user record of the principal, which a membership needs, with the name or without one.
+     * Stores the user record of the principal, which a membership needs, with the name or without one, outside every tenant
+     * with the audit event of a command of the service test.
      */
     public static function storeUser(ContainerInterface $container, Uuid $principalId, ?string $name = null): void
     {
         $users = $container->get(UserRepository::class);
         $transaction = $container->get(TenantTransaction::class);
+        $context = $container->get(TenantContext::class);
         Assert::assertInstanceOf(UserRepository::class, $users);
+        Assert::assertInstanceOf(TenantContext::class, $context);
         Assert::assertInstanceOf(TenantTransaction::class, $transaction);
 
-        $transaction->run(static fn(): mixed => $users->provision($principalId, $name, null));
+        $context->reset();
+        $transaction->run(static fn() => CommandFlush::run($container, static function () use ($users, $principalId, $name): void {
+            $users->provision($principalId, $name, null);
+        }));
     }
 
     private static function organizationOf(ContainerInterface $container, Ulid $organizationId): Organization

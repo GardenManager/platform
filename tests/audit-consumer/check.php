@@ -18,8 +18,8 @@ declare(strict_types=1);
 //       ahead                          an event of the third month after the current one, to partition 0
 //       ordered <count>                that many events, all to partition 0
 //   entries <batch> <seconds>        waits until each event of the batch to record, or to record once replayed, has an
-//                                    entry, then checks that it has one, in its tenant, with the values and the trace id
-//                                    of its event
+//                                    entry, then checks that it has one, in the log of its tenant or of the cell, with the
+//                                    values and the trace id of its event
 //   ordered <batch>                  the entries of the batch were recorded in the order of their offsets
 //   unrecorded <batch>               the refused events of the batch have no entry and no inbox row
 //   forget <batch>                   deletes the inbox rows of the events of the batch, as the retention of the inbox does
@@ -59,6 +59,8 @@ const PARTITIONS = 3;
 const GROUP = 'audit.entries';
 const REPLAY_GROUP = 'audit.replay';
 const TYPE = 'audit.data.changed.v1';
+const CELL_TYPE = 'audit.cell-data.changed.v1';
+const LOGS = ['audit_entry', 'cell_audit_entry'];
 const USER = 'user:41f00e5b-bb1e-517f-a24b-23cabd50aa4a';
 const SERVICE = 'service:identity';
 
@@ -139,7 +141,7 @@ function rows(string $table, string $column, array $ids): array
     $system = system_connection();
     try {
         $query = $system->createQueryBuilder()->select('*')->from($table)->where($column . ' IN (:ids)');
-        if ('audit_entry' === $table) {
+        if (in_array($table, LOGS, true)) {
             $query->addSelect("to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS') AS occurred_utc")->orderBy('id');
         }
 
@@ -293,7 +295,7 @@ function traceparent(): string
 }
 
 /**
- * An audit event of a change of a tenant, now and in a trace of its own.
+ * An audit event of a change of a tenant, or for null of an organization of the cell, now and in a trace of its own.
  *
  * @param array<string, mixed> $before
  * @param array<string, mixed> $after
@@ -301,29 +303,29 @@ function traceparent(): string
  *
  * @return array<string, mixed>
  */
-function event(Ulid $tenant, string $action, array $before, array $after, array $changes = []): array
+function event(?Ulid $tenant, string $action, array $before, array $after, array $changes = []): array
 {
     $event = [
         'specversion' => '1.0',
         'id' => new Ulid()->toBase32(),
         'source' => 'urn:gm:audit',
-        'type' => TYPE,
+        'type' => null === $tenant ? CELL_TYPE : TYPE,
         'subject' => new Ulid()->toRfc4122(),
         'time' => gmdate('Y-m-d\TH:i:s\Z'),
         'datacontenttype' => 'application/json',
-        'tenant' => $tenant->toBase32(),
+        'tenant' => $tenant?->toBase32(),
         'actor' => USER,
         'aggregateversion' => 1,
         'traceparent' => traceparent(),
         'data' => [
             'action' => $action,
-            'resourceType' => 'identity.tenant',
-            'resourceId' => $tenant->toRfc4122(),
+            'resourceType' => null === $tenant ? 'identity.organization' : 'identity.tenant',
+            'resourceId' => ($tenant ?? new Ulid())->toRfc4122(),
             'before' => (object) $before,
             'after' => (object) $after,
         ],
     ];
-    foreach ($changes as $name => $value) {
+    foreach ((null === $tenant ? ['tenant' => null] : []) + $changes as $name => $value) {
         if (null === $value) {
             unset($event[$name]);
         } else {
@@ -343,7 +345,7 @@ function event(Ulid $tenant, string $action, array $before, array $after, array 
  */
 function record(array $event, string $expect = 'recorded', int $attempts = 0, bool $replay = false): array
 {
-    $violations = new EventSchema(CONTRACTS, TYPE)->violations(json_decode(json_encode($event, JSON_THROW_ON_ERROR), flags: JSON_THROW_ON_ERROR));
+    $violations = new EventSchema(CONTRACTS, (string) $event['type'])->violations(json_decode(json_encode($event, JSON_THROW_ON_ERROR), flags: JSON_THROW_ON_ERROR));
     if (('dead:schema-invalid' === $expect) !== (null !== $violations)) {
         fail(sprintf('The check produces an event the schema %s: %s', null === $violations ? 'accepts' : 'refuses', $violations));
     }
@@ -425,6 +427,7 @@ switch ($action) {
                     $records[] = record(event($tenant, 'delete', ['name' => '[masked]', 'status' => 'suspended'], []));
                 }
                 $records[] = record(event($tenants[0], 'update', ['name' => '[masked]'], ['name' => '[masked]'], ['actor' => SERVICE, 'onbehalfof' => USER]));
+                $records[] = record(event(null, 'create', [], ['name' => '[masked]', 'personalPrincipalId' => null]));
                 break;
             case 'twice':
                 $event = record(event($tenants[0], 'update', ['status' => 'active'], ['status' => 'suspended']));
@@ -484,7 +487,7 @@ switch ($action) {
         $ids = array_keys($events);
         $entries = [];
         wait_until((int) $seconds, static function () use ($ids, &$entries): bool {
-            $entries = rows('audit_entry', 'source_event_id', $ids);
+            $entries = array_merge(...array_map(static fn(string $log): array => rows($log, 'source_event_id', $ids), LOGS));
 
             return count($entries) >= count($ids);
         }, sprintf('The %d events of %s were not all recorded within %d s.', count($ids), $name, $seconds));
@@ -496,7 +499,7 @@ switch ($action) {
             }
             $entry = $mine[0];
             $expected = [
-                'tenant_id' => Ulid::fromString($event['tenant'])->toRfc4122(),
+                ...isset($event['tenant']) ? ['tenant_id' => Ulid::fromString($event['tenant'])->toRfc4122()] : [],
                 'occurred_utc' => new DateTimeImmutable($event['time'])->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s'),
                 'actor' => $event['actor'],
                 'on_behalf_of' => $event['onbehalfof'] ?? null,
@@ -507,6 +510,9 @@ switch ($action) {
                 'after_values' => values($event['data']['after']),
                 'trace_id' => substr($event['traceparent'], 3, 32),
             ];
+            if (isset($event['tenant']) !== array_key_exists('tenant_id', $entry)) {
+                fail(sprintf('The entry of %s is in the log of %s.', $id, isset($event['tenant']) ? 'the cell' : 'a tenant'));
+            }
             $actual = array_intersect_key($entry, $expected);
             foreach (['before_values', 'after_values'] as $column) {
                 $actual[$column] = null === $actual[$column] ? null : json_decode((string) $actual[$column], true, flags: JSON_THROW_ON_ERROR);
@@ -515,7 +521,7 @@ switch ($action) {
                 fail(sprintf('The entry of %s is %s, expected %s.', $id, json_encode($actual), json_encode($expected)));
             }
         }
-        printf("Each of the %d events of %s is one entry of its tenant, with its values and the trace id of its request.\n", count($events), $name);
+        printf("Each of the %d events of %s is one entry of its tenant or of the cell, with its values and the trace id of its request.\n", count($events), $name);
         break;
 
     case 'ordered':
@@ -533,7 +539,7 @@ switch ($action) {
     case 'unrecorded':
         $name = $argv[2] ?? fail('Usage: check.php unrecorded <batch>');
         $ids = array_values(array_filter(array_map(static fn(array $record): ?string => $record['event']['id'] ?? null, refused(batch($name))), is_string(...)));
-        if ([] !== rows('audit_entry', 'source_event_id', $ids) || [] !== rows('inbox', 'id', $ids)) {
+        if ([] !== rows('audit_entry', 'source_event_id', $ids) || [] !== rows('cell_audit_entry', 'source_event_id', $ids) || [] !== rows('inbox', 'id', $ids)) {
             fail("A refused event of $name left an entry or an inbox row.");
         }
         printf("The %d refused events of %s left no entry and no inbox row.\n", count($ids), $name);

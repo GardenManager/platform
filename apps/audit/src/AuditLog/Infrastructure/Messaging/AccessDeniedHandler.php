@@ -10,14 +10,16 @@ use GardenManager\Platform\Messaging\Consumer\ConsumedEvent;
 use GardenManager\Platform\Messaging\Consumer\EventHandler;
 
 /**
- * Records each denied request of the audit topic in the audit log of its tenant, as the audit service: the object of
+ * Records each denied request of the audit topic in the audit log of its tenant or of the cell, as the audit service: the object of
  * the check is the resource, and the permission, what denied it, the route and the class of the message are the
  * values after.
  */
 #[AsEventHandler(self::TYPE)]
+#[AsEventHandler(self::CELL_TYPE)]
 final readonly class AccessDeniedHandler implements EventHandler
 {
     public const string TYPE = 'audit.access.denied.v1';
+    public const string CELL_TYPE = 'audit.cell-access.denied.v1';
 
     public function __construct(
         private AuditEventEntries $entries,

@@ -1,3 +1,8 @@
+# olga operates the cell green-valley.
+- user: user:olga
+  relation: operator
+  object: cell:green-valley
+
 # The organization acme owns the tenants a1 and a2, the organization umbrella the tenant b1.
 - user: organization:acme
   relation: organization

@@ -23,7 +23,7 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
         new Get(
             uriTemplate: '/me',
             provider: MeProvider::class,
-            extraProperties: ['problems' => [UserNotFound::class], 'audit' => new RouteAudit(AuditClassification::NotAudited, reason: 'The user is the caller, and the audit log holds the entries of a tenant only.')],
+            extraProperties: ['problems' => [UserNotFound::class], 'audit' => new RouteAudit(AuditClassification::NotAudited, reason: 'The user is the caller, who reads their own record.')],
         ),
         new Post(
             uriTemplate: '/me/session',

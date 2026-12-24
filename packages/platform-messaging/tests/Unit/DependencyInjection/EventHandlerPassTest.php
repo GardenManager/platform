@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Tests\Unit\DependencyInjection;
 
+use GardenManager\Platform\Messaging\Consumer\AsEventHandler;
+use GardenManager\Platform\Messaging\Consumer\ConsumedEvent;
+use GardenManager\Platform\Messaging\Consumer\EventHandler;
 use GardenManager\Platform\Messaging\Consumer\EventHandlers;
 use GardenManager\Platform\Messaging\DependencyInjection\EventHandlerPass;
 use GardenManager\Platform\Messaging\Tests\Fixture\Consumer\NoHandler;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use ReflectionAttribute;
+use ReflectionClass;
 use stdClass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
@@ -24,6 +29,24 @@ final class EventHandlerPassTest extends TestCase
         new EventHandlerPass()->process($container);
 
         self::assertTrue($container->hasDefinition('sample'));
+    }
+
+    public function testAHandlerTakesTheEventsOfEachTypeItsAttributesName(): void
+    {
+        $handler = new #[AsEventHandler('audit.data.changed.v1')] #[AsEventHandler('audit.cell-data.changed.v1')] class implements EventHandler {
+            public function handle(ConsumedEvent $event): void {}
+        };
+        $types = array_map(static fn(ReflectionAttribute $attribute): string => $attribute->newInstance()->type, new ReflectionClass($handler)->getAttributes(AsEventHandler::class));
+        $container = $this->consumer(['audit.events.v1']);
+        $container->setParameter(EventHandlerPass::CATALOG, array_fill_keys($types, 'audit.events.v1'));
+        $definition = $container->register('sample', $handler::class);
+        foreach ($types as $type) {
+            $definition->addTag(EventHandlers::TAG, ['type' => $type]);
+        }
+
+        new EventHandlerPass()->process($container);
+
+        self::assertSame(['audit.data.changed.v1', 'audit.cell-data.changed.v1'], $types);
     }
 
     public function testWithoutTheConsumerAnyTypeOfOneHandlerPasses(): void

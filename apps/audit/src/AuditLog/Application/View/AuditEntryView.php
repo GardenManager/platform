@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Audit\AuditLog\Application\View;
 
 use DateTimeImmutable;
-use GardenManager\Audit\AuditLog\Domain\Entity\AuditEntry;
+use GardenManager\Audit\AuditLog\Domain\Entity\LogEntry;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
@@ -32,7 +32,7 @@ final readonly class AuditEntryView
         public string $traceId,
     ) {}
 
-    public static function of(AuditEntry $entry): self
+    public static function of(LogEntry $entry): self
     {
         return new self(
             $entry->id(),

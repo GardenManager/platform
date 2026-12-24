@@ -16,7 +16,7 @@ use Symfony\Component\Uid\Uuid;
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'organization_admin')]
-#[Audit\NotAudited(reason: 'An organization belongs to no tenant, and the audit log holds the entries of a tenant only.')]
+#[Audit\NotAudited(reason: 'The audit log of the cell records it as the grant and the revocation of the admin relation of its organization.')]
 #[ORM\UniqueConstraint(name: 'organization_admin_organization_user', columns: ['organization_id', 'user_id'])]
 #[ORM\Index(name: 'organization_admin_user', columns: ['user_id'])]
 final class OrganizationAdmin

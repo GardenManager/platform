@@ -174,6 +174,54 @@ final class AccessAuditEmitterTest extends KernelTestCase
         }
     }
 
+    public function testOutsideEveryTenantAGrantARevocationAndADenialAreEventsOfTheCell(): void
+    {
+        $organization = new ObjectReference('organization', new Ulid());
+        $cell = new ObjectReference('cell', Uuid::v4());
+        $this->inCommand(function () use ($organization, $cell): void {
+            $this->emitter()->granted(null, $this->subject, 'operator', $cell);
+            $this->emitter()->revoked(null, $this->subject, 'admin', $organization);
+            $this->emitter()->denied(null, 'can_view_audit_log', $cell, DeniedBy::Permission, 'cell_audit_entries', 'App\ListCellAuditEntriesQuery');
+        }, null);
+
+        $changes = Tables::outboxEvents(AccessAuditEmitter::CELL_PERMISSION_CHANGED);
+        $denials = Tables::outboxEvents(AccessAuditEmitter::CELL_ACCESS_DENIED);
+        self::assertEquals([
+            (object) ['change' => 'grant', 'subject' => (string) $this->subject, 'relation' => 'operator', 'object' => 'cell:' . $cell->id->toRfc4122()],
+            (object) ['change' => 'revoke', 'subject' => (string) $this->subject, 'relation' => 'admin', 'object' => 'organization:' . $organization->id->toBase32()],
+        ], array_map(static fn(array $row): mixed => $row['event']->data, $changes));
+        self::assertEquals([(object) [
+            'permission' => 'can_view_audit_log',
+            'object' => 'cell:' . $cell->id->toRfc4122(),
+            'deniedBy' => 'permission',
+            'route' => 'cell_audit_entries',
+            'messageClass' => 'App\ListCellAuditEntriesQuery',
+        ]], array_map(static fn(array $row): mixed => $row['event']->data, $denials));
+        foreach ([...$changes, ...$denials] as ['tenant_id' => $tenant, 'event' => $event]) {
+            self::assertNull($tenant);
+            self::assertObjectNotHasProperty('tenant', $event);
+            self::assertSame((string) $this->actor, $event->actor);
+            self::assertIsString($event->type);
+            new EventContract(self::contracts(), $event->type)->assertProduced($event);
+        }
+    }
+
+    public function testNothingThatATenantScopesIsAFactOfTheCell(): void
+    {
+        foreach ([
+            fn() => $this->emitter()->granted(null, new Userset('role', $this->tenantId, new Ulid(), 'assignee'), 'admin', new ObjectReference('organization', new Ulid())),
+            fn() => $this->emitter()->granted(null, $this->subject, 'member', new TenantObject('group', $this->tenantId, new Ulid())),
+        ] as $emit) {
+            try {
+                $this->inCommand($emit, null);
+                self::fail('The emitter took an object of a tenant.');
+            } catch (InvalidArgumentException $refusal) {
+                self::assertStringEndsWith('belongs to another tenant than the cell, which has none.', $refusal->getMessage());
+            }
+        }
+        self::assertSame([], Tables::outboxEvents(AccessAuditEmitter::CELL_PERMISSION_CHANGED));
+    }
+
     public function testAChangeOfACommandThatRollsBackLeavesNoEvent(): void
     {
         try {
@@ -215,18 +263,28 @@ final class AccessAuditEmitterTest extends KernelTestCase
     }
 
     /**
-     * Runs $work in the scope of a command of the actor, in a transaction of the tenant.
-     *
      * @param callable(): mixed $work
      */
     private function inTenant(callable $work): void
+    {
+        $this->inCommand($work, $this->tenantId);
+    }
+
+    /**
+     * Runs $work in the scope of a command of the actor, in a transaction of $tenant, or for null outside every tenant.
+     *
+     * @param callable(): mixed $work
+     */
+    private function inCommand(callable $work, ?Ulid $tenant): void
     {
         $context = self::getContainer()->get(TenantContext::class);
         $transaction = self::getContainer()->get(TenantTransaction::class);
         self::assertInstanceOf(TenantContext::class, $context);
         self::assertInstanceOf(TenantTransaction::class, $transaction);
         $context->reset();
-        $context->enter($this->tenantId);
+        if (null !== $tenant) {
+            $context->enter($tenant);
+        }
         try {
             $transaction->run(fn() => CommandFlush::run(self::getContainer(), static function () use ($work): void {
                 $work();

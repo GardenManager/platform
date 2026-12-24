@@ -32,7 +32,7 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
                 description: 'The next or previous cursor of a page; the first page without it.',
                 required: false,
             )],
-            extraProperties: ['audit' => new RouteAudit(AuditClassification::NotAudited, reason: 'The tenants are those of the caller, and the audit log holds the entries of a tenant only.')],
+            extraProperties: ['audit' => new RouteAudit(AuditClassification::NotAudited, reason: 'The tenants are those of the caller, which web reads for every page.')],
             name: 'my_tenants',
         ),
     ],

@@ -25,13 +25,13 @@ final readonly class CreateAuditPartitionCommandHandler
     {
         $month = $command->month;
         $this->partitions->lockPartitions();
-        if ($month->isIn($this->partitions->months())) {
+        if ($month->isIn($this->partitions->months($command->log))) {
             return;
         }
-        $this->partitions->create($month);
-        $this->partitions->record(AuditPartitionChange::created($month, $this->clock->now(), $this->trace->traceParent()?->traceId));
+        $this->partitions->create($command->log, $month);
+        $this->partitions->record(AuditPartitionChange::created($command->log, $month, $this->clock->now(), $this->trace->traceParent()?->traceId));
         $this->logger->notice('Created the audit log partition {partition}.', [
-            'partition' => $month->partitionName(),
+            'partition' => $month->partitionName($command->log),
             'month' => $month->firstDay->format('Y-m'),
         ]);
     }

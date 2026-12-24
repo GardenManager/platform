@@ -8,6 +8,8 @@ use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\User\Domain\Enum\Provisioning;
 use GardenManager\Identity\User\Domain\Exception\UserNotFound;
 use GardenManager\Identity\User\Infrastructure\Persistence\DoctrineUserRepository;
+use GardenManager\Platform\Audit\Doctrine\EntityAudit;
+use GardenManager\Platform\Audit\Testing\CommandFlush;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -38,7 +40,7 @@ final class DoctrineUserRepositoryTest extends KernelTestCase
     {
         $id = Uuid::v4();
 
-        self::assertSame(Provisioning::Created, $this->repository()->provision($id, 'Alice Example', 'alice@example.com'));
+        self::assertSame(Provisioning::Created, $this->provision($id, 'Alice Example', 'alice@example.com'));
 
         $this->entityManager()->clear();
         $user = $this->repository()->get($id);
@@ -52,11 +54,11 @@ final class DoctrineUserRepositoryTest extends KernelTestCase
     public function testTheSameProfileWritesNothing(): void
     {
         $id = Uuid::v4();
-        $this->repository()->provision($id, 'Alice Example', null);
+        $this->provision($id, 'Alice Example', null);
         $created = $this->clock->now();
         $this->clock->sleep(60);
 
-        self::assertSame(Provisioning::Unchanged, $this->repository()->provision($id, 'Alice Example', null));
+        self::assertSame(Provisioning::Unchanged, $this->provision($id, 'Alice Example', null));
 
         $this->entityManager()->clear();
         self::assertEquals($created, $this->repository()->get($id)->updatedAt());
@@ -65,11 +67,11 @@ final class DoctrineUserRepositoryTest extends KernelTestCase
     public function testAChangedProfileRefreshesTheRecord(): void
     {
         $id = Uuid::v4();
-        $this->repository()->provision($id, 'Alice Example', 'alice@example.com');
+        $this->provision($id, 'Alice Example', 'alice@example.com');
         $created = $this->clock->now();
         $this->clock->sleep(60);
 
-        self::assertSame(Provisioning::Refreshed, $this->repository()->provision($id, 'Alice Renamed', null));
+        self::assertSame(Provisioning::Refreshed, $this->provision($id, 'Alice Renamed', null));
 
         $this->entityManager()->clear();
         $user = $this->repository()->get($id);
@@ -87,9 +89,23 @@ final class DoctrineUserRepositoryTest extends KernelTestCase
         $this->repository()->get(Uuid::v4());
     }
 
+    /**
+     * Provisions the record as a command does, whose changes the audit records.
+     */
+    private function provision(Uuid $principalId, ?string $displayName, ?string $email): Provisioning
+    {
+        $provisioning = null;
+        CommandFlush::run(self::getContainer(), function () use (&$provisioning, $principalId, $displayName, $email): void {
+            $provisioning = $this->repository()->provision($principalId, $displayName, $email);
+        });
+        self::assertInstanceOf(Provisioning::class, $provisioning);
+
+        return $provisioning;
+    }
+
     private function repository(): DoctrineUserRepository
     {
-        return new DoctrineUserRepository($this->entityManager(), $this->clock);
+        return new DoctrineUserRepository($this->entityManager(), $this->clock, $this->audit());
     }
 
     private function transaction(): TenantTransaction
@@ -106,5 +122,13 @@ final class DoctrineUserRepositoryTest extends KernelTestCase
         self::assertInstanceOf(EntityManagerInterface::class, $entityManager);
 
         return $entityManager;
+    }
+
+    private function audit(): EntityAudit
+    {
+        $audit = self::getContainer()->get(EntityAudit::class);
+        self::assertInstanceOf(EntityAudit::class, $audit);
+
+        return $audit;
     }
 }

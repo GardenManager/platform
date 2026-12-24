@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Infrastructure\Messaging;
 
 use GardenManager\Identity\Tenancy\Application\PermissionAudit;
+use GardenManager\Identity\Tenancy\Domain\Entity\CellBootstrap;
 use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
+use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
@@ -15,11 +17,13 @@ use GardenManager\Platform\Audit\Access\Userset;
 use GardenManager\Platform\Audit\AccessAuditEmitter;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
+use LogicException;
 use Symfony\Component\Uid\Ulid;
 
 /**
  * The relation of the tuple that a membership grants, or a permission of a role, as audit.permission.changed.v1 of the
- * tenant in the outbox of identity.
+ * tenant, and that of an organization admin or the operator of the cell as audit.cell-permission.changed.v1 of the cell,
+ * in the outbox of identity.
  */
 final readonly class OutboxPermissionAudit implements PermissionAudit
 {
@@ -69,6 +73,22 @@ final readonly class OutboxPermissionAudit implements PermissionAudit
         $this->audit->revoked($member->tenantId(), Principal::user($member->userId()), TenancyTuples::of($member)->relation, self::groupOf($member));
     }
 
+    public function organizationAdminGranted(OrganizationAdmin $admin): void
+    {
+        $this->audit->granted(null, Principal::user($admin->userId()), TenancyTuples::of($admin)->relation, self::organizationOf($admin));
+    }
+
+    public function organizationAdminRevoked(OrganizationAdmin $admin): void
+    {
+        $this->audit->revoked(null, Principal::user($admin->userId()), TenancyTuples::of($admin)->relation, self::organizationOf($admin));
+    }
+
+    public function cellOperatorGranted(CellBootstrap $cell): void
+    {
+        $operator = $cell->operatorId() ?? throw new LogicException('The cell has no operator.');
+        $this->audit->granted(null, Principal::user($operator), TenancyTuples::of($cell)->relation, new ObjectReference('cell', $cell->cellNamespace()));
+    }
+
     private static function relationOf(Membership $membership): string
     {
         return TenancyTuples::of($membership)->relation;
@@ -106,6 +126,11 @@ final readonly class OutboxPermissionAudit implements PermissionAudit
     private static function groupOf(GroupMember $member): TenantObject
     {
         return new TenantObject('group', $member->tenantId(), $member->group()->id());
+    }
+
+    private static function organizationOf(OrganizationAdmin $admin): ObjectReference
+    {
+        return new ObjectReference('organization', $admin->organizationId());
     }
 
     private static function tenantOf(Membership $membership): ObjectReference

@@ -5,11 +5,9 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Application\Command;
 
 use DomainException;
-use GardenManager\Identity\Tenancy\Domain\Entity\BootstrapAudit;
 use GardenManager\Identity\Tenancy\Domain\Entity\CellBootstrap;
 use GardenManager\Identity\Tenancy\Domain\Persistence\CellBootstrapRepository;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
-use GardenManager\Platform\Observability\Trace\TraceContext;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
@@ -21,7 +19,6 @@ final readonly class IssueBootstrapTokenCommandHandler
     public function __construct(
         private CellBootstrapRepository $cells,
         private ClockInterface $clock,
-        private TraceContext $trace,
         #[Autowire(env: 'CELL_NAMESPACE')]
         private string $cellNamespace,
     ) {}
@@ -49,6 +46,6 @@ final readonly class IssueBootstrapTokenCommandHandler
         } else {
             $cell->reissue($command->cellNamespace, $command->tokenHash, $now, $command->reissue);
         }
-        $this->cells->save($cell, BootstrapAudit::issued($now, $command->reissue, $this->trace->traceParent()?->traceId));
+        $this->cells->save($cell);
     }
 }

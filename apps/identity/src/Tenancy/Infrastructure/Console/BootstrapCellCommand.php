@@ -9,7 +9,10 @@ use DomainException;
 use GardenManager\Identity\Tenancy\Application\Command\IssueBootstrapTokenCommand;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
+use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
 use GardenManager\Platform\Persistence\TenantTransaction;
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\StatusCode;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
@@ -17,6 +20,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Uid\NilUuid;
 use Symfony\Component\Uid\Uuid;
+use Throwable;
 
 #[AsCommand(name: 'identity:cell:bootstrap', description: 'Fix the cell namespace and issue the first operator token.')]
 final readonly class BootstrapCellCommand
@@ -46,16 +50,29 @@ final readonly class BootstrapCellCommand
 
         $token = bin2hex(random_bytes(32));
         $command = new IssueBootstrapTokenCommand(Principal::service('cell-bootstrap'), $namespace, hash('sha256', $token), $reissue);
+        // The audit events of the command need a trace.
+        $span = Globals::tracerProvider()->getTracer('garden-manager/cell-bootstrap')->spanBuilder('identity:cell:bootstrap')->startSpan();
+        $scope = $span->activate();
         try {
             $this->transaction->run(fn() => $this->commands->dispatch($command));
         } catch (DomainException $failure) {
+            $span->setStatus(StatusCode::STATUS_ERROR, $failure->getMessage());
             $output->writeln($failure->getMessage());
 
             return Command::FAILURE;
         } catch (UniqueConstraintViolationException) {
+            $span->setStatus(StatusCode::STATUS_ERROR, 'Another job already initialized this cell.');
             $output->writeln('Another job already initialized this cell.');
 
             return Command::FAILURE;
+        } catch (Throwable $failure) {
+            $span->setStatus(StatusCode::STATUS_ERROR, $failure->getMessage());
+
+            throw $failure;
+        } finally {
+            $scope->detach();
+            $span->end();
+            Telemetry::flush();
         }
 
         $output->writeln('CELL_NAMESPACE=' . $namespace->toRfc4122());

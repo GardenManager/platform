@@ -2,6 +2,30 @@ name: identity
 model_file: ./fga.mod
 tuple_file: ./tuples.yaml
 tests:
+  - name: the operator of the cell operates that cell only, and no organization or tenant of it
+    check:
+      - user: user:olga
+        object: cell:green-valley
+        assertions:
+          operator: true
+      - user: user:carol
+        object: cell:green-valley
+        assertions:
+          operator: false
+      - user: user:olga
+        object: cell:other
+        assertions:
+          operator: false
+      - user: user:olga
+        object: organization:acme
+        assertions:
+          member: false
+          can_create_tenant: false
+      - user: user:olga
+        object: tenant:a1
+        assertions:
+          can_view_tenant: false
+
   - name: an organization admin administers the organization and is a member of it
     check:
       - user: user:carol

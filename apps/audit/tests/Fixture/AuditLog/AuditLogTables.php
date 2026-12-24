@@ -9,26 +9,28 @@ use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Tools\DsnParser;
+use GardenManager\Audit\AuditLog\Domain\Enum\PartitionedLog;
+use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionMonth;
 use RuntimeException;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Reads the audit log and the inbox of the test database in every tenant, as the system role, and creates the partition
+ * Reads the audit logs and the inbox of the test database in every tenant, as the system role, and creates the partition
  * of a month that a test needs as the owner.
  *
- * @phpstan-type Entry array{id: string, tenant_id: string, source_event_id: string, occurred_at: string, actor: string, on_behalf_of: string|null, action: string, resource_type: string, resource_id: string|null, before_values: array<mixed>|null, after_values: array<mixed>|null, trace_id: string}
+ * @phpstan-type Entry array{id: string, tenant_id: string|null, source_event_id: string, occurred_at: string, actor: string, on_behalf_of: string|null, action: string, resource_type: string, resource_id: string|null, before_values: array<mixed>|null, after_values: array<mixed>|null, trace_id: string}
  */
 final class AuditLogTables
 {
     /**
-     * The entries of an audit event in every tenant.
+     * The entries of an audit event in every tenant, or in the log of the cell, whose entries have no tenant.
      *
      * @return list<Entry>
      */
-    public static function entriesOf(Ulid $eventId): array
+    public static function entriesOf(Ulid $eventId, PartitionedLog $log = PartitionedLog::Tenants): array
     {
         $rows = self::system(static fn(Connection $system): array => $system->fetchAllAssociative(
-            "SELECT *, to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS') AS occurred_at FROM audit_entry WHERE source_event_id = ?",
+            "SELECT *, to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS') AS occurred_at FROM {$log->value} WHERE source_event_id = ?",
             [$eventId->toRfc4122()],
         ));
 
@@ -40,9 +42,9 @@ final class AuditLogTables
      *
      * @return Entry
      */
-    public static function entryOf(Ulid $eventId): array
+    public static function entryOf(Ulid $eventId, PartitionedLog $log = PartitionedLog::Tenants): array
     {
-        $entries = self::entriesOf($eventId);
+        $entries = self::entriesOf($eventId, $log);
 
         return 1 === count($entries) ? $entries[0] : throw new RuntimeException(sprintf('The event %s has %d entries, expected one.', $eventId, count($entries)));
     }
@@ -68,24 +70,50 @@ final class AuditLogTables
     }
 
     /**
-     * Creates the partition of the month of $day unless it exists.
+     * Creates the partition of the month of $day of the log unless it exists.
      *
      * @return string|null the partition it created
      */
-    public static function createPartition(DateTimeImmutable $day): ?string
+    public static function createPartition(DateTimeImmutable $day, PartitionedLog $log = PartitionedLog::Tenants): ?string
     {
         $owner = self::connect('MIGRATIONS_DATABASE_URL');
         try {
             $day = $day->setTimezone(new DateTimeZone('UTC'));
-            $name = 'audit_entry_' . $day->format('Y_m');
+            $name = $log->value . '_' . $day->format('Y_m');
             if (false !== $owner->fetchOne('SELECT 1 FROM pg_class WHERE oid = to_regclass(?)', [$name])) {
                 return null;
             }
-            $owner->fetchOne('SELECT audit_entry_create_partition(?)', [$day->format('Y-m-d')]);
+            $owner->fetchOne('SELECT ' . $log->value . '_create_partition(?)', [$day->format('Y-m-d')]);
 
             return $name;
         } finally {
             $owner->close();
+        }
+    }
+
+    /**
+     * The names of the partitions of the log, in their order.
+     *
+     * @return list<string>
+     */
+    public static function partitions(PartitionedLog $log = PartitionedLog::Tenants): array
+    {
+        $names = self::system(static fn(Connection $system): array => $system->fetchFirstColumn('SELECT inhrelid::regclass::text FROM pg_inherits WHERE inhparent = ?::regclass ORDER BY 1', [$log->value]));
+
+        return array_map(static fn(mixed $name): string => is_string($name) ? $name : throw new RuntimeException('Expected a partition.'), $names);
+    }
+
+    /**
+     * Leaves exactly the partitions of the log named, creating those that are missing.
+     */
+    public static function onlyPartitions(PartitionedLog $log, string ...$names): void
+    {
+        foreach (array_diff(self::partitions($log), $names) as $name) {
+            self::dropPartition($name);
+        }
+        foreach (array_diff($names, self::partitions($log)) as $name) {
+            $month = PartitionMonth::fromPartitionName($log, $name) ?? throw new RuntimeException('Expected a partition: ' . $name);
+            self::createPartition($month->firstDay, $log);
         }
     }
 
@@ -100,13 +128,13 @@ final class AuditLogTables
     }
 
     /**
-     * The payloads of the outbox rows of a tenant and a type, oldest first.
+     * The payloads of the outbox rows of a type, of a tenant or for null of the cell, oldest first.
      *
      * @return list<string>
      */
-    public static function outboxOf(Ulid $tenantId, string $type): array
+    public static function outboxOf(?Ulid $tenantId, string $type): array
     {
-        $payloads = self::system(static fn(Connection $system): array => $system->fetchFirstColumn('SELECT payload FROM outbox WHERE tenant_id = ? AND type = ? ORDER BY position', [$tenantId->toRfc4122(), $type]));
+        $payloads = self::system(static fn(Connection $system): array => $system->fetchFirstColumn('SELECT payload FROM outbox WHERE tenant_id IS NOT DISTINCT FROM ?::uuid AND type = ? ORDER BY position', [$tenantId?->toRfc4122(), $type]));
 
         return array_map(static fn(mixed $payload): string => is_string($payload) ? $payload : throw new RuntimeException('Expected a payload.'), $payloads);
     }
@@ -146,7 +174,7 @@ final class AuditLogTables
 
         return [
             'id' => $text('id'),
-            'tenant_id' => $text('tenant_id'),
+            'tenant_id' => $optional('tenant_id'),
             'source_event_id' => $text('source_event_id'),
             'occurred_at' => $text('occurred_at'),
             'actor' => $text('actor'),

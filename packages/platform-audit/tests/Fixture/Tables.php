@@ -19,7 +19,7 @@ use stdClass;
 
 /**
  * The tables of the audit fixtures in platform_test, created again by platform_owner: the outbox of the service
- * template, the gardens, which belong to no tenant, the beds, a tenant table, and their neighbouring gardens, the
+ * template, the gardens and the nurseries, which belong to no tenant, the beds, a tenant table, and their neighbouring gardens, the
  * seedlings in beds and trays, a tenant table, and the trays and their allotments, which have no row-level security, so
  * that a test reaches the tray of another tenant. The optional tray of a seedling and bed of a tray are optional
  * references: a foreign key MATCH FULL and a CHECK that ties its tenant column to tenant_id.
@@ -39,6 +39,7 @@ final class Tables
                 'DROP TABLE IF EXISTS audit_bed_neighbour',
                 'DROP TABLE IF EXISTS audit_bed',
                 'DROP TABLE IF EXISTS audit_garden',
+                'DROP TABLE IF EXISTS audit_nursery',
                 'DROP TABLE IF EXISTS outbox',
                 ...$platform->getCreateTableSQL(self::outbox()),
                 'ALTER TABLE outbox ALTER COLUMN position SET GENERATED ALWAYS',
@@ -46,6 +47,7 @@ final class Tables
                 ...self::policy('outbox', 'IS NOT DISTINCT FROM'),
                 'REVOKE UPDATE, DELETE ON outbox FROM platform_app',
                 ...$platform->getCreateTableSQL(self::gardens()),
+                ...$platform->getCreateTableSQL(self::nurseries()),
                 ...$platform->getCreateTableSQL(self::beds()),
                 ...self::policy('audit_bed', '='),
                 ...$platform->getCreateTableSQL(self::neighbours()),
@@ -151,6 +153,20 @@ final class Tables
             ->setColumns(
                 Column::editor()->setUnquotedName('id')->setTypeName(Types::GUID)->create(),
                 Column::editor()->setUnquotedName('name')->setTypeName(Types::STRING)->setLength(255)->create(),
+            )
+            ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create())
+            ->create();
+    }
+
+    private static function nurseries(): Table
+    {
+        return Table::editor()
+            ->setUnquotedName('audit_nursery')
+            ->setColumns(
+                Column::editor()->setUnquotedName('id')->setTypeName(Types::GUID)->create(),
+                Column::editor()->setUnquotedName('owner')->setTypeName(Types::STRING)->setLength(255)->setNotNull(false)->create(),
+                Column::editor()->setUnquotedName('beds')->setTypeName(Types::INTEGER)->create(),
+                Column::editor()->setUnquotedName('updated_at')->setTypeName(Types::DATETIMETZ_IMMUTABLE)->create(),
             )
             ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create())
             ->create();

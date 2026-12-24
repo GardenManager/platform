@@ -12,13 +12,15 @@ use stdClass;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * Records each read of the audit topic in the audit log of its tenant, as the audit service: the one resource that was
+ * Records each read of the audit topic in the audit log of its tenant or of the cell, as the audit service: the one resource that was
  * read, or none for a list, and the route, the filter, the number and the ids of the resources as the values after.
  */
 #[AsEventHandler(self::TYPE)]
+#[AsEventHandler(self::CELL_TYPE)]
 final readonly class ResourceReadHandler implements EventHandler
 {
     public const string TYPE = 'audit.resource.read.v1';
+    public const string CELL_TYPE = 'audit.cell-resource.read.v1';
 
     public function __construct(
         private AuditEventEntries $entries,

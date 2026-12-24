@@ -9,8 +9,8 @@ use OpenTelemetry\API\Metrics\GaugeInterface;
 use OpenTelemetry\API\Metrics\MeterProviderInterface;
 
 /**
- * The gauges of the partition job: the months after the current one that have a partition without a gap, and the first
- * day of the newest month that has one.
+ * The gauges of the partition job: the months after the current one that have a partition of both audit logs without a gap, and
+ * the first day of the newest month that has one of both.
  */
 final readonly class AuditPartitionMetrics
 {
@@ -23,8 +23,8 @@ final readonly class AuditPartitionMetrics
     public function __construct(MeterProviderInterface $meters)
     {
         $meter = $meters->getMeter('garden-manager/audit-partitions');
-        $this->ahead = $meter->createGauge(self::AHEAD, '{month}', 'Months after the current one that have a partition of the audit log, without a gap');
-        $this->newest = $meter->createGauge(self::NEWEST, 's', 'First day of the newest month that has a partition of the audit log, in Unix time');
+        $this->ahead = $meter->createGauge(self::AHEAD, '{month}', 'Months after the current one that have a partition of both audit logs, without a gap');
+        $this->newest = $meter->createGauge(self::NEWEST, 's', 'First day of the newest month that has a partition of both audit logs, in Unix time');
     }
 
     public function record(PartitionCoverage $coverage): void

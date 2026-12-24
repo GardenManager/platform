@@ -14,6 +14,7 @@ use GardenManager\Identity\Tenancy\Domain\Persistence\CellBootstrapRepository;
 use GardenManager\Identity\Tenancy\Domain\Policy\SignUpPolicy;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationAdminRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedPermissionAudit;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyAccess;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyEvents;
 use GardenManager\Identity\Tests\Fixture\User\InMemoryUserRepository;
@@ -35,6 +36,7 @@ final class CreateOrganizationCommandHandlerTest extends TestCase
     private InMemoryUserRepository $users;
     private RecordedTenancyEvents $events;
     private RecordedTenancyAccess $access;
+    private RecordedPermissionAudit $audit;
     private Uuid $principalId;
 
     protected function setUp(): void
@@ -44,6 +46,7 @@ final class CreateOrganizationCommandHandlerTest extends TestCase
         $this->users = new InMemoryUserRepository();
         $this->events = new RecordedTenancyEvents();
         $this->access = new RecordedTenancyAccess();
+        $this->audit = new RecordedPermissionAudit();
         $this->principalId = Uuid::v4();
         $this->users->provision($this->principalId, 'Jo Example', 'jo@example.com');
     }
@@ -73,6 +76,7 @@ final class CreateOrganizationCommandHandlerTest extends TestCase
         self::assertTrue($this->principalId->equals($admins[0]->userId()));
         self::assertEquals(new DateTimeImmutable(self::NOW), $admins[0]->createdAt());
         self::assertSame([sprintf('organization:%s#admin@user:%s', $id, $this->principalId->toRfc4122())], $this->access->granted());
+        self::assertSame([['grant', sprintf('organization:%s#admin@user:%s', $id, $this->principalId->toRfc4122())]], $this->audit->recorded());
     }
 
     public function testAPrincipalWithoutAUserRecordCreatesNone(): void
@@ -82,7 +86,7 @@ final class CreateOrganizationCommandHandlerTest extends TestCase
         $failure = $this->failureOf(true, true);
 
         self::assertInstanceOf(UserNotFound::class, $failure);
-        self::assertSame([[], [], []], [$this->organizations->all(), $this->events->recorded(), $this->access->granted()]);
+        self::assertSame([[], [], [], []], [$this->organizations->all(), $this->events->recorded(), $this->access->granted(), $this->audit->recorded()]);
     }
 
     public function testAnInviteOnlyCellCreatesNone(): void
@@ -118,6 +122,7 @@ final class CreateOrganizationCommandHandlerTest extends TestCase
             UserQueries::of($this->users),
             $this->events,
             $this->access,
+            $this->audit,
         );
     }
 }

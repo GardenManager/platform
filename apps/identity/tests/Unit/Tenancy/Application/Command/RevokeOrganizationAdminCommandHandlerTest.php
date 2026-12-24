@@ -15,6 +15,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationNotFound;
 use GardenManager\Identity\Tenancy\Domain\Policy\LastAdminPolicy;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationAdminRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedPermissionAudit;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyAccess;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyEvents;
 use GardenManager\Platform\Cqrs\Attribute\RequiresPermission;
@@ -33,6 +34,7 @@ final class RevokeOrganizationAdminCommandHandlerTest extends TestCase
     private InMemoryOrganizationAdminRepository $admins;
     private RecordedTenancyEvents $events;
     private RecordedTenancyAccess $access;
+    private RecordedPermissionAudit $audit;
     private Organization $organization;
     private OrganizationAdmin $first;
     private OrganizationAdmin $second;
@@ -43,6 +45,7 @@ final class RevokeOrganizationAdminCommandHandlerTest extends TestCase
         $this->admins = new InMemoryOrganizationAdminRepository();
         $this->events = new RecordedTenancyEvents();
         $this->access = new RecordedTenancyAccess();
+        $this->audit = new RecordedPermissionAudit();
         $now = new DateTimeImmutable('2026-12-21 09:00:00+00:00');
         $this->organization = Organization::create(Organization::newId(), 'Riverside Allotments', $now);
         $this->organizations->add($this->organization);
@@ -59,6 +62,7 @@ final class RevokeOrganizationAdminCommandHandlerTest extends TestCase
 
         self::assertSame([$this->first], $this->admins->all());
         self::assertSame([['organization-admin.revoked', (string) $this->second->id()]], $this->events->recorded());
+        self::assertSame([['revoke', sprintf('organization:%s#admin@user:%s', $this->organization->id(), $this->second->userId()->toRfc4122())]], $this->audit->recorded());
         self::assertSame([sprintf('organization:%s#admin@user:%s', $this->organization->id(), $this->second->userId()->toRfc4122())], $this->access->revoked());
     }
 
@@ -80,7 +84,7 @@ final class RevokeOrganizationAdminCommandHandlerTest extends TestCase
         }
 
         self::assertSame([$this->first], $this->admins->all());
-        self::assertSame([[], []], [$this->events->recorded(), $this->access->revoked()]);
+        self::assertSame([[], [], []], [$this->events->recorded(), $this->access->revoked(), $this->audit->recorded()]);
     }
 
     public function testThePrincipalNeedsToManageTheAdminsOfTheOrganizationWithAnAnswerOfTheDatastore(): void
@@ -94,6 +98,6 @@ final class RevokeOrganizationAdminCommandHandlerTest extends TestCase
 
     private function handler(): RevokeOrganizationAdminCommandHandler
     {
-        return new RevokeOrganizationAdminCommandHandler($this->organizations, $this->admins, new LastAdminPolicy($this->admins), $this->events, $this->access);
+        return new RevokeOrganizationAdminCommandHandler($this->organizations, $this->admins, new LastAdminPolicy($this->admins), $this->events, $this->access, $this->audit);
     }
 }

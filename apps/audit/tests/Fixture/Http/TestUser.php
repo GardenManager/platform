@@ -60,6 +60,18 @@ final readonly class TestUser
     }
 
     /**
+     * Makes the principal the operator of the cell of the tests.
+     */
+    public static function operator(ContainerInterface $container, Principal $principal): void
+    {
+        $client = $container->get(OpenFgaClient::class);
+        $cellNamespace = $_SERVER['CELL_NAMESPACE'] ?? null;
+        Assert::assertInstanceOf(OpenFgaClient::class, $client);
+        Assert::assertIsString($cellNamespace);
+        $client->write([new TupleKey((string) $principal, 'operator', 'cell:' . $cellNamespace)]);
+    }
+
+    /**
      * Grants $permission on the tenant to the principal through a role of the tenant of its own, as the model of
      * contracts/authz grants a permission that a role may hold, such as can_view_audit_log.
      */
