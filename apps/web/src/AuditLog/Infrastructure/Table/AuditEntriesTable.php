@@ -128,6 +128,7 @@ final readonly class AuditEntriesTable implements TableSource
             AuditEntry::REVOKE => new TranslatableMessage('entry.action.revoke', domain: 'audit_log'),
             AuditEntry::SENSITIVE_READ => new TranslatableMessage('entry.action.sensitive_read', domain: 'audit_log'),
             AuditEntry::READ => new TranslatableMessage('entry.action.read', domain: 'audit_log'),
+            AuditEntry::TENANT_SWITCH => new TranslatableMessage('entry.action.tenant_switch', domain: 'audit_log'),
             default => null,
         };
     }

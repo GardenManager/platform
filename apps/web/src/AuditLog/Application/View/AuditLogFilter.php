@@ -16,6 +16,7 @@ final readonly class AuditLogFilter
 {
     /** The entries the log shows besides its changes, which it shows without a kind. */
     public const string READS = 'read';
+    public const string SWITCHES = 'authentication';
     public const string EVERYTHING = 'all';
 
     private const string CHANGES = 'change';
@@ -26,7 +27,7 @@ final readonly class AuditLogFilter
      * @param string|null            $resourceId a ULID or a UUID
      * @param DateTimeImmutable|null $from       the first instant
      * @param DateTimeImmutable|null $to         the instant after the last
-     * @param string|null            $kind       READS, EVERYTHING or null for the changes; an action decides without it
+     * @param string|null            $kind       READS, SWITCHES, EVERYTHING or null for the changes; an action decides without it
      */
     public function __construct(
         public ?string $actor = null,

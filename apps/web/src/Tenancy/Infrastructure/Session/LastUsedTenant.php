@@ -29,15 +29,16 @@ final readonly class LastUsedTenant
     }
 
     /**
-     * Makes $tenantId the last-used tenant: it extends the life of the value, and writes it only when Valkey names
-     * another tenant.
+     * Makes $tenantId the last-used tenant, or extends its life when it is. It tells whether this call changed it: of
+     * requests at the same time one does, since Valkey answers the earlier value with the write. An error of Valkey
+     * changes nothing.
      */
-    public function remember(string $principalId, Ulid $tenantId): void
+    public function remember(string $principalId, Ulid $tenantId): bool
     {
-        $current = $this->redis->getEx(self::PREFIX . $principalId, ['EX' => self::LIFETIME]);
-        if ($current !== (string) $tenantId) {
-            $this->redis->setex(self::PREFIX . $principalId, self::LIFETIME, (string) $tenantId);
-        }
+        $this->redis->clearLastError();
+        $earlier = $this->redis->set(self::PREFIX . $principalId, (string) $tenantId, ['EX' => self::LIFETIME, 'GET']);
+
+        return $earlier !== (string) $tenantId && null === $this->redis->getLastError();
     }
 
     /**

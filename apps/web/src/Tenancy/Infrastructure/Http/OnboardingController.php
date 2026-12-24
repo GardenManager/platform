@@ -8,8 +8,6 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use GardenManager\Web\DesignSystem\Application\Query\FormSubmission;
 use GardenManager\Web\Tenancy\Application\Query\TenancyApi;
 use GardenManager\Web\Tenancy\Infrastructure\Form\SignUpType;
-use GardenManager\Web\Tenancy\Infrastructure\Session\LastUsedTenant;
-use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -38,8 +36,6 @@ final readonly class OnboardingController
         private FormFactoryInterface $forms,
         private FormSubmission $submission,
         private TenancyApi $api,
-        private LastUsedTenant $lastUsed,
-        private Security $security,
         private UrlGeneratorInterface $urls,
         #[Autowire(param: 'tenancy.self_signup')]
         private bool $selfSignUp,
@@ -60,11 +56,9 @@ final readonly class OnboardingController
         };
         if ($this->submission->accepted($form, $request, $signUp)) {
             $tenant = $this->api->myTenants()->items[0] ?? null;
-            $principalId = $this->security->getUser()?->getUserIdentifier();
-            if (null === $tenant || null === $principalId) {
+            if (null === $tenant) {
                 return new RedirectResponse($this->urls->generate('home_landing'), Response::HTTP_SEE_OTHER);
             }
-            $this->lastUsed->remember($principalId, $tenant->id);
             $session = $request->getSession();
             if ($session instanceof FlashBagAwareSessionInterface) {
                 $session->getFlashBag()->add('success', new TranslatableMessage('sign_up.success', domain: 'tenancy'));

@@ -35,9 +35,10 @@ final class AuditLogFilterType extends AbstractType
             ->add('kind', ChoiceType::class, [
                 'label' => new TranslatableMessage('filter.kind.label', domain: 'audit_log'),
                 'help' => new TranslatableMessage('filter.kind.help', domain: 'audit_log'),
-                'choices' => [AuditLogFilter::READS, AuditLogFilter::EVERYTHING],
+                'choices' => [AuditLogFilter::READS, AuditLogFilter::SWITCHES, AuditLogFilter::EVERYTHING],
                 'choice_label' => static fn(string $kind): TranslatableMessage => match ($kind) {
                     AuditLogFilter::READS => new TranslatableMessage('filter.kind.read', domain: 'audit_log'),
+                    AuditLogFilter::SWITCHES => new TranslatableMessage('filter.kind.tenant_switch', domain: 'audit_log'),
                     default => new TranslatableMessage('filter.kind.all', domain: 'audit_log'),
                 },
                 'placeholder' => new TranslatableMessage('filter.kind.change', domain: 'audit_log'),
@@ -45,7 +46,7 @@ final class AuditLogFilterType extends AbstractType
             ])
             ->add('action', ChoiceType::class, [
                 'label' => new TranslatableMessage('filter.action.label', domain: 'audit_log'),
-                'choices' => [AuditEntry::CREATE, AuditEntry::UPDATE, AuditEntry::DELETE, AuditEntry::ACCESS_DENIED, AuditEntry::GRANT, AuditEntry::REVOKE, AuditEntry::SENSITIVE_READ, AuditEntry::READ],
+                'choices' => [AuditEntry::CREATE, AuditEntry::UPDATE, AuditEntry::DELETE, AuditEntry::ACCESS_DENIED, AuditEntry::GRANT, AuditEntry::REVOKE, AuditEntry::SENSITIVE_READ, AuditEntry::READ, AuditEntry::TENANT_SWITCH],
                 'choice_label' => static fn(string $action): TranslatableMessage => match ($action) {
                     AuditEntry::CREATE => new TranslatableMessage('entry.action.create', domain: 'audit_log'),
                     AuditEntry::UPDATE => new TranslatableMessage('entry.action.update', domain: 'audit_log'),
@@ -54,6 +55,7 @@ final class AuditLogFilterType extends AbstractType
                     AuditEntry::GRANT => new TranslatableMessage('entry.action.grant', domain: 'audit_log'),
                     AuditEntry::REVOKE => new TranslatableMessage('entry.action.revoke', domain: 'audit_log'),
                     AuditEntry::SENSITIVE_READ => new TranslatableMessage('entry.action.sensitive_read', domain: 'audit_log'),
+                    AuditEntry::TENANT_SWITCH => new TranslatableMessage('entry.action.tenant_switch', domain: 'audit_log'),
                     default => new TranslatableMessage('entry.action.read', domain: 'audit_log'),
                 },
                 'placeholder' => new TranslatableMessage('filter.action.any', domain: 'audit_log'),

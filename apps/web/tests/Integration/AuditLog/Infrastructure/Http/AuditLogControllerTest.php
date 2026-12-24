@@ -200,7 +200,7 @@ final class AuditLogControllerTest extends WebTestCase
         self::assertSame([['relation', 'Not set', 'owner'], ['subject', 'Not set', self::BOB]], $changes(1));
         self::assertSame([['relation', 'owner', 'Not set'], ['subject', self::BOB, 'Not set']], $changes(2));
         self::assertSame(
-            [['', 'Any action'], ['create', 'Created'], ['update', 'Changed'], ['delete', 'Deleted'], ['access-denied', 'Access denied'], ['grant', 'Granted'], ['revoke', 'Revoked'], ['sensitive-read', 'Read (sensitive)'], ['read', 'Read']],
+            [['', 'Any action'], ['create', 'Created'], ['update', 'Changed'], ['delete', 'Deleted'], ['access-denied', 'Access denied'], ['grant', 'Granted'], ['revoke', 'Revoked'], ['sensitive-read', 'Read (sensitive)'], ['read', 'Read'], ['tenant-switch', 'Switched to this tenant']],
             $page->filter('select#action option')->each(static fn(Crawler $option): array => [(string) $option->attr('value'), $option->text()]),
         );
 
@@ -239,7 +239,7 @@ final class AuditLogControllerTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSame([$list['id'], $tenant['id']], self::ids($page));
         self::assertSame(
-            [['', 'Changes and denied requests', false], ['read', 'Reads', true], ['all', 'Everything', false]],
+            [['', 'Changes and denied requests', false], ['read', 'Reads', true], ['authentication', 'Switches to this tenant', false], ['all', 'Everything', false]],
             $page->filter('select#kind option')->each(static fn(Crawler $option): array => [(string) $option->attr('value'), $option->text(), null !== $option->attr('selected')]),
         );
         $rows = $page->filter('[data-test="audit-log-entries"] tbody tr[data-slot="table-row"]');
@@ -253,6 +253,25 @@ final class AuditLogControllerTest extends WebTestCase
         self::assertSame(
             [['route', 'members'], ['filter', '{"search":"[masked]"}'], ['count', '2'], ['ids', '["' . self::PRINCIPAL_ID . '","6b0d3c4e-1f2a-5b3c-9d4e-5f6a7b8c9d0e"]']],
             $rows->eq(0)->filter('[data-test="entry-changes-table"] tbody tr')->each(static fn(Crawler $field): array => $field->filter('th, td')->each(static fn(Crawler $cell): string => $cell->text())),
+        );
+    }
+
+    public function testASwitchToTheTenantShowsOnDemandOnly(): void
+    {
+        $change = StubAuditApi::add(self::TENANT, ['occurredAt' => '2026-12-16T12:00:00Z']);
+        $switch = StubAuditApi::add(self::TENANT, ['occurredAt' => '2026-12-16T11:00:00Z', 'action' => 'tenant-switch', 'after' => null]);
+
+        self::assertSame([$change['id']], self::ids($this->browser->request('GET', self::PAGE)));
+        self::assertSame([$change['id'], $switch['id']], self::ids($this->browser->request('GET', self::PAGE . '?kind=all')));
+        self::assertSame([$switch['id']], self::ids($this->browser->request('GET', self::PAGE . '?kind=authentication')));
+
+        $page = $this->browser->request('GET', self::PAGE . '?action=tenant-switch');
+
+        self::assertSame([$switch['id']], self::ids($page));
+        self::assertSame('tenant-switch', $page->filter('select#action option[selected]')->attr('value'));
+        self::assertSame(
+            [['2026-12-16 11:00:00', 'You', 'Switched to this tenant', 'Tenant ' . self::TENANT, 'No fields']],
+            $page->filter('[data-test="audit-log-entries"] tbody tr[data-slot="table-row"]')->each(static fn(Crawler $row): array => array_slice($row->children('td')->each(static fn(Crawler $cell): string => $cell->text()), 0, 5)),
         );
     }
 

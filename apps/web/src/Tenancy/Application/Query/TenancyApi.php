@@ -32,6 +32,13 @@ interface TenancyApi
     public function myPermissions(Ulid $tenantId): array;
 
     /**
+     * POST /v1/tenants/{tenantId}/me/session: records in the audit log of the tenant that the user entered it.
+     *
+     * @throws ApiException
+     */
+    public function enterTenant(Ulid $tenantId): void;
+
+    /**
      * POST /v1/me/sign-up: creates the personal organization of the user and its tenant, unless the user has them.
      *
      * @throws ApiException

@@ -20,7 +20,8 @@ use Symfony\Component\Translation\TranslatableMessage;
  * Any other tenant redirects to the landing page, which lists the user's tenants, with a warning, and is no longer the
  * last-used tenant. A tenant it lets in becomes CurrentTenant and the last-used tenant. A prefetch that does not open
  * the page, by OpenedPages, changes neither the last-used tenant nor the flash messages. The links that enter another
- * tenant are not prefetched, so that opening one is a request of its own.
+ * tenant are not prefetched, so that opening one is a request of its own. ReportTenantSwitch reports a tenant that was
+ * not the last-used one.
  *
  * The membership gate of each API refuses a principal that may not view the tenant, neither a member nor an admin of
  * its organization, which LeaveRevokedTenant turns into the same redirect; this check is what web shows.
@@ -55,7 +56,10 @@ final readonly class TenantAccessGate
         if (null !== $tenant && $tenant->isActive()) {
             $this->checked->enter($tenant);
             if ($opened) {
-                $this->lastUsed->remember($principalId, $tenant->id);
+                $changed = $this->lastUsed->remember($principalId, $tenant->id);
+                if ($changed) {
+                    ReportTenantSwitch::afterResponse($request, $tenant->id);
+                }
             }
 
             return;
