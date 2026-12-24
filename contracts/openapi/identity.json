@@ -2717,6 +2717,40 @@
             }
         },
         "/v1/me/session": {
+            "put": {
+                "operationId": "renew_session",
+                "tags": [
+                    "Me"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Me resource updated",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Me"
+                                }
+                            }
+                        },
+                        "links": {}
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/NotAUserProblem"
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Renew a session.",
+                "description": "Creates or updates the record of the caller from the claims of an access token that a refresh gave, and records no login.",
+                "parameters": []
+            },
             "post": {
                 "operationId": "start_session",
                 "tags": [
@@ -2743,12 +2777,15 @@
                     "406": {
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequestsProblem"
+                    },
                     "default": {
                         "$ref": "#/components/responses/UnexpectedProblem"
                     }
                 },
-                "summary": "Creates a Me resource.",
-                "description": "Creates a Me resource.",
+                "summary": "Start a session.",
+                "description": "Records in the audit log of the cell that the caller signed in, and creates or updates their record from the claims of the access token. For a completed login only; PUT renews the record later.",
                 "parameters": []
             },
             "delete": {

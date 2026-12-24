@@ -9,7 +9,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\User\Infrastructure\Http\Api\MeProvider;
-use GardenManager\Identity\User\Infrastructure\Http\Api\StartSessionProcessor;
+use GardenManager\Identity\User\Infrastructure\Http\Api\SessionProcessor;
 use GardenManager\Identity\User\Infrastructure\Persistence\DoctrineUserRepository;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
 use PDO;
@@ -19,10 +19,10 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * GET /v1/me and the login hook on a database session whose transactions are read-only, where PostgreSQL refuses any write.
+ * GET /v1/me and the renewal of the session on a database session whose transactions are read-only, where PostgreSQL refuses any write.
  */
 #[CoversClass(MeProvider::class)]
-#[CoversClass(StartSessionProcessor::class)]
+#[CoversClass(SessionProcessor::class)]
 #[CoversClass(DoctrineUserRepository::class)]
 final class MeReadOnlyTest extends WebTestCase
 {
@@ -74,19 +74,19 @@ final class MeReadOnlyTest extends WebTestCase
         self::assertSame('Grace Example', $me['displayName'] ?? null);
     }
 
-    public function testALoginHookWithTheSameProfileWritesNothing(): void
+    public function testARenewalWithTheSameProfileWritesNothing(): void
     {
-        $me = self::call($this->client, 'POST', '/v1/me/session', $this->token);
+        $me = self::call($this->client, 'PUT', '/v1/me/session', $this->token);
 
         self::assertResponseStatusCodeSame(200);
         self::assertSame('Grace Example', $me['displayName'] ?? null);
     }
 
-    public function testTheSessionRefusesTheWriteOfALoginHookWithAChangedName(): void
+    public function testTheSessionRefusesTheWriteOfARenewalWithAChangedName(): void
     {
         $renamed = StubOidcProvider::accessToken($this->subject, ['name' => 'Grace Renamed']);
 
-        $problem = self::call($this->client, 'POST', '/v1/me/session', $renamed);
+        $problem = self::call($this->client, 'PUT', '/v1/me/session', $renamed);
 
         self::assertResponseStatusCodeSame(500);
         self::assertIsString($problem['detail'] ?? null);

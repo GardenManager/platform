@@ -11,7 +11,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 
 /**
  * Creates the user record of the principal on first use and caches the display name and email its access token
- * asserts; the login hook of web sends it after each login.
+ * asserts; web has it sent after each login and each refresh of the tokens.
  */
 #[NoPermissionRequired(reason: 'A user provisions only their own record, which the principal of the access token names.')]
 final readonly class ProvisionUserCommand implements Command

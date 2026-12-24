@@ -15,5 +15,10 @@ interface AuthenticationAudit
     /**
      * @param Uuid $userId the principal id of the user
      */
+    public function loggedIn(Uuid $userId): void;
+
+    /**
+     * @param Uuid $userId the principal id of the user
+     */
     public function loggedOut(Uuid $userId): void;
 }

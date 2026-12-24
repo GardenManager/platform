@@ -45,6 +45,8 @@ spec:
               value: {{ include "gm.rateLimit" (dict "name" "identity.rateLimits.invitationTokens" "value" $identity.rateLimits.invitationTokens) }}
             - name: INVITATION_REQUESTS_PER_USER_AND_MINUTE
               value: {{ include "gm.rateLimit" (dict "name" "identity.rateLimits.invitationRequests" "value" $identity.rateLimits.invitationRequests) }}
+            - name: LOGINS_PER_USER_AND_MINUTE
+              value: {{ include "gm.rateLimit" (dict "name" "identity.rateLimits.logins" "value" $identity.rateLimits.logins) }}
             - name: LOGOUTS_PER_USER_AND_MINUTE
               value: {{ include "gm.rateLimit" (dict "name" "identity.rateLimits.logouts" "value" $identity.rateLimits.logouts) }}
           {{- include "gm.probes" . | nindent 10 }}

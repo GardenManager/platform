@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace GardenManager\Identity\User\Infrastructure\Http\Api;
 
 use ApiPlatform\Metadata\Operation;
+use ApiPlatform\Metadata\Post;
 use ApiPlatform\State\ProcessorInterface;
 use GardenManager\Identity\User\Application\Command\ProvisionUserCommand;
+use GardenManager\Identity\User\Application\Command\RecordLoginCommand;
 use GardenManager\Identity\User\Application\Dto\UserSignedIn;
 use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
@@ -20,14 +22,15 @@ use Psr\EventDispatcher\EventDispatcherInterface;
 use Symfony\Bundle\SecurityBundle\Security;
 
 /**
- * POST /v1/me/session, the login hook: provisions the user record from the claims of the access token and answers it,
- * after it told the other modules with UserSignedIn.
+ * POST /v1/me/session, the login hook, and PUT, the renewal after a refresh of the tokens: provisions the user record from
+ * the claims of the access token and answers it, after it told the other modules with UserSignedIn. Only the login hook
+ * records a login, in the transaction of the record.
  * The display name is "name", else "preferred_username", cut to the length of its column; without either it is null,
  * as is an email that is missing or longer than an address can be.
  *
  * @implements ProcessorInterface<null, MeResource>
  */
-final readonly class StartSessionProcessor implements ProcessorInterface
+final readonly class SessionProcessor implements ProcessorInterface
 {
     private const array DISPLAY_NAME_CLAIMS = ['name', 'preferred_username'];
     private const int DISPLAY_NAME_LENGTH = 255;
@@ -62,6 +65,9 @@ final readonly class StartSessionProcessor implements ProcessorInterface
             null === $displayName ? null : mb_substr($displayName, 0, self::DISPLAY_NAME_LENGTH),
             null !== $email && mb_strlen($email) <= self::EMAIL_LENGTH ? $email : null,
         ));
+        if ($operation instanceof Post) {
+            $this->commands->dispatch(new RecordLoginCommand($principal));
+        }
         $this->dispatcher->dispatch(new UserSignedIn($principal));
 
         return MeResource::fromView($this->queries->ask(new GetCurrentUserQuery($principal)));

@@ -67,10 +67,11 @@ identity:
     perUserAndHour: 20
     perTenantAndDay: 100
   # The requests that a user may send in a minute: looking up and accepting invitations by their token, creating and
-  # sending them again, refused ones included, and logouts.
+  # sending them again, refused ones included, logins and logouts.
   rateLimits:
     invitationTokens: 30
     invitationRequests: 30
+    logins: 30
     logouts: 30
   idempotencyPurge:
     # The purge of the idempotency keys past their 24 hours.

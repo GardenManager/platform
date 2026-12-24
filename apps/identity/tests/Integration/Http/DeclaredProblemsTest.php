@@ -30,6 +30,7 @@ final class DeclaredProblemsTest extends KernelTestCase
         'POST /v1/me/session',
         'POST /v1/me/sign-up',
         'POST /v1/organizations',
+        'PUT /v1/me/session',
     ];
 
     public function testEveryOperationDeclaresTheSharedProblems(): void
