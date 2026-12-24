@@ -149,6 +149,7 @@ new Post(
 - `filters` are the query parameters whose values the audit log may show, such as an id or a state. The value of any other parameter is recorded as `"[masked]"`, so a new one that may hold a name or an email is safe without further thought.
 - The resource class implements `ReportsRead`, whose `readIds()` gives the id of every resource in the answer.
 - Any other controller has `#[RouteAudit(…)]` on its method or class, and one of a read reports before it returns, also when it returns a `StreamedResponse`: `new ReadReport($ids, $request->query->all())->reportFor($request)`. A read that reports nothing answers 500.
+- A route takes a classification only when it fits: a `Write` takes no `GET`, a read takes only `GET` and `POST`, and a `StandardRead` is under the tenant prefix. A path that reads and writes is two routes.
 - The routes of other bundles get their reason in `platform_api.route_audit`, by route name (`not_audited_routes`) or resource class (`not_audited_resources`). `web` gives one reason for all of its routes, by the owner's decision: it holds no data, and every read reaches an API, which records it.
 - A route outside every tenant is `NotAudited` until a log of the cell exists (GM-124). A handler that finds the tenant itself, such as the preview of an invitation, whose route has no request transaction, records its sensitive read with `SensitiveReads::record()` inside its own transaction.
 

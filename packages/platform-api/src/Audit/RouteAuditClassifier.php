@@ -33,6 +33,7 @@ final readonly class RouteAuditClassifier
         private ?string $notAudited = null,
         private bool $recordsReads = false,
         private ?ResourceMetadataCollectionFactoryInterface $resources = null,
+        private ?TenantPaths $tenants = null,
     ) {}
 
     /**
@@ -79,7 +80,7 @@ final readonly class RouteAuditClassifier
     {
         $methods = $route->getMethods();
         if (AuditClassification::Write === $audit->classification) {
-            return [] !== $methods && [] === array_diff($methods, self::SAFE_METHODS) ? 'takes no method that changes anything, and is classified as a write.' : null;
+            return [] === $methods || [] !== array_intersect($methods, self::SAFE_METHODS) ? 'takes a method that only reads, and is classified as a write.' : null;
         }
         if (!$audit->classification->isRead()) {
             return null;
@@ -89,6 +90,9 @@ final readonly class RouteAuditClassifier
         }
         if (!$this->recordsReads) {
             return 'is classified as a read, but the application records none: it needs PlatformAuditBundle.';
+        }
+        if (AuditClassification::StandardRead === $audit->classification && false === $this->tenants?->covers($route->getPath())) {
+            return 'is classified as a standard read, but belongs to no tenant, whose audit log would hold it.';
         }
         if (null !== $audit->id && !in_array($audit->id, $route->compile()->getPathVariables(), true)) {
             return sprintf('has no path variable {%s}, which its audit classification names.', $audit->id);

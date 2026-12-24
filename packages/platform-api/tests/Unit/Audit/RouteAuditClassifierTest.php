@@ -16,6 +16,7 @@ use GardenManager\Platform\Api\Audit\AuditClassification;
 use GardenManager\Platform\Api\Audit\ReportsRead;
 use GardenManager\Platform\Api\Audit\RouteAudit;
 use GardenManager\Platform\Api\Audit\RouteAuditClassifier;
+use GardenManager\Platform\Api\Audit\TenantPaths;
 use GardenManager\Platform\Api\Tests\Fixture\Audit\ClassifiedController;
 use GardenManager\Platform\Api\Tests\Fixture\OpenApi\PlantInput;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -59,7 +60,9 @@ final class RouteAuditClassifierTest extends TestCase
      */
     public static function misfits(): iterable
     {
-        yield 'a write that takes only GET' => [self::route('/water', 'water', 'GET'), 'takes no method that changes anything, and is classified as a write.'];
+        yield 'a write that takes only GET' => [self::route('/water', 'water', 'GET'), 'takes a method that only reads, and is classified as a write.'];
+        yield 'a write that takes GET too' => [new Route('/water', ['_controller' => ClassifiedController::class . '::water'], methods: ['GET', 'POST']), 'takes a method that only reads, and is classified as a write.'];
+        yield 'a write that takes any method' => [new Route('/water', ['_controller' => ClassifiedController::class . '::water']), 'takes a method that only reads, and is classified as a write.'];
         yield 'a read that takes PATCH' => [self::route('/plants', 'list', 'PATCH'), 'takes a method other than GET and POST, and is classified as a read.'];
         yield 'a read that takes any method' => [new Route('/plants', ['_controller' => ClassifiedController::class . '::list']), 'takes a method other than GET and POST, and is classified as a read.'];
         yield 'a read without its path variable' => [self::route('/owners', 'owner'), 'has no path variable {owner}, which its audit classification names.'];
@@ -69,6 +72,21 @@ final class RouteAuditClassifierTest extends TestCase
     public function testAClassificationThatDoesNotFitItsRouteIsAViolation(Route $route, string $problem): void
     {
         self::assertSame($problem, new RouteAuditClassifier(recordsReads: true)->classify('probe', $route));
+    }
+
+    public function testAStandardReadBelongsToATenant(): void
+    {
+        $tenants = new readonly class implements TenantPaths {
+            public function covers(string $routePath): bool
+            {
+                return str_starts_with($routePath, '/gardens/{garden}');
+            }
+        };
+        $classifier = new RouteAuditClassifier(recordsReads: true, tenants: $tenants);
+
+        self::assertInstanceOf(RouteAudit::class, $classifier->classify('plants', self::route('/gardens/{garden}/plants', 'list')));
+        self::assertSame('is classified as a standard read, but belongs to no tenant, whose audit log would hold it.', $classifier->classify('plants', self::route('/plants', 'list')));
+        self::assertInstanceOf(RouteAudit::class, $classifier->classify('owner', self::route('/owners/{owner}', 'owner')), 'The handler of a sensitive read may find the tenant itself.');
     }
 
     public function testAReadOfAnApplicationThatRecordsNoneIsAViolation(): void

@@ -12,6 +12,7 @@ use GardenManager\Platform\Api\Audit\ReadReportProcessor;
 use GardenManager\Platform\Api\Audit\RouteAuditClassifier;
 use GardenManager\Platform\Api\Audit\RouteAuditGuard;
 use GardenManager\Platform\Api\Audit\RouteAuditTable;
+use GardenManager\Platform\Api\Audit\TenantPaths;
 use GardenManager\Platform\Api\Concurrency\ConditionalRequests;
 use GardenManager\Platform\Api\Concurrency\EntityTagProcessor;
 use GardenManager\Platform\Api\Concurrency\ExpectedVersion;
@@ -288,6 +289,7 @@ final class PlatformApiBundle extends AbstractBundle
             null,
             true === ($config['records_reads'] ?? false),
             service('api_platform.metadata.resource.metadata_collection_factory')->nullOnInvalid(),
+            service(TenantPaths::class)->nullOnInvalid(),
         ]);
         $services->set(RouteAuditTable::class)
             ->args([service('router'), service(RouteAuditClassifier::class), service('config_cache_factory'), '%kernel.cache_dir%'])
