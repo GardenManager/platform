@@ -1,5 +1,6 @@
 import { Controller } from '@hotwired/stimulus';
 import * as Turbo from '@hotwired/turbo';
+import { dropOldValues } from '../kept_forms.js';
 
 const MARKER = 'Login-Required';
 
@@ -9,7 +10,8 @@ const MARKER = 'Login-Required';
  * Turbo Drive and a GET form of the page, such as a filter, whose URL it returns to. Sits on <html>, which Turbo Drive keeps, so it sees every request of the page.
  *
  * Starts the login once, then holds every request of Turbo and turns a visit of Turbo into a full visit; a page that the
- * back-forward cache restores loads again.
+ * back-forward cache restores loads again. Before it leaves a page that the login returns to, it dispatches `leave`, on
+ * which kept-forms keeps the entered values; a user who opens another page gives them up.
  *
  * @value loginUrl The login route, which takes the path to return to as `target`, and `expired`, which tells the user.
  */
@@ -29,6 +31,7 @@ export default class extends Controller {
         document.addEventListener('turbo:before-fetch-response', this.inspectTurboResponse);
         document.addEventListener('live:connect', this.hookLiveComponent);
         window.addEventListener('pageshow', this.reloadRestoredPage);
+        dropOldValues();
     }
 
     disconnect() {
@@ -62,7 +65,8 @@ export default class extends Controller {
             event.preventDefault();
             const page = pageOf(event.target, response);
             if (page !== null) {
-                this.signIn(page);
+                // A redirected answer follows a form that was accepted.
+                this.signIn(page, page === window.location && !response.redirected);
             }
         }
     }
@@ -76,7 +80,7 @@ export default class extends Controller {
         component.on('response:error', (backendResponse, controls) => {
             if (loginRequired(backendResponse.response)) {
                 controls.displayError = false;
-                this.signIn(window.location);
+                this.signIn(window.location, true);
             }
         });
     }
@@ -87,11 +91,14 @@ export default class extends Controller {
         }
     }
 
-    signIn(page) {
+    signIn(page, keepsForms) {
         if (this.leaving) {
             return;
         }
         this.leaving = true;
+        if (keepsForms) {
+            this.dispatch('leave');
+        }
         const url = new URL(this.loginUrlValue, window.location.origin);
         url.searchParams.set('target', page.pathname + page.search);
         url.searchParams.set('expired', '1');

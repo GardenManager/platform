@@ -93,8 +93,9 @@ to another origin. `web` answers such a request with a marker instead, and the p
   to the target at once.
 - After a login that followed an expired session, the page it returns to shows the toast `session.expired` of
   `authentication` once (`ExpiredLogin`). A page that the browser loads without a session signs in without it, since
-  `web` cannot tell whether that session expired. What the user had entered and not saved is lost, a submitted form
-  included, which changes nothing.
+  `web` cannot tell whether that session expired. A form submitted without a login changes nothing. What the
+  user had entered comes back into the form after the login, as
+  [Forms](forms-and-tables.md#a-login-that-expired-meanwhile) describes, unless the user opened another page.
 - A refusal within 60 s after such a login starts no further login, or an API that refuses even new tokens would send the
   page to the provider for ever. It is an error, shown as [Errors](errors.md#where-it-shows) describes.
 - Several requests of a page may get the 401. The controller signs in once, and `KeepSessionCookie` leaves the session

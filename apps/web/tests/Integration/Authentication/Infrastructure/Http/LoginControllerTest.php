@@ -29,7 +29,7 @@ final class LoginControllerTest extends WebTestCase
     private const string SUBJECT = '3f8e5d2c-7b1a-4c9e-a6d4-0b2e1f9c8a77';
     private const string PRINCIPAL_ID = 'cec7633c-828d-5577-8a4a-bbc0cc5aacfe';
 
-    private const string EXPIRED = 'Your session expired, so you were signed in again. Changes you had not saved are lost.';
+    private const string EXPIRED = 'Your session expired, so you were signed in again.';
 
     private KernelBrowser $browser;
 

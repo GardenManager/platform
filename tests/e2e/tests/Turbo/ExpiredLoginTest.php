@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace GardenManager\E2e\Tests\Turbo;
 
 use GardenManager\E2e\Environment;
+use GardenManager\E2e\ExpiredLogin;
 use GardenManager\E2e\PageMark;
 use GardenManager\E2e\ProviderLogin;
-use GardenManager\E2e\StoredTokens;
 use GardenManager\E2e\Tests\Tenancy\TenancyTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Playwright\Console\ConsoleMessage;
@@ -20,8 +20,7 @@ use Playwright\Page\PageInterface;
  */
 final class ExpiredLoginTest extends TenancyTestCase
 {
-    private const string SESSION_COOKIE = '__Host-gm_session';
-    private const string EXPIRED = 'Your session expired, so you were signed in again. Changes you had not saved are lost.';
+    private const string EXPIRED = 'Your session expired, so you were signed in again.';
     private const string LIVE = 'document.querySelector("[data-controller~=live]")?.__component';
 
     /** @var list<string> the authorization requests that a script of the page fetched */
@@ -45,8 +44,8 @@ final class ExpiredLoginTest extends TenancyTestCase
         [$page, $tenant] = $this->signUp($user);
         $path = sprintf('/t/%s/members?search=Robin', $tenant);
         $this->open($page, $path);
-        $this->endLogin($page, $refused);
-        self::forgetProvider($page);
+        ExpiredLogin::end($page, $refused);
+        ExpiredLogin::forgetProvider($page);
 
         $page->evaluate($live ? sprintf('() => { %s.action("goTo", {cursor: ""}); }', self::LIVE) : self::loadFrames($tenant, 1));
 
@@ -73,7 +72,7 @@ final class ExpiredLoginTest extends TenancyTestCase
         [$page, $tenant] = $this->signUp($this->newUser('Robin Example'));
         $path = sprintf('/t/%s/members?search=Robin', $tenant);
         $this->open($page, $path);
-        $this->endLogin($page, $refused);
+        ExpiredLogin::end($page, $refused);
 
         $page->evaluate(self::loadFrames($tenant, 4));
 
@@ -87,7 +86,7 @@ final class ExpiredLoginTest extends TenancyTestCase
     {
         [$page, $tenant] = $this->signUp($this->newUser('Robin Example'));
         $this->open($page, sprintf('/t/%s/members?search=Robin', $tenant));
-        $this->endLogin($page, $refused);
+        ExpiredLogin::end($page, $refused);
 
         $response = $page->waitForResponse('**/settings', ['action' => sprintf('document.querySelector(\'a[href$="/t/%s/settings"]\').click()', $tenant)]);
 
@@ -102,7 +101,7 @@ final class ExpiredLoginTest extends TenancyTestCase
     {
         [$page, $tenant] = $this->signUp($this->newUser('Robin Example'));
         $this->open($page, sprintf('/t/%s/members', $tenant));
-        $this->endLogin($page, $refused);
+        ExpiredLogin::end($page, $refused);
         $form = $this->testId($page, 'member-search');
         $form->locator('input[name="search"]')->fill('Robin');
 
@@ -116,7 +115,7 @@ final class ExpiredLoginTest extends TenancyTestCase
     {
         [$page, $tenant] = $this->signUp($this->newUser('Robin Example'));
         $this->open($page, sprintf('/t/%s/members', $tenant));
-        $this->endLogin($page, false);
+        ExpiredLogin::end($page, false);
         // The link goes as soon as Turbo sent its prefetch.
         $page->evaluate('() => addEventListener("turbo:before-fetch-request", (event) => setTimeout(() => event.target.remove(), 0), {once: true})');
 
@@ -133,7 +132,7 @@ final class ExpiredLoginTest extends TenancyTestCase
     {
         [$page, $tenant] = $this->signUp($this->newUser('Robin Example'));
         $this->open($page, sprintf('/t/%s/members?search=Robin', $tenant));
-        $this->endLogin($page, $refused);
+        ExpiredLogin::end($page, $refused);
         $link = sprintf('document.querySelector(\'a[href$="/t/%s/settings"]\')', $tenant);
 
         $response = $page->waitForResponse('**/settings', ['action' => $link . '.dispatchEvent(new MouseEvent("mouseenter"))']);
@@ -157,36 +156,6 @@ final class ExpiredLoginTest extends TenancyTestCase
                 $this->fetchedLogins[] = $request->url();
             }
         });
-    }
-
-    /**
-     * Replaces the session cookie with an id that web does not know, or lets the provider refuse the next refresh.
-     */
-    private function endLogin(PageInterface $page, bool $refused): void
-    {
-        if (!$refused) {
-            $page->context()->addCookies([['name' => self::SESSION_COOKIE, 'value' => bin2hex(random_bytes(16)), 'url' => Environment::app(), 'secure' => true, 'httpOnly' => true, 'sameSite' => 'Lax']]);
-
-            return;
-        }
-        foreach ($page->context()->cookies([Environment::app()]) as $cookie) {
-            if (self::SESSION_COOKIE === $cookie['name']) {
-                StoredTokens::refuseRefresh($cookie['value']);
-
-                return;
-            }
-        }
-        self::fail('The browser holds no session cookie.');
-    }
-
-    /**
-     * Lets the cookies of the provider expire, so that it asks for the credentials again.
-     */
-    private static function forgetProvider(PageInterface $page): void
-    {
-        foreach ($page->context()->cookies([Environment::provider()]) as $cookie) {
-            $page->context()->addCookies([['name' => $cookie['name'], 'value' => '', 'domain' => $cookie['domain'], 'path' => $cookie['path'], 'expires' => 1]]);
-        }
     }
 
     /**

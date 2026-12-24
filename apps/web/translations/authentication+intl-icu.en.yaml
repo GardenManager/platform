@@ -1,5 +1,5 @@
 session:
-    expired: 'Your session expired, so you were signed in again. Changes you had not saved are lost.'
+    expired: 'Your session expired, so you were signed in again.'
 login_failed:
     title: 'Sign-in failed'
     message: 'The sign-in could not be completed.'

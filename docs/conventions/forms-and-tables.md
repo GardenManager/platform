@@ -88,7 +88,7 @@ form cannot read, chosen by the type of the field; the option `invalid_message` 
 
 ### A creation that is sent twice
 
-A form that creates something has a hidden field with an idempotency key, which its controller makes when it renders the
+A form that creates something has a hidden field `idempotencyKey` with an idempotency key, which its controller makes when it renders the
 form, and sends it with the request. A form sent twice so creates one thing. After an answer that never arrived, the same
 form with other values is refused at the form with the text of `idempotency-key-reused`.
 
@@ -114,6 +114,28 @@ return new Response($this->twig->render('access/group_edit.html.twig', ['form' =
 ```
 
 Read the version for the form from the page the user saw: a controller never takes a fresh one for a submitted form.
+
+### A login that expired meanwhile
+
+When the login expired, the page signs in again as a whole, as [Turbo](turbo.md#an-expired-session) describes. What the
+user entered waits in the `sessionStorage` of the tab and comes back into the form after the login. The user submits it;
+nothing is submitted on its own, and the API validates it as any other form. No screen does anything for that.
+
+- `assets/kept_forms.js` keeps every form with `method="post"` in which a value differs from the rendered one, or which
+  shows submitted values again (`data-keep-submitted`, set by the form theme), with all of its fields.
+- The values come back on the same page (path and query), into the form of the same name and action, for the same user,
+  once, and within 15 minutes. A toast says that they are back, or that some are missing.
+- Hidden fields are not kept, but for those with `data-keep="true"`, which the form theme gives to `idempotencyKey` and
+  `SavedVersion::FIELD`. So name the field of an idempotency key `idempotencyKey`. With them a creation that did arrive is
+  not repeated, and a change of a record that someone else changed meanwhile ends in the conflict above.
+- Passwords, files, the CSRF token and disabled fields are never kept. `data-keep="false"` on a field, or on any element
+  around it such as the form, keeps it out too: use it for a secret in a text field, for what the user types to confirm
+  an action, and for a form inside a dialog, which is closed after the login.
+- A user who opens another page, filters a list or reloads gives the values up, as with a valid login.
+- The values go when they are restored, when another user signs in, and at a logout in any tab. The browser deletes them
+  only with the tab: old values are deleted by the next page of `web` in it, and are never restored. A login refused by
+  a rate limit leaves them, so trying again within the 15 minutes restores them.
+- The state of a Live Component is not kept.
 
 ### CSRF
 

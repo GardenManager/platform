@@ -941,6 +941,11 @@ Decided by the owner on 2026-12-24 for `GM-55`: a visit of Turbo Drive and the p
 - Each request that ended the session set a cookie of its own. With four Turbo Frames whose refresh the provider refused, the late answers replaced the cookie of the session in which `/login` had stored the state, and four of four logins ended on `/login/failed`. The session listener of Symfony also clears the cookie in the answer to a request with an unknown session id.
 - authentik lets the origin of a redirect URI read its answers, so `fetch()` follows the whole login there: the prefetch of a link signed the user in without a click. A provider that does not allow it would leave a CORS error in the console.
 
+Added on 2026-12-24 by `GM-155`, in Chromium; `KeptFormsTest` of `tests/e2e` pins it. Decided by the owner on 2026-12-24: the entered values of the forms are kept in `sessionStorage`, unencrypted, for 15 minutes; the restored form keeps the idempotency key and the `ETag` it was rendered with; a toast of its own says whether the values are back; what is typed to confirm a change of an owner is not kept; a user who opens another page or reloads gives the values up.
+
+- `sessionStorage` has no lifetime, and no page of `web` can reach that of a tab that shows the provider. The tab deletes old values at its next page of `web`, and a logout leaves its time in `localStorage`, which that page compares.
+- `Clear-Site-Data: "cache"`, the answer to a logout, leaves both storages as they are.
+
 ### Logout
 
 Added on 2026-12-24 by `GM-59` with Symfony 8.2.1, against authentik 2026.11.0 and Ory Hydra v26.2.0. `LogoutTest` of `web`, `LogoutTest` of `tests/e2e` and the check `logout` of `make test-conformance` pin the behaviour.

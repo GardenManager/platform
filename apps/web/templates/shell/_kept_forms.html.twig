@@ -1,0 +1,15 @@
+{#- Keeps what the signed-in user entered into the forms of the page while the page signs in again, see
+    docs/conventions/forms-and-tables.md. The controller puts a copy of one of the templates into the page, whose toast
+    then enters the live region as that of a flash message does. -#}
+<div hidden data-controller="kept-forms" data-kept-forms-user-value="{{ app.user.userIdentifier }}" data-action="session-expiry:leave@document->kept-forms#keep" data-test="kept-forms">
+    {%- for target, toast in {
+        restored: {type: 'info', message: t('kept_form.restored', domain: 'shell')},
+        incomplete: {type: 'warning', message: t('kept_form.incomplete', domain: 'shell')},
+    } %}
+        <template data-kept-forms-target="{{ target }}">
+            <template data-controller="flash-toasts" data-flash-toasts-region-value="#shell-toaster [data-slot=toast-viewport]" data-turbo-temporary>
+                <twig:Shell:Toast :type="toast.type" :message="toast.message" />
+            </template>
+        </template>
+    {%- endfor %}
+</div>

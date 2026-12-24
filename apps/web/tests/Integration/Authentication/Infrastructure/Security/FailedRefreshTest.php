@@ -41,7 +41,7 @@ final class FailedRefreshTest extends WebTestCase
     private const string PRINCIPAL_ID = 'cec7633c-828d-5577-8a4a-bbc0cc5aacfe';
     private const string SETTINGS = self::APP . '/t/' . StubIdentityApi::TENANT_ID . '/settings';
 
-    private const string EXPIRED = 'Your session expired, so you were signed in again. Changes you had not saved are lost.';
+    private const string EXPIRED = 'Your session expired, so you were signed in again.';
 
     private KernelBrowser $browser;
     private string $sessionId;

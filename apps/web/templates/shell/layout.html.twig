@@ -28,4 +28,7 @@
         </div>
     </twig:ui:Sidebar:Provider>
     <twig:Shell:Toaster />
+    {%- if app.user %}
+        {{ include('shell/_kept_forms.html.twig') }}
+    {%- endif %}
 {% endblock %}

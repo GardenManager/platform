@@ -14,3 +14,6 @@ tenant_switcher:
     all_more: 'See all your tenants'
     create: 'New organization'
     organization_admin: 'Organization admin'
+kept_form:
+    restored: 'What you had entered is back. It is not saved yet.'
+    incomplete: 'Not everything you had entered could be restored. Check the form before you save it.'
