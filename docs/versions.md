@@ -1855,6 +1855,37 @@ Surprises:
 - The routes of the login do not see every login that starts: a page opened without one goes to the provider from the exception listener of the firewall, which first keeps the page in a new session. `LimitLoginStarts` runs before it.
 - Listeners of the same priority run in the order of their bundles, so `PlatformRateLimitBundle` stands before `PlatformTenancyBundle`, and a request over the limit costs no permission check.
 
+### Limit of a client at the edge
+
+Added on 2026-12-24 by `GM-149` with Traefik 3.8.1 and Valkey 9.2.2. `make test-edge` and `make test-chart` pin it. [Rate limits](conventions/rate-limits.md#at-the-edge) is the guide.
+
+Measured before, without a limit, from the access log of Traefik:
+
+| Client | Requests to `web` or the APIs | Most in 1 s | Most in 60 s | Burst that refuses nothing at 50 a second |
+|---|---|---|---|---|
+| the browser of `make test-e2e` to `web` | 3134, 2340 of them assets | 66 | 623 | 36 |
+| `web` to the APIs in `make test-e2e` | 1649 | 32 | 366 | 3 |
+| `web` to the APIs in `make test-login` and `make test-conformance` | 77 | 39 | 77 | 11 |
+
+Decided by the owner on 2026-12-24 for `GM-149`:
+
+- 50 requests a second and 250 at once of one client; 100 with 500 and 20 with 150 were turned down;
+- no `inFlightReq`: only a limit below the 4 threads of a pod would protect them, and it would break the load of one page;
+- one count in Valkey or the Redis of the cell for all instances of Traefik, although an outage of it then answers 500; a count per instance was turned down;
+- in development `web` keeps calling the APIs through Traefik, as one client.
+
+The implementing session chose: one middleware and so one count for `web` and the APIs; the /64 network of an IPv6 client, as `platform-rate-limit` counts; 500 ms to connect to Valkey and 1 s for an answer; the metrics of Traefik over OTLP to the Collector in place of an access log, which would hold addresses and paths.
+
+Surprises:
+
+- Without `redis` each router has a count of its own for the same middleware, so the two routers of `web` would double the limit. With `redis`, since Traefik 3.4, the key is the middleware and the client.
+- Traefik forgets a client 2 s after its last request, whatever the burst. Measured: 254 requests passed, 57 a second later, and 254 again after each pause of 2.2 s.
+- `ipStrategy.depth` reads `X-Forwarded-For`, which Traefik removes from an untrusted client. The client is then the empty text, and all clients share one count. The same goes for `excludedIPs`.
+- The default client of `inFlightReq` is the host of the request, not the address as for `rateLimit`.
+- The Kubernetes provider refuses a `redis.secret` without both `username` and `password`; `default` is the user of a Redis with a password only.
+- With Valkey stopped a request answered 500 after 1.8 s, with Valkey paused after 1 to 2 s.
+- The metrics of a router count the answers of its middlewares, so `traefik_router_requests_total` holds the 429 and the 500 of the limit.
+
 ## Connection to Valkey
 
 Verified on 2026-12-24 by `GM-143` on linux/amd64 with PHP 8.6.0, phpredis 6.4.0RC3, Symfony Cache and DependencyInjection 8.2.1, Valkey 9.2.2 and FrankenPHP 1.14.1. `ValkeyConnectionTest` of `platform-api` pins the behaviour of the connection, `UnreachableValkeyTest` of `web`, `identity`, `audit` and the template that a service and its cache pools use it.
