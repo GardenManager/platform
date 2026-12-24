@@ -208,20 +208,49 @@ function checkSessionEndedByAdmin(Provider $provider, string $secret, LogoutRece
  */
 function checkSubjectEndedAtHydra(HydraProvider $provider, string $secret, LogoutReceiver $receiver): string
 {
-    tokensOf(BACK_CHANNEL_CLIENT, $secret, $provider->signIn(...));
+    $request = null;
+    $first = tokensOf(BACK_CHANNEL_CLIENT, $secret, static function (string $authorizationRequest) use ($provider, &$request): string {
+        $request = $authorizationRequest;
+
+        return $provider->signIn($authorizationRequest);
+    });
+    expect(is_string($request) && !$provider->asksForLogin($request), 'hydra keeps no session of alice after her login, so the check would show nothing');
     $provider->endSessionsOfSubject();
+    expect($provider->asksForLogin($request), 'hydra did not end the session of its subject');
+
     $idToken = text(tokensOf(BACK_CHANNEL_CLIENT, $secret, $provider->signIn(...)), 'id_token');
     $provider->endSessionAsAdmin(sid($idToken));
-    expect(sid($receiver->only()) === sid($idToken), 'ending every session of the subject sent a logout token');
+    $ended = sid($receiver->only());
+    expect($ended !== sid(text($first, 'id_token')) && $ended === sid($idToken), 'ending every session of the subject sent a logout token');
 
     return 'ending every session of a subject at once sends none';
 }
 
 /**
- * A user of its own at authentik, so that alice stays active. A flow without a user logout stage and a new password
- * leave the session and send nothing; the deactivation ends both sessions of the user.
+ * authentik tells a client of its own logout at the end-session request, before the flow that ends the session.
  */
-function checkDeactivatedUserAtAuthentik(string $secret, LogoutReceiver $receiver): string
+function checkOwnLogoutAtAuthentik(Provider $provider, string $secret, LogoutReceiver $receiver): string
+{
+    $sid = sid($idToken = text(tokensOf(BACK_CHANNEL_CLIENT, $secret, $provider->signIn(...)), 'id_token'));
+    $flow = $provider->signInAgain(endSessionRequest(BACK_CHANNEL_CLIENT, $idToken));
+    expect(str_starts_with($flow, '/if/flow/'), sprintf('authentik answered the end-session request with %s', $flow));
+    expect(sid($receiver->only()) === $sid, 'the logout token names another session');
+    $next = sid(text(tokensOf(BACK_CHANNEL_CLIENT, $secret, $provider->signInAgain(...)), 'id_token'));
+    expect($next === $sid, 'the session that the flow did not end yet has another sid now');
+
+    return 'a logout of the client itself sends a token before the flow ends the session; when the browser never runs the flow, the next login needs no password and has the same sid';
+}
+
+function endSessionRequest(string $slug, string $idToken): string
+{
+    return sprintf('%s/application/o/%s/end-session/?%s', env('AUTHENTIK_URL'), $slug, http_build_query(['id_token_hint' => $idToken]));
+}
+
+/**
+ * A user of its own at authentik, so that alice stays active. The logout of a client whose flow has no user logout stage
+ * and a new password leave both sessions and send nothing; the deactivation ends them.
+ */
+function checkDeactivatedUserAtAuthentik(AuthentikProvider $provider, string $secret, LogoutReceiver $receiver): string
 {
     $base = env('AUTHENTIK_URL');
     $api = new Client($base, env('AUTHENTIK_TOKEN'));
@@ -246,17 +275,26 @@ function checkDeactivatedUserAtAuthentik(string $secret, LogoutReceiver $receive
         foreach (['first', 'second'] as $ignored) {
             $browser = new Client($base);
             signIn($browser, TEMPORARY_USER, $password);
-            $tokens = tokensOf(BACK_CHANNEL_CLIENT, $secret, static fn(string $request): string => $browser->request('GET', $request, follow: false)['location'] ?? 'no redirect');
-            $sids[] = sid(text($tokens, 'id_token'));
+            $authorize = static fn(string $request): string => $browser->request('GET', $request, follow: false)['location'] ?? 'no redirect';
+            $sids[] = sid(text(tokensOf(BACK_CHANNEL_CLIENT, $secret, $authorize), 'id_token'));
         }
+
+        $other = $provider->clientWithoutLogoutStage();
+        $idToken = text(tokensOf($other->clientId, $other->secret, $authorize), 'id_token');
+        expect(sid($idToken) === $sids[1], 'the other client got another sid in the same browser');
+        $flow = $authorize(endSessionRequest($other->clientId, $idToken));
+        expect(str_starts_with($flow, '/if/flow/default-provider-invalidation-flow/'), sprintf('authentik answered the end-session request with %s', $flow));
         $browser->get('/api/v3/flows/executor/default-provider-invalidation-flow/?query=');
         $setPassword();
-        expect($receiver->next(SILENCE) === null, 'the provider invalidation flow or a new password sent a logout token');
+        // A logout token may come late, but none belongs to a session that is still there.
+        $sessions = lookup($api, '/api/v3/core/authenticated_sessions/?user__username=' . TEMPORARY_USER);
+        expect(count($sessions) === 2, sprintf('a logout without a user logout stage and a new password left %d of 2 sessions', count($sessions)));
 
         $answer = jsonRequest('PATCH', $base . $path, ['is_active' => false], ['Authorization: Bearer ' . env('AUTHENTIK_TOKEN')]);
         expect($answer['status'] === 200, sprintf('deactivating the user answered %d', $answer['status']));
         $ended = [$receiver->next(ARRIVAL), $receiver->next(ARRIVAL)];
         expect($ended[0] !== null && $ended[1] !== null, 'the deactivation did not send a logout token for each session');
+        expect($receiver->next(SILENCE) === null, 'more logout tokens arrived than the user had sessions');
         $ended = [sid($ended[0]), sid($ended[1])];
         sort($ended);
         sort($sids);
@@ -265,7 +303,7 @@ function checkDeactivatedUserAtAuthentik(string $secret, LogoutReceiver $receive
         $delete();
     }
 
-    return 'a deactivated user sends one for each session; default-provider-invalidation-flow and a new password send none';
+    return 'a deactivated user sends one for each session; the logout of a client whose flow has no user logout stage and a new password send none';
 }
 
 $profile = $argv[1] ?? '';
@@ -279,9 +317,16 @@ try {
     $checks = [
         'logout of another client' => static fn(): string => checkLogoutOfAnotherClient($provider, $profile, $secret, $receiver),
         'session ended by an administrator' => static fn(): string => checkSessionEndedByAdmin($provider, $secret, $receiver),
-        ...$provider instanceof HydraProvider
-            ? ['every session of a subject' => static fn(): string => checkSubjectEndedAtHydra($provider, $secret, $receiver)]
-            : ['deactivated user' => static fn(): string => checkDeactivatedUserAtAuthentik($secret, $receiver)],
+        ...match (true) {
+            $provider instanceof HydraProvider => [
+                'every session of a subject' => static fn(): string => checkSubjectEndedAtHydra($provider, $secret, $receiver),
+            ],
+            $provider instanceof AuthentikProvider => [
+                'logout of the client itself' => static fn(): string => checkOwnLogoutAtAuthentik($provider, $secret, $receiver),
+                'deactivated user' => static fn(): string => checkDeactivatedUserAtAuthentik($provider, $secret, $receiver),
+            ],
+            default => [],
+        },
     ];
     foreach ($checks as $name => $check) {
         try {

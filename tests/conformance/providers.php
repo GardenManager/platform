@@ -275,6 +275,18 @@ final class AuthentikProvider implements Provider
         return $this->createClient(BACK_CHANNEL_CLIENT, null, ['logout_uri' => $logoutUri, 'logout_method' => 'backchannel']);
     }
 
+    /**
+     * Creates a client whose invalidation flow has no user logout stage.
+     *
+     * @return ServiceCredentials without an audience
+     */
+    public function clientWithoutLogoutStage(): ServiceCredentials
+    {
+        $flow = one($this->api, '/api/v3/flows/instances/?slug=default-provider-invalidation-flow');
+
+        return new ServiceCredentials(self::OTHER_CLIENT, $this->createClient(self::OTHER_CLIENT, null, ['invalidation_flow' => text($flow, 'pk')]), '');
+    }
+
     public function endSessionAsAdmin(string $sid): void
     {
         // The API does not tell which session a sid names; the browser of the last signIn() sees which one is its own. The
@@ -618,8 +630,9 @@ final class HydraProvider implements Provider
     public function cleanUp(): void {}
 
     /**
-     * Signs alice in with $claims for the authorization request, in a new browser unless one is given, and returns the callback hydra answers with: the login
-     * with the subject of the claim sub, the consent with the others in the session.
+     * Signs alice in with $claims for the authorization request, in a new browser unless one is given, and returns the
+     * callback hydra answers with: the login with the subject of the claim sub, the consent with the others in the
+     * session.
      *
      * @param array<string, mixed> $claims
      */
