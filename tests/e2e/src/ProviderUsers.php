@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\E2e;
 
 /**
- * Creates and deletes users of the OIDC provider, and ends their sessions there, through Authentik's API, with PROVIDER_API_TOKEN, a token allowed to
- * manage users. Like ProviderLogin, it is provider-specific.
+ * Creates and deletes users of the OIDC provider, and ends their sessions there, through Authentik's API, with
+ * PROVIDER_API_TOKEN, a token allowed to manage users. Like ProviderLogin, it is provider-specific.
  */
 final class ProviderUsers
 {
