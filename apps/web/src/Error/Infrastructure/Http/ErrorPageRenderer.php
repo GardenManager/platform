@@ -121,7 +121,13 @@ final readonly class ErrorPageRenderer implements ErrorRendererInterface
 
     private static function answer(Throwable $exception, string $contentType, string $content): FlattenException
     {
-        return FlattenException::createFromThrowable($exception, null, ['Content-Type' => $contentType . '; charset=UTF-8'])
+        $headers = ['Content-Type' => $contentType . '; charset=UTF-8'];
+        if ($exception instanceof RateLimitExceeded) {
+            // The URL may hold the token of an invitation or the code of a login, which no handler moved out of it.
+            $headers += ['Referrer-Policy' => 'no-referrer', 'Cache-Control' => 'no-store'];
+        }
+
+        return FlattenException::createFromThrowable($exception, null, $headers)
             ->setAsString($content);
     }
 }

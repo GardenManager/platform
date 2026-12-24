@@ -101,6 +101,8 @@ final class RateLimitTest extends WebTestCase
 
         $this->assertRefused($refused);
         self::assertSame([], $refused->headers->getCookies(), 'a refused request starts no session');
+        self::assertSame('no-referrer', $refused->headers->get('Referrer-Policy'), 'the URL may hold a token or a code');
+        self::assertTrue($refused->headers->hasCacheControlDirective('no-store'));
         self::assertSame([['value' => 1, 'attributes' => ['limiter' => $limiter, 'outcome' => 'refused']]], $points);
         self::assertNotContains('Translation not found.', CapturedLog::messages());
         self::assertStringNotContainsString($this->address, CapturedLog::output());
