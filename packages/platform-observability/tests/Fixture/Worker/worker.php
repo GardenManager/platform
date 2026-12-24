@@ -16,8 +16,11 @@ $kernel = new ExitingKernel('prod', false);
 $handler = static function () use ($kernel): void {
     $request = Request::createFromGlobals();
     $response = $kernel->handle($request);
-    $response->send();
-    $kernel->terminate($request, $response);
+    try {
+        $response->send();
+    } finally {
+        $kernel->terminate($request, $response);
+    }
 };
 $requests = 0;
 while (frankenphp_handle_request($handler) && ++$requests < 3) {

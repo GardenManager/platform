@@ -41,6 +41,8 @@ final class WorkerExit
             Kernel::class,
             'handle',
             pre: static function (): void {
+                // PHP keeps an exception that left the callback of an earlier request as its last error.
+                error_clear_last();
                 self::$answering = true;
             },
             /** @param array<mixed> $params */
@@ -72,7 +74,8 @@ final class WorkerExit
         }
         Response::closeOutputBuffers(0, false);
         header_remove();
-        http_response_code(500);
+        // http_response_code() has no effect once Response::send() wrote a status line.
+        header('HTTP/1.1 500 Internal Server Error');
         self::handle();
     }
 

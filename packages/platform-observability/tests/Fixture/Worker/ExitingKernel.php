@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Observability\Tests\Fixture\Worker;
 
 use Override;
+use RuntimeException;
 use Symfony\Component\Config\Loader\LoaderInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
@@ -97,12 +98,20 @@ final class ExitingKernel extends Kernel
                 echo 'An error of its own.';
                 exit; // @phpstan-ignore workerExit.exit
         }
-        $event->setResponse('stream' === $how ? new StreamedResponse(static function (): void {
-            echo 'The first part.';
-            ob_flush();
-            flush();
-            exit; // @phpstan-ignore workerExit.exit
-        }) : new Response('An answer.'));
+        $event->setResponse(match ($how) {
+            'stream', 'unsent-stream' => new StreamedResponse(static function () use ($how): void {
+                echo 'The first part.';
+                if ('stream' === $how) {
+                    ob_flush();
+                    flush();
+                }
+                exit; // @phpstan-ignore workerExit.exit
+            }),
+            'throwing-stream' => new StreamedResponse(static function (): never {
+                throw new RuntimeException('The stream failed.');
+            }),
+            default => new Response('An answer.'),
+        });
     }
 
     public static function answerException(ExceptionEvent $event): void

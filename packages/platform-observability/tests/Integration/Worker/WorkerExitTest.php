@@ -74,6 +74,7 @@ final class WorkerExitTest extends TestCase
         self::assertSame([500, self::EXITED], [$status, $body]);
         self::assertStringNotContainsStringIgnoringCase('Location:', $headers);
         self::assertSame(1, self::handled());
+        self::assertStringNotContainsString('Warning', (string) file_get_contents(self::$log));
         self::assertSame([200, 'An answer.'], self::answer(''));
     }
 
@@ -87,11 +88,20 @@ final class WorkerExitTest extends TestCase
         yield 'exit with a text' => ['text'];
         yield 'exit after a header' => ['redirect'];
         yield 'exit with an output buffer' => ['buffer'];
+        yield 'exit in a streamed answer that sent nothing yet' => ['unsent-stream'];
     }
 
     public function testAnErrorThatTheRequestAnswersItselfStays(): void
     {
         self::assertSame([503, 'An error of its own.'], self::answer('own-error'));
+        self::assertSame(1, self::handled());
+    }
+
+    public function testAnExceptionThatLeftAnEarlierRequestIsNotTakenForTheEndOfTheWorker(): void
+    {
+        self::get('throwing-stream');
+
+        self::assertSame([500, self::EXITED], self::answer('text'));
         self::assertSame(1, self::handled());
     }
 
