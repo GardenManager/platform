@@ -211,3 +211,9 @@ readinessProbe:
   httpGet: {path: /health/ready, port: http}
   periodSeconds: 10
 {{- end }}
+
+{{/* A rate limit of the values, which the apps take from 1 on: dict with name and value. */}}
+{{- define "gm.rateLimit" -}}
+{{- if lt (int .value) 1 }}{{ fail (printf "%s must be at least 1" .name) }}{{ end -}}
+{{ .value | toString | quote }}
+{{- end }}

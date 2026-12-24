@@ -66,13 +66,13 @@ spec:
             - name: CSP_REPORT_ONLY
               value: {{ $web.contentSecurityPolicy.reportOnly | quote }}
             - name: LOGIN_STARTS_PER_ADDRESS_AND_MINUTE
-              value: {{ $web.rateLimits.loginStarts | quote }}
+              value: {{ include "gm.rateLimit" (dict "name" "web.rateLimits.loginStarts" "value" $web.rateLimits.loginStarts) }}
             - name: LOGIN_CALLBACKS_PER_ADDRESS_AND_MINUTE
-              value: {{ $web.rateLimits.loginCallbacks | quote }}
+              value: {{ include "gm.rateLimit" (dict "name" "web.rateLimits.loginCallbacks" "value" $web.rateLimits.loginCallbacks) }}
             - name: INVITATION_PAGES_PER_ADDRESS_AND_MINUTE
-              value: {{ $web.rateLimits.invitationPages | quote }}
+              value: {{ include "gm.rateLimit" (dict "name" "web.rateLimits.invitationPages" "value" $web.rateLimits.invitationPages) }}
             - name: LOGOUTS_PER_ADDRESS_AND_MINUTE
-              value: {{ $web.rateLimits.logouts | quote }}
+              value: {{ include "gm.rateLimit" (dict "name" "web.rateLimits.logouts" "value" $web.rateLimits.logouts) }}
             {{- include "gm.frankenphp" $web | nindent 12 }}
             {{- include "gm.otelEnv" (dict "root" $root "service" "web") | nindent 12 }}
           {{- include "gm.probes" . | nindent 10 }}

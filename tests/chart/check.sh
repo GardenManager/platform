@@ -169,6 +169,16 @@ expect 'web gets the limits of a client address, those of its Symfony .env' \
 expect 'identity gets the limits of a user, those of its Symfony .env' \
     "$(grep -E '^[A-Z_]+_PER_USER_AND_MINUTE=' apps/identity/.env | sort)" "$(limits_of identity)"
 
+for limit in web.rateLimits.loginStarts identity.rateLimits.logouts; do
+    if output=$(render --set "$limit=0" 2>&1); then
+        fail "the chart refuses 0 as $limit"
+    elif printf '%s\n' "$output" | grep -qF "$limit must be at least 1"; then
+        ok "the chart refuses 0 as $limit"
+    else
+        fail "the chart refuses 0 as $limit, naming it"
+    fi
+done
+
 printf '\n== Invitations\n'
 expect 'identity knows the address of web, the public key of notification and the limits of the emails' \
     "$(printf 'INVITATION_EMAILS_PER_TENANT_AND_DAY=100\nINVITATION_EMAILS_PER_USER_AND_HOUR=20\nNOTIFICATION_PUBLIC_KEY=%s\nWEB_BASE_URL=https://app.cell.example.test' "$(yq '.notification.publicKey' "$VALUES")")" \
