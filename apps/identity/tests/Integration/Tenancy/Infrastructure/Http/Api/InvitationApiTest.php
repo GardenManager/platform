@@ -21,7 +21,6 @@ use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\ResendInvitationProce
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\RevokeInvitationProcessor;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\RolesResource;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\ValkeyInvitationLimits;
-use GardenManager\Identity\Tenancy\Infrastructure\Http\ValkeyLimitStorage;
 use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OutboxInvitationEmails;
 use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
@@ -57,7 +56,6 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(InvitationDelivery::class)]
 #[CoversClass(OutboxInvitationEmails::class)]
 #[CoversClass(ValkeyInvitationLimits::class)]
-#[CoversClass(ValkeyLimitStorage::class)]
 final class InvitationApiTest extends WebTestCase
 {
     use ApiRequests;

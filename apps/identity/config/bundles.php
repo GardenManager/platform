@@ -12,6 +12,7 @@ use GardenManager\Platform\Cqrs\PlatformCqrsBundle;
 use GardenManager\Platform\Messaging\PlatformMessagingBundle;
 use GardenManager\Platform\Observability\PlatformObservabilityBundle;
 use GardenManager\Platform\Persistence\PlatformPersistenceBundle;
+use GardenManager\Platform\RateLimit\PlatformRateLimitBundle;
 use GardenManager\Platform\Security\PlatformSecurityBundle;
 use GardenManager\Platform\Tenancy\PlatformTenancyBundle;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
@@ -29,6 +30,7 @@ return [
     PlatformCqrsBundle::class => ['all' => true],
     PlatformObservabilityBundle::class => ['all' => true],
     PlatformSecurityBundle::class => ['all' => true],
+    PlatformRateLimitBundle::class => ['all' => true],
     PlatformTenancyBundle::class => ['all' => true],
     PlatformPersistenceBundle::class => ['all' => true],
     PlatformMessagingBundle::class => ['all' => true],

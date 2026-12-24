@@ -1,0 +1,32 @@
+# The requests of one principal in a minute, whatever their answer; web calls for every user from one address.
+platform_rate_limit:
+    key_prefix: 'identity:limit:'
+    limiters:
+        bootstrap:
+            limit: 5
+            by: principal
+            without_valkey: refuse
+            routes: [redeem_bootstrap_token]
+        invitation-token:
+            limit: '%env(int:INVITATION_TOKENS_PER_USER_AND_MINUTE)%'
+            by: principal
+            without_valkey: allow
+            routes: [preview_invitation, accept_invitation]
+        invitation-request:
+            limit: '%env(int:INVITATION_REQUESTS_PER_USER_AND_MINUTE)%'
+            by: principal
+            without_valkey: allow
+            routes: [create_invitation, resend_invitation]
+        logout:
+            limit: '%env(int:LOGOUTS_PER_USER_AND_MINUTE)%'
+            by: principal
+            without_valkey: allow
+            routes: [end_session]
+        # The emails with the link of an invitation, which ValkeyInvitationLimits counts: of a user in all of their
+        # tenants together, and of a tenant.
+        invitation-sender:
+            limit: '%env(int:INVITATION_EMAILS_PER_USER_AND_HOUR)%'
+            seconds: 3600
+        invitation-tenant:
+            limit: '%env(int:INVITATION_EMAILS_PER_TENANT_AND_DAY)%'
+            seconds: 86400

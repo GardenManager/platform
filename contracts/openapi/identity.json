@@ -153,6 +153,9 @@
                     "422": {
                         "$ref": "#/components/responses/ValidationFailedProblem"
                     },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequestsProblem"
+                    },
                     "default": {
                         "$ref": "#/components/responses/UnexpectedProblem"
                     }
@@ -1996,7 +1999,37 @@
                         }
                     },
                     "429": {
-                        "$ref": "#/components/responses/InvitationLimitReachedProblem"
+                        "description": "Invitation limit reached, or Too Many Requests.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/InvitationLimitReachedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TooManyRequestsProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "invitation-limit-reached": "#/components/schemas/InvitationLimitReachedProblem",
+                                            "too-many-requests": "#/components/schemas/TooManyRequestsProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "description": "The seconds until the next attempt.",
+                                "schema": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                }
+                            }
+                        }
                     },
                     "503": {
                         "$ref": "#/components/responses/ServiceUnavailableProblem"
@@ -2356,7 +2389,37 @@
                         "$ref": "#/components/responses/IdempotencyKeyReusedProblem"
                     },
                     "429": {
-                        "$ref": "#/components/responses/InvitationLimitReachedProblem"
+                        "description": "Invitation limit reached, or Too Many Requests.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/InvitationLimitReachedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TooManyRequestsProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "invitation-limit-reached": "#/components/schemas/InvitationLimitReachedProblem",
+                                            "too-many-requests": "#/components/schemas/TooManyRequestsProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "description": "The seconds until the next attempt.",
+                                "schema": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                }
+                            }
+                        }
                     },
                     "503": {
                         "$ref": "#/components/responses/ServiceUnavailableProblem"
@@ -2705,6 +2768,9 @@
                     },
                     "406": {
                         "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequestsProblem"
                     },
                     "default": {
                         "$ref": "#/components/responses/UnexpectedProblem"
@@ -4559,6 +4625,9 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationFailedProblem"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequestsProblem"
                     },
                     "default": {
                         "$ref": "#/components/responses/UnexpectedProblem"
@@ -9351,25 +9420,6 @@
                     "application/problem+json": {
                         "schema": {
                             "$ref": "#/components/schemas/IfMatchMissingProblem"
-                        }
-                    }
-                }
-            },
-            "InvitationLimitReachedProblem": {
-                "description": "Invitation limit reached.",
-                "content": {
-                    "application/problem+json": {
-                        "schema": {
-                            "$ref": "#/components/schemas/InvitationLimitReachedProblem"
-                        }
-                    }
-                },
-                "headers": {
-                    "Retry-After": {
-                        "description": "The seconds until the next attempt.",
-                        "schema": {
-                            "type": "integer",
-                            "minimum": 1
                         }
                     }
                 }
