@@ -80,7 +80,8 @@ final readonly class AuditEntriesTable implements TableSource
      */
     private function row(AuditEntry $entry, string $tenant, AuditLogFilter $filter, ?string $you): array
     {
-        $resourceId = $entry->resourceId?->toBase32();
+        // A user shows by the principal id, as the actor does.
+        $resourceId = 'identity.user' === $entry->resourceType ? $entry->resourceId?->toRfc4122() : $entry->resourceId?->toBase32();
         $fields = self::changes($entry->before, $entry->after);
 
         return [

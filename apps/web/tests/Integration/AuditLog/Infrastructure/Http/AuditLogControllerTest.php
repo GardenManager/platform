@@ -256,6 +256,16 @@ final class AuditLogControllerTest extends WebTestCase
         );
     }
 
+    public function testAUserThatWasReadShowsByThePrincipalId(): void
+    {
+        StubAuditApi::add(self::TENANT, ['action' => 'sensitive-read', 'resourceType' => 'identity.user', 'resourceId' => self::PRINCIPAL_ID, 'after' => ['route' => 'member', 'count' => 1, 'ids' => [self::PRINCIPAL_ID]]]);
+
+        $resource = $this->browser->request('GET', self::PAGE . '?kind=read')->filter('[data-test="entry-resource"]');
+
+        self::assertSame(self::PRINCIPAL_ID, $resource->filter('[data-test="entry-resource-id"]')->text());
+        self::assertSame('/t/' . self::TENANT . '/audit-log?kind=read&resourceType=identity.user&resourceId=' . self::PRINCIPAL_ID, $resource->attr('href'));
+    }
+
     public function testSubmittingTheFormChangesTheUrlAndTheRowsAndAReloadOfThatUrlShowsTheSameView(): void
     {
         StubAuditApi::add(self::TENANT, ['occurredAt' => '2026-12-16T09:00:00Z']);
