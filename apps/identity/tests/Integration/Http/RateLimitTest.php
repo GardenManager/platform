@@ -21,8 +21,8 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The limits of a principal on the tokens and the requests of invitations, on the logins and on the logouts, with a limit of 2 in
- * Valkey.
+ * The limits of a principal on the tokens and the requests of invitations, on the logins, the logouts and the switches of
+ * the tenant, with a limit of 2 in Valkey.
  */
 #[CoversClass(ValkeyInvitationLimits::class)]
 final class RateLimitTest extends WebTestCase
@@ -30,7 +30,7 @@ final class RateLimitTest extends WebTestCase
     use ApiRequests;
     use RecordsSpans;
 
-    private const array LIMITS = ['INVITATION_TOKENS_PER_USER_AND_MINUTE', 'INVITATION_REQUESTS_PER_USER_AND_MINUTE', 'LOGINS_PER_USER_AND_MINUTE', 'LOGOUTS_PER_USER_AND_MINUTE'];
+    private const array LIMITS = ['INVITATION_TOKENS_PER_USER_AND_MINUTE', 'INVITATION_REQUESTS_PER_USER_AND_MINUTE', 'LOGINS_PER_USER_AND_MINUTE', 'LOGOUTS_PER_USER_AND_MINUTE', 'TENANT_SWITCHES_PER_USER_AND_MINUTE'];
 
     /** @var array<string, mixed> */
     private array $settings = [];
@@ -83,6 +83,10 @@ final class RateLimitTest extends WebTestCase
         yield 'the logout' => ['logout', [
             ['DELETE', '/v1/me/session', null, 204],
             ['DELETE', '/v1/me/session', null, 204],
+        ]];
+        yield 'the switch of the tenant' => ['tenant-switch', [
+            ['POST', '/v1/tenants/{tenant}/me/session', null, 204],
+            ['POST', '/v1/tenants/{tenant}/me/session', null, 204],
         ]];
     }
 

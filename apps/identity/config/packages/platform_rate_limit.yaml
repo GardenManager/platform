@@ -27,6 +27,11 @@ platform_rate_limit:
             by: principal
             without_valkey: allow
             routes: [end_session]
+        tenant-switch:
+            limit: '%env(int:TENANT_SWITCHES_PER_USER_AND_MINUTE)%'
+            by: principal
+            without_valkey: allow
+            routes: [enter_tenant]
         # The emails with the link of an invitation, which ValkeyInvitationLimits counts: of a user in all of their
         # tenants together, and of a tenant.
         invitation-sender:

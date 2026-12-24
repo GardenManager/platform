@@ -38,7 +38,7 @@ final class WriteRoutesTest extends KernelTestCase
         self::assertInstanceOf(KeyedRoutes::class, $keyed);
 
         self::assertSame(
-            ['start_session', 'sign_up', 'redeem_bootstrap_token', 'preview_invitation', 'accept_invitation'],
+            ['start_session', 'enter_tenant', 'sign_up', 'redeem_bootstrap_token', 'preview_invitation', 'accept_invitation'],
             array_values(array_filter($keyed->exempt(), static fn(string $route): bool => !str_starts_with($route, 'test_'))),
         );
     }

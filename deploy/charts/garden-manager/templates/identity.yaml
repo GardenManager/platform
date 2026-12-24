@@ -49,6 +49,8 @@ spec:
               value: {{ include "gm.rateLimit" (dict "name" "identity.rateLimits.logins" "value" $identity.rateLimits.logins) }}
             - name: LOGOUTS_PER_USER_AND_MINUTE
               value: {{ include "gm.rateLimit" (dict "name" "identity.rateLimits.logouts" "value" $identity.rateLimits.logouts) }}
+            - name: TENANT_SWITCHES_PER_USER_AND_MINUTE
+              value: {{ include "gm.rateLimit" (dict "name" "identity.rateLimits.tenantSwitches" "value" $identity.rateLimits.tenantSwitches) }}
           {{- include "gm.probes" . | nindent 10 }}
           resources:
             {{- toYaml $identity.resources | nindent 12 }}
