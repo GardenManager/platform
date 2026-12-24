@@ -1,0 +1,26 @@
+# A client of the API of a generated service on the dev base image, run by `make test-new-service` only.
+services:
+  service-check:
+    build:
+      context: docker/frankenphp
+      target: dev
+    profiles: [core]
+    user: "10000:10000"
+    environment:
+      APP_URL: https://app.gm.localtest.me
+      API_URL: https://api.gm.localtest.me
+      AUTHENTIK_URL: https://auth.gm.localtest.me
+      DEV_USER_PASSWORD: ${DEV_USER_PASSWORD}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
+      WEB_OIDC_CLIENT_SECRET: ${WEB_OIDC_CLIENT_SECRET}
+    volumes:
+      - ./tests/template:/tests/template:ro
+      - ./tests/conformance:/tests/conformance:ro
+      - ./tests/login:/tests/login:ro
+      - ./docker/authentik:/docker/authentik:ro
+      - type: bind
+        source: ./docker/certs/rootCA.pem
+        target: /usr/local/share/mkcert/rootCA.pem
+        read_only: true
+        bind:
+          create_host_path: false

@@ -147,9 +147,11 @@ classify() {
         apps/web/compose.yaml) \
             turn_on test-chart ;;
     esac
-    # The outbox tests of the generated service validate against the event contracts.
+    # The tests of the generated service validate against the event contracts and ask OpenFGA with the authorization
+    # model, and its check signs alice in with the helpers of the login and the conformance check.
     case $1 in
-        contracts/events/*) turn_on test-new-service ;;
+        contracts/events/* | contracts/authz/* | docker/openfga/* | tests/login/web.php | tests/conformance/providers.php) \
+            turn_on test-new-service ;;
     esac
     case $1 in
         apps/*/*)

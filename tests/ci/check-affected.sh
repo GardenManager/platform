@@ -158,20 +158,20 @@ tests/notification/compose.yaml' \
     expect 'the Kafka check runs itself' \
         'tests/kafka/check.sh' \
         '' 'cross-cutting test-isolation test-kafka'
-    expect 'the authorization model runs the model tests, the OpenFGA check, identity and audit, whose tests read its JSON, and the checks whose flows ask it' \
+    expect 'the authorization model runs the model tests, the OpenFGA check, identity and audit and the new-service check, whose tests read its JSON, and the checks whose flows ask it' \
         'contracts/authz/identity.fga
 contracts/authz/fga.mod' \
-        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
+        'apps/audit apps/identity' 'cross-cutting test-isolation test-new-service fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
     expect 'the JSON of the model runs the model tests, which hold it against the DSL, identity and audit and the checks whose flows ask the model' \
         'contracts/authz/model.json' \
-        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
+        'apps/audit apps/identity' 'cross-cutting test-isolation test-new-service fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
     expect 'a model test runs the model tests, the OpenFGA check, identity and audit and the checks whose flows ask the model' \
         'contracts/authz/audit.fga.yaml' \
-        'apps/audit apps/identity' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
+        'apps/audit apps/identity' 'cross-cutting test-isolation test-new-service fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
     expect 'the fga image and its scripts run the model tests, the OpenFGA check and the checks whose flows ask the model they apply' \
         'docker/openfga/Dockerfile
 docker/openfga/mutants.jq' \
-        '' 'cross-cutting test-isolation fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
+        '' 'cross-cutting test-isolation test-new-service fga-test test-authz test-identity-events test-obs test-conformance test-e2e'
     expect 'the guard of the authz profile runs the checks of make doctor and make up' \
         'docker/require-authz.sh' \
         '' 'cross-cutting test-isolation test-edge test-new-service'
@@ -319,6 +319,10 @@ tests/chart/cell.yaml' \
     expect 'the login check runs itself and the conformance check, which uses its browser' \
         'tests/login/check-login.php' \
         '' 'cross-cutting test-isolation test-login test-conformance test-identity-events'
+    expect 'the browser of the login check and the providers of the conformance check run the new-service check too, which signs in with them' \
+        'tests/login/web.php
+tests/conformance/providers.php' \
+        '' 'cross-cutting test-isolation test-login test-conformance test-identity-events test-new-service'
     expect 'the conformance check runs itself' \
         'tests/conformance/check-conformance.php
 tests/conformance/profiles/hydra.env' \
