@@ -25,4 +25,11 @@ interface IdentityApi
      * @throws ApiException
      */
     public function startSession(): CurrentUser;
+
+    /**
+     * Records the logout of the signed-in user in the audit log: DELETE /v1/me/session. No session of web ends by it.
+     *
+     * @throws ApiException
+     */
+    public function endSession(): void;
 }

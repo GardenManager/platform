@@ -4,3 +4,9 @@ login_failed:
     title: 'Sign-in failed'
     message: 'The sign-in could not be completed.'
     retry: 'Sign in again'
+signed_out:
+    title: 'You are signed out'
+    message:
+        provider: 'You are signed out of Garden Manager.'
+        local: 'You are signed out of Garden Manager only. Your sign-in service may let the next person who uses this browser sign in as you without a password. On a shared computer, sign out there too.'
+    sign_in: 'Sign in again'

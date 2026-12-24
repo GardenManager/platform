@@ -8,6 +8,7 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use GardenManager\Web\Authentication\Infrastructure\Security\ExpiredLogin;
 use GardenManager\Web\Authentication\Infrastructure\Security\LoginEntryPoint;
 use GardenManager\Web\Authentication\Infrastructure\Security\SessionLoginReturn;
+use GardenManager\Web\Authentication\Infrastructure\Security\SignedOut;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -22,7 +23,8 @@ use Symfony\Component\Security\Http\Util\TargetPathTrait;
 /**
  * Starts the login at the provider and returns to `target`, a path of web, after it, as a page that was asked for; a
  * signed-in user goes there at once. A `target` that is not a path of web is ignored. With `expired=1`, as the Stimulus
- * controller session-expiry asks, the page tells the user that the session expired.
+ * controller session-expiry asks, the page tells the user that the session expired; after a logout of the browser it
+ * leads to the signed-out page instead, so that a tab left open signs nobody in again.
  */
 #[AsController]
 #[Route('/login', name: 'authentication_login', methods: ['GET'])]
@@ -48,6 +50,10 @@ final readonly class LoginController
             }
 
             return new RedirectResponse($target ?? $this->urls->generate('home_landing'));
+        }
+        $signedOut = SignedOut::of($request);
+        if ($expired && null !== $signedOut) {
+            return new RedirectResponse($this->urls->generate('authentication_signed_out', ['state' => $signedOut->state]));
         }
         if ($expired) {
             ExpiredLogin::mark($request->getSession());

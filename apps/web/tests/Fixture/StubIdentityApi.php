@@ -209,6 +209,7 @@ final class StubIdentityApi
 
         return match (true) {
             'POST ' . self::SESSION === $method . ' ' . $path, 'GET ' . self::ME === $method . ' ' . $path => self::json(self::user()),
+            'DELETE ' . self::SESSION === $method . ' ' . $path => new MockResponse('', ['http_code' => 204]),
             'GET ' . self::MY_TENANTS === $method . ' ' . $path => self::page(is_string($query['cursor'] ?? null) ? $query['cursor'] : null),
             'POST ' . self::SIGN_UP === $method . ' ' . $path => self::signUp(),
             'DELETE' === $method && 1 === preg_match('#^' . preg_quote(self::MY_TENANTS, '#') . '/([0-9A-Z]{26})$#', $path, $tenant) => self::leave($tenant[1]),

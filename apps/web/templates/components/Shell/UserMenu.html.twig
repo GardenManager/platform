@@ -3,6 +3,10 @@
     ## string The display name of the signed-in user.
     name
 -%}
+{#- Outside the menu, whose items may stand in no form. Not by Turbo: the answer leads to the provider. -#}
+<form id="shell-sign-out" method="post" action="{{ path('authentication_logout') }}" data-turbo="false">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
+</form>
 <twig:ui:DropdownMenu id="shell-user" align="end" data-test="user-menu">
     <twig:ui:DropdownMenu:Trigger>
         <twig:ui:Button variant="ghost" {{ ...dropdown_menu_trigger_attrs }} data-test="user-menu-trigger">
@@ -13,7 +17,7 @@
     <twig:ui:DropdownMenu:Content class="w-56">
         <twig:ui:DropdownMenu:Label class="truncate">{{ name }}</twig:ui:DropdownMenu:Label>
         <twig:ui:DropdownMenu:Separator />
-        <twig:ui:DropdownMenu:Item disabled data-test="sign-out">
+        <twig:ui:DropdownMenu:Item type="submit" form="shell-sign-out" data-test="sign-out">
             <twig:ux:icon name="lucide:log-out" aria-hidden="true" />
             {{ 'user_menu.sign_out'|trans }}
         </twig:ui:DropdownMenu:Item>

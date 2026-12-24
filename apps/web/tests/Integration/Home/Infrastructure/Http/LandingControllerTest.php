@@ -73,7 +73,7 @@ final class LandingControllerTest extends WebTestCase
         self::assertSame(self::SESSION_NAME, $header->filter('[data-test="user-menu"] [data-test="user-name"]')->text());
         $signOut = $header->filter('[data-test="user-menu"] [role="menu"] [data-test="sign-out"]');
         self::assertSame('Sign out', trim($signOut->text()));
-        self::assertSame('true', $signOut->attr('aria-disabled'));
+        self::assertSame('false', $signOut->attr('aria-disabled'));
 
         $main = $page->filter('main#main-content');
         self::assertSame('Signed in as ' . self::IDENTITY_NAME, $main->filter('[data-test="signed-in-as"]')->text());

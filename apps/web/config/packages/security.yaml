@@ -22,10 +22,20 @@ security:
                 scope: [profile, email, offline_access]
                 user_identifier_claim: '%env(OIDC_SUBJECT_CLAIM)%'
                 failure_path: authentication_login_failed
+            # EndSessionOnLogout deletes the tokens and leads to the provider and the signed-out page.
+            logout:
+                path: authentication_logout
+                target: authentication_signed_out
+                enable_csrf: true
+                csrf_token_id: submit
+                # Back would show the pages of the user again.
+                clear_site_data: [cache]
 
     access_control:
         - { path: ^/oidc/, roles: PUBLIC_ACCESS }
         - { path: ^/login(/failed)?$, roles: PUBLIC_ACCESS }
+        # Also for a session that expired: the lazy firewall checks the access before the logout.
+        - { path: ^/(logout|signed-out)$, roles: PUBLIC_ACCESS }
         # Asks a visitor to sign in itself, so that the firewall keeps no URL with the token of an invitation.
         - { path: ^/invitation$, roles: PUBLIC_ACCESS }
         # The component demo, which exists in dev and test only.

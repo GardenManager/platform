@@ -11,7 +11,7 @@
     <twig:ui:Sidebar:Provider id="shell" cookieName="gm_sidebar" keyboardShortcut="" :defaultOpen="'collapsed' != app.request.cookies.get('gm_sidebar')">
         <twig:Shell:Sidebar />
         <div class="flex min-w-0 flex-1 flex-col">
-            <header class="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4" data-test="shell-header">
+            <header class="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4" data-controller="signed-out" data-test="shell-header">
                 <twig:ui:Sidebar:Trigger class="-ms-1" data-test="sidebar-trigger">
                     <twig:ux:icon name="lucide:panel-left" aria-hidden="true" />
                 </twig:ui:Sidebar:Trigger>

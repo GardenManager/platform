@@ -1,0 +1,15 @@
+{% trans_default_domain 'authentication' for _self %}
+{% extends 'base.html.twig' %}
+
+{#- After a logout: `at_provider` tells whether it ended the session at the provider too. Tells the other tabs. -#}
+{% block title %}{{ 'signed_out.title'|trans }}{% endblock %}
+
+{% block body %}
+    <main class="mx-auto flex max-w-md flex-col gap-4 p-6" data-controller="signed-out" data-signed-out-announce-value="true" data-test="signed-out">
+        <h1 class="cn-font-heading text-2xl font-semibold">{{ 'signed_out.title'|trans }}</h1>
+        <p class="text-muted-foreground" data-test="signed-out-message">
+            {%- if at_provider %}{{ 'signed_out.message.provider'|trans }}{% else %}{{ 'signed_out.message.local'|trans }}{% endif -%}
+        </p>
+        <p><twig:ui:Button as="a" href="{{ path('authentication_login') }}" data-turbo="false" data-test="sign-in-again">{{ 'signed_out.sign_in'|trans }}</twig:ui:Button></p>
+    </main>
+{% endblock %}
