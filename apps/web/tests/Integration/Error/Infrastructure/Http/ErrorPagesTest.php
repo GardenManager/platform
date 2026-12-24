@@ -124,6 +124,7 @@ final class ErrorPagesTest extends WebTestCase
         self::assertSame(self::NAME, $page->filter('[data-test="user-name"]')->text());
         self::assertSame('/', $error->filter('[data-test="error-home"]')->attr('href'));
         self::assertSame('no-cache', $page->filter('meta[name="turbo-cache-control"]')->attr('content'));
+        self::assertSame('true', $page->filter('[data-test="kept-forms"]')->attr('data-kept-forms-error-page-value'), 'the entered values wait for the page');
         self::assertCount($status >= 500 ? 1 : 0, $error->filter('[data-test="error-reference"]'));
         self::assertNoDetail();
     }

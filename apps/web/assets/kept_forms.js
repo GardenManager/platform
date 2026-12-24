@@ -7,12 +7,11 @@ const SECRETS = ['password', 'file'];
 /**
  * Keeps what the user entered into the forms of the page in the session storage of the tab, while the page signs in
  * again; restoreForms() puts it back. It keeps no password, no file, no hidden field without data-keep="true", such as
- * the CSRF token, and nothing under data-keep="false". Without an entered value it keeps nothing.
+ * the CSRF token, and nothing under data-keep="false". Without an entered value it changes nothing.
  *
  * @param {string} user The principal id of the signed-in user.
  */
 export function keepForms(user) {
-    forgetForms();
     const entered = [...document.forms].filter((form) => 'post' === form.getAttribute('method')?.toLowerCase() && isEntered(form));
     if (0 === entered.length) {
         return;
@@ -26,15 +25,16 @@ export function keepForms(user) {
  * Puts the kept values back into the forms of the page they were entered on, once and for the same user only, and
  * submits nothing. Says 'restored', 'incomplete' when a value is missing, or null when nothing was kept for the page.
  *
- * @param {string} user The principal id of the signed-in user.
+ * @param {string}  user        The principal id of the signed-in user.
+ * @param {boolean} isErrorPage Whether an error stands in place of the page, whose forms may show at the next try.
  */
-export function restoreForms(user) {
+export function restoreForms(user, isErrorPage) {
     const kept = read();
     if (null === kept) {
         return null;
     }
     const here = kept.user === user && kept.page === currentPage();
-    if (kept.user === user && !here && !isOld(kept)) {
+    if (kept.user === user && !isOld(kept) && (!here || isErrorPage)) {
         return null;
     }
     forgetForms();
@@ -100,6 +100,7 @@ function write(kept) {
         sessionStorage.setItem(KEY, JSON.stringify(kept));
     } catch {
         // A full or disabled storage loses the values, as without this module.
+        forgetForms();
     }
 }
 
@@ -186,14 +187,23 @@ function restoreForm({ name, action, fields }) {
         return identity.name === name && identity.action === action;
     });
 
-    return undefined !== form && fields.map((field) => restoreField(form, field)).every(Boolean);
+    if (undefined === form) {
+        return false;
+    }
+    const controls = controlsOf(form).filter(isKept);
+
+    return fields.map((field) => restoreField(controls, field)).every(Boolean);
 }
 
-function restoreField(form, field) {
-    const control = controlsOf(form).filter(isKept).find((candidate) => candidate.name === field.name && ('checked' in field ? isCheckable(candidate) && candidate.value === field.value : !isCheckable(candidate)));
+/**
+ * Restores the first of the controls that takes the field, and removes it from them: several may share a name.
+ */
+function restoreField(controls, field) {
+    const control = controls.find((candidate) => candidate.name === field.name && ('checked' in field ? isCheckable(candidate) && candidate.value === field.value : !isCheckable(candidate)));
     if (undefined === control || 'selected' in field !== control instanceof HTMLSelectElement) {
         return false;
     }
+    controls.splice(controls.indexOf(control), 1);
     if ('checked' in field) {
         control.checked = field.checked;
 

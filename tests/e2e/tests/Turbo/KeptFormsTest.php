@@ -127,6 +127,37 @@ final class KeptFormsTest extends TenancyTestCase
         self::assertStringContainsString('"2","2026-05-04"', is_string($entered) ? $entered : '');
     }
 
+    /**
+     * Keeps and restores on one page, since no screen has such fields: the page leaves for the login in name only.
+     */
+    public function testFieldsThatShareANameGetTheirOwnValuesBack(): void
+    {
+        [$page] = $this->signUp($this->newUser('Robin Example'));
+        $this->open($page, '/organizations/new');
+
+        $values = $page->evaluate(<<<'JS'
+            async () => {
+                const form = document.querySelector('[data-test="organization-form"]');
+                form.insertAdjacentHTML('beforeend', '<input name="tags[]"><input name="tags[]">');
+                const tags = [...form.elements['tags[]']];
+                tags.forEach((tag, index) => { tag.value = `tag ${index}`; });
+                document.documentElement.dispatchEvent(new CustomEvent('session-expiry:leave', {bubbles: true}));
+                tags.forEach((tag) => { tag.value = ''; });
+                const controller = document.querySelector('[data-test="kept-forms"]');
+                const next = controller.nextSibling;
+                controller.remove();
+                await new Promise((resolve) => setTimeout(resolve, 50));
+                document.body.insertBefore(controller, next);
+                await new Promise((resolve) => setTimeout(resolve, 50));
+
+                return tags.map((tag) => tag.value);
+            }
+            JS);
+
+        self::assertSame(['tag 0', 'tag 1'], $values);
+        $this->told($page, self::RESTORED);
+    }
+
     public function testValuesThatTheApiRefusedBeforeAreKeptToo(): void
     {
         $user = $this->newUser('Robin Example');
@@ -180,7 +211,7 @@ final class KeptFormsTest extends TenancyTestCase
 
         // The gallery is a page of the same origin that needs no login, so the storage of the tab shows there.
         $page->goto(Environment::app('/_components'));
-        $stored = $page->evaluate(self::STORED);
+        $stored = $page->evaluate('() => JSON.stringify([Object.entries(sessionStorage), Object.entries(localStorage)])');
 
         self::assertIsString($stored);
         self::assertStringContainsString('Secret Garden', $stored);
@@ -215,6 +246,71 @@ final class KeptFormsTest extends TenancyTestCase
 
         $this->told($page, self::INCOMPLETE);
         $this->expect($page->locator('#organization_name'))->toHaveValue('');
+        self::assertNull($page->evaluate(self::STORED));
+    }
+
+    /**
+     * The login ends on another page, as when another tab signs in meanwhile, or on an error page in place of the form.
+     */
+    #[TestWith(['/'])]
+    #[TestWith(['/organizations/new/e2e-unknown'])]
+    public function testAPageWithoutTheFormLeavesTheValuesForIt(string $path): void
+    {
+        $user = $this->newUser('Robin Example');
+        [$page] = $this->signUp($user);
+        $this->enterOrganization($page);
+        $isErrorPage = '/' !== $path;
+        if ($isErrorPage) {
+            $this->moveKeptFormsTo($page, $path);
+        }
+
+        $page->goto(Environment::app($path));
+        ProviderLogin::signIn($page, $user);
+        $this->expect($this->testId($page, 'kept-forms'))->toHaveCount(1);
+        $this->expect($this->testId($page, 'error-page'))->toHaveCount($isErrorPage ? 1 : 0);
+
+        self::assertStringContainsString('Secret Garden', (string) json_encode($page->evaluate(self::STORED)));
+        $this->expect($this->testId($page, 'toaster'))->not()->toContainText(self::INCOMPLETE);
+        if ($isErrorPage) {
+            $this->moveKeptFormsTo($page, '/organizations/new');
+        }
+        $page->goto(Environment::app('/organizations/new'));
+        $this->told($page, self::RESTORED);
+        $this->expect($page->locator('#organization_name'))->toHaveValue('Secret Garden');
+    }
+
+    public function testValuesThatWereSavedBeforeTheLoginExpiredDoNotComeBack(): void
+    {
+        [$page] = $this->signUp($this->newUser('Robin Example'));
+        $this->open($page, '/organizations/new');
+        $page->locator('#organization_name')->fill('Secret Garden');
+
+        // The answer to a form that was accepted, whose redirect then met the expired login.
+        $page->evaluate(<<<'JS'
+            () => {
+                const response = {status: 401, headers: new Headers({'Login-Required': '1'}), redirected: true, url: location.href};
+                document.querySelector('[data-test="organization-form"]').dispatchEvent(new CustomEvent('turbo:before-fetch-response', {bubbles: true, cancelable: true, detail: {fetchResponse: {response}}}));
+            }
+            JS);
+
+        PageMark::waitForFullLoad($page, '/organizations/new');
+        $this->told($page, self::EXPIRED);
+        $this->expect($page->locator('#organization_name'))->toHaveValue('');
+        self::assertNull($page->evaluate(self::STORED));
+    }
+
+    /**
+     * The user may stop at the provider, so the signed-out page never tells the other tabs.
+     */
+    public function testTheSignOutButtonForgetsTheValuesBeforeTheProvider(): void
+    {
+        [$page] = $this->signUp($this->newUser('Robin Example'));
+        $page->evaluate('() => { sessionStorage.setItem("gm-kept-forms", "{}"); document.querySelector("#shell-sign-out").addEventListener("submit", (event) => event.preventDefault()); }');
+
+        $this->testId($page, 'user-menu-trigger')->click();
+        $this->testId($page, 'sign-out')->click();
+
+        $page->waitForFunction('() => localStorage.getItem("gm-signed-out-at") !== null');
         self::assertNull($page->evaluate(self::STORED));
     }
 
@@ -281,6 +377,12 @@ final class KeptFormsTest extends TenancyTestCase
     private static function loadFrame(string $tenant): string
     {
         return sprintf('() => { const frame = document.createElement("turbo-frame"); frame.id = "e2e"; frame.src = "/t/%s/settings"; document.body.append(frame); }', $tenant);
+    }
+
+    private function moveKeptFormsTo(PageInterface $page, string $path): void
+    {
+        $page->goto(Environment::app('/_components'));
+        $page->evaluate('(path) => { const kept = JSON.parse(sessionStorage.getItem("gm-kept-forms")); kept.page = path; sessionStorage.setItem("gm-kept-forms", JSON.stringify(kept)); }', $path);
     }
 
     private function signInAgain(PageInterface $page, User $user, string $path): void

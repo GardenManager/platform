@@ -124,7 +124,8 @@ nothing is submitted on its own, and the API validates it as any other form. No 
 - `assets/kept_forms.js` keeps every form with `method="post"` in which a value differs from the rendered one, or which
   shows submitted values again (`data-keep-submitted`, set by the form theme), with all of its fields.
 - The values come back on the same page (path and query), into the form of the same name and action, for the same user,
-  once, and within 15 minutes. A toast says that they are back, or that some are missing.
+  once, and within 15 minutes. A toast says that they are back, or that some are missing. An error page in place of the
+  page leaves them for the next try, and so does any other page that the login ends on.
 - Hidden fields are not kept, but for those with `data-keep="true"`, which the form theme gives to `idempotencyKey` and
   `SavedVersion::FIELD`. So name the field of an idempotency key `idempotencyKey`. With them a creation that did arrive is
   not repeated, and a change of a record that someone else changed meanwhile ends in the conflict above.

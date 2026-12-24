@@ -4,6 +4,7 @@
 {#- An error page: the `status`, the translatable `title` and `message`, and the `trace_id` of the request or null, in
     the `layout` of the app shell or in the minimal one. -#}
 {% set breadcrumbs = [{label: title}] %}
+{% set is_error_page = true %}
 
 {% block head %}
     <meta name="turbo-cache-control" content="no-cache">
