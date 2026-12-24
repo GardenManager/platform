@@ -154,18 +154,87 @@ function storedTokens(Redis $valkey, string $sessionId): array
 }
 
 /**
- * Replaces the access token of a session in the token store, encrypted as web encrypts it.
+ * Changes the tokens of a session in the token store, encrypted as web encrypts them.
+ *
+ * @param array<string, string|int> $changes
  */
-function replaceAccessToken(Redis $valkey, string $sessionId, string $accessToken): void
+function changeTokens(Redis $valkey, string $sessionId, array $changes): void
 {
-    $tokens = storedTokens($valkey, $sessionId);
-    $tokens['access_token'] = $accessToken;
+    $tokens = [...storedTokens($valkey, $sessionId), ...$changes];
     $name = TOKEN_PREFIX . $sessionId;
     $key = base64_decode(env('WEB_TOKEN_KEY'), true);
     expect(is_string($key), 'WEB_TOKEN_KEY is not base64');
     $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
     $ciphertext = sodium_crypto_aead_xchacha20poly1305_ietf_encrypt(json_encode($tokens, JSON_THROW_ON_ERROR), $name, $nonce, $key);
     expect($valkey->set($name, $nonce . $ciphertext, ['KEEPTTL']) === true, sprintf('Valkey did not store the tokens under %s', $name));
+}
+
+/**
+ * Requests the landing page $requests times at once with the session of the login.
+ *
+ * @return list<array{status: int, location: string}>
+ */
+function landingPages(Login $login, int $requests): array
+{
+    $multi = curl_multi_init();
+    $handles = [];
+    for ($i = 0; $i < $requests; ++$i) {
+        $curl = curl_init(env('APP_URL') . '/');
+        expect($curl !== false, 'curl_init() failed');
+        curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30, CURLOPT_COOKIE => SESSION_COOKIE . '=' . $login->sessionId]);
+        curl_multi_add_handle($multi, $curl);
+        $handles[] = $curl;
+    }
+    do {
+        curl_multi_exec($multi, $running);
+        curl_multi_select($multi);
+    } while ($running > 0);
+
+    return array_map(static fn(CurlHandle $curl): array => ['status' => curl_getinfo($curl, CURLINFO_RESPONSE_CODE), 'location' => (string) curl_getinfo($curl, CURLINFO_REDIRECT_URL)], $handles);
+}
+
+/**
+ * Lets the access token of the login expire and requests the landing page eight times at once, twice in a row. The
+ * second round fails when the provider saw a refresh token again in the first and revoked its successors.
+ */
+function checkRefresh(Redis $valkey, Login $login): string
+{
+    $before = storedTokens($valkey, $login->sessionId);
+    foreach (['first', 'second'] as $round) {
+        $tokens = storedTokens($valkey, $login->sessionId);
+        changeTokens($valkey, $login->sessionId, ['access_token_expires_at' => time() - 1]);
+
+        foreach (landingPages($login, 8) as $page) {
+            // The landing page leads a user without a tenant to the onboarding.
+            expect($page['status'] === 200 || $page['location'] === env('APP_URL') . '/welcome', sprintf('in the %s round a request with an expired access token answered %d to %s', $round, $page['status'], $page['location']));
+        }
+        $refreshed = storedTokens($valkey, $login->sessionId);
+        foreach (['access_token', 'refresh_token'] as $kind) {
+            expect($refreshed[$kind] !== $tokens[$kind], sprintf('the %s round left the %s as it was', $round, $kind));
+        }
+        expect(is_int($refreshed['access_token_expires_at'] ?? null) && $refreshed['access_token_expires_at'] > time() + 60, sprintf('the %s round stored no later expiry', $round));
+        expect(($refreshed['logged_in_at'] ?? null) === $before['logged_in_at'], 'a refresh changed the time of the login');
+    }
+    $me = identity('GET', '/v1/me', (string) $refreshed['access_token']);
+    expect($me['status'] === 200 && ($me['body']['principalId'] ?? null) === $login->principalId, sprintf('GET /v1/me with the refreshed access token answered %d: %s', $me['status'], json_encode($me['body'])));
+
+    return 'eight requests at once with an expired access token all succeed in the same session, twice in a row, with a rotated refresh token, and identity takes the new access token';
+}
+
+/**
+ * Lets the access token of the login expire with a refresh token that the provider refuses, which ends the session.
+ */
+function checkRefusedRefresh(Redis $valkey, Login $login, string $authorizationEndpoint): string
+{
+    changeTokens($valkey, $login->sessionId, ['access_token_expires_at' => time() - 1, 'refresh_token' => 'not-a-refresh-token']);
+
+    $refused = $login->browser->get(env('APP_URL') . '/');
+    expect($refused['status'] === 302 && in_array($refused['location'], [env('APP_URL') . '/', '/'], true), sprintf('with a refused refresh token the landing page answered %d to %s', $refused['status'], $refused['location'] ?? 'nowhere'));
+    expect($valkey->exists(SESSION_PREFIX . $login->sessionId, TOKEN_PREFIX . $login->sessionId) === 0, 'the session or its tokens outlived the refused refresh token');
+    $next = $login->browser->get(env('APP_URL') . '/');
+    expect($next['status'] === 302 && str_starts_with($next['location'] ?? '', $authorizationEndpoint . '?'), sprintf('after the refused refresh token the landing page answered %d to %s', $next['status'], $next['location'] ?? 'nowhere'));
+
+    return 'when the provider refuses the refresh token, web ends the session with its tokens and the next request starts a new login';
 }
 
 /**
