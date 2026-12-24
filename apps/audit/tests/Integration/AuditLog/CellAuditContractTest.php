@@ -60,7 +60,7 @@ final class CellAuditContractTest extends KernelTestCase
         yield 'a data change' => [DataChangedHandler::CELL_TYPE, 'create', 'identity.organization', '019b1a8a-5af2-5b89-e922-56e2f16de83f', null, ['name' => '[masked]', 'createdAt' => '2026-12-24T10:30:15+00:00', 'personalPrincipalId' => null]];
         yield 'a denied request' => [AccessDeniedHandler::CELL_TYPE, 'access-denied', 'identity.organization', $organization, null, ['permission' => 'can_create_tenant', 'deniedBy' => 'permission', 'route' => 'create_tenant', 'messageClass' => 'GardenManager\Identity\Tenancy\Application\Command\CreateTenantCommand']];
         yield 'a grant' => [PermissionChangedHandler::CELL_TYPE, 'grant', 'identity.organization', $organization, null, ['subject' => 'user:5c2f8e1a-3b4d-5e6f-9a7b-8c9d0e1f2a3b', 'relation' => 'admin']];
-        yield 'a logout' => [AuthenticationHandler::CELL_TYPE, 'logout', 'identity.user', '41f00e5b-bb1e-517f-a24b-23cabd50aa4a', null, null];
+        yield 'a login' => [AuthenticationHandler::CELL_TYPE, 'login', 'identity.user', '41f00e5b-bb1e-517f-a24b-23cabd50aa4a', null, null];
         yield 'a read' => [ResourceReadHandler::CELL_TYPE, 'sensitive-read', 'audit.cell-entry', null, null, ['route' => 'cell_audit_entries', 'filter' => ['kind' => 'change'], 'count' => 1, 'ids' => ['019b1a8a-5af2-5b89-e922-56e2f16de83f']]];
     }
 
@@ -83,6 +83,18 @@ final class CellAuditContractTest extends KernelTestCase
         self::assertEquals([$before, $after], [$entry['before_values'], $entry['after_values']]);
         self::assertSame([null], AuditLogTables::inboxOf($id));
         self::assertSame([], AuditLogTables::entriesOf($id), 'No tenant has it.');
+    }
+
+    public function testALogoutIsAnEntryOfTheUserToo(): void
+    {
+        $event = $this->event(AuthenticationHandler::CELL_TYPE);
+        self::assertIsArray($event['data'] ?? null);
+        $event['data']['action'] = 'logout';
+
+        self::assertSame(ProcessOutcome::Handled, $this->consume($event));
+
+        $entry = AuditLogTables::entryOf(Ulid::fromString(self::text($event, 'id')), PartitionedLog::Cell);
+        self::assertSame(['logout', 'identity.user', $event['data']['userId'] ?? null], [$entry['action'], $entry['resource_type'], $entry['resource_id']]);
     }
 
     public function testAnEventTheInboxForgotIsProcessedBefore(): void

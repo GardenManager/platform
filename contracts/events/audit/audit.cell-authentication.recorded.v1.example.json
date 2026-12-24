@@ -10,7 +10,7 @@
     "aggregateversion": 1,
     "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
     "data": {
-        "action": "logout",
+        "action": "login",
         "userId": "41f00e5b-bb1e-517f-a24b-23cabd50aa4a"
     }
 }

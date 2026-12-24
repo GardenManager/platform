@@ -92,7 +92,7 @@
                     {
                         "name": "action",
                         "in": "query",
-                        "description": "Only the entries of this action: a change, a denied request, a grant or revocation of a relation, a read, sensitive-read for one that is recorded for certain and read for one that may be lost, or the logout of a user, which only the log of the cell holds.",
+                        "description": "Only the entries of this action: a change, a denied request, a grant or revocation of a relation, a read, sensitive-read for one that is recorded for certain and read for one that may be lost, or the login or logout of a user, which only the log of the cell holds.",
                         "required": false,
                         "deprecated": false,
                         "schema": {
@@ -106,6 +106,7 @@
                                 "revoke",
                                 "sensitive-read",
                                 "read",
+                                "login",
                                 "logout"
                             ]
                         },
@@ -115,14 +116,15 @@
                     {
                         "name": "kind",
                         "in": "query",
-                        "description": "read for the reads only, change for every other entry; all of them without it.",
+                        "description": "read for the reads only, authentication for the logins and logouts, which only the log of the cell holds, change for every other entry; all of them without it.",
                         "required": false,
                         "deprecated": false,
                         "schema": {
                             "type": "string",
                             "enum": [
                                 "change",
-                                "read"
+                                "read",
+                                "authentication"
                             ]
                         },
                         "style": "form",
@@ -360,7 +362,7 @@
                     {
                         "name": "action",
                         "in": "query",
-                        "description": "Only the entries of this action: a change, a denied request, a grant or revocation of a relation, a read, sensitive-read for one that is recorded for certain and read for one that may be lost, or the logout of a user, which only the log of the cell holds.",
+                        "description": "Only the entries of this action: a change, a denied request, a grant or revocation of a relation, a read, sensitive-read for one that is recorded for certain and read for one that may be lost, or the login or logout of a user, which only the log of the cell holds.",
                         "required": false,
                         "deprecated": false,
                         "schema": {
@@ -374,6 +376,7 @@
                                 "revoke",
                                 "sensitive-read",
                                 "read",
+                                "login",
                                 "logout"
                             ]
                         },
@@ -383,14 +386,15 @@
                     {
                         "name": "kind",
                         "in": "query",
-                        "description": "read for the reads only, change for every other entry; all of them without it.",
+                        "description": "read for the reads only, authentication for the logins and logouts, which only the log of the cell holds, change for every other entry; all of them without it.",
                         "required": false,
                         "deprecated": false,
                         "schema": {
                             "type": "string",
                             "enum": [
                                 "change",
-                                "read"
+                                "read",
+                                "authentication"
                             ]
                         },
                         "style": "form",
@@ -527,6 +531,7 @@
                                         "revoke",
                                         "sensitive-read",
                                         "read",
+                                        "login",
                                         "logout"
                                     ]
                                 },
