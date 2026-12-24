@@ -148,9 +148,11 @@ classify() {
             turn_on test-chart ;;
     esac
     # The tests of the generated service validate against the event contracts and ask OpenFGA with the authorization
-    # model, and its check signs alice in with the helpers of the login and the conformance check.
+    # model, and its check signs alice in with the helpers of the login and the conformance check and takes her tenant
+    # from identity.
     case $1 in
-        contracts/events/* | contracts/authz/* | docker/openfga/* | tests/login/web.php | tests/conformance/providers.php) \
+        apps/identity/* | contracts/events/* | contracts/authz/* | docker/openfga/* | tests/login/web.php | \
+        tests/conformance/providers.php) \
             turn_on test-new-service ;;
     esac
     case $1 in
