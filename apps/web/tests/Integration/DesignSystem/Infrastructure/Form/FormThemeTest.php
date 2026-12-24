@@ -11,6 +11,7 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\FormType;
+use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormError;
 use Symfony\Component\Form\FormFactoryInterface;
@@ -119,6 +120,33 @@ final class FormThemeTest extends KernelTestCase
 
         self::assertSame(['North bed', 'South bed'], $data->filter('label')->each(static fn(Crawler $label): string => $label->text()));
         self::assertSame(['Zone 1', 'Zone 2'], $texts->filter('label')->each(static fn(Crawler $label): string => $label->text()));
+    }
+
+    public function testANewLoginRestoresWhatTheFormWasRenderedWithButNotItsToken(): void
+    {
+        $builder = self::factory()->createNamedBuilder('plant', FormType::class, ['version' => '"3"', 'idempotencyKey' => 'k', 'confirmed' => 'yes'], ['csrf_token_id' => 'submit']);
+        foreach (['version', 'idempotencyKey', 'confirmed'] as $field) {
+            $builder->add($field, HiddenType::class, ['label' => false]);
+        }
+        $form = $builder->getForm();
+
+        $page = $this->render('{{ form(form) }}', $form);
+
+        self::assertSame(
+            ['plant[version]' => 'true', 'plant[idempotencyKey]' => 'true', 'plant[confirmed]' => null, 'plant[_token]' => null],
+            array_column($page->filter('input[type="hidden"]')->each(static fn(Crawler $field): array => [$field->attr('name'), $field->attr('data-keep')]), 1, 0),
+        );
+        self::assertNull($page->filter('form')->attr('data-keep-submitted'));
+    }
+
+    public function testAFormThatShowsSubmittedValuesAgainSaysSoUnlessItIsAFilter(): void
+    {
+        foreach (['POST' => 'data-keep-submitted', 'GET' => null] as $method => $marker) {
+            $form = self::factory()->createNamedBuilder('plant', FormType::class, null, ['csrf_protection' => false, 'method' => $method])->getForm();
+            $form->submit([]);
+
+            self::assertSame($marker, $this->render('{{ form(form) }}', $form)->filter('form')->attr('data-keep-submitted'));
+        }
     }
 
     /**

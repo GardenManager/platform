@@ -4,7 +4,7 @@
     name
 -%}
 {#- Outside the menu, whose items may stand in no form. Not by Turbo: the answer leads to the provider. -#}
-<form id="shell-sign-out" method="post" action="{{ path('authentication_logout') }}" data-turbo="false">
+<form id="shell-sign-out" method="post" action="{{ path('authentication_logout') }}" data-turbo="false" data-action="signed-out#forget">
     <input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
 </form>
 <twig:ui:DropdownMenu id="shell-user" align="end" data-test="user-menu">

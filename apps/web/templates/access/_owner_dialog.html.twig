@@ -1,6 +1,6 @@
 {% trans_default_domain 'access' for _self %}
 {#- A button and its dialog that change who owns the tenant: `id` names them, `form` posts to `action`, and the texts are
-    translated by the page. The dialog is open when its form shows again. -#}
+    translated by the page. The dialog is open when its form shows again. A new login gives up what was typed to confirm. -#}
 <twig:ui:Dialog id="{{ id }}" :open="open">
     <twig:ui:Dialog:Trigger>
         <twig:ui:Button variant="outline" {{ ...dialog_trigger_attrs }} data-test="{{ id }}">{{ texts.open }}</twig:ui:Button>
@@ -10,7 +10,7 @@
             <twig:ui:Dialog:Title>{{ texts.title }}</twig:ui:Dialog:Title>
             <twig:ui:Dialog:Description>{{ texts.description }}</twig:ui:Dialog:Description>
         </twig:ui:Dialog:Header>
-        {{ form_start(form, {action: action, attr: {novalidate: true, class: 'flex flex-col gap-4', 'data-test': id ~ '-form'}}) }}
+        {{ form_start(form, {action: action, attr: {novalidate: true, class: 'flex flex-col gap-4', 'data-test': id ~ '-form', 'data-keep': 'false'}}) }}
             {{ form_errors(form) }}
             {{ form_rest(form) }}
             <twig:ui:Dialog:Footer>

@@ -85,6 +85,15 @@ final class OwnershipPagesTest extends WebTestCase
         self::assertSame(['demote-owner', 'remove-member'], self::offered($page));
     }
 
+    public function testANewLoginDoesNotRestoreWhatWasTypedToConfirm(): void
+    {
+        $page = $this->get(self::SAM);
+
+        self::assertSame(['false', 'false'], $page->filter('[data-test="promote-member-form"], [data-test="transfer-ownership-form"]')->each(static fn(Crawler $form): ?string => $form->attr('data-keep')));
+        self::assertSame(self::ALICE, $page->filter('[data-test="kept-forms"]')->attr('data-kept-forms-user-value'), 'the values belong to the signed-in user');
+        self::assertSame('false', $page->filter('[data-test="kept-forms"]')->attr('data-kept-forms-error-page-value'));
+    }
+
     public function testAnotherNameChangesNothingAndShowsTheOpenDialogWithTheErrorAtItsField(): void
     {
         foreach ([['promote-member', 'promote_member'], ['transfer-ownership', 'transfer_ownership']] as [$test, $form]) {

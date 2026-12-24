@@ -44,6 +44,7 @@ final class ShellControllerTest extends WebTestCase
         self::assertSame('/_components', $crumbs->eq(0)->filter('a')->attr('href'));
         self::assertCount(0, $crumbs->eq(1)->filter('a'));
         self::assertCount(0, $page->filter('[data-slot="toast-viewport"] [data-slot="toast"]'));
+        self::assertCount(0, $page->filter('[data-test="kept-forms"]'), 'nothing is kept without a user');
         self::assertNotContains('Translation not found.', CapturedLog::messages(), 'a translation of the page is missing');
     }
 

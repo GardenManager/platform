@@ -169,7 +169,7 @@ When the browser returns from the provider and no login comes of it, `web` count
 
 After the change:
 
-- Every session ends at its next call of an API: the user goes to the provider and, while their session there lasts, returns to the same page without a password. What they had typed into a form is lost.
+- Every session ends at its next call of an API: the user goes to the provider and, while their session there lasts, returns to the same page without a password. What they had typed into a form is back after that, as [Forms](../conventions/forms-and-tables.md#a-login-that-expired-meanwhile) describes.
 - A user who opened an invitation and did not accept it yet opens the link of the email again.
 - The earlier tokens stay unreadable in Valkey until their sessions expire, an hour after the last request.
 

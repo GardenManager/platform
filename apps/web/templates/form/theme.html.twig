@@ -1,7 +1,19 @@
-{% use 'form_div_layout.html.twig' with choice_widget_collapsed as base_choice_widget_collapsed %}
+{% use 'form_div_layout.html.twig' with choice_widget_collapsed as base_choice_widget_collapsed, form_start as base_form_start, hidden_widget as base_hidden_widget %}
 
 {#- The form theme of web: a row is a DesignSystem:Field, a control a kit component. TranslatableTexts translates the
     texts of the view, so these blocks print them. -#}
+
+{#- data-keep-submitted marks a form that shows submitted values again, which kept_forms.js keeps as entered ones. -#}
+{%- block form_start -%}
+    {%- set attr = submitted and method|upper != 'GET' ? attr|merge({'data-keep-submitted': true}) : attr -%}
+    {{- block('base_form_start') -}}
+{%- endblock form_start -%}
+
+{#- What the form was rendered with goes along with its values when a new login restores them. -#}
+{%- block hidden_widget -%}
+    {%- set attr = name in [constant('GardenManager\\Web\\DesignSystem\\Application\\View\\SavedVersion::FIELD'), 'idempotencyKey'] ? attr|merge({'data-keep': 'true'}) : attr -%}
+    {{- block('base_hidden_widget') -}}
+{%- endblock hidden_widget -%}
 
 {%- block form_row -%}
     {%- if compound -%}
