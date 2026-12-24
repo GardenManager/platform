@@ -105,6 +105,14 @@ function deleteTemporary(Client $api): void
     deleteUser($api);
 }
 
+/**
+ * A browser of its own, each request of which belongs to the trace TRACE_ID.
+ */
+function browser(string $base): Client
+{
+    return new Client($base, null, [sprintf('traceparent: 00-%s-00f067aa0ba902b7-01', TRACE_ID)]);
+}
+
 function deleteUser(Client $api): void
 {
     foreach (lookup($api, '/api/v3/core/users/?username=' . NAME) as $user) {
@@ -148,7 +156,8 @@ function createWebhooks(Client $api, string $address): string
 }
 
 /**
- * The events of these actions from this address since the given time, oldest first.
+ * The events of these actions from this address since the given time, oldest first, of the newest 100, the most that
+ * authentik puts on a page.
  *
  * @param list<string> $actions
  *
@@ -158,13 +167,13 @@ function events(Client $api, string $address, string $since, array $actions): ar
 {
     $query = implode('&', array_map(static fn(string $action): string => 'actions=' . $action, $actions));
     $found = [];
-    foreach (lookup($api, sprintf('/api/v3/events/events/?%s&client_ip=%s&ordering=created&page_size=100', $query, $address)) as $event) {
+    foreach (lookup($api, sprintf('/api/v3/events/events/?%s&client_ip=%s&ordering=-created&page_size=100', $query, $address)) as $event) {
         if (is_array($event) && strcmp(text($event, 'created'), $since) >= 0) {
             $found[] = $event;
         }
     }
 
-    return $found;
+    return array_reverse($found);
 }
 
 /**
@@ -181,7 +190,7 @@ function authorize(Client $browser, string $verifier, string $state): string
         'nonce' => 'the-nonce',
         'code_challenge' => base64url(hash('sha256', $verifier, true)),
         'code_challenge_method' => 'S256',
-    ]), null, [sprintf('traceparent: 00-%s-00f067aa0ba902b7-01', TRACE_ID)], false);
+    ]), null, [], false);
     expect($answer['location'] !== null, sprintf('the authorization request answered %d without a redirect', $answer['status']));
 
     return $answer['location'];
@@ -192,7 +201,7 @@ function authorize(Client $browser, string $verifier, string $state): string
  */
 function signInAndOut(string $base): void
 {
-    $browser = new Client($base);
+    $browser = browser($base);
     $verifier = base64url(random_bytes(32));
     $flow = FLOW . rawurlencode((string) parse_url(authorize($browser, $verifier, 'first'), PHP_URL_QUERY));
     $browser->get($flow);
@@ -239,6 +248,8 @@ function expectRefused(array $stage, string $who): void
  */
 function describe(array $event, array $webhooks, string $address, string $subject): array
 {
+    $lifetime = strtotime(text($event, 'expires')) - strtotime(text($event, 'created'));
+    expect(abs($lifetime - 365 * 86400) <= 1, sprintf('the event is kept for %d s, not for 365 days', $lifetime));
     $context = nested($event, 'context');
     $request = nested($context, 'http_request');
     $stage = $context['stage'] ?? null;
@@ -318,8 +329,8 @@ function compare(string $file, array $sample, bool $write): string
 function observe(Client $api, Receiver $receiver, string $base, string $address, string $since): array
 {
     signInAndOut($base);
-    expectRefused(signIn(new Client($base), 'alice', 'not-' . env('DEV_USER_PASSWORD')), 'alice with a wrong password');
-    expectRefused(signIn(new Client($base), TYPED, 'any'), 'an unknown user');
+    expectRefused(signIn(browser($base), 'alice', 'not-' . env('DEV_USER_PASSWORD')), 'alice with a wrong password');
+    expectRefused(signIn(browser($base), TYPED, 'any'), 'an unknown user');
 
     $events = events($api, $address, $since, ACTIONS);
     $actions = array_column($events, 'action');
@@ -352,7 +363,7 @@ function observe(Client $api, Receiver $receiver, string $base, string $address,
  */
 function checkRetry(Client $api, Receiver $receiver, string $base, string $transport): string
 {
-    signIn(new Client($base), TYPED, 'any');
+    signIn(browser($base), TYPED, 'any');
     foreach ([1, 2] as $ignored) {
         expect($receiver->next(SECONDS, 500) !== null, 'the webhook to refuse did not arrive');
     }
@@ -376,8 +387,8 @@ function checkRetry(Client $api, Receiver $receiver, string $base, string $trans
 function checkDeletion(Client $api, Receiver $receiver, string $base): string
 {
     $api->post('/api/v3/core/users/', ['username' => NAME, 'name' => 'Event Check', 'email' => NAME . '@example.com', 'type' => 'internal', 'path' => 'users']);
-    expectRefused(signIn(new Client($base), NAME, 'any'), NAME);
-    // An unanswered webhook holds a process of the worker, which also deletes the events.
+    expectRefused(signIn(browser($base), NAME, 'any'), NAME);
+    // An unanswered webhook holds a thread of the worker, which also deletes the events.
     foreach ([1, 2] as $ignored) {
         expect($receiver->next(SECONDS) !== null, 'a webhook of the temporary user did not arrive');
     }
@@ -452,15 +463,15 @@ try {
 
         return 'the password of a failed login and the ID token of a logout are masked';
     });
-    $failures += report('trace', static function () use ($observed): string {
-        expect(!str_contains(encode($observed), TRACE_ID), 'an event holds the trace id of the request');
+    $authorized = events($api, $address, $since, ['authorize_application']);
+    $failures += report('trace', static function () use ($observed, $authorized): string {
+        expect(!str_contains(encode([$observed, $authorized]), TRACE_ID), 'an event holds the trace id of its request');
         $args = nested(nested(nested($observed['login']['event'], 'context'), 'http_request'), 'args');
         expect(field($args, 'state') === 'first', 'the login does not hold the state of the authorization request');
 
         return 'no event holds the trace id of its request; a login holds the state of the authorization request it answers';
     });
-    $failures += report('login with the session of authentik', static function () use ($api, $address, $since): string {
-        $authorized = events($api, $address, $since, ['authorize_application']);
+    $failures += report('login with the session of authentik', static function () use ($authorized): string {
         expect(count($authorized) === 2, sprintf('%d authorizations, expected 2', count($authorized)));
 
         return 'a login of web that the session of authentik answers is no login event, only another authorize_application';
@@ -468,8 +479,9 @@ try {
     foreach ($observed as $name => ['event' => $event, 'webhooks' => $webhooks]) {
         $failures += report('fixture', static fn(): string => compare($name . '.json', describe($event, $webhooks, $address, $subject), $write));
     }
-    $failures += report('retry', static fn(): string => checkRetry($api, $receiver, $base, $transport));
     $failures += report('deletion', static fn(): string => checkDeletion($api, $receiver, $base));
+    // Last, since the refused webhooks come again.
+    $failures += report('retry', static fn(): string => checkRetry($api, $receiver, $base, $transport));
 } catch (Throwable $exception) {
     printf("FAIL  events: %s\n", $exception->getMessage());
     ++$failures;

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-// The authentik API for init.php, check-authentik.php and check-tokens.php.
+// The authentik API for init.php, check-authentik.php, check-tokens.php and check-events.php.
 
 const BLUEPRINTS = ['custom/services.yaml', 'custom/users.yaml', 'custom/web.yaml'];
 
@@ -23,9 +23,13 @@ final class Client
 {
     private readonly CurlHandle $curl;
 
+    /**
+     * @param list<string> $headers sent with every request
+     */
     public function __construct(
         private readonly string $base,
         private readonly ?string $token = null,
+        private readonly array $headers = [],
     ) {
         $curl = curl_init();
         if ($curl === false) {
@@ -91,7 +95,7 @@ final class Client
         if ($url === '') {
             throw new RuntimeException('no URL to request');
         }
-        $headers[] = 'Accept: application/json';
+        $headers = [...$this->headers, ...$headers, 'Accept: application/json'];
         if ($this->token !== null) {
             $headers[] = 'Authorization: Bearer ' . $this->token;
         }

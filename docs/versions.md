@@ -1850,7 +1850,7 @@ What authentik offers:
 
 | Way | What it gives | Limits |
 |---|---|---|
-| Events API, `/api/v3/events/events/` | Every event for `event_retention`, 365 days by default, oldest or newest first, filtered by `actions`, `client_ip` or `username`. A service account with `authentik_events.view_event` alone reads it | Pages by number, no cursor. `created` is set before the row is written, so a reader has to overlap its windows and drop the ids it knows. The parameter `created__gte` is ignored without an error; `search=created >= "2026-12-24 00:00"` works. The subject of a user needs a further permission, on the users |
+| Events API, `/api/v3/events/events/` | Every event for `event_retention`, 365 days by default, oldest or newest first, filtered by `actions`, `client_ip` or `username`. A service account with `authentik_events.view_event` alone reads it | Pages by number of at most 100 events, no cursor. `created` is set before the row is written, so a reader has to overlap its windows and drop the ids it knows. The parameter `created__gte` is ignored without an error; `search=created >= "2026-12-24 00:00"` works. The subject of a user needs a further permission, on the users |
 | Webhook, a notification rule with an event matcher policy per action | One POST per event, 1.5 s after the start of the sign-in on an idle stack. A mapping in Python chooses the body and the headers, and can look up the subject | See the delivery below |
 | Log of the server | A JSON line `Created Event` with the same content | Without the id of the event |
 
@@ -1859,8 +1859,8 @@ The events:
 | Action | authentik emits it for | Checked |
 |---|---|---|
 | `login` | A login at authentik. A login of `web` that the session of authentik answers has none, only another `authorize_application`; a refresh of the tokens, granted or refused, has neither | The first two |
-| `login_failed` | Each wrong password, also of a deactivated user with the right one, and each unknown user | A wrong password and an unknown user |
-| `logout` | A logout whose flow ends the session of authentik | Yes |
+| `login_failed` | Each wrong password, also of a deactivated user with the right one, and each unknown user; as read in the source also a wrong one-time code, a failed WebAuthn assertion and a denied Duo push | A wrong password and an unknown user |
+| `logout` | A logout whose flow ends the session of authentik; as read in the source also a session that authentik ends because its network or place changed | The first |
 | `authorize_application` | Each authorization of a client | Yes |
 
 An account lockout has no login event of its own: `authenticator_locked` exists in the source, and counting failures up to a lock needs an Enterprise licence there. An application whose policy refuses the user shows an error page of authentik and never leads back to `web`.
@@ -1899,7 +1899,7 @@ An adapter, had the owner chosen one, would belong into `identity`, which derive
 
 Ory Hydra was not tried here: it holds neither users nor passwords, so the application that shows its login page is the one to know of a failed login.
 
-Decided by the owner on 2026-12-24 for `GM-64`: the audit log takes authentication events only from what `web` observes, the same with every provider, and no adapter for the events of a provider is built, so failed passwords stay in the log of the provider; login and logout become a kind of entry of their own, `authentication`, beside `change` and `read`; a failed login without a user is no entry but a log line and a metric by reason, so every entry keeps an actor and nobody can fill the log without signing in; besides the login the switch of the tenant is recorded, in the log of the tenant that the user enters, while a refused refresh stays a log line.
+Decided by the owner on 2026-12-24 for `GM-64`, recorded as ADR-022: the audit log takes authentication events only from what `web` observes, the same with every provider, and no adapter for the events of a provider is built, so failed passwords stay in the log of the provider; login and logout become a kind of entry of their own, `authentication`, beside `change` and `read`; a failed login without a user is no entry but a log line and a metric by reason, so every entry keeps an actor and nobody can fill the log without signing in; besides the login the switch of the tenant is recorded, in the log of the tenant that the user enters, while a refused refresh stays a log line.
 
 ## Symfony security and OIDC
 
