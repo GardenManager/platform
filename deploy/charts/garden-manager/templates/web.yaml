@@ -65,6 +65,14 @@ spec:
               value: {{ .Values.cell.selfSignup | quote }}
             - name: CSP_REPORT_ONLY
               value: {{ $web.contentSecurityPolicy.reportOnly | quote }}
+            - name: LOGIN_STARTS_PER_ADDRESS_AND_MINUTE
+              value: {{ $web.rateLimits.loginStarts | quote }}
+            - name: LOGIN_CALLBACKS_PER_ADDRESS_AND_MINUTE
+              value: {{ $web.rateLimits.loginCallbacks | quote }}
+            - name: INVITATION_PAGES_PER_ADDRESS_AND_MINUTE
+              value: {{ $web.rateLimits.invitationPages | quote }}
+            - name: LOGOUTS_PER_ADDRESS_AND_MINUTE
+              value: {{ $web.rateLimits.logouts | quote }}
             {{- include "gm.frankenphp" $web | nindent 12 }}
             {{- include "gm.otelEnv" (dict "root" $root "service" "web") | nindent 12 }}
           {{- include "gm.probes" . | nindent 10 }}

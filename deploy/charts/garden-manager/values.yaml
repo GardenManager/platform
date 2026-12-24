@@ -38,6 +38,13 @@ web:
   contentSecurityPolicy:
     # Whether browsers only report to the log of web what the policy refuses, to try a policy, and enforce nothing.
     reportOnly: false
+  # The requests that one client address, or the /64 network of an IPv6 one, may send in a minute. Users behind one
+  # address share them, and so does the whole cell when the cluster hides the addresses of its clients.
+  rateLimits:
+    loginStarts: 120
+    loginCallbacks: 120
+    invitationPages: 120
+    logouts: 120
   # The Grafana that the trace links of the audit log open; empty links no trace.
   grafanaUrl: ""
   resources: &php
@@ -52,6 +59,12 @@ identity:
   invitationEmails:
     perUserAndHour: 20
     perTenantAndDay: 100
+  # The requests that a user may send in a minute: looking up and accepting invitations by their token, creating and
+  # sending them again, refused ones included, and logouts.
+  rateLimits:
+    invitationTokens: 30
+    invitationRequests: 30
+    logouts: 30
   idempotencyPurge:
     # The purge of the idempotency keys past their 24 hours.
     schedule: "7 * * * *"
