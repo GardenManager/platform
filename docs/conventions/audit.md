@@ -170,7 +170,7 @@ A user who opens a page of another tenant than the one they used last leaves an 
 What counts, by the owner's decisions for GM-159:
 
 - Every change of the last-used tenant, also from none: the first tenant of a user after a sign-up or an invitation, the first page after 30 days without one, and the page after a tenant that the user left or lost.
-- Not a login that returns to the last-used tenant, a further page of the same tenant, or a page that a link of another page prefetched, before the user opens a page of that tenant.
+- Not a login that returns to the last-used tenant, a further page of the same tenant, or a page that a link outside the pages of that tenant prefetched, before the user opens a page of it.
 - A page prefetched from an open page of the same tenant, as ADR-021 counts it as used: Turbo shows it on the click without another request. So with two tenants open in two tabs, a pointer that rests on a link in the one used earlier is a switch without a click.
 - Each switch of a user who alternates between two tabs, up to 30 a minute, as [Rate limits](rate-limits.md) lists.
 
