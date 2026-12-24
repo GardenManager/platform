@@ -9,6 +9,7 @@ use LogicException;
 use OpenSSLAsymmetricKey;
 use SensitiveParameter;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Component\Security\Http\Oidc\OidcLogoutToken;
 
 /**
  * An OIDC provider for the tests of a service API, as the mock response factory of the HTTP client: discovery, JWKS
@@ -37,6 +38,20 @@ final class StubOidcProvider
     public static function accessToken(string $subject, array $claims = []): string
     {
         return self::sign(self::claims($subject, $claims), self::key());
+    }
+
+    /**
+     * The logout token of a back-channel logout of $subject; not every provider gives it a type of its own.
+     */
+    public static function logoutToken(string $subject, string $type = 'logout+jwt', bool $withEvent = true): string
+    {
+        return self::sign(self::claims($subject, [
+            'azp' => null,
+            'scope' => null,
+            'jti' => 'the-logout',
+            'sid' => 'the-session',
+            'events' => $withEvent ? [OidcLogoutToken::EVENT => (object) []] : null,
+        ]), self::key(), $type);
     }
 
     /**
@@ -145,9 +160,9 @@ final class StubOidcProvider
     /**
      * @param array<string, mixed> $claims
      */
-    private static function sign(array $claims, OpenSSLAsymmetricKey $key): string
+    private static function sign(array $claims, OpenSSLAsymmetricKey $key, string $type = 'JWT'): string
     {
-        $input = self::base64url(self::encode(['alg' => 'RS256', 'kid' => self::KEY_ID, 'typ' => 'JWT']))
+        $input = self::base64url(self::encode(['alg' => 'RS256', 'kid' => self::KEY_ID, 'typ' => $type]))
             . '.' . self::base64url(self::encode($claims));
         if (!openssl_sign($input, $signature, $key, OPENSSL_ALGO_SHA256) || !is_string($signature)) {
             throw new LogicException('openssl_sign() failed.');
