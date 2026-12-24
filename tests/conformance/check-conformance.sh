@@ -34,6 +34,7 @@ cleanup() {
     rm -rf "$handover"
 }
 trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
 start_apps() {
     compose --profile core up --detach --wait --no-deps --force-recreate web identity audit || return 1

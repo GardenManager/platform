@@ -115,7 +115,7 @@ $this->audit->granted($tenantId, Principal::user($userId), 'member', new TenantO
 
 ## The audit log of the cell
 
-What belongs to no tenant has a log of its own, by the owner's decision for GM-124: the organizations and their admins, the records of the users, the bootstrap of the cell, the requests outside every tenant that were denied, and the reads of this log itself.
+What belongs to no tenant has a log of its own, by the owner's decision for GM-124: the organizations and their admins, the records of the users, the bootstrap of the cell, the logins and logouts, the requests outside every tenant that were denied, and the reads of this log itself.
 
 | Event of a tenant | Event of the cell |
 |---|---|

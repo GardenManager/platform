@@ -145,7 +145,7 @@ $checks = [
             $page = $login->browser->get(env('APP_URL') . '/');
             expect($page['status'] === 200, sprintf('the landing page answered %d', $page['status']));
             $accessToken = (string) storedTokens($valkey, $login->sessionId)['access_token'];
-            // web calls the login hook after it sent the page.
+            // web renews the session at identity after it sent the page.
             $deadline = time() + 10;
             do {
                 $name = identity('GET', '/v1/me', $accessToken)['body']['displayName'] ?? null;
