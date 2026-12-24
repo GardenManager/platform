@@ -1,0 +1,20 @@
+{
+    "content-hash": "",
+    "packages": [
+        {
+            "name": "twig/twig",
+            "version": "v3.31.1",
+            "type": "library"
+        }
+    ],
+    "packages-dev": [],
+    "aliases": [],
+    "minimum-stability": "stable",
+    "stability-flags": {},
+    "prefer-stable": false,
+    "prefer-lowest": false,
+    "platform": {
+        "php": ">=8.6"
+    },
+    "platform-dev": {}
+}

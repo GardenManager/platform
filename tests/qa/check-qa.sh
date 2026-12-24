@@ -171,6 +171,15 @@ check_shellcheck() {
         'SC2034'
 }
 
+check_composer_audit() {
+    echo '== Composer audit'
+    expect_pass composer-audit "$fixtures/composer-audit/pass"
+    expect_fail composer-audit "$fixtures/composer-audit/fail" \
+        '== Composer audit: tests/qa/fixtures/composer-audit/fail' \
+        'twig/twig' \
+        'CVE-2026-156287'
+}
+
 check_fix() {
     echo '== Lint and fix'
     project="$work/lint/apps/demo"
@@ -252,6 +261,7 @@ main() {
     check_stan
     check_lint_translations
     check_shellcheck
+    check_composer_audit
     check_fix
     check_install
 

@@ -12,7 +12,7 @@ export COMPOSER_HOME="$root/var/qa/composer"
 mkdir -p "$HOME" "$COMPOSER_HOME"
 
 usage() {
-    echo 'usage: tools/qa install|lint|fix|stan|deptrac|lint-translations|test|qa|shellcheck [project ...]' >&2
+    echo 'usage: tools/qa install|lint|fix|stan|deptrac|lint-translations|test|qa|shellcheck|composer-audit [project ...]' >&2
     exit 2
 }
 
@@ -169,6 +169,31 @@ step_shellcheck() {
     shellcheck_scripts "$@"
 }
 
+# The lockfiles below the given paths, the fixtures of tests/qa aside, one per line.
+lockfiles() {
+    find "$@" \( -name .git -o -name vendor -o -name var -o -name node_modules -o -path "$root/tests/qa/fixtures" \) -prune \
+        -o -type f -name composer.lock -print | sort
+}
+
+# Without projects it reads every lockfile of the repository. An abandoned package is reported and fails nothing.
+step_composer_audit() {
+    status=0
+    [ "$explicit" = 1 ] || set -- "$root"
+    locks=$(lockfiles "$@")
+    if [ -z "$locks" ]; then
+        echo 'No composer.lock' >&2
+        return 1
+    fi
+    while IFS= read -r lock; do
+        project=${lock%/composer.lock}
+        say "Composer audit: ${project#"$root"/}"
+        composer audit --locked --abandoned=report --no-interaction --working-dir="$project" || status=1
+    done <<EOF
+$locks
+EOF
+    return $status
+}
+
 step_fix() {
     status=0
     for project in "$@"; do
@@ -320,7 +345,7 @@ main() {
     step=$1
     shift
     case $step in
-        install|lint|fix|stan|deptrac|lint-translations|test|qa|shellcheck) ;;
+        install|lint|fix|stan|deptrac|lint-translations|test|qa|shellcheck|composer-audit) ;;
         *) usage ;;
     esac
 

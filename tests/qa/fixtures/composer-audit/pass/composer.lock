@@ -1,0 +1,14 @@
+{
+    "content-hash": "",
+    "packages": [],
+    "packages-dev": [],
+    "aliases": [],
+    "minimum-stability": "stable",
+    "stability-flags": {},
+    "prefer-stable": false,
+    "prefer-lowest": false,
+    "platform": {
+        "php": ">=8.6"
+    },
+    "platform-dev": {}
+}

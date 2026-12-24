@@ -1,0 +1,9 @@
+{
+    "name": "fixture/composer-audit-pass",
+    "description": "A lockfile without a package",
+    "license": "AGPL-3.0-only",
+    "type": "project",
+    "require": {
+        "php": ">=8.6"
+    }
+}
