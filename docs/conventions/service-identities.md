@@ -14,7 +14,7 @@ Every command and query that a service dispatches declares `#[RequiresPermission
 ## Accept the token of a service
 
 `OIDC_SERVICE_CLIENTS` maps the clients of the services at the provider to their names,
-`<client id>=<service name>`, separated by commas. Empty, the API accepts no service.
+`<client id>=<service name>`, separated by commas. Empty, the API accepts no service, and it refuses the token of any client outside this list and `OIDC_AUDIENCES`.
 
 - `ConfiguredAccessTokenHandler` of `platform-security` takes a token for one of a service when its `azp`, else its
   `client_id`, is in that list. The user of the request is then an `ApiService`, and `CurrentPrincipal` gives
@@ -45,7 +45,7 @@ only a user or the users of a role or group as the subject of a grant.
 No service calls another one yet. The first one that does:
 
 1. gets its client: `docker/authentik/blueprints/services.yaml` has one for `identity`, `audit` and `notification`, for
-   the client credentials grant only;
+   the client credentials grant only, with a policy that refuses the app passwords of users;
 2. reads `OIDC_SERVICE_CLIENT_ID`, `OIDC_SERVICE_CLIENT_SECRET` and `OIDC_SERVICE_AUDIENCE` in the container that calls,
    and in no other, the secret from `<NAME>_SERVICE_CLIENT_SECRET` of `.env`, and from a Secret in the chart;
 3. turns the token source on and decorates the scoped client of the API with it:
@@ -79,14 +79,17 @@ providers.
   secret, so a new secret leaves the earlier token behind.
 - **Without Valkey** each worker asks for a token of its own, with a warning.
 - **Without the provider** the earlier token is used while it is valid for 5 s more, with a warning. Then the call fails
-  with `ServiceTokenUnavailable`, a transport exception that `ApiClient` turns into `ApiTransportFailed`.
+  with `ServiceTokenUnavailable`, a transport exception that `ApiClient` turns into `ApiTransportFailed`. A process waits
+  5 s after a failure before it asks again, and meanwhile takes a token that another one got.
 - No message or exception holds the token, the secret or the body of an answer.
 
 ## Act for a user
 
-The events of a service name the user it acts for in `onbehalfof`, and the audit log shows that user beside the service.
-A consumer does nothing for it: while a handler runs, `ConsumedEventUser` of `platform-messaging` represents the user of
+The events that a consumer causes name the user it acts for in `onbehalfof`, and the audit log shows that user beside the
+service. A handler does nothing for it: while a handler runs, `ConsumedEventUser` of `platform-messaging` represents the user of
 the event it handles, its `onbehalfof`, else its actor when that is a user. So the user stays named through a chain of
-services. An event of a service on its own names nobody.
+services. An event of a service on its own names nobody, and neither do those
+of a service in a request, such as `service:identity` when the groups of a user follow the group claim: their subject is
+the user already.
 
 A request to an API cannot name a user a service acts for: the API would have to believe any service about any user.
