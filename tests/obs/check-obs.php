@@ -14,9 +14,11 @@ declare(strict_types=1);
 //   php check-obs.php metrics           the checks of a request of identity and of requests to several of its worker
 //                                       threads at once, each counted once in VictoriaMetrics
 //   php check-obs.php measure <label>   the time a request to web takes on that thread
+//   php check-obs.php token             prints an access token of alice
 //   php check-obs.php measure-identity <label> [<p95>]
 //                                       the time a request to identity that checks permissions takes on its one worker
-//                                       thread, against the p95 without the SDK when it is given
+//                                       thread, against the p95 without the SDK when it is given, with the access token
+//                                       of alice on standard input, since nobody signs in at identity without the SDK
 //   php check-obs.php rules             the recording rules of the checks, which vmalert wrote to VictoriaMetrics
 //   php check-obs.php without-obs <p95> the time a request to web takes on that thread after thousands of requests,
 //                                       against the p95 without the SDK, while web exports to a Collector without the
@@ -916,10 +918,14 @@ if ($mode === 'traces') {
             return sprintf('%d requests to identity, %d at a time, on %d worker threads add exactly their %d checks to one series of authz.checks', COUNTED_REQUESTS, CONCURRENT_REQUESTS, count($threads), COUNTED_REQUESTS);
         },
     ]);
+} elseif ($mode === 'token') {
+    echo accessToken($run), "\n";
+    exit(0);
 } elseif ($mode === 'measure-identity') {
     $label = $argv[2] ?? 'identity';
     $untraced = $argv[3] ?? null;
-    $token = accessToken($run);
+    $token = trim((string) stream_get_contents(STDIN));
+    expect($token !== '', 'no access token on standard input');
     $url = env('IDENTITY_URL') . '/v1/tenants/' . tenantOfAlice($token) . '/me/permissions';
     $http = new Http();
     $times = [];
@@ -981,7 +987,7 @@ if ($mode === 'traces') {
         },
     ]);
 } else {
-    fwrite(STDERR, "usage: php check-obs.php traces|stdout <service>|metrics|worker|measure <label>|measure-identity <label> [<p95 without the SDK>]|rules|without-obs <p95 without the SDK>\n");
+    fwrite(STDERR, "usage: php check-obs.php traces|stdout <service>|metrics|worker|measure <label>|token|measure-identity <label> [<p95 without the SDK>]|rules|without-obs <p95 without the SDK>\n");
     exit(2);
 }
 

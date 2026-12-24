@@ -101,8 +101,8 @@ $checks = [
 
         $record = identity('GET', '/v1/me', $accessToken);
         expect($record['status'] === 200 && $record['body'] === $expected, sprintf('after the login of web GET /v1/me answered %d: %s', $record['status'], json_encode($record['body'])));
-        $hook = identity('POST', '/v1/me/session', $accessToken);
-        expect($hook['status'] === 200 && $hook['body'] === $expected, sprintf('POST /v1/me/session answered %d: %s', $hook['status'], json_encode($hook['body'])));
+        $hook = identity('PUT', '/v1/me/session', $accessToken);
+        expect($hook['status'] === 200 && $hook['body'] === $expected, sprintf('PUT /v1/me/session answered %d: %s', $hook['status'], json_encode($hook['body'])));
         $me = identity('GET', '/v1/me', $accessToken);
         expect($me['status'] === 200 && $me['body'] === $expected, sprintf('GET /v1/me answered %d: %s', $me['status'], json_encode($me['body'])));
         foreach (['without a token' => null, 'with a token that is not one' => 'not-a-token'] as $case => $token) {
@@ -110,7 +110,7 @@ $checks = [
             expect($refused['status'] === 401 && $refused['type'] === 'application/problem+json' && ($refused['body']['type'] ?? null) === 'unauthenticated', sprintf('GET /v1/me %s answered %d %s: %s', $case, $refused['status'], $refused['type'], json_encode($refused['body'])));
         }
 
-        return sprintf('after the login of web identity holds the record of %s under the principal id %s, which GET /v1/me with her access token answers, and the login hook, POST /v1/me/session, the same; without a token or with another string identity answers a 401 problem', USER, $login->principalId);
+        return sprintf('after the login of web identity holds the record of %s under the principal id %s, which GET /v1/me with her access token answers, and the renewal of the session, PUT /v1/me/session, the same; without a token or with another string identity answers a 401 problem', USER, $login->principalId);
     },
     'renamed at authentik' => static function () use ($valkey, &$logins): string {
         $earlier = $logins[1] ?? null;
