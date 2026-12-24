@@ -13,7 +13,7 @@ use Symfony\Component\Uid\Ulid;
 /**
  * @implements Query<ExampleView>
  */
-#[RequiresPermission('can_view_examples')]
+#[RequiresPermission('can_view_tenant')]
 final readonly class GetExampleQuery implements Query
 {
     public function __construct(

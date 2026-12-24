@@ -19,3 +19,5 @@ when@test:
             app: cache.adapter.array
         mailer:
             dsn: 'null://null'
+        http_client:
+            mock_response_factory: GardenManager\Platform\Security\Testing\StubOidcProvider
