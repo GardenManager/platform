@@ -35,7 +35,7 @@ final class ServiceAccessTokens implements AccessTokenSource
     private const int PAUSE = 5;
 
     private ?ServiceToken $token = null;
-    private ?ServiceTokenUnavailable $failure = null;
+    private ?string $failure = null;
     private int $pausedUntil = 0;
 
     public function __construct(
@@ -72,7 +72,7 @@ final class ServiceAccessTokens implements AccessTokenSource
     {
         $now = $this->clock->now()->getTimestamp();
         if (null !== $this->failure && $now < $this->pausedUntil) {
-            return null !== $current && $current->isUsable($now) ? $current : throw $this->failure;
+            return null !== $current && $current->isUsable($now) ? $current : throw new ServiceTokenUnavailable($this->failure);
         }
         try {
             $token = $this->requested();
@@ -81,7 +81,7 @@ final class ServiceAccessTokens implements AccessTokenSource
             return $token;
         } catch (ServiceTokenUnavailable $exception) {
             $now = $this->clock->now()->getTimestamp();
-            $this->failure = $exception;
+            $this->failure = $exception->getMessage();
             $this->pausedUntil = $now + self::PAUSE;
             if (null === $current || !$current->isUsable($now)) {
                 throw $exception;

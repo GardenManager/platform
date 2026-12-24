@@ -14,7 +14,8 @@ Every command and query that a service dispatches declares `#[RequiresPermission
 ## Accept the token of a service
 
 `OIDC_SERVICE_CLIENTS` maps the clients of the services at the provider to their names,
-`<client id>=<service name>`, separated by commas. Empty, the API accepts no service, and it refuses the token of any client outside this list and `OIDC_AUDIENCES`.
+`<client id>=<service name>`, separated by commas. Empty, the API accepts no service, and it refuses a token whose `azp`,
+else `client_id`, is neither in this list nor in `OIDC_AUDIENCES`.
 
 - `ConfiguredAccessTokenHandler` of `platform-security` takes a token for one of a service when its `azp`, else its
   `client_id`, is in that list. The user of the request is then an `ApiService`, and `CurrentPrincipal` gives
@@ -86,10 +87,9 @@ providers.
 ## Act for a user
 
 The events that a consumer causes name the user it acts for in `onbehalfof`, and the audit log shows that user beside the
-service. A handler does nothing for it: while a handler runs, `ConsumedEventUser` of `platform-messaging` represents the user of
+service. A handler does nothing for it: while it runs, `ConsumedEventUser` of `platform-messaging` represents the user of
 the event it handles, its `onbehalfof`, else its actor when that is a user. So the user stays named through a chain of
-services. An event of a service on its own names nobody, and neither do those
-of a service in a request, such as `service:identity` when the groups of a user follow the group claim: their subject is
-the user already.
+services. An event of a service on its own names nobody, and neither do those of a service in a request, such as
+`service:identity` when the groups of a user follow the group claim: they name the user in their data.
 
 A request to an API cannot name a user a service acts for: the API would have to believe any service about any user.

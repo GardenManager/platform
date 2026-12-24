@@ -111,14 +111,18 @@ final class ServiceAccessTokensTest extends TestCase
     {
         $this->provider->answer = static fn(): MockResponse => new MockResponse('', ['http_code' => 503]);
         $source = $this->source();
+        $failures = [];
         for ($call = 0; $call < 3; ++$call) {
             try {
                 $source->accessToken();
                 self::fail('A token came from nowhere.');
-            } catch (ServiceTokenUnavailable) {
+            } catch (ServiceTokenUnavailable $exception) {
+                $failures[] = $exception;
             }
         }
         self::assertSame(1, $this->provider->requested());
+        self::assertCount(1, array_unique(array_map(static fn(ServiceTokenUnavailable $failure): string => $failure->getMessage(), $failures)));
+        self::assertCount(3, array_unique(array_map(spl_object_id(...), $failures)), 'A later call got the exception of an earlier one, with its trace.');
 
         $this->provider->answer = null;
         $this->clock->sleep(4);
