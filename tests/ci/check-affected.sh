@@ -245,7 +245,7 @@ check_checks() {
         'apps/web' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-assets test-chart'
     expect 'the Symfony .env of identity runs the chart check, which compares its rate limits' \
         'apps/identity/.env' \
-        'apps/identity' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-identity-events test-chart'
+        'apps/identity' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-identity-events test-chart'
     expect 'the environment defaults run every project and check' \
         '.env.dist' \
         "$ALL_PROJECTS" "$CHECKS"
