@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Tests\Unit;
 
+use GardenManager\Platform\Messaging\BestEffort\BestEffortPublisher;
+use GardenManager\Platform\Messaging\BestEffort\KafkaBestEffortPublisher;
 use GardenManager\Platform\Messaging\Consumer\ConsumeCommand;
 use GardenManager\Platform\Messaging\Consumer\Consumer;
 use GardenManager\Platform\Messaging\Consumer\DbalInboxRepository;
@@ -15,6 +17,7 @@ use GardenManager\Platform\Messaging\DeadLetter\KafkaReplayPublisher;
 use GardenManager\Platform\Messaging\DeadLetter\ReplayMetrics;
 use GardenManager\Platform\Messaging\DependencyInjection\EventHandlerPass;
 use GardenManager\Platform\Messaging\Kafka\KafkaLog;
+use GardenManager\Platform\Messaging\Outbox\EventEncoder;
 use GardenManager\Platform\Messaging\Outbox\EventTopics;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
 use GardenManager\Platform\Messaging\PlatformMessagingBundle;
@@ -50,7 +53,7 @@ final class PlatformMessagingBundleTest extends TestCase
     #[TestWith(['prod', null])]
     public function testOnlyTheTestEnvironmentChecksTheEventsAgainstTheirContracts(string $environment, ?string $contracts): void
     {
-        self::assertSame($contracts, $this->load(environment: $environment)->getDefinition(OutboxEmitter::class)->getArgument(7));
+        self::assertSame($contracts, $this->load(environment: $environment)->getDefinition(EventEncoder::class)->getArgument(4));
     }
 
     /**
@@ -62,7 +65,7 @@ final class PlatformMessagingBundleTest extends TestCase
     {
         $container = $this->load(['relay' => ['brokers' => 'kafka:9092']] + $config);
 
-        self::assertSame($largest, $container->getDefinition(OutboxEmitter::class)->getArgument(5));
+        self::assertSame($largest, $container->getDefinition(EventEncoder::class)->getArgument(2));
         self::assertSame($largest, $container->getDefinition(KafkaPublisher::class)->getArgument(1));
     }
 
@@ -151,6 +154,31 @@ final class PlatformMessagingBundleTest extends TestCase
         $this->expectExceptionMessageIsOrContains('The relay sets');
 
         $this->load(['relay' => ['brokers' => 'kafka:9092', 'producer' => [$setting => '1']]]);
+    }
+
+    public function testTheBestEffortPublisherIsThereOnlyWithItsBrokers(): void
+    {
+        self::assertFalse($this->load()->has(BestEffortPublisher::class));
+
+        $container = $this->load(['best_effort' => ['brokers' => 'kafka:9092', 'producer' => ['security.protocol' => 'ssl']]]);
+
+        self::assertSame(KafkaBestEffortPublisher::class, (string) $container->getAlias(BestEffortPublisher::class));
+        self::assertSame(
+            [['bootstrap.servers' => 'kafka:9092', 'security.protocol' => 'ssl'], OutboxEmitter::DEFAULT_MAX_EVENT_BYTES, 100],
+            array_slice($container->getDefinition(KafkaBestEffortPublisher::class)->getArguments(), 0, 3),
+        );
+    }
+
+    #[TestWith(['enable.idempotence'])]
+    #[TestWith(['linger.ms'])]
+    #[TestWith(['bootstrap.servers'])]
+    #[TestWith(['message.max.bytes'])]
+    public function testTheSettingsTheBestEffortPublisherDependsOnCannotBeChanged(string $setting): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessageIsOrContains('The best-effort publisher sets');
+
+        $this->load(['best_effort' => ['brokers' => 'kafka:9092', 'producer' => [$setting => '1']]]);
     }
 
     public function testABatchFitsTheParametersOfOneStatement(): void
