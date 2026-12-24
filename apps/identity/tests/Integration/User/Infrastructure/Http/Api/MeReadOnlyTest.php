@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tests\Integration\User\Infrastructure\Http\Api;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
+use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\User\Infrastructure\Http\Api\MeProvider;
 use GardenManager\Identity\User\Infrastructure\Http\Api\StartSessionProcessor;
 use GardenManager\Identity\User\Infrastructure\Persistence\DoctrineUserRepository;
@@ -26,6 +27,7 @@ use Symfony\Component\Uid\Uuid;
 final class MeReadOnlyTest extends WebTestCase
 {
     use ApiRequests;
+    use RecordsSpans;
 
     private KernelBrowser $client;
     private Connection $connection;

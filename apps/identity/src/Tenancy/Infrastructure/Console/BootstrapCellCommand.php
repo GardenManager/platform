@@ -9,7 +9,9 @@ use DomainException;
 use GardenManager\Identity\Tenancy\Application\Command\IssueBootstrapTokenCommand;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
+use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
 use GardenManager\Platform\Persistence\TenantTransaction;
+use OpenTelemetry\API\Globals;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
@@ -46,6 +48,9 @@ final readonly class BootstrapCellCommand
 
         $token = bin2hex(random_bytes(32));
         $command = new IssueBootstrapTokenCommand(Principal::service('cell-bootstrap'), $namespace, hash('sha256', $token), $reissue);
+        // The audit events of the command need a trace.
+        $span = Globals::tracerProvider()->getTracer('garden-manager/cell-bootstrap')->spanBuilder('identity:cell:bootstrap')->startSpan();
+        $scope = $span->activate();
         try {
             $this->transaction->run(fn() => $this->commands->dispatch($command));
         } catch (DomainException $failure) {
@@ -56,6 +61,10 @@ final readonly class BootstrapCellCommand
             $output->writeln('Another job already initialized this cell.');
 
             return Command::FAILURE;
+        } finally {
+            $scope->detach();
+            $span->end();
+            Telemetry::flush();
         }
 
         $output->writeln('CELL_NAMESPACE=' . $namespace->toRfc4122());

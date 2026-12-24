@@ -12,6 +12,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationNotFound;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationAdminRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedPermissionAudit;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyAccess;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyEvents;
 use GardenManager\Identity\Tests\Fixture\User\InMemoryUserRepository;
@@ -36,6 +37,7 @@ final class GrantOrganizationAdminCommandHandlerTest extends TestCase
     private InMemoryUserRepository $users;
     private RecordedTenancyEvents $events;
     private RecordedTenancyAccess $access;
+    private RecordedPermissionAudit $audit;
     private Organization $organization;
     private Principal $admin;
     private Uuid $userId;
@@ -47,6 +49,7 @@ final class GrantOrganizationAdminCommandHandlerTest extends TestCase
         $this->users = new InMemoryUserRepository();
         $this->events = new RecordedTenancyEvents();
         $this->access = new RecordedTenancyAccess();
+        $this->audit = new RecordedPermissionAudit();
         $now = new DateTimeImmutable(self::NOW);
         $this->organization = Organization::create(Organization::newId(), 'Riverside Allotments', $now);
         $this->organizations->add($this->organization);
@@ -66,6 +69,7 @@ final class GrantOrganizationAdminCommandHandlerTest extends TestCase
         self::assertEquals(new DateTimeImmutable(self::NOW), $added->createdAt());
         self::assertSame([['organization-admin.granted', (string) $added->id()]], $this->events->recorded());
         self::assertSame([sprintf('organization:%s#admin@user:%s', $this->organization->id(), $this->userId->toRfc4122())], $this->access->granted());
+        self::assertSame([['grant', sprintf('organization:%s#admin@user:%s', $this->organization->id(), $this->userId->toRfc4122())]], $this->audit->recorded());
     }
 
     public function testAUserWhoIsAnAdminAlreadyChangesNoRowAndReportsNothingButHasTheAccessWrittenAgain(): void
@@ -95,7 +99,7 @@ final class GrantOrganizationAdminCommandHandlerTest extends TestCase
         }
 
         self::assertCount(1, $this->admins->all());
-        self::assertSame([[], []], [$this->events->recorded(), $this->access->granted()]);
+        self::assertSame([[], [], []], [$this->events->recorded(), $this->access->granted(), $this->audit->recorded()]);
     }
 
     public function testThePrincipalNeedsToManageTheAdminsOfTheOrganizationWithAnAnswerOfTheDatastore(): void
@@ -109,6 +113,6 @@ final class GrantOrganizationAdminCommandHandlerTest extends TestCase
 
     private function handler(): GrantOrganizationAdminCommandHandler
     {
-        return new GrantOrganizationAdminCommandHandler($this->organizations, $this->admins, UserQueries::of($this->users), new MockClock(self::NOW), $this->events, $this->access);
+        return new GrantOrganizationAdminCommandHandler($this->organizations, $this->admins, UserQueries::of($this->users), new MockClock(self::NOW), $this->events, $this->access, $this->audit);
     }
 }

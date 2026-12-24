@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Infrastructure\Authorization;
 
+use GardenManager\Identity\Tenancy\Domain\Entity\CellBootstrap;
 use GardenManager\Identity\Tenancy\Domain\Entity\Group;
 use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
@@ -17,6 +18,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\RoleOfAnotherTenant;
 use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
+use LogicException;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
@@ -30,6 +32,7 @@ final class TenancyTuples
      * The relations of each type whose tuples identity owns, besides the permissions of RolePermission on a tenant.
      */
     public const array OWNED = [
+        'cell' => ['operator'],
         'group' => ['tenant', 'member'],
         'organization' => ['admin', 'member'],
         'role' => ['tenant', 'assignee'],
@@ -41,12 +44,13 @@ final class TenancyTuples
      */
     private const array TENANT_SCOPED = ['role', 'group'];
 
-    public static function of(Tenant|Membership|OrganizationAdmin|Group|GroupMember|RoleAssignment $row): TupleKey
+    public static function of(Tenant|Membership|OrganizationAdmin|CellBootstrap|Group|GroupMember|RoleAssignment $row): TupleKey
     {
         return match (true) {
             $row instanceof Tenant => self::ofTenant($row->tenantId(), $row->organizationId()),
             $row instanceof Membership => self::ofMembership($row->tenantId(), $row->userId(), $row->role()),
             $row instanceof OrganizationAdmin => self::ofOrganizationAdmin($row->organizationId(), $row->userId()),
+            $row instanceof CellBootstrap => self::ofCellOperator($row->cellNamespace(), $row->operatorId() ?? throw new LogicException('The cell has no operator.')),
             $row instanceof Group => self::tenantOfGroup($row->tenantId(), $row->id()),
             $row instanceof RoleAssignment => self::ofRoleAssignment($row->tenantId(), $row->role()->id(), $row->assignee()),
             default => self::ofGroupMember($row->tenantId(), $row->group()->id(), $row->userId()),
@@ -86,6 +90,11 @@ final class TenancyTuples
     public static function ofOrganizationAdmin(Ulid $organizationId, Uuid $userId): TupleKey
     {
         return new TupleKey((string) Principal::user($userId), 'admin', self::organization($organizationId));
+    }
+
+    public static function ofCellOperator(Uuid $cellId, Uuid $userId): TupleKey
+    {
+        return new TupleKey((string) Principal::user($userId), 'operator', self::cell($cellId));
     }
 
     /**
@@ -184,6 +193,11 @@ final class TenancyTuples
     public static function organization(Ulid $organizationId): string
     {
         return (string) new ObjectReference('organization', $organizationId);
+    }
+
+    public static function cell(Uuid $cellId): string
+    {
+        return (string) new ObjectReference('cell', $cellId);
     }
 
     public static function isOwned(TupleKey $tuple): bool

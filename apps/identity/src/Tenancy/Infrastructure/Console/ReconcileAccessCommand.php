@@ -25,13 +25,14 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 use Throwable;
 
 /**
- * Compares the tuples of the relations identity owns in OpenFGA with what the rows of every tenant and organization
+ * Compares the tuples of the relations identity owns in OpenFGA with what the rows of the cell and of every tenant and organization
  * grant, read on the system connection, and syncs each object that differs, inside its tenant or outside every tenant.
- * A tuple of an object whose id is no ULID in canonical form, or for a role or a group no pair of them, which no row can grant, is
- * deleted directly. Records the tuples it wrote and deleted as the drift, also when nothing differs.
+ * A tuple of an object whose id is no ULID in canonical form, for a role or a group no pair of them, or for the cell no
+ * UUID, which no row can grant, is deleted directly. Records the tuples it wrote and deleted as the drift, also when nothing differs.
  */
 #[AsCommand(name: 'identity:authz:reconcile', description: 'Repair the authorization tuples of identity in OpenFGA that its rows do not grant or that are missing.')]
 final readonly class ReconcileAccessCommand
@@ -121,6 +122,9 @@ final readonly class ReconcileAccessCommand
     private function repair(string $object, array $actual): AccessRepair
     {
         [$type, $id] = explode(':', $object, 2) + ['', ''];
+        if ('cell' === $type && Uuid::isValid($id, Uuid::FORMAT_RFC_4122) && strtolower($id) === $id) {
+            return $this->repairCell(Uuid::fromString($id));
+        }
         $ids = self::ids($type, $id);
         if (null === $ids) {
             $this->tuples->write([], $actual);
@@ -141,6 +145,18 @@ final readonly class ReconcileAccessCommand
                 'group' === $type => $this->groups->syncGroup($first, $second),
                 default => $this->roles->syncRole($first, $second),
             });
+        } finally {
+            $this->context->reset();
+            $this->entityManager->clear();
+        }
+    }
+
+    private function repairCell(Uuid $cellId): AccessRepair
+    {
+        try {
+            $this->context->enterTenantLess(sprintf('The reconcile of %s', TenancyTuples::cell($cellId)), 'The cell belongs to no tenant.');
+
+            return $this->transaction->run(fn(): AccessRepair => $this->access->syncCell($cellId));
         } finally {
             $this->context->reset();
             $this->entityManager->clear();

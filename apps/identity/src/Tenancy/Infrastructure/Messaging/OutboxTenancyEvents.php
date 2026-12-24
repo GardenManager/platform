@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Infrastructure\Messaging;
 
 use GardenManager\Identity\Tenancy\Application\TenancyEvents;
+use GardenManager\Identity\Tenancy\Domain\Entity\CellBootstrap;
 use GardenManager\Identity\Tenancy\Domain\Entity\Group;
 use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Invitation;
@@ -16,11 +17,12 @@ use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\MembershipEnd;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
+use LogicException;
 use Symfony\Component\Uid\Ulid;
 
 /**
  * The facts of the Tenancy module in the outbox of identity, on the topic identity.events.v1. An organization belongs
- * to no tenant, so its creation and the grants and revocations of its admins are facts of the cell; the creation of a
+ * to no tenant, so its creation and the grants and revocations of its admins are facts of the cell, as the grant of its operator is; the creation of a
  * tenant, of its owner membership and of its default roles happens outside any tenant and names that tenant.
  */
 final readonly class OutboxTenancyEvents implements TenancyEvents
@@ -32,6 +34,7 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
     public const string MEMBERSHIP_REVOKED = 'identity.membership.revoked.v1';
     public const string ORGANIZATION_ADMIN_GRANTED = 'identity.organization-admin.granted.v1';
     public const string ORGANIZATION_ADMIN_REVOKED = 'identity.organization-admin.revoked.v1';
+    public const string CELL_OPERATOR_GRANTED = 'identity.cell-operator.granted.v1';
     public const string ROLE_CREATED = 'identity.role.created.v1';
     public const string ROLE_CHANGED = 'identity.role.changed.v1';
     public const string ROLE_DELETED = 'identity.role.deleted.v1';
@@ -100,6 +103,15 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
     public function organizationAdminRevoked(OrganizationAdmin $admin): void
     {
         $this->outbox->emitWithoutTenant(self::ORGANIZATION_ADMIN_REVOKED, $admin->id(), self::REVOKED, self::ofAdmin($admin));
+    }
+
+    public function cellOperatorGranted(CellBootstrap $cell): void
+    {
+        $operator = $cell->operatorId() ?? throw new LogicException('The cell has no operator.');
+        $this->outbox->emitWithoutTenant(self::CELL_OPERATOR_GRANTED, $cell->id(), self::CREATED, [
+            'cellId' => $cell->cellNamespace()->toRfc4122(),
+            'userId' => $operator->toRfc4122(),
+        ]);
     }
 
     public function roleCreated(Role $role): void

@@ -7,7 +7,6 @@ namespace GardenManager\Identity\Tenancy\Infrastructure\Persistence;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
-use GardenManager\Identity\Tenancy\Domain\Entity\BootstrapAudit;
 use GardenManager\Identity\Tenancy\Domain\Entity\CellBootstrap;
 use GardenManager\Identity\Tenancy\Domain\Persistence\CellBootstrapRepository;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -23,12 +22,12 @@ final readonly class DoctrineCellBootstrapRepository implements CellBootstrapRep
 
     public function lock(): ?CellBootstrap
     {
-        /** @var CellBootstrap|null */
-        return $this->entityManager->createQueryBuilder()
-            ->select('cell')->from(CellBootstrap::class, 'cell')
-            ->getQuery()->setLockMode(LockMode::PESSIMISTIC_WRITE)
-            ->setHint(Query::HINT_REFRESH, true)
-            ->getOneOrNullResult();
+        return $this->locked(LockMode::PESSIMISTIC_WRITE);
+    }
+
+    public function findForShare(): ?CellBootstrap
+    {
+        return $this->locked(LockMode::PESSIMISTIC_READ);
     }
 
     public function isEmptyCell(): bool
@@ -44,9 +43,18 @@ final readonly class DoctrineCellBootstrapRepository implements CellBootstrapRep
         ]);
     }
 
-    public function save(CellBootstrap $cell, BootstrapAudit $record): void
+    public function save(CellBootstrap $cell): void
     {
         $this->entityManager->persist($cell);
-        $this->entityManager->persist($record);
+    }
+
+    private function locked(LockMode $mode): ?CellBootstrap
+    {
+        /** @var CellBootstrap|null */
+        return $this->entityManager->createQueryBuilder()
+            ->select('cell')->from(CellBootstrap::class, 'cell')
+            ->getQuery()->setLockMode($mode)
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getOneOrNullResult();
     }
 }

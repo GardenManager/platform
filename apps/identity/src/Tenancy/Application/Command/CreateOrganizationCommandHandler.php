@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Application\Command;
 
+use GardenManager\Identity\Tenancy\Application\PermissionAudit;
 use GardenManager\Identity\Tenancy\Application\PersonalPrincipal;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
 use GardenManager\Identity\Tenancy\Application\TenancyEvents;
@@ -30,6 +31,7 @@ final readonly class CreateOrganizationCommandHandler
         private QueryBus $queries,
         private TenancyEvents $events,
         private TenancyAccess $access,
+        private PermissionAudit $audit,
     ) {}
 
     /**
@@ -46,6 +48,7 @@ final readonly class CreateOrganizationCommandHandler
         $this->organizations->add($organization);
         $this->organizationAdmins->add($admin);
         $this->events->organizationCreated($organization);
+        $this->audit->organizationAdminGranted($admin);
         $this->access->grantAfterCommit($admin);
     }
 }

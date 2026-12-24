@@ -16,7 +16,7 @@ use Symfony\Component\Uid\Uuid;
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'app_user')]
-#[Audit\NotAudited(reason: 'The record of a user belongs to no tenant, and the audit log holds the entries of a tenant only.')]
+#[Audit\Audited('identity.user', cell: true)]
 final class User
 {
     public function __construct(
@@ -24,12 +24,15 @@ final class User
         #[ORM\Column(type: 'uuid')]
         private Uuid $principalId,
         #[ORM\Column(type: Types::STRING, length: 255, nullable: true)]
+        #[Audit\Mask]
         private ?string $displayName,
         #[ORM\Column(type: Types::STRING, length: 320, nullable: true)]
+        #[Audit\Mask]
         private ?string $email,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
         private DateTimeImmutable $createdAt,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
+        #[Audit\Exclude]
         private DateTimeImmutable $updatedAt,
     ) {}
 
@@ -46,6 +49,18 @@ final class User
     public function email(): ?string
     {
         return $this->email;
+    }
+
+    public function hasProfile(?string $displayName, ?string $email): bool
+    {
+        return $this->displayName === $displayName && $this->email === $email;
+    }
+
+    public function changeProfile(?string $displayName, ?string $email, DateTimeImmutable $now): void
+    {
+        $this->displayName = $displayName;
+        $this->email = $email;
+        $this->updatedAt = $now;
     }
 
     public function createdAt(): DateTimeImmutable

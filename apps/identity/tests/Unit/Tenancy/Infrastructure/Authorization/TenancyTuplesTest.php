@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Unit\Tenancy\Infrastructure\Authorization;
 
 use DateTimeImmutable;
+use GardenManager\Identity\Tenancy\Domain\Entity\CellBootstrap;
 use GardenManager\Identity\Tenancy\Domain\Entity\Group;
 use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
@@ -19,6 +20,7 @@ use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleOfAnotherTenant;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
 use GardenManager\Platform\Authz\TupleKey;
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
@@ -63,6 +65,23 @@ final class TenancyTuplesTest extends TestCase
         );
     }
 
+    public function testTheBootstrapOfTheCellGrantsItsOperatorOnceItIsRedeemed(): void
+    {
+        $now = new DateTimeImmutable('2026-12-24 09:00:00+00:00');
+        $namespace = Uuid::fromString('7d0c5a3e-9b1f-4c62-8e47-2a6f0d9b3c15');
+        $cell = CellBootstrap::issue($namespace, 'hash', $now);
+        try {
+            TenancyTuples::of($cell);
+            self::fail('A cell without an operator grants a tuple.');
+        } catch (LogicException $refusal) {
+            self::assertSame('The cell has no operator.', $refusal->getMessage());
+        }
+
+        $cell->redeem($namespace, 'hash', Uuid::fromString(self::USER), $now);
+
+        self::assertSame('cell:7d0c5a3e-9b1f-4c62-8e47-2a6f0d9b3c15#operator@user:' . self::USER, TenancyTuples::of($cell)->toString());
+    }
+
     public function testTheTuplesOfTheOtherRolesOfAMembershipAreThoseItsRowDoesNotGrant(): void
     {
         $now = new DateTimeImmutable('2026-12-23 22:00:00+00:00');
@@ -98,6 +117,8 @@ final class TenancyTuplesTest extends TestCase
     #[TestWith(['tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'member', true])]
     #[TestWith(['tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'can_view_audit_log', true])]
     #[TestWith(['tenant:01KCF8Y6K2V4N9R7T5W3X1Z0AB', 'can_manage_tenant', false])]
+    #[TestWith(['cell:7d0c5a3e-9b1f-4c62-8e47-2a6f0d9b3c15', 'operator', true])]
+    #[TestWith(['cell:7d0c5a3e-9b1f-4c62-8e47-2a6f0d9b3c15', 'can_view_audit_log', false])]
     #[TestWith(['organization:01KCF8Y6K2V4N9R7T5W3X1Z0AE', 'admin', true])]
     #[TestWith(['organization:01KCF8Y6K2V4N9R7T5W3X1Z0AE', 'member', true])]
     #[TestWith(['role:01KCF8Y6K2V4N9R7T5W3X1Z0AB/01KCF8Y6K2V4N9R7T5W3X1Z0AD', 'assignee', true])]

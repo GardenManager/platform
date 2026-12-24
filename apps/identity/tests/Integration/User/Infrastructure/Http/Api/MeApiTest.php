@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tests\Integration\User\Infrastructure\Http\Api;
 
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
+use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\User\Infrastructure\Http\Api\MeProvider;
 use GardenManager\Identity\User\Infrastructure\Http\Api\MeResource;
 use GardenManager\Identity\User\Infrastructure\Http\Api\StartSessionProcessor;
@@ -24,6 +25,7 @@ use Symfony\Component\Uid\Uuid;
 final class MeApiTest extends WebTestCase
 {
     use ApiRequests;
+    use RecordsSpans;
 
     private const string SUBJECT = '0b1f6c2e-5d4a-4e3b-8c7d-9a1e2f3b4c5d';
     /** UUIDv5 of SUBJECT in the CELL_NAMESPACE of .env.test, computed with Python's uuid.uuid5(). */

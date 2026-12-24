@@ -4,20 +4,29 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Http\Api;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Tools\DsnParser;
 use GardenManager\Identity\Tenancy\Infrastructure\Console\BootstrapCellCommand;
 use GardenManager\Identity\Tenancy\Infrastructure\Http\Api\RedeemBootstrapTokenProcessor;
+use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OutboxTenancyEvents;
+use GardenManager\Identity\Tests\Fixture\Authorization\TupleReads;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\ConcurrentCallers;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
+use GardenManager\Identity\Tests\Fixture\Tenancy\StoredCell;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
+use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
+use GardenManager\Platform\Audit\AccessAuditEmitter;
+use GardenManager\Platform\Audit\AuditEmitter;
+use GardenManager\Platform\Messaging\Testing\EventContract;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
 use PHPUnit\Framework\Attributes\CoversClass;
+use stdClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -33,6 +42,7 @@ final class BootstrapApiTest extends WebTestCase
     use RecordsSpans;
     use SelfSignUp;
 
+    private const string ISSUED = 'create by service:cell-bootstrap';
     private const string PATH = '/v1/me/redeem-bootstrap-token';
     private Connection $owner;
     private string $namespace;
@@ -52,7 +62,7 @@ final class BootstrapApiTest extends WebTestCase
     protected function tearDown(): void
     {
         $_SERVER['CELL_NAMESPACE'] = $_ENV['CELL_NAMESPACE'] = $this->namespace;
-        $this->owner->executeStatement('TRUNCATE bootstrap_audit, cell_bootstrap');
+        StoredCell::remove();
         $this->owner->close();
         self::selfSignUp(true);
         parent::tearDown();
@@ -65,16 +75,21 @@ final class BootstrapApiTest extends WebTestCase
         self::assertSame($this->namespace, $cell['cell_namespace']);
         self::assertTrue(hash_equals(hash('sha256', $token), (string) $cell['token_hash']));
         self::assertNull($cell['operator_id']);
-        self::assertSame(86400, $this->owner->fetchOne('SELECT extract(epoch FROM expires_at - occurred_at)::int FROM cell_bootstrap CROSS JOIN bootstrap_audit'));
-        self::assertFalse(str_contains(json_encode([$cell, $this->audit()], JSON_THROW_ON_ERROR), $token));
+        $issued = $this->events()[0] ?? self::fail('The issue was not recorded.');
+        self::assertInstanceOf(stdClass::class, $issued->data);
+        self::assertInstanceOf(stdClass::class, $issued->data->after);
+        self::assertIsString($issued->data->after->expiresAt);
+        self::assertIsString($issued->time);
+        self::assertEqualsWithDelta(86400, new DateTimeImmutable($issued->data->after->expiresAt)->getTimestamp() - new DateTimeImmutable($issued->time)->getTimestamp(), 1);
+        self::assertEquals(['cellNamespace' => $this->namespace, 'tokenHash' => AuditEmitter::MASKED, 'expiresAt' => $issued->data->after->expiresAt, 'operatorId' => null], (array) $issued->data->after);
+        foreach ([$token, (string) $cell['token_hash']] as $secret) {
+            self::assertFalse(str_contains(json_encode($this->events(), JSON_THROW_ON_ERROR), $secret));
+        }
         $this->refused(false, 'still active');
         $this->refused(true, 'still active');
         self::assertSame($cell, $this->cell());
-        self::assertSame(['issued'], array_column($this->audit(), 'event'));
+        self::assertSame([self::ISSUED], $this->audit());
         self::assertFalse(str_contains(CapturedLog::output(), $token));
-        foreach (['identity_app', 'identity_system'] as $role) {
-            self::assertFalse($this->owner->fetchOne("SELECT has_table_privilege(?, 'bootstrap_audit', 'UPDATE,DELETE')", [$role]));
-        }
     }
 
     public function testLoginAloneNeverGrantsOperatorAndOnlyTheVerifiedOperatorCanCreateInAnInviteOnlyCell(): void
@@ -102,8 +117,11 @@ final class BootstrapApiTest extends WebTestCase
         $this->refused(false, 'already has an operator');
         $this->refused(true, 'already has an operator');
         self::assertSame($cell, $this->cell());
-        self::assertSame(['issued', 'redeemed'], array_column($this->audit(), 'event'));
-        self::assertSame($cell['operator_id'], $this->audit()[1]['principal_id'] ?? null);
+        self::assertSame([self::ISSUED, 'update by user:' . $cell['operator_id']], $this->audit());
+        $redeemed = $this->events()[1] ?? self::fail('The redemption was not recorded.');
+        self::assertInstanceOf(stdClass::class, $redeemed->data);
+        self::assertEquals([(object) ['tokenHash' => AuditEmitter::MASKED, 'operatorId' => null], (object) ['tokenHash' => null, 'operatorId' => $cell['operator_id']]], [$redeemed->data->before, $redeemed->data->after]);
+        $this->assertTheOperatorIsGranted(self::principalIdOf($subject));
         self::assertFalse(str_contains(CapturedLog::output(), $token));
         self::call($client, 'POST', '/v1/organizations', $other, $name);
         self::assertResponseStatusCodeSame(403);
@@ -132,7 +150,7 @@ final class BootstrapApiTest extends WebTestCase
         $this->redeem($client, $user, $token, 400);
         self::assertNull($this->cell()['operator_id']);
         $this->redeem($client, $user, $replacement, 204);
-        self::assertSame(['issued', 'reissued', 'redeemed'], array_column($this->audit(), 'event'));
+        self::assertSame([self::ISSUED, 'update by service:cell-bootstrap', 'update by user:' . $this->cell()['operator_id']], $this->audit());
     }
 
     public function testAnAuditFailureLeavesTheTokenRedeemableAndTheCellWithoutAnOperator(): void
@@ -142,15 +160,12 @@ final class BootstrapApiTest extends WebTestCase
         self::startSession($client, $user);
         $token = $this->issue();
         $before = $this->cell();
-        $this->owner->executeStatement("ALTER TABLE bootstrap_audit ADD CONSTRAINT fail_redemption CHECK (event <> 'redeemed')");
-        try {
+        TenancyRows::withoutOutboxRows(function () use ($client, $user, $token): void {
             $this->redeem($client, $user, $token, 500);
-            self::assertSame($before, $this->cell());
-            self::assertSame(['issued'], array_column($this->audit(), 'event'));
-            self::assertFalse(str_contains(CapturedLog::output(), $token));
-        } finally {
-            $this->owner->executeStatement('ALTER TABLE bootstrap_audit DROP CONSTRAINT fail_redemption');
-        }
+        });
+        self::assertSame($before, $this->cell());
+        self::assertSame([self::ISSUED], $this->audit());
+        self::assertFalse(str_contains(CapturedLog::output(), $token));
         $this->redeem($client, $user, $token, 204);
     }
 
@@ -184,7 +199,7 @@ final class BootstrapApiTest extends WebTestCase
         try {
             $this->redeem(self::createClient(), self::verified($subject), $token, 503);
             self::assertNull($this->cell()['operator_id']);
-            self::assertSame(['issued'], array_column($this->audit(), 'event'));
+            self::assertSame([self::ISSUED], $this->audit());
         } finally {
             $_SERVER['REDIS_URL'] = $_ENV['REDIS_URL'] = $url;
         }
@@ -208,7 +223,7 @@ final class BootstrapApiTest extends WebTestCase
     {
         self::assertSame('identity_test', $this->owner->getDatabase());
         // Other tests may already have committed users and organizations in the randomized suite.
-        $this->owner->executeStatement('TRUNCATE role_assignment, group_member, tenant_group, invitation, role, membership, tenant, organization_admin, organization, app_user, cell_bootstrap, bootstrap_audit, idempotency_key');
+        $this->owner->executeStatement('TRUNCATE role_assignment, group_member, tenant_group, invitation, role, membership, tenant, organization_admin, organization, app_user, cell_bootstrap, idempotency_key');
         $_SERVER['CELL_NAMESPACE'] = $_ENV['CELL_NAMESPACE'] = '';
         $token = $this->issue();
         $namespace = $this->cell()['cell_namespace'];
@@ -266,7 +281,7 @@ final class BootstrapApiTest extends WebTestCase
                 self::assertSame('bootstrap-token-invalid', $answer['body']['type'] ?? null);
             }
         }
-        self::assertSame(['issued', 'redeemed'], array_column($this->audit(), 'event'));
+        self::assertSame([self::ISSUED, 'update by user:' . $this->cell()['operator_id']], $this->audit());
     }
 
     private static function verified(string $subject): string
@@ -329,9 +344,59 @@ final class BootstrapApiTest extends WebTestCase
         return $row;
     }
 
-    /** @return list<array<string, mixed>> */
+    /**
+     * What the audit log of the cell records of the bootstrap: the action and the actor of each change, in their order.
+     *
+     * @return list<string>
+     */
     private function audit(): array
     {
-        return $this->owner->fetchAllAssociative('SELECT * FROM bootstrap_audit ORDER BY occurred_at, id');
+        return array_map(static function (stdClass $event): string {
+            self::assertInstanceOf(stdClass::class, $event->data);
+            self::assertIsString($event->data->action);
+            self::assertIsString($event->actor);
+
+            return $event->data->action . ' by ' . $event->actor;
+        }, $this->events());
+    }
+
+    /**
+     * The audit events of the bootstrap in the outbox, each valid against its contract and without a tenant.
+     *
+     * @return list<stdClass&object{actor: mixed, time: mixed, data: mixed}>
+     */
+    private function events(): array
+    {
+        $events = [];
+        foreach ($this->owner->fetchFirstColumn("SELECT payload FROM outbox WHERE type = ? AND payload#>>'{data,resourceType}' = 'identity.cell-bootstrap' ORDER BY position", [AuditEmitter::CELL_TYPE]) as $payload) {
+            self::assertIsString($payload);
+            $event = json_decode($payload, flags: JSON_THROW_ON_ERROR);
+            self::assertInstanceOf(stdClass::class, $event);
+            new EventContract(dirname(__DIR__, 8) . '/contracts/events', AuditEmitter::CELL_TYPE)->assertProduced($event);
+            /** @var stdClass&object{actor: mixed, time: mixed, data: mixed} $event */
+            $events[] = $event;
+        }
+
+        return $events;
+    }
+
+    /**
+     * The redemption granted the operator in OpenFGA, reported it as a fact of the cell and recorded it in its audit log.
+     */
+    private function assertTheOperatorIsGranted(Uuid $operator): void
+    {
+        $user = 'user:' . $operator->toRfc4122();
+        $cell = 'cell:' . $this->namespace;
+        self::assertTrue(TupleReads::holds(self::getContainer(), $user, 'can_view_audit_log', $cell));
+        $written = [];
+        foreach (TenancyRows::eventsOf($operator) as $row) {
+            $event = json_decode($row['payload'], flags: JSON_THROW_ON_ERROR);
+            self::assertInstanceOf(stdClass::class, $event);
+            new EventContract(dirname(__DIR__, 8) . '/contracts/events', $row['type'])->assertProduced($event);
+            self::assertNull($row['tenant_id']);
+            $written[$row['type']][] = $event->data ?? null;
+        }
+        self::assertEquals([(object) ['cellId' => $this->namespace, 'userId' => $operator->toRfc4122()]], $written[OutboxTenancyEvents::CELL_OPERATOR_GRANTED] ?? null);
+        self::assertEquals([(object) ['change' => 'grant', 'subject' => $user, 'relation' => 'operator', 'object' => $cell]], $written[AccessAuditEmitter::CELL_PERMISSION_CHANGED] ?? null);
     }
 }

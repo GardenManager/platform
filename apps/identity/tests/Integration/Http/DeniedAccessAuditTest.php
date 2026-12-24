@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Integration\Http;
 
+use GardenManager\Identity\Tenancy\Application\Command\CreateTenantCommand;
 use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Authorization\ManageMembersProbeCommand;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
@@ -28,7 +29,7 @@ use Symfony\Component\Uid\Uuid;
 
 /**
  * The denied requests of identity in its outbox, against the OpenFGA of the test run: each one a single
- * audit.access.denied.v1 of the tenant of its URL, with the permission, the object, the route and the trace of the
+ * audit.access.denied.v1 of the tenant of its URL, or audit.cell-access.denied.v1 outside every tenant, with the permission, the object, the route and the trace of the
  * request, up to the limit of a principal in a tenant per minute.
  */
 #[CoversClass(DeniedAccessRecorder::class)]
@@ -100,7 +101,7 @@ final class DeniedAccessAuditTest extends WebTestCase
         ], $this->assertDenial($events[0], $stranger, $traceparent)->data);
     }
 
-    public function testADenialOutsideEveryTenantIsNotRecordedUntilALogOfTheCellExists(): void
+    public function testADenialOutsideEveryTenantIsRecordedInTheAuditLogOfTheCell(): void
     {
         $owner = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122(), ['email' => 'jo@example.com', 'email_verified' => true]);
         self::startSession($this->client, $owner);
@@ -109,9 +110,23 @@ final class DeniedAccessAuditTest extends WebTestCase
         $stranger = StubOidcProvider::accessToken(Uuid::v4()->toRfc4122(), ['email' => 'kai@example.com', 'email_verified' => true]);
         self::startSession($this->client, $stranger);
 
-        $this->denied('POST', sprintf('/v1/organizations/%s/tenants', $organization['id']), $stranger, json: ['name' => 'North plots']);
+        $traceparent = $this->denied('POST', sprintf('/v1/organizations/%s/tenants', $organization['id']), $stranger, json: ['name' => 'North plots']);
 
         self::assertSame([], $this->deniedOf($stranger));
+        $events = $this->deniedOf($stranger, AccessAuditEmitter::CELL_ACCESS_DENIED);
+        self::assertCount(1, $events);
+        self::assertNull($events[0]['tenant_id']);
+        $event = json_decode($events[0]['payload'], flags: JSON_THROW_ON_ERROR);
+        self::assertInstanceOf(stdClass::class, $event);
+        new EventContract(dirname(__DIR__, 5) . '/contracts/events', AccessAuditEmitter::CELL_ACCESS_DENIED)->assertProduced($event);
+        self::assertSame(['user:' . AuthorizationTuples::principalOf($stranger)->toRfc4122(), $traceparent], [$event->actor ?? null, $event->traceparent ?? null]);
+        self::assertEquals((object) [
+            'permission' => 'can_create_tenant',
+            'object' => 'organization:' . $organization['id'],
+            'deniedBy' => 'permission',
+            'route' => '_api_/organizations/{organizationId}/tenants_post',
+            'messageClass' => CreateTenantCommand::class,
+        ], $event->data ?? null);
     }
 
     public function testRepeatedDenialsOfAPrincipalInATenantAreAnsweredAlikeAndRecordedUpToTheLimitOfAMinute(): void
@@ -155,11 +170,11 @@ final class DeniedAccessAuditTest extends WebTestCase
     /**
      * @return list<array{tenant_id: ?string, aggregatetype: string, aggregateid: string, aggregate_version: int, type: string, topic: string, traceparent: string, payload: string}>
      */
-    private function deniedOf(string $token): array
+    private function deniedOf(string $token, string $type = AccessAuditEmitter::ACCESS_DENIED): array
     {
         return array_values(array_filter(
             TenancyRows::eventsOf(AuthorizationTuples::principalOf($token), 'audit.events.v1'),
-            static fn(array $row): bool => AccessAuditEmitter::ACCESS_DENIED === $row['type'],
+            static fn(array $row): bool => $type === $row['type'],
         ));
     }
 

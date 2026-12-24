@@ -44,7 +44,7 @@ final readonly class SignUpCommandHandler
     /**
      * Creates the personal organization with the principal as its admin, its tenant with the default roles and the owner
      * membership of the principal, whose user record has to exist, unless the principal has a personal organization;
-     * records what the membership and the roles grant in the audit log of the tenant and grants that access once the
+     * records what the membership and the roles grant in the audit log of the tenant, and the admin in that of the cell, and grants that access once the
      * transaction commits.
      */
     public function __invoke(SignUpCommand $command): void
@@ -71,6 +71,7 @@ final readonly class SignUpCommandHandler
         $this->events->organizationCreated($organization);
         $this->events->tenantCreated($tenant);
         $this->events->membershipCreated($owner);
+        $this->audit->organizationAdminGranted($admin);
         $this->audit->granted($owner);
         $this->access->grantAfterCommit($admin, $tenant, $owner, ...$this->defaultRoles->createIn($tenant, $now));
     }

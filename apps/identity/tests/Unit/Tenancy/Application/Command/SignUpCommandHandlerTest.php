@@ -132,9 +132,8 @@ final class SignUpCommandHandlerTest extends TestCase
             ...array_merge(...array_map(static fn(Role $role): array => array_map(static fn(TupleKey $tuple): string => $tuple->toString(), TenancyTuples::ofRole($role)), $this->roles->all())),
         ], $this->access->granted());
         $recorded = array_column($this->audit->recorded(), 1);
-        self::assertSame(sprintf('tenant:%s#owner@%s', $command->tenantId, $user), $recorded[0] ?? null);
-        self::assertCount(6, $recorded, 'The owner of the tenant and the five permissions of the default roles are recorded; the admin of the organization is a permission of the cell.');
-        self::assertSame([], array_filter($recorded, static fn(string $tuple): bool => str_starts_with($tuple, 'organization:')));
+        self::assertSame([sprintf('organization:%s#admin@%s', $command->organizationId, $user), sprintf('tenant:%s#owner@%s', $command->tenantId, $user)], array_slice($recorded, 0, 2));
+        self::assertCount(7, $recorded, 'The admin of the organization, the owner of the tenant and the five permissions of the default roles are recorded.');
     }
 
     public function testAPrincipalWithoutAUserRecordSignsUpToNothing(): void

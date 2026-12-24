@@ -12,6 +12,7 @@ use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Infrastructure\Persistence\DoctrineOrganizationRepository;
 use GardenManager\Identity\Tenancy\Infrastructure\Persistence\DoctrineTenantRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
+use GardenManager\Platform\Audit\Doctrine\EntityAudit;
 use GardenManager\Platform\Audit\Testing\CommandFlush;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
@@ -46,8 +47,7 @@ final class DoctrineTenantRepositoryTest extends KernelTestCase
 
     public function testATenantAndItsOrganizationAreStoredAndFoundAgain(): void
     {
-        $organization = Organization::create(Organization::newId(), 'Riverside Allotments', new DateTimeImmutable(self::NOW));
-        $this->organizations()->add($organization);
+        $organization = $this->organization();
         $this->tenants()->add(Tenant::provision($this->tenantId, $organization, 'North plots', new DateTimeImmutable(self::NOW)));
         $this->flushAndClear();
 
@@ -66,8 +66,7 @@ final class DoctrineTenantRepositoryTest extends KernelTestCase
 
     public function testAChangedStatusIsStored(): void
     {
-        $organization = Organization::create(Organization::newId(), 'Riverside Allotments', new DateTimeImmutable(self::NOW));
-        $this->organizations()->add($organization);
+        $organization = $this->organization();
         $tenant = Tenant::provision($this->tenantId, $organization, 'North plots', new DateTimeImmutable(self::NOW));
         $this->tenants()->add($tenant);
         $tenant->activate(new DateTimeImmutable(self::NOW));
@@ -98,6 +97,21 @@ final class DoctrineTenantRepositoryTest extends KernelTestCase
         self::assertNull($this->organizations()->find(new Ulid()));
     }
 
+    /**
+     * An organization of the cell, committed outside the tenant, managed inside its transaction.
+     */
+    private function organization(): Organization
+    {
+        $this->transaction()->rollBack();
+        $this->context()->reset();
+        $organization = Organization::create(Organization::newId(), 'Riverside Allotments', new DateTimeImmutable(self::NOW));
+        $this->transaction()->run(fn() => CommandFlush::run(self::getContainer(), fn() => $this->organizations()->add($organization)));
+        $this->context()->enter($this->tenantId);
+        $this->transaction()->begin();
+
+        return $organization;
+    }
+
     private function flushAndClear(): void
     {
         CommandFlush::run(self::getContainer());
@@ -111,7 +125,7 @@ final class DoctrineTenantRepositoryTest extends KernelTestCase
 
     private function organizations(): DoctrineOrganizationRepository
     {
-        return new DoctrineOrganizationRepository($this->entityManager());
+        return new DoctrineOrganizationRepository($this->entityManager(), $this->audit());
     }
 
     private function entityManager(): EntityManagerInterface
@@ -136,5 +150,13 @@ final class DoctrineTenantRepositoryTest extends KernelTestCase
         self::assertInstanceOf(TenantTransaction::class, $transaction);
 
         return $transaction;
+    }
+
+    private function audit(): EntityAudit
+    {
+        $audit = self::getContainer()->get(EntityAudit::class);
+        self::assertInstanceOf(EntityAudit::class, $audit);
+
+        return $audit;
     }
 }

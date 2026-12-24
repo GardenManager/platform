@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Application\Command;
 
+use GardenManager\Identity\Tenancy\Application\PermissionAudit;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
 use GardenManager\Identity\Tenancy\Application\TenancyEvents;
 use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
@@ -25,6 +26,7 @@ final readonly class GrantOrganizationAdminCommandHandler
         private ClockInterface $clock,
         private TenancyEvents $events,
         private TenancyAccess $access,
+        private PermissionAudit $audit,
     ) {}
 
     /**
@@ -47,6 +49,7 @@ final readonly class GrantOrganizationAdminCommandHandler
         $admin = OrganizationAdmin::granted($organization, OrganizationAdmin::newId(), $command->userId, $this->clock->now());
         $this->admins->add($admin);
         $this->events->organizationAdminGranted($admin);
+        $this->audit->organizationAdminGranted($admin);
         $this->access->grantAfterCommit($admin);
     }
 }

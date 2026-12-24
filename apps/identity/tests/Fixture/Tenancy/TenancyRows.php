@@ -196,17 +196,17 @@ final class TenancyRows
     }
 
     /**
-     * The outbox events whose actor is the user $principalId, of the topic $topic or of every topic, in the order they
-     * were written.
+     * The outbox events whose actor is the user $principalId, of the topic $topic or of every topic and of the tenant
+     * $tenantId or of every one and none, in the order they were written.
      *
      * @return list<array{tenant_id: ?string, aggregatetype: string, aggregateid: string, aggregate_version: int, type: string, topic: string, traceparent: string, payload: string}>
      */
-    public static function eventsOf(Uuid $principalId, ?string $topic = null): array
+    public static function eventsOf(Uuid $principalId, ?string $topic = null, ?Ulid $tenantId = null): array
     {
         /** @var list<array{tenant_id: ?string, aggregatetype: string, aggregateid: string, aggregate_version: int, type: string, topic: string, traceparent: string, payload: string}> */
         return self::read(
-            "SELECT tenant_id, aggregatetype, aggregateid, aggregate_version, type, topic, traceparent, payload FROM outbox WHERE payload->>'actor' = ? AND topic = coalesce(?, topic) ORDER BY position",
-            ['user:' . $principalId->toRfc4122(), $topic],
+            "SELECT tenant_id, aggregatetype, aggregateid, aggregate_version, type, topic, traceparent, payload FROM outbox WHERE payload->>'actor' = ? AND topic = coalesce(?, topic) AND (?::uuid IS NULL OR tenant_id = ?::uuid) ORDER BY position",
+            ['user:' . $principalId->toRfc4122(), $topic, $tenantId?->toRfc4122(), $tenantId?->toRfc4122()],
         );
     }
 

@@ -6,6 +6,7 @@ namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 
 use GardenManager\Identity\Tenancy\Application\AccessRepair;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
+use GardenManager\Identity\Tenancy\Domain\Entity\CellBootstrap;
 use GardenManager\Identity\Tenancy\Domain\Entity\Group;
 use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
@@ -16,6 +17,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
 use LogicException;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * The access a handler granted after the commit or revoked, each as the tuple it stands for; a sync is refused.
@@ -27,7 +29,7 @@ final class RecordedTenancyAccess implements TenancyAccess
     /** @var list<string> */
     private array $revoked = [];
 
-    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|Role|Group|GroupMember ...$rows): void
+    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember ...$rows): void
     {
         foreach ($rows as $row) {
             foreach ($row instanceof Role ? TenancyTuples::ofRole($row) : [TenancyTuples::of($row)] as $tuple) {
@@ -63,6 +65,11 @@ final class RecordedTenancyAccess implements TenancyAccess
     public function syncOrganization(Ulid $organizationId): AccessRepair
     {
         throw new LogicException('A handler of the unit tests syncs no organization.');
+    }
+
+    public function syncCell(Uuid $cellId): AccessRepair
+    {
+        throw new LogicException('A handler of the unit tests syncs no cell.');
     }
 
     /**

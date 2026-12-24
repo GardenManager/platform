@@ -4,16 +4,18 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Application;
 
+use GardenManager\Identity\Tenancy\Domain\Entity\CellBootstrap;
 use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
+use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 
 /**
  * The relations of a tenant that a command grants and revokes, through a membership, a group or a role,
- * recorded in the audit log of the tenant in the transaction of the command, so that a command that rolls back records
- * none. The principal of the command is the actor of each record.
+ * and those of the cell, through an organization admin or its operator, recorded in the audit log of the tenant or of the
+ * cell in the transaction of the command, so that a command that rolls back records none. The principal of the command is the actor of each record.
  */
 interface PermissionAudit
 {
@@ -44,4 +46,16 @@ interface PermissionAudit
     public function joinedGroup(GroupMember $member): void;
 
     public function leftGroup(GroupMember $member): void;
+
+    /**
+     * The user became an admin of the organization, also its first one.
+     */
+    public function organizationAdminGranted(OrganizationAdmin $admin): void;
+
+    public function organizationAdminRevoked(OrganizationAdmin $admin): void;
+
+    /**
+     * The user who redeemed the bootstrap token became the operator of the cell.
+     */
+    public function cellOperatorGranted(CellBootstrap $cell): void;
 }

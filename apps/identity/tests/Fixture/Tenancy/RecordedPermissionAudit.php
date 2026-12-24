@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 
 use GardenManager\Identity\Tenancy\Application\PermissionAudit;
+use GardenManager\Identity\Tenancy\Domain\Entity\CellBootstrap;
 use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
+use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
@@ -61,6 +63,21 @@ final class RecordedPermissionAudit implements PermissionAudit
     public function leftGroup(GroupMember $member): void
     {
         $this->recorded[] = ['revoke', TenancyTuples::of($member)->toString()];
+    }
+
+    public function organizationAdminGranted(OrganizationAdmin $admin): void
+    {
+        $this->recorded[] = ['grant', TenancyTuples::of($admin)->toString()];
+    }
+
+    public function organizationAdminRevoked(OrganizationAdmin $admin): void
+    {
+        $this->recorded[] = ['revoke', TenancyTuples::of($admin)->toString()];
+    }
+
+    public function cellOperatorGranted(CellBootstrap $cell): void
+    {
+        $this->recorded[] = ['grant', TenancyTuples::of($cell)->toString()];
     }
 
     /**

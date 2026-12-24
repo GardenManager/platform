@@ -11,6 +11,7 @@ use GardenManager\Identity\Tenancy\Infrastructure\Observability\AccessDriftMetri
 use GardenManager\Identity\Tenancy\Infrastructure\Persistence\SystemAccessGrants;
 use GardenManager\Identity\Tests\Fixture\Authorization\TupleReads;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
+use GardenManager\Identity\Tests\Fixture\Tenancy\StoredCell;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Platform\Authz\OpenFgaClient;
 use GardenManager\Platform\Authz\TupleKey;
@@ -155,6 +156,32 @@ final class ReconcileAccessCommandTest extends KernelTestCase
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
         self::assertSame(['missing' => 0, 'surplus' => 4], $drift);
         self::assertSame([[], [], [], []], array_map(static fn(TupleKey $stray): array => TupleReads::of(self::getContainer(), $stray->object), $strays));
+    }
+
+    public function testTheOperatorOfTheCellIsMadeWhatItsBootstrapGrantsAndThatOfAnotherCellGoes(): void
+    {
+        $operator = Uuid::v4();
+        StoredTenants::storeUser(self::getContainer(), $operator);
+        $cell = StoredCell::redeemedBy(self::getContainer(), $operator);
+        $object = 'cell:' . $cell->toRfc4122();
+        $tuple = new TupleKey('user:' . $operator->toRfc4122(), 'operator', $object);
+        try {
+            self::assertSame(Command::SUCCESS, $this->reconcile()[0]->getStatusCode());
+            self::assertSame([$tuple->toString()], TupleReads::of(self::getContainer(), $object), 'An operator stored without their tuple gets it.');
+
+            $strays = [
+                new TupleKey('user:' . Uuid::v4()->toRfc4122(), 'operator', $object),
+                new TupleKey('user:' . Uuid::v4()->toRfc4122(), 'operator', 'cell:' . Uuid::v4()->toRfc4122()),
+                new TupleKey('user:' . Uuid::v4()->toRfc4122(), 'operator', 'cell:green-valley'),
+            ];
+            self::client()->write($strays, [$tuple]);
+            self::assertSame(['missing' => 1, 'surplus' => 3], $this->reconcile()[1]);
+            self::assertSame([$tuple->toString()], TupleReads::of(self::getContainer(), $object));
+            self::assertSame([[], []], array_map(static fn(TupleKey $stray): array => TupleReads::of(self::getContainer(), $stray->object), array_slice($strays, 1)));
+            self::assertSame(['missing' => 0, 'surplus' => 0], $this->reconcile()[1]);
+        } finally {
+            StoredCell::remove();
+        }
     }
 
     public function testAnOpenFgaThatDoesNotAnswerFailsTheRunWithAnError(): void

@@ -27,7 +27,7 @@ use Symfony\Component\Uid\Uuid;
 /**
  * The audit events of the tenants, memberships and roles of identity, as the requests of the API write them to the outbox of
  * identity_test: one per change, of the tenant it changed, with the actor and the trace of the request, the name of a
- * tenant masked, as a sign-up may name it after an email address, and none of an organization, which belongs to no tenant.
+ * tenant masked, as a sign-up may name it after an email address. AuditedCellTest has those of the organizations.
  */
 #[CoversClass(Tenant::class)]
 #[CoversClass(Membership::class)]

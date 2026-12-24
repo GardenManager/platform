@@ -10,6 +10,7 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Persistence\OrganizationRepository;
+use GardenManager\Platform\Audit\Doctrine\EntityAudit;
 use LogicException;
 use Symfony\Bridge\Doctrine\Types\UlidType;
 use Symfony\Bridge\Doctrine\Types\UuidType;
@@ -20,6 +21,7 @@ final readonly class DoctrineOrganizationRepository implements OrganizationRepos
 {
     public function __construct(
         private EntityManagerInterface $entityManager,
+        private EntityAudit $audit,
     ) {}
 
     public function add(Organization $organization): void
@@ -49,6 +51,7 @@ final readonly class DoctrineOrganizationRepository implements OrganizationRepos
         } catch (UniqueConstraintViolationException) {
             return false;
         }
+        $this->audit->created($organization);
 
         return true;
     }

@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tenancy\Infrastructure\Authorization;
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\Tenancy\Application\AccessRepair;
 use GardenManager\Identity\Tenancy\Application\TenancyAccess;
+use GardenManager\Identity\Tenancy\Domain\Entity\CellBootstrap;
 use GardenManager\Identity\Tenancy\Domain\Entity\Group;
 use GardenManager\Identity\Tenancy\Domain\Entity\GroupMember;
 use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
@@ -14,6 +15,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tenancy\Domain\Persistence\CellBootstrapRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\GroupMemberRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\GroupRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\MembershipRepository;
@@ -23,6 +25,7 @@ use GardenManager\Identity\Tenancy\Domain\Persistence\TenantRepository;
 use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Authz\TupleStore;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * The tuples of the Tenancy module in OpenFGA. A sync reads the tuples of its object before the rows, and holds the
@@ -41,10 +44,11 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
         private GroupRepository $groups,
         private GroupMemberRepository $groupMembers,
         private OrganizationAdminRepository $organizationAdmins,
+        private CellBootstrapRepository $cells,
         private EntityManagerInterface $entityManager,
     ) {}
 
-    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|Role|Group|GroupMember ...$rows): void
+    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember ...$rows): void
     {
         $grants = [];
         foreach ($rows as $row) {
@@ -101,13 +105,22 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
         return $this->writer->repair($expected, $actual);
     }
 
+    public function syncCell(Uuid $cellId): AccessRepair
+    {
+        $actual = $this->tuples->ofObject(TenancyTuples::cell($cellId));
+        $cell = $this->cells->findForShare();
+        $expected = null !== $cell?->operatorId() && $cell->cellNamespace()->equals($cellId) ? [TenancyTuples::of($cell)] : [];
+
+        return $this->writer->repair($expected, $actual);
+    }
+
     /**
-     * What the row grants now, read again with its lock for share: nothing once it is gone. A tenant and an organization
-     * admin are granted outside every tenant only, where nothing is read again.
+     * What the row grants now, read again with its lock for share: nothing once it is gone. A tenant, an organization
+     * admin and the operator of the cell are granted outside every tenant only, where nothing is read again.
      *
      * @return list<TupleKey>
      */
-    private function standing(Tenant|Membership|OrganizationAdmin|Role|Group|GroupMember $row): array
+    private function standing(Tenant|Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember $row): array
     {
         $current = match (true) {
             $row instanceof Membership => $this->memberships->ofUserForShare($row->tenantId(), $row->userId()),

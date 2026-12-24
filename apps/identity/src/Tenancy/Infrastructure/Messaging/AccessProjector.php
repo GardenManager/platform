@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Infrastructure\Messaging;
 
+use GardenManager\Identity\Tenancy\Application\Command\SyncCellAccessCommand;
 use GardenManager\Identity\Tenancy\Application\Command\SyncGroupAccessCommand;
 use GardenManager\Identity\Tenancy\Application\Command\SyncOrganizationAccessCommand;
 use GardenManager\Identity\Tenancy\Application\Command\SyncRoleAccessCommand;
@@ -14,9 +15,10 @@ use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Messaging\Consumer\ConsumedEvent;
 use GardenManager\Platform\Messaging\Consumer\UnprocessableEvent;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 /**
- * Turns a fact of the Tenancy module into the sync of the authorization tuples of its tenant, role, group or organization, as
+ * Turns a fact of the Tenancy module into the sync of the authorization tuples of its tenant, role, group, organization or cell, as
  * the identity service. An OpenFGA that does not answer is a transient failure, which the consumer retries for as long as
  * it takes.
  */
@@ -68,6 +70,18 @@ final readonly class AccessProjector
         $this->syncOrganization(self::idOf($event, 'organizationId', 'organization'));
     }
 
+    /**
+     * Syncs the cell that the data of the event names in cellId.
+     */
+    public function syncCellOf(ConsumedEvent $event): void
+    {
+        $id = $event->data->cellId ?? null;
+        if (!is_string($id) || !Uuid::isValid($id, Uuid::FORMAT_RFC_4122)) {
+            throw new UnprocessableEvent(sprintf('The event %s of the type "%s" names no cell.', $event->id, $event->type));
+        }
+        $this->dispatch(new SyncCellAccessCommand(Principal::service(self::SERVICE), Uuid::fromString($id)));
+    }
+
     private static function idOf(ConsumedEvent $event, string $field, string $what): Ulid
     {
         $id = $event->data->{$field} ?? null;
@@ -83,7 +97,7 @@ final readonly class AccessProjector
         return $event->tenantId ?? throw new UnprocessableEvent(sprintf('The event %s of the type "%s" names no tenant.', $event->id, $event->type));
     }
 
-    private function dispatch(SyncTenantAccessCommand|SyncRoleAccessCommand|SyncGroupAccessCommand|SyncOrganizationAccessCommand $command): void
+    private function dispatch(SyncTenantAccessCommand|SyncRoleAccessCommand|SyncGroupAccessCommand|SyncOrganizationAccessCommand|SyncCellAccessCommand $command): void
     {
         try {
             $this->commands->dispatch($command);
