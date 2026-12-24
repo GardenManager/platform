@@ -63,6 +63,8 @@ spec:
               value: {{ .Values.telemetry.traces.grafanaDatasourceUid | quote }}
             - name: SELF_SIGNUP
               value: {{ .Values.cell.selfSignup | quote }}
+            - name: CSP_REPORT_ONLY
+              value: {{ $web.contentSecurityPolicy.reportOnly | quote }}
             {{- include "gm.frankenphp" $web | nindent 12 }}
             {{- include "gm.otelEnv" (dict "root" $root "service" "web") | nindent 12 }}
           {{- include "gm.probes" . | nindent 10 }}

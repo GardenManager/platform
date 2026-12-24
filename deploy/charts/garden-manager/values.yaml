@@ -35,6 +35,9 @@ web:
     # the certificate web-tls from clusterIssuer.
     secretName: ""
     clusterIssuer: letsencrypt-production
+  contentSecurityPolicy:
+    # Whether browsers only report to the log of web what the policy refuses, to try a policy, and enforce nothing.
+    reportOnly: false
   # The Grafana that the trace links of the audit log open; empty links no trace.
   grafanaUrl: ""
   resources: &php
