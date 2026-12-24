@@ -37,7 +37,28 @@
                         "$ref": "#/components/responses/UnauthenticatedProblem"
                     },
                     "403": {
-                        "$ref": "#/components/responses/TenantSuspendedProblem"
+                        "description": "Not a user, or Tenant suspended.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotAUserProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-a-user": "#/components/schemas/NotAUserProblem",
+                                            "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "404": {
                         "description": "Invitation not found, or Tenant not found, or User not found.",
@@ -198,6 +219,9 @@
                     },
                     "401": {
                         "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/NotAUserProblem"
                     },
                     "404": {
                         "$ref": "#/components/responses/UserNotFoundProblem"
@@ -1847,11 +1871,14 @@
                         "$ref": "#/components/responses/UnauthenticatedProblem"
                     },
                     "403": {
-                        "description": "Permission denied, or Tenant access revoked, or Tenant suspended.",
+                        "description": "Not a user, or Permission denied, or Tenant access revoked, or Tenant suspended.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
                                     "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotAUserProblem"
+                                        },
                                         {
                                             "$ref": "#/components/schemas/PermissionDeniedProblem"
                                         },
@@ -1865,6 +1892,7 @@
                                     "discriminator": {
                                         "propertyName": "type",
                                         "mapping": {
+                                            "not-a-user": "#/components/schemas/NotAUserProblem",
                                             "permission-denied": "#/components/schemas/PermissionDeniedProblem",
                                             "tenant-access-revoked": "#/components/schemas/TenantAccessRevokedProblem",
                                             "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
@@ -2223,11 +2251,14 @@
                         "$ref": "#/components/responses/UnauthenticatedProblem"
                     },
                     "403": {
-                        "description": "Permission denied, or Tenant access revoked, or Tenant suspended.",
+                        "description": "Not a user, or Permission denied, or Tenant access revoked, or Tenant suspended.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
                                     "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotAUserProblem"
+                                        },
                                         {
                                             "$ref": "#/components/schemas/PermissionDeniedProblem"
                                         },
@@ -2241,6 +2272,7 @@
                                     "discriminator": {
                                         "propertyName": "type",
                                         "mapping": {
+                                            "not-a-user": "#/components/schemas/NotAUserProblem",
                                             "permission-denied": "#/components/schemas/PermissionDeniedProblem",
                                             "tenant-access-revoked": "#/components/schemas/TenantAccessRevokedProblem",
                                             "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
@@ -2603,6 +2635,9 @@
                     "401": {
                         "$ref": "#/components/responses/UnauthenticatedProblem"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/NotAUserProblem"
+                    },
                     "404": {
                         "$ref": "#/components/responses/UserNotFoundProblem"
                     },
@@ -2639,6 +2674,9 @@
                     "401": {
                         "$ref": "#/components/responses/UnauthenticatedProblem"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/NotAUserProblem"
+                    },
                     "406": {
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
@@ -2661,6 +2699,9 @@
                     },
                     "401": {
                         "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/NotAUserProblem"
                     },
                     "406": {
                         "$ref": "#/components/responses/NotAcceptableProblem"
@@ -3140,6 +3181,9 @@
                     "401": {
                         "$ref": "#/components/responses/UnauthenticatedProblem"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/NotAUserProblem"
+                    },
                     "404": {
                         "description": "Membership not found, or Not Found.",
                         "content": {
@@ -3344,6 +3388,9 @@
                     "401": {
                         "$ref": "#/components/responses/UnauthenticatedProblem"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/NotAUserProblem"
+                    },
                     "406": {
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
@@ -3391,13 +3438,16 @@
                         "$ref": "#/components/responses/UnauthenticatedProblem"
                     },
                     "403": {
-                        "description": "Email not verified, or Self sign-up disabled.",
+                        "description": "Email not verified, or Not a user, or Self sign-up disabled.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
                                     "oneOf": [
                                         {
                                             "$ref": "#/components/schemas/EmailNotVerifiedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/NotAUserProblem"
                                         },
                                         {
                                             "$ref": "#/components/schemas/SelfSignupDisabledProblem"
@@ -3407,6 +3457,7 @@
                                         "propertyName": "type",
                                         "mapping": {
                                             "email-not-verified": "#/components/schemas/EmailNotVerifiedProblem",
+                                            "not-a-user": "#/components/schemas/NotAUserProblem",
                                             "self-signup-disabled": "#/components/schemas/SelfSignupDisabledProblem"
                                         }
                                     }
@@ -3490,13 +3541,16 @@
                         "$ref": "#/components/responses/UnauthenticatedProblem"
                     },
                     "403": {
-                        "description": "Email not verified, or Organization creation not allowed.",
+                        "description": "Email not verified, or Not a user, or Organization creation not allowed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
                                     "oneOf": [
                                         {
                                             "$ref": "#/components/schemas/EmailNotVerifiedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/NotAUserProblem"
                                         },
                                         {
                                             "$ref": "#/components/schemas/OrganizationCreationNotAllowedProblem"
@@ -3506,6 +3560,7 @@
                                         "propertyName": "type",
                                         "mapping": {
                                             "email-not-verified": "#/components/schemas/EmailNotVerifiedProblem",
+                                            "not-a-user": "#/components/schemas/NotAUserProblem",
                                             "organization-creation-not-allowed": "#/components/schemas/OrganizationCreationNotAllowedProblem"
                                         }
                                     }
@@ -4410,7 +4465,28 @@
                         "$ref": "#/components/responses/UnauthenticatedProblem"
                     },
                     "403": {
-                        "$ref": "#/components/responses/TenantSuspendedProblem"
+                        "description": "Not a user, or Tenant suspended.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotAUserProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-a-user": "#/components/schemas/NotAUserProblem",
+                                            "tenant-suspended": "#/components/schemas/TenantSuspendedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "404": {
                         "description": "Invitation not found, or Tenant not found, or User not found.",
@@ -6217,7 +6293,28 @@
                         "$ref": "#/components/responses/UnauthenticatedProblem"
                     },
                     "403": {
-                        "$ref": "#/components/responses/PermissionDeniedProblem"
+                        "description": "Not a user, or Permission denied.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotAUserProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-a-user": "#/components/schemas/NotAUserProblem",
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "404": {
                         "description": "Not Found, or Organization not found, or User not found.",
@@ -8352,6 +8449,31 @@
                     "status"
                 ]
             },
+            "NotAUserProblem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "not-a-user"
+                    },
+                    "title": {
+                        "type": "string",
+                        "const": "Not a user"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "const": 403
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
+                    "status"
+                ]
+            },
             "NotAcceptableProblem": {
                 "type": "object",
                 "properties": {
@@ -9252,6 +9374,16 @@
                     }
                 }
             },
+            "NotAUserProblem": {
+                "description": "Not a user.",
+                "content": {
+                    "application/problem+json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/NotAUserProblem"
+                        }
+                    }
+                }
+            },
             "NotAcceptableProblem": {
                 "description": "Not Acceptable.",
                 "content": {
@@ -9308,16 +9440,6 @@
                     "application/problem+json": {
                         "schema": {
                             "$ref": "#/components/schemas/TenantProvisioningProblem"
-                        }
-                    }
-                }
-            },
-            "TenantSuspendedProblem": {
-                "description": "Tenant suspended.",
-                "content": {
-                    "application/problem+json": {
-                        "schema": {
-                            "$ref": "#/components/schemas/TenantSuspendedProblem"
                         }
                     }
                 }

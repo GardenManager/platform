@@ -10,8 +10,10 @@ use GardenManager\Identity\User\Application\Command\ProvisionUserCommand;
 use GardenManager\Identity\User\Application\Dto\UserSignedIn;
 use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
+use GardenManager\Platform\Cqrs\Exception\NotAUser;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Cqrs\Messenger\QueryBus;
+use GardenManager\Platform\Security\AccessToken\ApiService;
 use GardenManager\Platform\Security\AccessToken\ApiUser;
 use LogicException;
 use Psr\EventDispatcher\EventDispatcherInterface;
@@ -43,6 +45,9 @@ final readonly class StartSessionProcessor implements ProcessorInterface
     {
         $principal = $this->principal->get();
         $user = $this->security->getUser();
+        if ($user instanceof ApiService) {
+            throw NotAUser::principal($principal);
+        }
         if (!$user instanceof ApiUser) {
             throw new LogicException(sprintf('The user of an access token is a %s, not a %s.', get_debug_type($user), ApiUser::class));
         }

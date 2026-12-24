@@ -10,10 +10,11 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model\Operation;
 use ApiPlatform\OpenApi\Model\Response;
+use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
 use GardenManager\Identity\User\Application\View\UserView;
-use GardenManager\Identity\User\Domain\Exception\UserNotFound;
 use GardenManager\Platform\Api\Audit\AuditClassification;
 use GardenManager\Platform\Api\Audit\RouteAudit;
+use GardenManager\Platform\Cqrs\Exception\NotAUser;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 
 /**
@@ -26,14 +27,14 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
         new Get(
             uriTemplate: '/me',
             provider: MeProvider::class,
-            extraProperties: ['problems' => [UserNotFound::class], 'audit' => new RouteAudit(AuditClassification::NotAudited, reason: 'The user is the caller, who reads their own record.')],
+            extraProperties: ['problems' => GetCurrentUserQuery::PROBLEMS, 'audit' => new RouteAudit(AuditClassification::NotAudited, reason: 'The user is the caller, who reads their own record.')],
         ),
         new Post(
             uriTemplate: '/me/session',
             status: 200,
             input: false,
             processor: StartSessionProcessor::class,
-            extraProperties: ['audit' => AuditClassification::Write],
+            extraProperties: ['problems' => [NotAUser::class], 'audit' => AuditClassification::Write],
             name: 'start_session',
         ),
         new Delete(
@@ -49,7 +50,7 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
             output: false,
             read: false,
             processor: EndSessionProcessor::class,
-            extraProperties: ['audit' => AuditClassification::Write],
+            extraProperties: ['problems' => [NotAUser::class], 'audit' => AuditClassification::Write],
             name: 'end_session',
         ),
     ],

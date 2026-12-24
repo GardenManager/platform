@@ -7,11 +7,10 @@ namespace GardenManager\Platform\Cqrs\Authorization;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authorization\Voter\Vote;
 use Symfony\Component\Security\Core\Authorization\Voter\Voter;
-use Symfony\Component\Uid\Uuid;
 
 /**
- * Answers is_granted('<permission>', new ObjectReference('<type>', $id)) for the user the token names, whose user
- * identifier is the principal id, through the PermissionChecker that the buses ask; any other token is denied.
+ * Answers is_granted('<permission>', new ObjectReference('<type>', $id)) for the user or service the
+ * token names, through the PermissionChecker that the buses ask; any other token is denied.
  *
  * @extends Voter<string, ObjectReference>
  */
@@ -33,13 +32,13 @@ final class PermissionVoter extends Voter
 
     protected function voteOnAttribute(string $attribute, mixed $subject, TokenInterface $token, ?Vote $vote = null): bool
     {
-        $identifier = $token->getUserIdentifier();
-        if (!Uuid::isValid($identifier, Uuid::FORMAT_RFC_4122)) {
-            $vote?->addReason('The token names no principal id.');
+        $principal = Principal::ofUserIdentifier($token->getUserIdentifier());
+        if (null === $principal) {
+            $vote?->addReason('The token names no principal.');
 
             return false;
         }
 
-        return $this->checker->isGranted(Principal::user(Uuid::fromString($identifier)), $attribute, $subject, false);
+        return $this->checker->isGranted($principal, $attribute, $subject, false);
     }
 }

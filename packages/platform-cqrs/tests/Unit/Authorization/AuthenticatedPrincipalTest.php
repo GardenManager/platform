@@ -27,6 +27,11 @@ final class AuthenticatedPrincipalTest extends TestCase
         self::assertTrue(Principal::user(Uuid::fromString($id))->equals($principal));
     }
 
+    public function testThePrincipalIsTheServiceThatTheTokenNames(): void
+    {
+        self::assertTrue(Principal::service('audit')->equals(new AuthenticatedPrincipal($this->storage('service:audit'))->get()));
+    }
+
     public function testARequestWithoutATokenIsUnauthenticated(): void
     {
         $this->expectException(Unauthenticated::class);

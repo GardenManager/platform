@@ -31,6 +31,17 @@ final class PrincipalTest extends TestCase
         Principal::service('Notification Service');
     }
 
+    public function testAUserIdentifierNamesAUserOrAService(): void
+    {
+        $id = '4f1c9e8a-2b3d-5e6f-8a9b-0c1d2e3f4a5b';
+
+        self::assertSame('user:' . $id, (string) Principal::ofUserIdentifier($id));
+        self::assertSame('service:audit', (string) Principal::ofUserIdentifier('service:audit'));
+        foreach (['', 'alice', 'audit', 'service:', 'service:Audit', "service:audit\n", 'user:' . $id] as $identifier) {
+            self::assertNull(Principal::ofUserIdentifier($identifier), $identifier);
+        }
+    }
+
     public function testEqualsComparesTypeAndId(): void
     {
         $id = Uuid::v4();

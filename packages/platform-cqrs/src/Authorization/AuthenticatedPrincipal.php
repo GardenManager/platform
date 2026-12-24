@@ -7,11 +7,10 @@ namespace GardenManager\Platform\Cqrs\Authorization;
 use GardenManager\Platform\Cqrs\Exception\Unauthenticated;
 use LogicException;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
-use Symfony\Component\Uid\Uuid;
 
 /**
- * The user the security token of the request names. Its user identifier is the principal id, as the users of
- * platform-security's ApiUserProvider have it.
+ * The user or service the security token of the request names. Its user identifier is the principal id of a user or
+ * service:<name>, as ApiUser and ApiService of platform-security have it.
  */
 final readonly class AuthenticatedPrincipal implements CurrentPrincipal
 {
@@ -25,10 +24,8 @@ final readonly class AuthenticatedPrincipal implements CurrentPrincipal
         if ('' === $identifier) {
             throw new Unauthenticated('The request is not authenticated.');
         }
-        if (!Uuid::isValid($identifier, Uuid::FORMAT_RFC_4122)) {
-            throw new LogicException(sprintf('The user identifier "%s" is not a principal id.', $identifier));
-        }
 
-        return Principal::user(Uuid::fromString($identifier));
+        return Principal::ofUserIdentifier($identifier)
+            ?? throw new LogicException(sprintf('The user identifier "%s" is neither a principal id nor a service.', $identifier));
     }
 }

@@ -13,6 +13,7 @@ use GardenManager\Identity\Tenancy\Domain\Enum\TenantAccess;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Platform\Api\Audit\AuditClassification;
 use GardenManager\Platform\Api\Audit\RouteAudit;
+use GardenManager\Platform\Cqrs\Exception\NotAUser;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 
 /**
@@ -32,7 +33,7 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
                 description: 'The next or previous cursor of a page; the first page without it.',
                 required: false,
             )],
-            extraProperties: ['audit' => new RouteAudit(AuditClassification::NotAudited, reason: 'The tenants are those of the caller, which web reads for every page.')],
+            extraProperties: ['problems' => [NotAUser::class], 'audit' => new RouteAudit(AuditClassification::NotAudited, reason: 'The tenants are those of the caller, which web reads for every page.')],
             name: 'my_tenants',
         ),
     ],

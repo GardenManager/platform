@@ -33,6 +33,17 @@ final class PermissionVoterTest extends TestCase
         self::assertSame([['permission' => 'can_manage_members', 'object' => (string) $tenant, 'accessChange' => false]], $checker->checks);
     }
 
+    public function testAsksTheCheckerForTheServiceOfTheToken(): void
+    {
+        $checker = new GrantingChecker();
+        $tenant = new ObjectReference('tenant', new Ulid());
+        $checker->grant(Principal::service('audit'), 'can_view_tenant', $tenant);
+        $voter = new PermissionVoter($checker);
+
+        self::assertSame(VoterInterface::ACCESS_GRANTED, $voter->vote($this->token('service:audit'), $tenant, ['can_view_tenant']));
+        self::assertSame(VoterInterface::ACCESS_DENIED, $voter->vote($this->token('service:identity'), $tenant, ['can_view_tenant']));
+    }
+
     public function testDeniesWhatTheCheckerDenies(): void
     {
         $vote = new PermissionVoter(new GrantingChecker())->vote($this->token(Uuid::v4()), new ObjectReference('tenant', new Ulid()), ['can_manage_members']);
@@ -40,7 +51,7 @@ final class PermissionVoterTest extends TestCase
         self::assertSame(VoterInterface::ACCESS_DENIED, $vote);
     }
 
-    public function testDeniesATokenWithoutAPrincipalIdWithoutAskingTheChecker(): void
+    public function testDeniesATokenWithoutAPrincipalWithoutAskingTheChecker(): void
     {
         $checker = new GrantingChecker();
 
@@ -61,8 +72,8 @@ final class PermissionVoterTest extends TestCase
         self::assertTrue($voter->supportsType(ObjectReference::class));
     }
 
-    private function token(Uuid $user): UsernamePasswordToken
+    private function token(Uuid|string $user): UsernamePasswordToken
     {
-        return new UsernamePasswordToken(new InMemoryUser($user->toRfc4122(), null), 'api');
+        return new UsernamePasswordToken(new InMemoryUser($user instanceof Uuid ? $user->toRfc4122() : $user, null), 'api');
     }
 }
