@@ -892,7 +892,7 @@ How the providers answer a refresh, read in the source of authentik 2026.11.0 an
 
 Surprises:
 
-- Symfony's `refresh_access_token` option of `oidc_login` takes no lock and relies on a session handler that locks the session, which `RedisSessionHandler` does not; it renews the tokens on the security token, which the session serializes. `web` leaves it off and calls its service `security.authenticator.oidc_login.token_refresher.<firewall>` with a security token made for the call.
+- Symfony's `refresh_access_token` option of `oidc_login` takes no lock and relies on a session handler that locks the session, which `RedisSessionHandler` does not; it renews the tokens on the security token, which the session serializes. `web` leaves it off and calls a refresher of its own, `web.token_refresher`, the class of Symfony on `RefreshClient`, with a security token made for the call.
 - A refresh whose answer is lost after the provider rotated the token cannot be repaired by the client: the next attempt sends a used refresh token. authentik takes it within its 30 s, Hydra ends the login. The same happens when the signing keys cannot be read for the new ID token, which `web` does at most once an hour, as it caches them.
 - `OidcClient::refreshToken()` of Symfony tells only a JSON `invalid_grant` from other failures: a 4xx without a JSON body is a decoding exception without its status. `RefreshClient` of `web` sends the request itself and reads the status first.
 - A parallel request may hold the earlier access token when Hydra deletes it, so a 401 alone does not mean that the login is over.
