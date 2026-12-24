@@ -34,7 +34,7 @@ for service in authentik-server authentik-worker authentik-init; do
     fi
 done
 
-expected="applied again: $3, custom/users.yaml, custom/web.yaml"
+expected="applied again: $3, custom/services.yaml, custom/users.yaml, custom/web.yaml"
 last=$(docker compose --profile core logs --no-log-prefix authentik-init 2>&1 | tail -n 1)
 case $last in
     *"$expected") echo "ok    authentik-init applied $3, marked as failed, again before the blueprints of the repository" ;;

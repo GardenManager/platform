@@ -97,6 +97,9 @@ oidc:
   clientId: ""
   subjectClaim: sub
   accessTokenHandler: oidc
+  # The clients whose tokens name a service and not a user, such as {service-identity: identity}. No service of the chart
+  # calls another one yet, so none needs a client.
+  serviceClients: {}
 
 externalSecrets:
   store:

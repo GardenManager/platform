@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\User\Application;
 
-use GardenManager\Identity\User\Domain\Exception\NotAUser;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Authorization\PrincipalType;
+use GardenManager\Platform\Cqrs\Exception\NotAUser;
 use Symfony\Component\Uid\Uuid;
 
 final class UserPrincipal
@@ -19,7 +19,7 @@ final class UserPrincipal
     public static function idOf(Principal $principal): Uuid
     {
         if (PrincipalType::User !== $principal->type) {
-            throw NotAUser::principal((string) $principal);
+            throw NotAUser::principal($principal);
         }
 
         return Uuid::fromString($principal->id);

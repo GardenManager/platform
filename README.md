@@ -245,7 +245,7 @@ make up profiles="core authz events obs"
 
 `.env.dist` holds every variable Docker Compose reads, with its default. The Makefile copies it to `.env` on first use; `.env` is git-ignored and is the place for local changes. An existing `.env` is never overwritten, so a variable added to `.env.dist` later has to be copied over by hand. Compose stops with a message that names the variable when an older `.env` lacks one.
 
-The `OIDC_*` variables are the OIDC settings of the web application and the APIs, as ADR-020 names them; `.env.dist` points them at the Authentik of development. Another provider is another set of these values and nothing else: `tests/conformance/profiles` holds the sets `make test-conformance` checks.
+The `OIDC_*` variables are the OIDC settings of the web application and the APIs, as ADR-020 names them; `.env.dist` points them at the Authentik of development. Another provider is another set of these values and nothing else: `tests/conformance/profiles` holds the sets `make test-conformance` checks. The `*_SERVICE_CLIENT_SECRET` variables are the secrets of the clients of the services, which [Service identities](docs/conventions/service-identities.md) describes.
 
 ### Repository layout
 

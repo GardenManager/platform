@@ -52,6 +52,36 @@ final class OidcSettingsTest extends TestCase
         self::assertSame(AccessTokenHandlerType::OidcUserInfo, $settings->accessTokenHandler);
     }
 
+    public function testServiceClientsMapAClientIdToAServiceName(): void
+    {
+        $settings = OidcSettings::fromEnvironment(self::DISCOVERY_URL, self::ISSUER, 'web', 'sub', 'oidc', ' service-audit=audit ,, 0123=identity,a=b=notification ');
+
+        self::assertSame(['service-audit' => 'audit', '0123' => 'identity', 'a=b' => 'notification'], $settings->serviceClients);
+        self::assertSame([], OidcSettings::fromEnvironment(self::DISCOVERY_URL, self::ISSUER, 'web', 'sub', 'oidc')->serviceClients);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function invalidServiceClients(): iterable
+    {
+        yield 'no name' => ['service-audit', '"service-audit", which is not'];
+        yield 'an empty name' => ['service-audit=', 'which is not'];
+        yield 'an empty client id' => ['=audit', 'which is not'];
+        yield 'a name of no service' => ['service-audit=Audit', 'which is not'];
+        yield 'a client twice' => ['service-audit=audit,service-audit=identity', 'names the client "service-audit" twice'];
+        yield 'the client of the users' => ['web=identity', 'in OIDC_AUDIENCES and in OIDC_SERVICE_CLIENTS'];
+    }
+
+    #[DataProvider('invalidServiceClients')]
+    public function testRefusesInvalidServiceClients(string $serviceClients, string $message): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageIsOrContains($message);
+
+        OidcSettings::fromEnvironment(self::DISCOVERY_URL, self::ISSUER, 'web', 'sub', 'oidc', $serviceClients);
+    }
+
     /**
      * @return iterable<string, array{string, string, string, string, string, string}>
      */

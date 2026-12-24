@@ -7,8 +7,8 @@ namespace GardenManager\Identity\Tests\Unit\User\Application\Command;
 use GardenManager\Identity\User\Application\AuthenticationAudit;
 use GardenManager\Identity\User\Application\Command\RecordLogoutCommand;
 use GardenManager\Identity\User\Application\Command\RecordLogoutCommandHandler;
-use GardenManager\Identity\User\Domain\Exception\NotAUser;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
+use GardenManager\Platform\Cqrs\Exception\NotAUser;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 

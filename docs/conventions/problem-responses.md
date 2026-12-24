@@ -24,8 +24,8 @@ new Patch(
   class answers it in `extensions()` and describes it in `extensionSchema()`, as `InvitationAlreadyOpen` of `identity`
   does with `invitationId`. The document then requires the member, and so does every test that provokes the problem.
 - List what the handlers throw, also through an entity, a policy, a service or a query they ask, also when only rows and
-  tuples that differ provoke it. Leave out what no request can provoke, such as `NotAUser`: no request carries a service
-  yet, and the change that lets one in declares it.
+  tuples that differ provoke it. Leave out what no request can provoke. A service may call every operation, so one that
+  only a user can call declares `NotAUser`.
 - A problem of another module comes from the message its handler asks, because the exceptions of a module are not part
   of its API: the message lists them in a constant, and the operation adds `...GetCurrentUserQuery::PROBLEMS`.
 - An operation that enters a tenant outside the tenant prefix, as accepting an invitation does, adds

@@ -223,6 +223,9 @@ services:
       AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN:?copy AUTHENTIK_BOOTSTRAP_TOKEN from .env.dist to .env}
       # Read by the blueprints in docker/authentik/blueprints.
       WEB_OIDC_CLIENT_SECRET: ${WEB_OIDC_CLIENT_SECRET:?copy WEB_OIDC_CLIENT_SECRET from .env.dist to .env}
+      IDENTITY_SERVICE_CLIENT_SECRET: ${IDENTITY_SERVICE_CLIENT_SECRET:?copy IDENTITY_SERVICE_CLIENT_SECRET from .env.dist to .env}
+      AUDIT_SERVICE_CLIENT_SECRET: ${AUDIT_SERVICE_CLIENT_SECRET:?copy AUDIT_SERVICE_CLIENT_SECRET from .env.dist to .env}
+      NOTIFICATION_SERVICE_CLIENT_SECRET: ${NOTIFICATION_SERVICE_CLIENT_SECRET:?copy NOTIFICATION_SERVICE_CLIENT_SECRET from .env.dist to .env}
       DEV_USER_PASSWORD: ${DEV_USER_PASSWORD:?copy DEV_USER_PASSWORD from .env.dist to .env}
     volumes: &authentik-volumes
       - ./docker/authentik/blueprints:/blueprints/custom:ro

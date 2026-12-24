@@ -34,6 +34,7 @@ services:
       OIDC_AUDIENCES: ${OIDC_AUDIENCES:?copy OIDC_AUDIENCES from .env.dist to .env}
       OIDC_SUBJECT_CLAIM: ${OIDC_SUBJECT_CLAIM:?copy OIDC_SUBJECT_CLAIM from .env.dist to .env}
       OIDC_ACCESS_TOKEN_HANDLER: ${OIDC_ACCESS_TOKEN_HANDLER:?copy OIDC_ACCESS_TOKEN_HANDLER from .env.dist to .env}
+      OIDC_SERVICE_CLIENTS: ${OIDC_SERVICE_CLIENTS:?copy OIDC_SERVICE_CLIENTS from .env.dist to .env}
       CELL_NAMESPACE: ${CELL_NAMESPACE:?copy CELL_NAMESPACE from .env.dist to .env}
       # Read when the autoloader loads platform-observability, before the Symfony .env.
       OTEL_SERVICE_NAME: audit

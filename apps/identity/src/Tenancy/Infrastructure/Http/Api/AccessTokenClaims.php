@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Infrastructure\Http\Api;
 
+use GardenManager\Platform\Cqrs\Authorization\Principal;
+use GardenManager\Platform\Cqrs\Exception\NotAUser;
+use GardenManager\Platform\Security\AccessToken\ApiService;
 use GardenManager\Platform\Security\AccessToken\ApiUser;
 use LogicException;
 use Symfony\Bundle\SecurityBundle\Security;
 
 /**
- * The claims of the access token of the request that the Tenancy module reads.
+ * The claims of the access token of the request that the Tenancy module reads. The token of a service has none and is
+ * refused with NotAUser.
  */
 final readonly class AccessTokenClaims
 {
@@ -58,6 +62,9 @@ final readonly class AccessTokenClaims
     private function user(): ApiUser
     {
         $user = $this->security->getUser();
+        if ($user instanceof ApiService) {
+            throw NotAUser::principal(Principal::service($user->name));
+        }
         if (!$user instanceof ApiUser) {
             throw new LogicException(sprintf('The user of an access token is a %s, not a %s.', get_debug_type($user), ApiUser::class));
         }

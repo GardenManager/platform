@@ -23,7 +23,11 @@ use Symfony\Contracts\Service\ResetInterface;
 
 /**
  * Validates an access token with the Symfony handler that OIDC_ACCESS_TOKEN_HANDLER names, built at runtime from
- * the settings of ADR-020, and refuses a token whose "azp" is not one of the accepted audiences.
+ * the settings of ADR-020, and refuses a token whose "azp", else "client_id", is not one of the accepted audiences.
+ *
+ * The token of a service, one whose client OIDC_SERVICE_CLIENTS names, is always validated as "oidc" does, whatever the
+ * handler of the user tokens is, since OpenID Connect defines no userinfo of a client. Its "aud" may also name a client of
+ * a service, and its user is an ApiService.
  *
  * With "oidc" the discovery document has to announce the expected issuer, and the token has to be a JWS signed
  * with RS256 by a key of its JWKS, carry that issuer and name an accepted audience in "aud". An ID token of an
@@ -34,6 +38,7 @@ final readonly class ConfiguredAccessTokenHandler implements AccessTokenHandlerI
     private const string CACHE_KEY = 'platform_security.access_token.';
 
     private OidcTokenHandler|OidcUserInfoTokenHandler $handler;
+    private OidcTokenHandler $serviceHandler;
 
     public function __construct(
         private OidcSettings $settings,
@@ -43,36 +48,34 @@ final readonly class ConfiguredAccessTokenHandler implements AccessTokenHandlerI
         ?LoggerInterface $logger = null,
     ) {
         $client = $httpClient->withOptions(['base_uri' => $settings->discoveryBaseUri()]);
-        $cacheKey = self::CACHE_KEY . $settings->accessTokenHandler->value . '.' . substr(hash('xxh128', $settings->discoveryUrl . "\n" . $settings->issuer), 0, 8);
         if (AccessTokenHandlerType::OidcUserInfo === $settings->accessTokenHandler) {
             $handler = new OidcUserInfoTokenHandler($client, $logger, $settings->subjectClaim);
-            $handler->enableDiscovery($cache, $cacheKey);
+            $handler->enableDiscovery($cache, self::cacheKey($settings, AccessTokenHandlerType::OidcUserInfo));
         } else {
-            $handler = new OidcTokenHandler(
-                new AlgorithmManager([new RS256()]),
-                null,
-                $settings->audiences,
-                [$settings->issuer],
-                $settings->subjectClaim,
-                $logger,
-                $clock,
-                0,
-                false,
-            );
-            $handler->enableDiscovery($cache, [$settings->issuer => $client], $cacheKey);
+            $handler = self::jwtHandler($settings, $settings->audiences, $settings->subjectClaim, $client, $cache, $clock, $logger);
         }
         $this->handler = $handler;
+        $clientIds = array_map(strval(...), array_keys($settings->serviceClients));
+        $this->serviceHandler = self::jwtHandler($settings, [...$settings->audiences, ...$clientIds], 'sub', $client, $cache, $clock, $logger);
     }
 
     public function getUserBadgeFrom(#[SensitiveParameter] string $accessToken): UserBadge
     {
+        if (null !== $this->serviceOf(self::unverifiedClaims($accessToken))) {
+            return $this->serviceBadge($this->serviceHandler->getUserBadgeFrom($accessToken)->getAttributes() ?? []);
+        }
         $badge = $this->handler->getUserBadgeFrom($accessToken);
-        $authorizedParty = $badge->getAttributes()['azp'] ?? null;
+        $claims = $badge->getAttributes() ?? [];
+        $authorizedParty = self::clientOf($claims);
         if (null !== $authorizedParty && !in_array($authorizedParty, $this->settings->audiences, true)) {
-            throw new BadCredentialsException('Invalid credentials.', previous: new RuntimeException(sprintf(
-                'The authorized party %s is not an accepted audience.',
-                is_string($authorizedParty) ? '"' . $authorizedParty . '"' : get_debug_type($authorizedParty),
-            )));
+            throw self::refused(sprintf('The authorized party %s is not an accepted audience.', is_string($authorizedParty) ? '"' . $authorizedParty . '"' : get_debug_type($authorizedParty)));
+        }
+        // A userinfo endpoint may answer the opaque token of a service, which names no user, with the client in "aud" only.
+        $clients = AccessTokenHandlerType::OidcUserInfo === $this->settings->accessTokenHandler && null === $authorizedParty ? $claims['aud'] ?? [] : [];
+        foreach ((array) $clients as $clientId) {
+            if (is_string($clientId) && isset($this->settings->serviceClients[$clientId])) {
+                throw self::refused(sprintf('The token of the service client "%s" is no signed JWT that names its client.', $clientId));
+            }
         }
 
         return $badge;
@@ -81,5 +84,82 @@ final readonly class ConfiguredAccessTokenHandler implements AccessTokenHandlerI
     public function reset(): void
     {
         $this->handler->reset();
+        $this->serviceHandler->reset();
+    }
+
+    /**
+     * @param list<string> $audiences
+     */
+    private static function jwtHandler(
+        OidcSettings $settings,
+        array $audiences,
+        string $claim,
+        HttpClientInterface $client,
+        CacheInterface $cache,
+        ?ClockInterface $clock,
+        ?LoggerInterface $logger,
+    ): OidcTokenHandler {
+        $handler = new OidcTokenHandler(new AlgorithmManager([new RS256()]), null, $audiences, [$settings->issuer], $claim, $logger, $clock, 0, false);
+        $handler->enableDiscovery($cache, [$settings->issuer => $client], self::cacheKey($settings, AccessTokenHandlerType::Oidc));
+
+        return $handler;
+    }
+
+    private static function cacheKey(OidcSettings $settings, AccessTokenHandlerType $type): string
+    {
+        return self::CACHE_KEY . $type->value . '.' . substr(hash('xxh128', $settings->discoveryUrl . "\n" . $settings->issuer), 0, 8);
+    }
+
+    /**
+     * The claims of a JWT, to choose the handler that verifies it; none for a token of another form.
+     *
+     * @return array<mixed>
+     */
+    private static function unverifiedClaims(#[SensitiveParameter] string $token): array
+    {
+        $parts = explode('.', $token);
+        $payload = 3 === count($parts) ? base64_decode(strtr($parts[1], '-_', '+/'), true) : false;
+        $claims = false === $payload ? null : json_decode($payload, true);
+
+        return is_array($claims) ? $claims : [];
+    }
+
+    /**
+     * The client a token was issued to: "azp", else "client_id" (RFC 9068).
+     *
+     * @param array<mixed> $claims
+     */
+    private static function clientOf(array $claims): mixed
+    {
+        return $claims['azp'] ?? $claims['client_id'] ?? null;
+    }
+
+    /**
+     * The service that the client of a token names.
+     *
+     * @param array<mixed> $claims
+     *
+     * @return non-empty-string|null
+     */
+    private function serviceOf(array $claims): ?string
+    {
+        $clientId = self::clientOf($claims);
+
+        return is_string($clientId) ? $this->settings->serviceClients[$clientId] ?? null : null;
+    }
+
+    /**
+     * @param array<mixed> $claims verified
+     */
+    private function serviceBadge(array $claims): UserBadge
+    {
+        $service = new ApiService($this->serviceOf($claims) ?? throw self::refused('The token names no client of a service.'));
+
+        return new UserBadge($service->getUserIdentifier(), static fn(): ApiService => $service, $claims);
+    }
+
+    private static function refused(string $reason): BadCredentialsException
+    {
+        return new BadCredentialsException('Invalid credentials.', previous: new RuntimeException($reason));
     }
 }

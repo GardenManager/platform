@@ -8,6 +8,7 @@ use GardenManager\Identity\User\Application\View\UserView;
 use GardenManager\Identity\User\Domain\Exception\UserNotFound;
 use GardenManager\Platform\Cqrs\Attribute\NoPermissionRequired;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
+use GardenManager\Platform\Cqrs\Exception\NotAUser;
 use GardenManager\Platform\Cqrs\Message\Query;
 
 /**
@@ -19,7 +20,7 @@ use GardenManager\Platform\Cqrs\Message\Query;
 final readonly class GetCurrentUserQuery implements Query
 {
     /** What an operation that asks this query declares. */
-    public const array PROBLEMS = [UserNotFound::class];
+    public const array PROBLEMS = [UserNotFound::class, NotAUser::class];
 
     public function __construct(
         public Principal $principal,

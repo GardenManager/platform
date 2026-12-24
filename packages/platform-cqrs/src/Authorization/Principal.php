@@ -25,11 +25,23 @@ final readonly class Principal implements Stringable
 
     public static function service(string $name): self
     {
-        if (1 !== preg_match('/^[a-z][a-z0-9-]*$/', $name)) {
+        if (1 !== preg_match('/^[a-z][a-z0-9-]*$/D', $name)) {
             throw new InvalidArgumentException(sprintf('"%s" is not a service name.', $name));
         }
 
         return new self(PrincipalType::Service, $name);
+    }
+
+    /**
+     * The principal that the user identifier of a security token names: the principal id of a user, or service:<name>.
+     */
+    public static function ofUserIdentifier(string $identifier): ?self
+    {
+        if (Uuid::isValid($identifier, Uuid::FORMAT_RFC_4122)) {
+            return self::user(Uuid::fromString($identifier));
+        }
+
+        return 1 === preg_match('/^service:([a-z][a-z0-9-]*)$/D', $identifier, $match) ? self::service($match[1]) : null;
     }
 
     public function equals(self $other): bool

@@ -10,6 +10,7 @@
                 "reference": "none",
                 "versions": {
                     "garden-manager/platform-api": "dev-main",
+                    "garden-manager/platform-api-client": "dev-main",
                     "garden-manager/platform-audit": "dev-main",
                     "garden-manager/platform-authz": "dev-main",
                     "garden-manager/platform-cqrs": "dev-main",
@@ -28,6 +29,7 @@
         "doctrine/doctrine-migrations-bundle": "^4.0.1",
         "doctrine/orm": "^3.8",
         "garden-manager/platform-api": "dev-main",
+        "garden-manager/platform-api-client": "dev-main",
         "garden-manager/platform-audit": "dev-main",
         "garden-manager/platform-authz": "dev-main",
         "garden-manager/platform-cqrs": "dev-main",

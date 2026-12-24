@@ -11,7 +11,6 @@ use GardenManager\Audit\Tests\Fixture\Http\TestUser;
 use GardenManager\Audit\Tests\Fixture\Outbox\EmitScopedEventCommand;
 use GardenManager\Audit\Tests\Fixture\Outbox\EmitScopedEventCommandHandler;
 use GardenManager\Audit\Tests\Fixture\Outbox\WriteSampleCommand;
-use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Message\Command;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
@@ -98,11 +97,11 @@ final class OutboxEmitterTest extends WebTestCase
         self::assertSame([[], []], $this->rows(new Ulid()));
     }
 
-    public function testEachChangeCapturesItsNewVersionAndOnlyADelegatedServiceRepresentsAUser(): void
+    public function testEachChangeCapturesItsNewVersionAndAServiceOnItsOwnRepresentsNobody(): void
     {
         $tenant = $this->enterTenant();
         $id = new Ulid();
-        foreach (['delegate', 'standalone'] as $index => $name) {
+        foreach (['first', 'second'] as $index => $name) {
             $this->dispatch(new WriteSampleCommand(Principal::service($name), $tenant, $id));
             [$versions, $events] = $this->rows($tenant);
             self::assertSame([$id->toRfc4122() => $index + 1], $versions);
@@ -117,11 +116,7 @@ final class OutboxEmitterTest extends WebTestCase
             self::assertSame($version, $event->aggregateversion);
             self::assertSame('service:' . $name, $event->actor);
             self::assertSame('00-' . self::TRACE . '-' . self::PARENT . '-00', $event->traceparent);
-            if ($name === 'delegate') {
-                self::assertSame('user:' . DevelopmentPrincipal::ID, $event->onbehalfof);
-            } else {
-                self::assertObjectNotHasProperty('onbehalfof', $event);
-            }
+            self::assertObjectNotHasProperty('onbehalfof', $event);
         }
     }
 
