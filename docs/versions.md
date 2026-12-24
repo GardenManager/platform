@@ -763,6 +763,7 @@ A producer of the settings of `KafkaBestEffortPublisher` that sends one event of
 | Paused for 8 s, then stopped for 7 s, with the same producer | at most 103 ms per event; the first event after the broker was back was confirmed again |
 
 - `purge()` with the queued and the in-flight flags and a second `flush()` empty the queue of an idempotent producer without `enable.gapless.guarantee`, and the producer goes on; an event that was in flight may have reached the broker.
+- After a restart of the broker the first event of a worker thread is lost as a rule: the producer connects at once, but its producer id waits until the broker loaded its transaction coordinator, which librdkafka asks for again after 500 ms. It goes on in the background, so a later event is confirmed.
 - `reconnect.backoff.max.ms` of 1000 in place of the default 10000 lets a worker find a broker that is back within a second.
 - In worker mode `kernel.terminate` runs after the response was sent, so the flush holds the worker thread and not the client.
 - API Platform adds a route of `NotExposed` for each resource without an item operation of its own; it is not audited.
