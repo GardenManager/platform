@@ -122,7 +122,7 @@ final class StubAuditApi
         }
         self::$requests[] = ['method' => $method, 'path' => $path, 'query' => $query, 'headers' => $headers];
 
-        if (!isset($headers['authorization'])) {
+        if (!isset($headers['authorization']) || RevokedAccessToken::isRefused($url, $headers['authorization'][0])) {
             return self::problem(401, ['type' => 'unauthenticated', 'title' => 'Unauthenticated', 'status' => 401]);
         }
         if ('GET' !== $method || 1 !== preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})/audit-entries$#', $path, $tenant)) {

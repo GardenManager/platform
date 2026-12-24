@@ -7,6 +7,7 @@ namespace GardenManager\Web\Authentication\Infrastructure\Security;
 use GardenManager\Platform\ApiClient\Attribute\HandlesApiFailures;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\OidcTokens;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\TokenStore;
+use Psr\Clock\ClockInterface;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Http\Event\LoginSuccessEvent;
@@ -30,6 +31,7 @@ final readonly class StoreTokensOnLogin
     public function __construct(
         private TokenStore $store,
         private TokenStorageInterface $tokenStorage,
+        private ClockInterface $clock,
     ) {}
 
     #[HandlesApiFailures(reason: 'Undoes the login when the tokens cannot be stored, for any reason, and throws the failure again.')]
@@ -57,6 +59,7 @@ final readonly class StoreTokensOnLogin
                 $idToken,
                 is_string($refreshToken) && '' !== $refreshToken ? $refreshToken : null,
                 is_int($expiresAt) ? $expiresAt : null,
+                $this->clock->now()->getTimestamp(),
             ));
         } catch (Throwable $exception) {
             $this->tokenStorage->setToken(null);

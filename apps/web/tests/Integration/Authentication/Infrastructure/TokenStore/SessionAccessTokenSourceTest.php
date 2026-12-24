@@ -7,19 +7,20 @@ namespace GardenManager\Web\Tests\Integration\Authentication\Infrastructure\Toke
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\OidcTokens;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\SessionAccessTokenSource;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\TokenStore;
+use GardenManager\Web\Tests\Fixture\Services;
 use GardenManager\Web\Tests\Fixture\Valkey;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\TestCase;
-use Redis;
+use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 
 #[CoversClass(SessionAccessTokenSource::class)]
-final class SessionAccessTokenSourceTest extends TestCase
+final class SessionAccessTokenSourceTest extends KernelTestCase
 {
-    private Redis $redis;
+    use Services;
+
     private TokenStore $store;
     private RequestStack $requests;
     private SessionAccessTokenSource $source;
@@ -27,24 +28,24 @@ final class SessionAccessTokenSourceTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->redis = Valkey::connect();
-        $this->store = new TokenStore($this->redis, random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES), 600);
-        $this->requests = new RequestStack();
-        $this->source = new SessionAccessTokenSource($this->requests, $this->store);
+        $this->store = self::service(TokenStore::class);
+        $this->requests = self::service(RequestStack::class);
+        $this->source = self::service(SessionAccessTokenSource::class);
         $this->session = new Session(new MockArraySessionStorage());
     }
 
     protected function tearDown(): void
     {
         if ('' !== $this->session->getId()) {
-            $this->redis->del(TokenStore::PREFIX . $this->session->getId());
+            Valkey::connect()->del(TokenStore::PREFIX . $this->session->getId());
         }
+        parent::tearDown();
     }
 
     public function testTheAccessTokenOfTheSessionOfTheMainRequest(): void
     {
         $this->session->start();
-        $this->store->save($this->session->getId(), new OidcTokens('the-access-token', 'the-id-token', null, null));
+        $this->store->save($this->session->getId(), new OidcTokens('the-access-token', 'the-id-token', null, null, time()));
         $main = new Request();
         $main->setSession($this->session);
         $this->requests->push($main);

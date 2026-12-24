@@ -29,6 +29,16 @@ final class Valkey
     }
 
     /**
+     * The number that INCR left under the key, 0 without one.
+     */
+    public static function count(string $key): int
+    {
+        $count = self::connect()->get($key);
+
+        return is_numeric($count) ? (int) $count : 0;
+    }
+
+    /**
      * Forgets the last-used tenant of every user.
      */
     public static function forgetLastUsedTenants(): void

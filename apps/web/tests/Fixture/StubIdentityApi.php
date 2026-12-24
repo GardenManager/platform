@@ -81,6 +81,7 @@ final class StubIdentityApi
         self::$permissions = self::EVERY_PERMISSION;
         self::$invitationToken = null;
         self::$inviterName = null;
+        RevokedAccessToken::forget();
         StubGroupApi::start();
         StubRoleApi::start();
         StubInvitationApi::start();
@@ -196,7 +197,7 @@ final class StubIdentityApi
         if (null !== $answer) {
             return $answer;
         }
-        if (!isset($headers['authorization'])) {
+        if (!isset($headers['authorization']) || RevokedAccessToken::isRefused($url, $headers['authorization'][0])) {
             return self::problem(401, ['type' => 'unauthenticated', 'title' => 'Unauthenticated', 'status' => 401], ['WWW-Authenticate' => 'Bearer']);
         }
 

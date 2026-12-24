@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 // Signs in to web as alice through Traefik and authentik and checks the session and the token store in Valkey, the
 // app shell of the landing page, the login hook that web calls and the name of identity on the landing page, also
-// after renaming her at authentik, the endpoints of identity with her access token, and a new login once identity
-// refuses the token of a session, from a container of the dev base image: php check-login.php, with AUTHENTIK_URL,
+// after renaming her at authentik, the endpoints of identity with her access token, the refresh of an expired access
+// token by parallel requests, her new name in identity after a refresh, and a new login once identity or authentik
+// refuses the tokens of a session, from a container of the dev base image: php check-login.php, with AUTHENTIK_URL,
 // AUTHENTIK_TOKEN, APP_URL, API_URL, DEV_USER_PASSWORD, CELL_NAMESPACE, WEB_TOKEN_KEY and VALKEY_HOST set.
 // `make test-login` runs it against the running stack.
 
@@ -129,9 +130,42 @@ $checks = [
 
         return sprintf('renamed to %s at authentik, %s gets the new name in identity through the login hook of her next login to web, and the landing page of her earlier session, which signed in as %s, shows the name of identity', RENAMED, USER, NAME);
     },
+    'refresh' => static function () use ($valkey, &$logins): string {
+        $login = $logins[1] ?? null;
+        expect($login instanceof Login, 'the second login failed');
+
+        return checkRefresh($valkey, $login);
+    },
+    'renamed during a session' => static function () use ($valkey, &$logins): string {
+        $login = $logins[1] ?? null;
+        expect($login instanceof Login, 'the second login failed');
+        try {
+            renameUser(RENAMED);
+            changeTokens($valkey, $login->sessionId, ['access_token_expires_at' => time() - 1]);
+            $page = $login->browser->get(env('APP_URL') . '/');
+            expect($page['status'] === 200, sprintf('the landing page answered %d', $page['status']));
+            $accessToken = (string) storedTokens($valkey, $login->sessionId)['access_token'];
+            // web calls the login hook after it sent the page.
+            $deadline = time() + 10;
+            do {
+                $name = identity('GET', '/v1/me', $accessToken)['body']['displayName'] ?? null;
+            } while ($name !== RENAMED && time() < $deadline && usleep(200_000) === null);
+            expect($name === RENAMED, sprintf('identity still holds the name %s 10 s after a refresh', json_encode($name)));
+        } finally {
+            renameUser(NAME);
+            $logins[] = login($valkey);
+        }
+
+        return sprintf('renamed to %s at authentik, %s gets the new name in identity after the next refresh, without a new login', RENAMED, USER);
+    },
+    'refused refresh' => static function () use ($valkey, &$logins): string {
+        $logins[] = $login = login($valkey);
+
+        return checkRefusedRefresh($valkey, $login, env('AUTHENTIK_URL') . '/application/o/authorize/');
+    },
     'refused token' => static function () use ($valkey, &$logins): string {
         $logins[] = $login = login($valkey);
-        replaceAccessToken($valkey, $login->sessionId, 'not-a-token');
+        changeTokens($valkey, $login->sessionId, ['access_token' => 'not-a-token']);
 
         $refused = $login->browser->get(env('APP_URL') . '/');
         expect($refused['status'] === 302 && in_array($refused['location'], [env('APP_URL') . '/', '/'], true), sprintf('with a token identity refuses the landing page answered %d to %s', $refused['status'], $refused['location'] ?? 'nowhere'));

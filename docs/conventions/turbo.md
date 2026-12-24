@@ -96,4 +96,6 @@ request with a marker instead, and the page signs in again as a whole.
 - When an API refuses the access token of the session, `RestartLoginOnRefusedToken` ends the session and redirects to
   the same URL, or to the landing page after another method than GET; inside a frame or a Live Component that redirect
   ends in the 401 with the marker, and the page signs in again the same way.
-- Refreshing the access token is not part of this; until it is, an expired access token ends the session.
+- `web` refreshes the access token before it expires, for one request of the session at a time, so an expired access
+  token alone ends no session. When the provider refuses the refresh, or 12 hours after the login, the same listener
+  starts a new login; while the provider cannot be reached, the request fails with a 503 and the session stays.

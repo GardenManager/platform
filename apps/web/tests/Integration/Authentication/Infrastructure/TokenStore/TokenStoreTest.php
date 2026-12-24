@@ -32,7 +32,7 @@ final class TokenStoreTest extends TestCase
         $this->store = new TokenStore($this->redis, $this->key, self::LIFETIME);
         $this->sessionId = bin2hex(random_bytes(16));
         $this->otherSessionId = bin2hex(random_bytes(16));
-        $this->tokens = new OidcTokens('access-' . bin2hex(random_bytes(8)), 'id-' . bin2hex(random_bytes(8)), 'refresh-' . bin2hex(random_bytes(8)), time() + 300);
+        $this->tokens = new OidcTokens('access-' . bin2hex(random_bytes(8)), 'id-' . bin2hex(random_bytes(8)), 'refresh-' . bin2hex(random_bytes(8)), time() + 300, time());
     }
 
     protected function tearDown(): void
@@ -93,6 +93,37 @@ final class TokenStoreTest extends TestCase
         $this->store->delete($this->sessionId);
 
         self::assertSame(0, $this->redis->exists(TokenStore::PREFIX . $this->sessionId));
+        self::assertNull($this->store->load($this->sessionId));
+    }
+
+    public function testReplacesTheTokensAndRestartsTheirLifetimeWhileTheSessionHasAny(): void
+    {
+        $this->store->save($this->sessionId, $this->tokens);
+        $this->redis->expire(TokenStore::PREFIX . $this->sessionId, 5);
+        $refreshed = new OidcTokens('refreshed', 'id', 'rotated', time() + 300, time());
+
+        self::assertTrue($this->store->replace($this->sessionId, $refreshed));
+
+        self::assertEquals($refreshed, $this->store->load($this->sessionId));
+        self::assertGreaterThan(self::LIFETIME - 10, $this->redis->ttl(TokenStore::PREFIX . $this->sessionId));
+    }
+
+    public function testDoesNotBringBackTheTokensOfASessionThatEnded(): void
+    {
+        $this->store->save($this->sessionId, $this->tokens);
+        $this->store->delete($this->sessionId);
+
+        self::assertFalse($this->store->replace($this->sessionId, $this->tokens));
+
+        self::assertSame(0, $this->redis->exists(TokenStore::PREFIX . $this->sessionId));
+    }
+
+    public function testADecryptedValueThatIsNoSetOfTokensIsNone(): void
+    {
+        $name = TokenStore::PREFIX . $this->sessionId;
+        $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
+        $this->redis->set($name, $nonce . sodium_crypto_aead_xchacha20poly1305_ietf_encrypt('{"access_token":"access"}', $name, $nonce, $this->key));
+
         self::assertNull($this->store->load($this->sessionId));
     }
 

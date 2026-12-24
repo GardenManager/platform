@@ -368,6 +368,16 @@ $checks = [
 
         return sprintf('a second login gets another session and the same principal id %s', $second->principalId);
     },
+    'refresh' => static function () use ($valkey, &$logins): string {
+        expect(($logins[0] ?? null) instanceof Login, 'the first login failed');
+
+        return checkRefresh($valkey, $logins[0]);
+    },
+    'refused refresh' => static function () use ($valkey, &$logins): string {
+        expect(($logins[0] ?? null) instanceof Login, 'the first login failed');
+
+        return checkRefusedRefresh($valkey, $logins[0], text(discovery(), 'authorization_endpoint'));
+    },
     'identity' => static function () use ($provider, $lastLogin): string {
         $login = $lastLogin();
         $accessToken = (string) $login->tokens['access_token'];

@@ -19,8 +19,8 @@ registered it, else by the status.
 | 404 | an error page | 404 |
 | 5xx, an error without a problem document, a success that is not a JSON object | an error page | 502 |
 | nothing in time | an error page | 504 |
-| nothing, the API was not reached | an error page | 503 |
-| 401 | a new login, see below; when the login cannot start again, an error page | 500 |
+| nothing, the API was not reached, or the expired access token could not be refreshed for now | an error page | 503 |
+| 401, or the provider refused to refresh the tokens (`LoginExpired`) | a new login, see below; when the login cannot start again, an error page | 500 |
 | 403 `tenant-access-revoked` | the landing page with a warning, see below | none |
 
 `RestartLoginOnRefusedToken` handles a 401 before anything else: it ends the session and starts a new login, also

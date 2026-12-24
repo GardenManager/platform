@@ -109,7 +109,7 @@ cell:
 ```
 
 - **Ids.** The tenant and the group are named by their ids, which the URLs of `web` show, so they must exist before the mapping, and another name changes nothing. A value may map to several groups, and a group may have several values. Values are compared as they are, in upper and lower case.
-- **When.** Each login adds the member to the mapped groups that the claim names and takes them out of those that only the claim put them into. Accepting an invitation adds the new member to their groups at once. A change in the directory waits for the next login: as long as `web` refreshes no token, that is about the lifetime of an access token for a user who is active, and later up to the length of a session.
+- **When.** Each login adds the member to the mapped groups that the claim names and takes them out of those that only the claim put them into. Accepting an invitation adds the new member to their groups at once. Each refresh of the tokens by `web` counts as a login here, so for an active user a change in the directory waits about the lifetime of an access token, when the provider puts the current groups into a refreshed token, as authentik does. A provider that repeats the claims of the login, as Ory Hydra does, makes it wait for the next login, 12 hours at most.
 - **Who.** Only members of the tenant. The claim creates no tenant, no membership and no group, and an admin of the organization without a membership joins no group.
 - **By hand.** Whoever manages the groups may add and remove anyone as before. A member added by hand stays whatever the claim says, also one whom the claim had put into the group before. A member of the claim who is removed by hand comes back at the next login that names the group.
 - **Permissions.** A group may hold any role, that of the administrator included, so whoever sets the values at the provider decides who administers the tenant. Where the provider joins several directories, make sure that none of them can set a value that is meant for another.
@@ -130,6 +130,42 @@ The access token, or the answer of the userinfo endpoint with `oidc_user_info`, 
 - Let the provider put only the groups into the claim that a mapping names, such as with a filter or an assignment to the application. That also keeps the token small, which travels in a header of every request.
 - A missing claim, `null` and an empty list mean that the user has no groups. A provider that leaves the claim out for another reason, such as a scope that was not granted, therefore takes every group of the claim back.
 - A claim that is neither a text nor a list, such as a number or an object, changes nothing and logs a warning. Items of a list that are no text are ignored.
+
+## Replace the token key of web
+
+`WEB_TOKEN_KEY` encrypts the tokens of the sessions in Valkey and the cookie that keeps the token of an invitation during the login. There is one key at a time: what the earlier key encrypted cannot be read any more. Replace it when it may have leaked. A leaked key alone opens nothing, since the ciphertexts are in Valkey.
+
+After the change:
+
+- Every session ends at its next call of an API: the user goes to the provider and, while their session there lasts, returns to the same page without a password. What they had typed into a form is lost.
+- A user who opened an invitation and did not accept it yet opens the link of the email again.
+- The earlier tokens stay unreadable in Valkey until their sessions expire, an hour after the last request.
+
+In a cell:
+
+1. Delete the Secret. External Secrets generates a new one:
+
+   ```bash
+   kubectl --namespace <cell> delete secret web-token-key
+   ```
+
+2. Wait until it is there again:
+
+   ```bash
+   kubectl --namespace <cell> wait --for=create --timeout=60s secret/web-token-key
+   ```
+
+3. Restart `web`, which reads the key at its start:
+
+   ```bash
+   kubectl --namespace <cell> rollout restart deployment/web
+   ```
+
+While pods with both keys run, neither reads the tokens of the other, so a user may have to sign in twice, or sees an error page until the rollout is done.
+
+When the key leaked together with the content of Valkey, the tokens themselves are known. Also end the sessions of the users at the provider and revoke their refresh tokens there: a refresh token outlives the session of `web`.
+
+In development, put the output of `openssl rand -base64 32` into `WEB_TOKEN_KEY` of `.env` and run `make up`.
 
 ## Start again from a clean namespace
 
