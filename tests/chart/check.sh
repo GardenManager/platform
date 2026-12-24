@@ -167,6 +167,20 @@ expect 'only the consumer of notification holds the private key' \
     'notification-consumer' \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.. | select(has("secretKeyRef")) | .secretKeyRef.name == "notification-private-key") | .metadata.name' | sort -u)"
 
+printf '\n== Service clients\n'
+service_clients() { yq -N 'select(.kind == "Deployment" and (.metadata.name == "identity" or .metadata.name == "audit")) | .metadata.name + " " + (.spec.template.spec.containers[].env[] | select(.name == "OIDC_SERVICE_CLIENTS") | .value)' | sort; }
+expect 'identity and audit accept the token of no service by default' \
+    "$(printf 'audit \nidentity ')" \
+    "$(printf '%s\n' "$manifests" | service_clients)"
+expect 'identity and audit get the clients of the services' \
+    "$(printf 'audit gm-audit=audit,gm-identity=identity\nidentity gm-audit=audit,gm-identity=identity')" \
+    "$(render --set oidc.serviceClients.gm-identity=identity --set oidc.serviceClients.gm-audit=audit | service_clients)"
+if render --set oidc.serviceClients.gm-audit=Audit > /dev/null 2>&1; then
+    fail 'the chart refuses a service client without a service name'
+else
+    ok 'the chart refuses a service client without a service name'
+fi
+
 printf '\n== Group claim\n'
 group_claim() { yq -N 'select(.kind == "Deployment" and .metadata.name == "identity") | .spec.template.spec.containers[].env[] | select(.name | test("^GROUP_CLAIM_")) | .name + "=" + .value'; }
 expect 'the groups of the tenants follow no claim by default' \

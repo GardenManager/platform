@@ -105,6 +105,15 @@ securityContext:
   value: {{ $v.oidc.subjectClaim | quote }}
 - name: OIDC_ACCESS_TOKEN_HANDLER
   value: {{ $v.oidc.accessTokenHandler | quote }}
+- name: OIDC_SERVICE_CLIENTS
+{{- $clients := list }}
+{{- range $clientId, $service := $v.oidc.serviceClients }}
+{{- if not (regexMatch "^[a-z][a-z0-9-]*$" (toString $service)) }}
+{{- fail (printf "oidc.serviceClients: %q is no service name" (toString $service)) }}
+{{- end }}
+{{- $clients = append $clients (printf "%s=%s" $clientId $service) }}
+{{- end }}
+  value: {{ join "," $clients | quote }}
 - name: CELL_NAMESPACE
   value: {{ required "cell.namespace is required" $v.cell.namespace | quote }}
 {{ include "gm.databaseServiceEnv" . }}
