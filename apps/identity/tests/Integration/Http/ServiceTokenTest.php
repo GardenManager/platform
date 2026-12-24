@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Integration\Http;
 
 use GardenManager\Identity\Kernel;
+use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationToken;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
@@ -101,15 +102,21 @@ final class ServiceTokenTest extends WebTestCase
         self::assertSame([403, $type], [$client->getResponse()->getStatusCode(), $problem['type'] ?? null], (string) $client->getResponse()->getContent());
     }
 
-    public function testAServiceAcceptsNoInvitation(): void
+    public function testAServiceNeitherSeesNorAcceptsAnOpenInvitation(): void
     {
-        foreach (['/v1/me/preview-invitation', '/v1/me/accept-invitation'] as $uri) {
-            $client = self::createClient();
-            $problem = self::call($client, 'POST', $uri, self::serviceToken(), ['token' => str_repeat('a', 43)]);
+        $client = self::createClient();
+        $owner = Uuid::v4();
+        $tenant = StoredTenants::create(self::getContainer(), owner: $owner);
+        $token = InvitationToken::generate();
+        StoredTenants::addInvitation(self::getContainer(), $tenant, $owner, 'jo@example.com', $token);
 
-            self::assertContains([$client->getResponse()->getStatusCode(), $problem['type'] ?? null], [[403, 'not-a-user'], [404, 'invitation-not-found']], (string) $client->getResponse()->getContent());
-            self::ensureKernelShutdown();
+        foreach (['/v1/me/preview-invitation', '/v1/me/accept-invitation'] as $uri) {
+            $problem = self::call($client, 'POST', $uri, self::serviceToken(), ['token' => $token->reveal()]);
+
+            self::assertSame([403, 'not-a-user'], [$client->getResponse()->getStatusCode(), $problem['type'] ?? null], $uri);
         }
+        self::assertSame(['pending'], array_column(TenancyRows::invitationsOf($tenant), 'status'));
+        self::assertSame([], TenancyRows::eventsOfService('audit', $tenant));
     }
 
     /**
