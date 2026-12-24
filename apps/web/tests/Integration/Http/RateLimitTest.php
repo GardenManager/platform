@@ -8,6 +8,7 @@ use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Platform\Observability\Testing\RecordedMetrics;
 use GardenManager\Platform\RateLimit\RateLimitMetrics;
 use GardenManager\Web\Authentication\Infrastructure\Security\LimitLoginStarts;
+use GardenManager\Web\Authentication\Infrastructure\Security\LoginMetrics;
 use GardenManager\Web\Error\Infrastructure\Http\ErrorPageRenderer;
 use GardenManager\Web\Error\Infrastructure\Http\PresentApiFailures;
 use GardenManager\Web\Error\Infrastructure\Http\PresentedApiFailure;
@@ -95,6 +96,7 @@ final class RateLimitTest extends WebTestCase
             $this->browser->restart();
             $refused = $this->request($method, $path);
             $points = $metrics->points(RateLimitMetrics::REQUESTS);
+            $failedLogins = $metrics->points(LoginMetrics::FAILURES);
         } finally {
             $metrics->stop();
         }
@@ -104,6 +106,7 @@ final class RateLimitTest extends WebTestCase
         self::assertSame('no-referrer', $refused->headers->get('Referrer-Policy'), 'the URL may hold a token or a code');
         self::assertTrue($refused->headers->hasCacheControlDirective('no-store'));
         self::assertSame([['value' => 1, 'attributes' => ['limiter' => $limiter, 'outcome' => 'refused']]], $points);
+        self::assertSame([], $failedLogins, 'a refused callback is no failed login');
         self::assertNotContains('Translation not found.', CapturedLog::messages());
         self::assertStringNotContainsString($this->address, CapturedLog::output());
         $this->address = self::anyAddress();

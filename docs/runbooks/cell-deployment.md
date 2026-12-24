@@ -95,6 +95,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
   - Turn it on only in a cell without real data.
 - **Group claim.** `cell.groupClaim` lets the groups of the tenants follow a claim of the access tokens, off by default. [Follow a group claim](#follow-a-group-claim) describes it.
 - **Content Security Policy.** Browsers enforce the policy of `web` and report violations to its log, as `A browser reported a violation of the Content Security Policy`. `web.contentSecurityPolicy.reportOnly: true` lets them report only, to try a changed policy; set it back afterwards, since nothing is blocked meanwhile. [Browser security](../conventions/browser-security.md) describes the policy. `form-action` holds the origins of the authorization and the end-session endpoint of the provider: with a provider whose login pages are on another origin, Chromium stops a logout on the way.
+- **Failed logins.** The metric `login.failures` of `web` counts them by reason. [Failed logins](#failed-logins) explains the reasons.
 - **Rate limits.** `web.rateLimits` holds the logins, returns from the provider, pages of an invitation and logouts that one client address may send in a minute, 120 of each by default, and `identity.rateLimits` the requests of a user, 30; the chart refuses less than 1. Everybody behind one address shares its limits: raise them for a customer whose users come through one address, such as an office with more than about a hundred people who sign in at the same time. Check that the cluster passes the addresses of the clients on, or the whole cell counts as one client: `rate_limit.requests` with the outcome `refused` rises then without an attack. Behind another proxy that is outside the private networks, `web` sees only the address of that proxy. [Rate limits](../conventions/rate-limits.md) lists every limit.
 - **Limit of a client.** `edge.rateLimit` holds the requests that one client address may send to `web`: `requestsPerSecond`, 50 on average, and `burst`, 250 at once; the chart refuses less than 1. Traefik answers more with a plain 429. Raise both for a customer whose many users share one address, and keep them above what `web.rateLimits` lets through, about 24 requests for each login with an empty browser cache.
   - Watch `traefik_router_requests_total` with `code="429"` and the router of `web`, whose name begins with the namespace of the cell and `web`.
@@ -144,6 +145,23 @@ The access token, or the answer of the userinfo endpoint with `oidc_user_info`, 
 - Let the provider put only the groups into the claim that a mapping names, such as with a filter or an assignment to the application. That also keeps the token small, which travels in a header of every request.
 - A missing claim, `null` and an empty list mean that the user has no groups. A provider that leaves the claim out for another reason, such as a scope that was not granted, therefore takes every group of the claim back.
 - A claim that is neither a text nor a list, such as a number or an object, changes nothing and logs a warning. Items of a list that are no text are ignored.
+
+## Failed logins
+
+When the browser returns from the provider and no login comes of it, `web` counts it in `login.failures` and logs the warning `A callback of the provider ended without a login`, both with one of these reasons:
+
+| Reason | What happened | Where to look |
+|---|---|---|
+| `unknown-state` | The callback names no login that its session started: a reloaded or old page, a browser without the cookie, or somebody who calls the URL | A few are normal. Many point to lost sessions or to somebody trying |
+| `provider-error` | The provider refused the login, answered with another issuer or without a code, or its discovery document cannot be read | The log of the provider |
+| `code-exchange` | The exchange of the code failed, or the ID token, the keys or the claims of the user are not valid | The client secret, the endpoints of the provider and the clocks |
+| `login-hook` | `identity` did not take the login | The line at `critical` of `web` in the same trace, then the log of `identity`, which has none when `web` could not reach it |
+| `internal-error` | `web` itself failed, such as without its Redis | The line at `critical` in the same trace |
+
+- The line holds no text of the request or the provider. For the first three reasons the cause is in the `info` line `Authenticator failed.` of the same trace. Only a callback with a parameter that is no text, such as `state[]=x`, has no such line: it answers 400.
+- A wrong password or an unknown user never comes back to `web`. Only the provider knows of them.
+- A callback over the limit of `web.rateLimits` is not here but in `rate_limit.requests`.
+- A reason that never occurred since `web` started has no series yet.
 
 ## Replace the token key of web
 
