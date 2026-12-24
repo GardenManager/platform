@@ -127,6 +127,11 @@ final class RequestTransactionTest extends TestCase
         self::assertSame('off', $this->settings('POST', $tenant)['read_only']);
     }
 
+    public function testASafeRequestOfARouteThatWritesGetsAWritableTransaction(): void
+    {
+        self::assertSame('off', $this->settings('GET', '/v1/tenants/' . new Ulid() . '/writable-settings')['read_only']);
+    }
+
     public function testAWriteInAGetRequestFailsWithTheReadOnlyErrorOfPostgresql(): void
     {
         $response = $this->handle('GET', '/v1/tenants/' . new Ulid() . '/write?id=read-only');

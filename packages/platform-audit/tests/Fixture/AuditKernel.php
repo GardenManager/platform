@@ -11,12 +11,15 @@ use GardenManager\Platform\Audit\Access\DenialMetrics;
 use GardenManager\Platform\Audit\Access\DeniedAccessRecorder;
 use GardenManager\Platform\Audit\AccessAuditEmitter;
 use GardenManager\Platform\Audit\AuditEmitter;
+use GardenManager\Platform\Audit\Read\ReadRecorder;
 use GardenManager\Platform\Audit\Tests\Fixture\Command\ChangeBedHandler;
 use GardenManager\Platform\Audit\Tests\Fixture\Command\PlantBedHandler;
 use GardenManager\Platform\Audit\Tests\Fixture\Command\RecordReadingHandler;
 use GardenManager\Platform\Audit\Tests\Fixture\Command\RemoveBedHandler;
+use GardenManager\Platform\Audit\Tests\Fixture\Read\BedsController;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
+use GardenManager\Platform\Messaging\BestEffort\KafkaBestEffortPublisher;
 use GardenManager\Platform\Messaging\Outbox\CommandScope;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
@@ -53,6 +56,8 @@ final class AuditKernel extends Kernel implements CompilerPassInterface
         LoggerInterface::class,
         EntityManagerInterface::class,
         ManagerRegistry::class,
+        ReadRecorder::class,
+        KafkaBestEffortPublisher::class,
     ];
 
     public function __construct()
@@ -90,7 +95,9 @@ final class AuditKernel extends Kernel implements CompilerPassInterface
     private function configureContainer(ContainerConfigurator $container): void
     {
         $container->extension('framework', ['secret' => 'platform-audit', 'test' => true]);
-        $container->extension('platform_tenancy', ['membership_gate' => ['enabled' => false, 'reason' => 'The kernel serves no request.']]);
+        $container->extension('platform_tenancy', ['membership_gate' => ['enabled' => false, 'reason' => 'The requests of the tests have no members.']]);
+        // No broker answers there, so every standard read is dropped.
+        $container->extension('platform_messaging', ['best_effort' => ['brokers' => '127.0.0.1:1']]);
         $container->extension('doctrine', [
             'dbal' => ['url' => '%env(PLATFORM_TEST_DATABASE_URL)%'],
             'orm' => [
@@ -112,7 +119,16 @@ final class AuditKernel extends Kernel implements CompilerPassInterface
         $services->set(ChangeBedHandler::class);
         $services->set(RemoveBedHandler::class);
         $services->set(RecordReadingHandler::class);
+        $services->set(BedsController::class)->public()->tag('controller.service_arguments');
     }
 
-    private function configureRoutes(RoutingConfigurator $routes): void {}
+    private function configureRoutes(RoutingConfigurator $routes): void
+    {
+        foreach (['list', 'show', 'stream', 'silent', 'standard', 'silentStandard', 'failing'] as $action) {
+            $routes->add('beds_' . $action, '/v1/tenants/{tenantId}/beds/' . $action . ('show' === $action ? '/{bed}' : ''))
+                ->controller([BedsController::class, $action])
+                ->methods(['GET']);
+        }
+        $routes->add('beds_outside', '/v1/beds')->controller([BedsController::class, 'outside'])->methods(['GET']);
+    }
 }

@@ -11,6 +11,7 @@ use ApiPlatform\OpenApi\Model\Operation;
 use ApiPlatform\OpenApi\Model\Response;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvalidBootstrapToken;
 use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
+use GardenManager\Platform\Api\Audit\AuditClassification;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use SensitiveParameter;
 
@@ -31,7 +32,7 @@ use SensitiveParameter;
             ),
             output: false,
             processor: RedeemBootstrapTokenProcessor::class,
-            extraProperties: ['problems' => [...GetCurrentUserQuery::PROBLEMS, InvalidBootstrapToken::class, 429, 503]],
+            extraProperties: ['problems' => [...GetCurrentUserQuery::PROBLEMS, InvalidBootstrapToken::class, 429, 503], 'audit' => AuditClassification::Write],
             name: 'redeem_bootstrap_token',
         ),
     ],

@@ -13,7 +13,11 @@ use GardenManager\Identity\Tenancy\Application\View\TenantMemberView;
 use GardenManager\Identity\Tenancy\Domain\Enum\MembershipRole;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleNotFound;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\ReportsRead;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /**
@@ -54,13 +58,13 @@ use Symfony\Component\Validator\Constraints as Assert;
                     constraints: [new Assert\NotBlank(allowNull: true, normalizer: 'trim'), new Assert\Length(max: self::MAX_SEARCH_LENGTH), new Assert\Regex('/^\P{Cc}*$/Du', message: 'The search has a control character.')],
                 ),
             ],
-            extraProperties: ['problems' => [GroupNotFound::class, RoleNotFound::class, 400]],
+            extraProperties: ['problems' => [GroupNotFound::class, RoleNotFound::class, 400], 'audit' => new RouteAudit(AuditClassification::SensitiveRead, 'identity.user', filters: ['notInGroup', 'withoutRole'])],
             name: 'members',
         ),
     ],
     normalizationContext: ['skip_null_values' => false],
 )]
-final readonly class MembersResource
+final readonly class MembersResource implements ReportsRead
 {
     /** The name of the list in its cursors. */
     public const string LIST = 'members';
@@ -99,5 +103,10 @@ final readonly class MembersResource
             null === $view->nextAfter ? null : IdCursor::after(self::LIST, $view->nextAfter),
             null === $view->previousBefore ? null : IdCursor::before(self::LIST, $view->previousBefore),
         );
+    }
+
+    public function readIds(): array
+    {
+        return array_map(static fn(array $member): Uuid => Uuid::fromString($member['userId']), $this->items);
     }
 }

@@ -26,7 +26,7 @@ final readonly class AuditEntryView
         public ?string $onBehalfOf,
         public string $action,
         public string $resourceType,
-        public Uuid $resourceId,
+        public ?Uuid $resourceId,
         public ?array $before,
         public ?array $after,
         public string $traceId,

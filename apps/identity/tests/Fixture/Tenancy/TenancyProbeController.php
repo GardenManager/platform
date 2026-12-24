@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use GardenManager\Platform\Tenancy\Exception\TenantNotAvailable;
 use GardenManager\Platform\Tenancy\TenantContext;
@@ -14,6 +16,7 @@ use Symfony\Component\Routing\Attribute\Route;
 /**
  * Answers with the tenant of the TenantContext, or with the exception that reading it threw. Test environment only.
  */
+#[RouteAudit(AuditClassification::NotAudited, reason: 'A probe of the checks.')]
 final readonly class TenancyProbeController
 {
     public function __construct(

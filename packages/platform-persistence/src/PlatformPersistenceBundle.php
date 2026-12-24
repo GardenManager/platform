@@ -11,6 +11,7 @@ use GardenManager\Platform\Persistence\Dbal\TransactionGuard;
 use GardenManager\Platform\Persistence\DependencyInjection\SystemConnectionPass;
 use GardenManager\Platform\Persistence\DependencyInjection\TenantConnectionPass;
 use GardenManager\Platform\Persistence\Http\RequestTransaction;
+use GardenManager\Platform\Persistence\Http\WritableReads;
 use GardenManager\Platform\Persistence\System\SystemConnection;
 use GardenManager\Platform\Persistence\System\SystemConnectionFactory;
 use GardenManager\Platform\Tenancy\TenantContext;
@@ -115,7 +116,7 @@ final class PlatformPersistenceBundle extends AbstractBundle
             ->args([service(sprintf('doctrine.dbal.%s_connection', $connection)), service('logger')])
             ->tag('kernel.reset', ['method' => 'reset']);
         $services->set(RequestTransaction::class)
-            ->args([service(TenantTransaction::class), $config['routes_without_transaction'] ?? [], service('logger')])
+            ->args([service(TenantTransaction::class), $config['routes_without_transaction'] ?? [], service('logger'), service(WritableReads::class)->nullOnInvalid()])
             ->tag('kernel.event_listener', ['event' => 'kernel.request', 'method' => 'begin', 'priority' => RequestTransaction::BEGIN_PRIORITY])
             ->tag('kernel.event_listener', ['event' => 'kernel.response', 'method' => 'commit', 'priority' => RequestTransaction::COMMIT_PRIORITY])
             ->tag('kernel.event_listener', ['event' => 'kernel.exception', 'method' => 'rollBack', 'priority' => RequestTransaction::ROLLBACK_PRIORITY])

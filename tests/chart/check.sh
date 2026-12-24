@@ -131,6 +131,11 @@ expect 'the replay of the audit dead letters connects as the app role, reaches K
     "$(printf 'AUDIT_RETENTION_MONTHS=12\nDATABASE_URL_PASSWORD=audit-db-app\nKAFKA_BROKERS=kafka-kafka-bootstrap:9092\nOTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta')" \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "CronJob" and .metadata.name == "audit-replay") | .spec.jobTemplate.spec.template.spec.containers[].env[] | select(.name == "DATABASE_URL_PASSWORD" or .name == "KAFKA_BROKERS" or .name == "AUDIT_RETENTION_MONTHS" or .name == "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE") | .name + "=" + (.value // .valueFrom.secretKeyRef.name)' | sort)"
 
+for service in identity audit; do
+    expect "$service sends its standard reads to Kafka" 'kafka-kafka-bootstrap:9092' \
+        "$(printf '%s\n' "$manifests" | yq -N "select(.kind == \"Deployment\" and .metadata.name == \"$service\") | .spec.template.spec.containers[].env[] | select(.name == \"KAFKA_BROKERS\") | .value")"
+done
+
 printf '\n== Email\n'
 expect 'the consumer of notification connects as the app role, reaches Kafka and takes the credentials of the mail server from their secret' \
     "$(printf 'DATABASE_SYSTEM_URL_PASSWORD=notification-db-system\nDATABASE_URL_PASSWORD=notification-db-app\nKAFKA_BROKERS=kafka-kafka-bootstrap:9092\nMAILER_FROM=Garden Manager <no-reply@cell.example.test>\nMAILER_PASSWORD=notification-mailer\nMAILER_USERNAME=notification-mailer')" \

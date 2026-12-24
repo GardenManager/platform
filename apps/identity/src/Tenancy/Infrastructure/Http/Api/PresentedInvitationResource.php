@@ -17,8 +17,12 @@ use GardenManager\Identity\Tenancy\Domain\Exception\InvitationExpired;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationRevoked;
 use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\ReportsRead;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use GardenManager\Platform\Tenancy\Http\TenantStatusGate;
+use Symfony\Component\Uid\Ulid;
 
 /**
  * An invitation as whoever presents its token sees it before they accept it.
@@ -45,13 +49,13 @@ use GardenManager\Platform\Tenancy\Http\TenantStatusGate;
                 InvitationExpired::class,
                 InvitationRevoked::class,
                 InvitationAlreadyAccepted::class,
-            ]],
+            ], 'audit' => new RouteAudit(AuditClassification::SensitiveRead, 'identity.invitation')],
             name: 'preview_invitation',
         ),
     ],
     normalizationContext: ['skip_null_values' => false],
 )]
-final readonly class PresentedInvitationResource
+final readonly class PresentedInvitationResource implements ReportsRead
 {
     public const array BODY = ['application/json' => ['schema' => [
         'type' => 'object',
@@ -72,10 +76,17 @@ final readonly class PresentedInvitationResource
         public string $expiresAt,
         #[ApiProperty(required: true, description: 'Whether the caller is a member of the tenant already, who cannot accept the invitation.')]
         public bool $member,
+        #[ApiProperty(readable: false, writable: false)]
+        private Ulid $invitationId,
     ) {}
 
     public static function fromView(PresentedInvitationView $view): self
     {
-        return new self((string) $view->tenantId, $view->tenantName, $view->inviterName, $view->expiresAt->format(DATE_RFC3339), $view->member);
+        return new self((string) $view->tenantId, $view->tenantName, $view->inviterName, $view->expiresAt->format(DATE_RFC3339), $view->member, $view->invitationId);
+    }
+
+    public function readIds(): array
+    {
+        return [$this->invitationId];
     }
 }

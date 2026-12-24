@@ -13,7 +13,7 @@ use Symfony\Component\HttpKernel\Event\TerminateEvent;
 
 /**
  * The tenant transaction of every main request: it begins once the tenant is resolved, read-only for a safe method
- * such as GET, commits with the response and rolls back on an exception. A route listed without a transaction, such
+ * such as GET unless WritableReads names its route, commits with the response and rolls back on an exception. A route listed without a transaction, such
  * as the liveness check, gets none, so any statement it runs is refused.
  */
 final readonly class RequestTransaction
@@ -38,6 +38,7 @@ final readonly class RequestTransaction
         private TenantTransaction $transaction,
         private array $routesWithoutTransaction,
         private LoggerInterface $logger,
+        private ?WritableReads $writableReads = null,
     ) {}
 
     public function begin(RequestEvent $event): void
@@ -50,7 +51,8 @@ final readonly class RequestTransaction
         if (is_string($route) && array_key_exists($route, $this->routesWithoutTransaction)) {
             return;
         }
-        $this->transaction->begin(readOnly: $request->isMethodSafe());
+        $writable = is_string($route) && true === $this->writableReads?->includes($route);
+        $this->transaction->begin(readOnly: $request->isMethodSafe() && !$writable);
     }
 
     public function commit(ResponseEvent $event): void

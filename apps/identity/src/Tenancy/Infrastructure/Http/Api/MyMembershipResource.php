@@ -11,6 +11,7 @@ use ApiPlatform\OpenApi\Model\Parameter;
 use ApiPlatform\OpenApi\Model\Response;
 use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\TenantLastOwner;
+use GardenManager\Platform\Api\Audit\AuditClassification;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use GardenManager\Platform\Tenancy\Exception\TenantDeleting;
 use GardenManager\Platform\Tenancy\Exception\TenantProvisioning;
@@ -39,7 +40,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             output: false,
             read: false,
             processor: LeaveTenantProcessor::class,
-            extraProperties: ['problems' => [MembershipNotFound::class, TenantLastOwner::class, TenantProvisioning::class, TenantDeleting::class, 503]],
+            extraProperties: ['problems' => [MembershipNotFound::class, TenantLastOwner::class, TenantProvisioning::class, TenantDeleting::class, 503], 'audit' => AuditClassification::Write],
             name: 'leave_tenant',
         ),
     ],

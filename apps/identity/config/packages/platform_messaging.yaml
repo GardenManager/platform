@@ -4,6 +4,9 @@ platform_messaging:
         public_key: '%env(NOTIFICATION_PUBLIC_KEY)%'
     relay:
         brokers: '%env(KAFKA_BROKERS)%'
+    # The standard reads.
+    best_effort:
+        brokers: '%env(KAFKA_BROKERS)%'
     # The projector of the authorization tuples.
     consumer:
         brokers: '%env(KAFKA_BROKERS)%'

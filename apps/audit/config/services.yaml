@@ -42,6 +42,8 @@ when@prod:
 # A test grants each permission it needs in the OpenFGA store of its run.
 when@test:
     services:
+        GardenManager\Platform\Messaging\BestEffort\BestEffortPublisher:
+            class: GardenManager\Platform\Messaging\Testing\RecordedBestEffort
         GardenManager\Platform\Security\Testing\StubOidcProvider: ~
         GardenManager\Platform\Messaging\Outbox\RepresentedUser:
             class: GardenManager\Audit\Tests\Fixture\Outbox\SampleRepresentation

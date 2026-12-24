@@ -20,7 +20,11 @@ use GardenManager\Identity\Tenancy\Domain\Enum\MembershipRole;
 use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\OwnerRemovalNotAllowed;
 use GardenManager\Identity\Tenancy\Domain\Exception\TenantLastOwner;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\ReportsRead;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * A member of the tenant of the URL with the groups it is in, the roles it holds and its permissions with the source of
@@ -35,7 +39,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             requirements: ['tenantId' => Requirement::ULID, 'userId' => Requirement::UUID],
             description: 'A member of the tenant, by the principal id, with the groups it is in, the roles and the permissions it holds and where each comes from, for who manages members, groups or roles.',
             provider: MemberProvider::class,
-            extraProperties: ['problems' => [MembershipNotFound::class]],
+            extraProperties: ['problems' => [MembershipNotFound::class], 'audit' => new RouteAudit(AuditClassification::SensitiveRead, 'identity.user', id: 'userId')],
             name: 'member',
         ),
         new Delete(
@@ -53,13 +57,13 @@ use Symfony\Component\Routing\Requirement\Requirement;
             output: false,
             read: false,
             processor: RemoveMemberProcessor::class,
-            extraProperties: ['problems' => [MembershipNotFound::class, OwnerRemovalNotAllowed::class, TenantLastOwner::class]],
+            extraProperties: ['problems' => [MembershipNotFound::class, OwnerRemovalNotAllowed::class, TenantLastOwner::class], 'audit' => AuditClassification::Write],
             name: 'remove_member',
         ),
     ],
     normalizationContext: ['skip_null_values' => false],
 )]
-final readonly class MemberResource
+final readonly class MemberResource implements ReportsRead
 {
     public const array GROUP = [
         'type' => ['object', 'null'],
@@ -148,5 +152,10 @@ final readonly class MemberResource
     private static function group(HeldRoleView $held): ?array
     {
         return null === $held->groupId || null === $held->groupName ? null : ['id' => (string) $held->groupId, 'name' => $held->groupName];
+    }
+
+    public function readIds(): array
+    {
+        return [Uuid::fromString($this->userId)];
     }
 }

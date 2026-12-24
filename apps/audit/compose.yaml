@@ -27,6 +27,8 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql://audit_app:${POSTGRES_PASSWORD}@postgres:5432/audit?serverVersion=19.0&charset=utf8
+      # The standard reads go to Kafka directly; without the events profile they are dropped and counted.
+      KAFKA_BROKERS: kafka:9092
       OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL:?copy OIDC_DISCOVERY_URL from .env.dist to .env}
       OIDC_ISSUER: ${OIDC_ISSUER:?copy OIDC_ISSUER from .env.dist to .env}
       OIDC_AUDIENCES: ${OIDC_AUDIENCES:?copy OIDC_AUDIENCES from .env.dist to .env}
@@ -150,7 +152,6 @@ services:
     environment:
       # The relay holds its leader lock on this connection, which must reach PostgreSQL without a pooler.
       DATABASE_SYSTEM_URL: postgresql://audit_system:${POSTGRES_PASSWORD}@postgres:5432/audit?serverVersion=19.0&charset=utf8
-      KAFKA_BROKERS: kafka:9092
     labels:
       traefik.enable: "false"
     healthcheck:
@@ -184,7 +185,6 @@ services:
         exec php bin/console events:consume
     environment:
       DATABASE_SYSTEM_URL: postgresql://audit_system:${POSTGRES_PASSWORD}@postgres:5432/audit?serverVersion=19.0&charset=utf8
-      KAFKA_BROKERS: kafka:9092
     labels:
       traefik.enable: "false"
     healthcheck:
@@ -220,7 +220,6 @@ services:
             sleep 3600 & wait $$!
         done
     environment:
-      KAFKA_BROKERS: kafka:9092
       AUDIT_PARTITIONS_AHEAD_MONTHS: ${AUDIT_PARTITIONS_AHEAD_MONTHS:?copy AUDIT_PARTITIONS_AHEAD_MONTHS from .env.dist to .env}
       AUDIT_RETENTION_MONTHS: ${AUDIT_RETENTION_MONTHS:?copy AUDIT_RETENTION_MONTHS from .env.dist to .env}
       # Without the host and process attributes every run reports to the same series of its metrics.

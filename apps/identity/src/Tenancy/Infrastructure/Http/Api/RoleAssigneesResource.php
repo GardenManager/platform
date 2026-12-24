@@ -11,7 +11,13 @@ use ApiPlatform\Metadata\QueryParameter;
 use GardenManager\Identity\Tenancy\Application\View\RoleAssigneesView;
 use GardenManager\Identity\Tenancy\Application\View\RoleAssigneeView;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleNotFound;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\ReportsRead;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Uid\AbstractUid;
+use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * A page of the members and groups that a role of the tenant of the URL is assigned to, with how many there are in all
@@ -33,13 +39,13 @@ use Symfony\Component\Routing\Requirement\Requirement;
                     required: false,
                 ),
             ],
-            extraProperties: ['problems' => [RoleNotFound::class]],
+            extraProperties: ['problems' => [RoleNotFound::class], 'audit' => new RouteAudit(AuditClassification::SensitiveRead, 'identity.role-assignment')],
             name: 'role_assignees',
         ),
     ],
     normalizationContext: ['skip_null_values' => false],
 )]
-final readonly class RoleAssigneesResource
+final readonly class RoleAssigneesResource implements ReportsRead
 {
     /** The name of the list in its cursors. */
     public const string LIST = 'role-assignees';
@@ -86,5 +92,10 @@ final readonly class RoleAssigneesResource
             null === $view->nextAfter ? null : IdCursor::after(self::LIST, $view->nextAfter),
             null === $view->previousBefore ? null : IdCursor::before(self::LIST, $view->previousBefore),
         );
+    }
+
+    public function readIds(): array
+    {
+        return array_map(static fn(array $assignee): AbstractUid => null !== $assignee['userId'] ? Uuid::fromString($assignee['userId']) : Ulid::fromString((string) $assignee['groupId']), $this->items);
     }
 }

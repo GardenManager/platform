@@ -8,6 +8,8 @@ use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Get;
 use GardenManager\Identity\Tenancy\Application\View\RolePermissionView;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 
 /**
@@ -21,6 +23,7 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
             uriTemplate: '/permissions',
             description: 'The permissions that a role of a tenant may hold, in the order of the catalog, each with the translation keys of its label and its description, whose texts are the client\'s.',
             provider: RolePermissionsProvider::class,
+            extraProperties: ['audit' => new RouteAudit(AuditClassification::NotAudited, reason: 'The catalog is the same for everybody.')],
             name: 'role_permissions',
         ),
     ],

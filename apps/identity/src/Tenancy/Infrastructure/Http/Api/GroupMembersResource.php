@@ -11,7 +11,11 @@ use ApiPlatform\Metadata\QueryParameter;
 use GardenManager\Identity\Tenancy\Application\View\GroupMembersView;
 use GardenManager\Identity\Tenancy\Application\View\GroupMemberView;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupNotFound;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\ReportsRead;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * A page of the members of a group of the tenant of the URL, with the opaque cursors of the next and the previous page,
@@ -33,13 +37,13 @@ use Symfony\Component\Routing\Requirement\Requirement;
                     required: false,
                 ),
             ],
-            extraProperties: ['problems' => [GroupNotFound::class]],
+            extraProperties: ['problems' => [GroupNotFound::class], 'audit' => new RouteAudit(AuditClassification::SensitiveRead, 'identity.user')],
             name: 'group_members',
         ),
     ],
     normalizationContext: ['skip_null_values' => false],
 )]
-final readonly class GroupMembersResource
+final readonly class GroupMembersResource implements ReportsRead
 {
     /** The name of the list in its cursors. */
     public const string LIST = 'group-members';
@@ -75,5 +79,10 @@ final readonly class GroupMembersResource
             null === $view->nextAfter ? null : IdCursor::after(self::LIST, $view->nextAfter),
             null === $view->previousBefore ? null : IdCursor::before(self::LIST, $view->previousBefore),
         );
+    }
+
+    public function readIds(): array
+    {
+        return array_map(static fn(array $member): Uuid => Uuid::fromString($member['userId']), $this->items);
     }
 }

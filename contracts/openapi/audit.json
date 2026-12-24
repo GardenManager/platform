@@ -159,7 +159,7 @@
                     {
                         "name": "action",
                         "in": "query",
-                        "description": "Only the entries of this action: a change, a denied request, or a grant or revocation of a relation.",
+                        "description": "Only the entries of this action: a change, a denied request, a grant or revocation of a relation, or a read, sensitive-read for one that is recorded for certain and read for one that may be lost.",
                         "required": false,
                         "deprecated": false,
                         "schema": {
@@ -170,7 +170,25 @@
                                 "delete",
                                 "access-denied",
                                 "grant",
-                                "revoke"
+                                "revoke",
+                                "sensitive-read",
+                                "read"
+                            ]
+                        },
+                        "style": "form",
+                        "explode": true
+                    },
+                    {
+                        "name": "kind",
+                        "in": "query",
+                        "description": "read for the reads only, change for every other entry; all of them without it.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "change",
+                                "read"
                             ]
                         },
                         "style": "form",
@@ -304,15 +322,21 @@
                                         "delete",
                                         "access-denied",
                                         "grant",
-                                        "revoke"
+                                        "revoke",
+                                        "sensitive-read",
+                                        "read"
                                     ]
                                 },
                                 "resourceType": {
                                     "type": "string"
                                 },
                                 "resourceId": {
-                                    "type": "string",
-                                    "format": "uuid"
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "format": "uuid",
+                                    "description": "The one resource, null for the read of a list."
                                 },
                                 "before": {
                                     "type": [

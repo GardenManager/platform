@@ -6,6 +6,7 @@ namespace GardenManager\Audit\AuditLog\Domain\ValueObject;
 
 use DateTimeImmutable;
 use GardenManager\Audit\AuditLog\Domain\Enum\AuditAction;
+use GardenManager\Audit\AuditLog\Domain\Enum\AuditKind;
 use InvalidArgumentException;
 use Symfony\Component\Uid\Uuid;
 
@@ -25,6 +26,7 @@ final readonly class AuditEntryFilter
         public ?Uuid $resourceId = null,
         public ?DateTimeImmutable $from = null,
         public ?DateTimeImmutable $to = null,
+        public ?AuditKind $kind = null,
     ) {
         if (null !== $from && null !== $to && $from >= $to) {
             throw new InvalidArgumentException('The time range of a filter ends after it starts.');

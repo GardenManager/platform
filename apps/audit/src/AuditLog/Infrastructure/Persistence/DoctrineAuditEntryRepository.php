@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace GardenManager\Audit\AuditLog\Infrastructure\Persistence;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\QueryBuilder;
 use GardenManager\Audit\AuditLog\Domain\Entity\AuditEntry;
+use GardenManager\Audit\AuditLog\Domain\Enum\AuditAction;
 use GardenManager\Audit\AuditLog\Domain\Persistence\AuditEntryRepository;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\AuditEntryFilter;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\AuditEntryPosition;
@@ -128,6 +130,10 @@ final readonly class DoctrineAuditEntryRepository implements AuditEntryRepositor
         }
         if (null !== $filter->action) {
             $query->andWhere('e.action = :action')->setParameter('action', $filter->action->value, Types::STRING);
+        }
+        if (null !== $filter->kind) {
+            $query->andWhere('e.action IN (:actions)')
+                ->setParameter('actions', array_map(static fn(AuditAction $action): string => $action->value, $filter->kind->actions()), ArrayParameterType::STRING);
         }
         if (null !== $filter->resourceType) {
             $query->andWhere('e.resourceType = :resourceType')->setParameter('resourceType', $filter->resourceType, Types::STRING);

@@ -7,6 +7,7 @@ namespace GardenManager\Audit\Tests\Integration\Http;
 use DateTimeImmutable;
 use GardenManager\Audit\AuditLog\Domain\Enum\AuditAction;
 use GardenManager\Audit\Tests\Fixture\AuditLog\StoredAuditEntries;
+use GardenManager\Audit\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Audit\Tests\Fixture\Http\TestUser;
 use LogicException;
 use Opis\JsonSchema\Errors\ErrorFormatter;
@@ -26,6 +27,8 @@ use Symfony\Component\Uid\Ulid;
 #[CoversNothing]
 final class OpenApiContractTest extends WebTestCase
 {
+    use RecordsSpans;
+
     private const string CONTRACT = __DIR__ . '/../../../../../contracts/openapi/audit.json';
     private const string DOCUMENT = 'https://contracts.gm.test/openapi/audit.json';
     private const string PATH = '/v1/tenants/{tenantId}/audit-entries';
@@ -49,7 +52,7 @@ final class OpenApiContractTest extends WebTestCase
             ['name' => 'tenantId', 'in' => 'path', 'required' => true],
             ...array_map(
                 static fn(string $name): array => ['name' => $name, 'in' => 'query', 'required' => false],
-                ['actor', 'action', 'resourceType', 'resourceId', 'from', 'to', 'limit', 'cursor'],
+                ['actor', 'action', 'kind', 'resourceType', 'resourceId', 'from', 'to', 'limit', 'cursor'],
             ),
         ], $parameters);
         self::assertSame(['items', 'next', 'previous'], $this->member($page, 'required'));
@@ -70,6 +73,7 @@ final class OpenApiContractTest extends WebTestCase
             [$month->modify('+1 hour'), ['action' => 'create', 'before' => null, 'after' => ['role' => 'owner', 'userId' => null]]],
             [$month->modify('+2 hours'), ['actor' => 'service:identity', 'on_behalf_of' => StoredAuditEntries::ACTOR]],
             [$month->modify('+3 hours'), ['action' => 'delete', 'resource_type' => 'identity.membership', 'resource_id' => new Ulid(), 'after' => null]],
+            [$month->modify('+4 hours'), ['action' => 'sensitive-read', 'resource_type' => 'identity.user', 'resource_id' => null, 'before' => null, 'after' => ['route' => 'members', 'count' => 0, 'ids' => []]]],
         ]);
 
         $first = $this->page($client, $user, $tenant, 'limit=2');

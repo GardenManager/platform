@@ -9,6 +9,8 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use GardenManager\Platform\Tenancy\TenantContext;
 use RuntimeException;
@@ -25,6 +27,7 @@ use Symfony\Component\Uid\Ulid;
  * see of the tenant data and what the worker and the database session served before, and tries to write the rows of
  * another tenant. Dev and test environments only.
  */
+#[RouteAudit(AuditClassification::NotAudited, reason: 'A probe of the checks.')]
 final readonly class IsolationProbeController
 {
     /**

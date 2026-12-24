@@ -48,8 +48,8 @@ final class AuditEntry
         private AuditAction $action,
         #[ORM\Column(type: Types::STRING, length: 255)]
         private string $resourceType,
-        #[ORM\Column(type: 'uuid')]
-        private Uuid $resourceId,
+        #[ORM\Column(type: 'uuid', nullable: true)]
+        private ?Uuid $resourceId,
         #[ORM\Column(type: Types::JSONB, nullable: true)]
         private ?array $beforeValues,
         #[ORM\Column(type: Types::JSONB, nullable: true)]
@@ -68,6 +68,7 @@ final class AuditEntry
      *
      * @param string               $actor      the principal who acted, user:<uuid> or service:<name>
      * @param string|null          $onBehalfOf the user a service acted for, user:<uuid>
+     * @param Uuid|null            $resourceId the one resource, null for the read of a list
      * @param array<string, mixed> $before     the changed fields before the change
      * @param array<string, mixed> $after      the changed fields after it
      * @param string               $traceId    the trace of the request that made the change, 32 lowercase hex digits
@@ -81,7 +82,7 @@ final class AuditEntry
         ?string $onBehalfOf,
         AuditAction $action,
         string $resourceType,
-        Uuid $resourceId,
+        ?Uuid $resourceId,
         array $before,
         array $after,
         string $traceId,
@@ -146,7 +147,7 @@ final class AuditEntry
         return $this->resourceType;
     }
 
-    public function resourceId(): Uuid
+    public function resourceId(): ?Uuid
     {
         return $this->resourceId;
     }

@@ -25,6 +25,8 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql://skeleton_app:${POSTGRES_PASSWORD}@postgres:5432/skeleton?serverVersion=19.0&charset=utf8
+      # The standard reads go to Kafka directly; without the events profile they are dropped and counted.
+      KAFKA_BROKERS: kafka:9092
       # Read when the autoloader loads platform-observability, before the Symfony .env.
       OTEL_SERVICE_NAME: skeleton
       OTEL_RESOURCE_ATTRIBUTES: service.namespace=garden-manager,deployment.environment.name=development
@@ -98,7 +100,6 @@ services:
     environment:
       # The relay holds its leader lock on this connection, which must reach PostgreSQL without a pooler.
       DATABASE_SYSTEM_URL: postgresql://skeleton_system:${POSTGRES_PASSWORD}@postgres:5432/skeleton?serverVersion=19.0&charset=utf8
-      KAFKA_BROKERS: kafka:9092
     labels:
       traefik.enable: "false"
     healthcheck:

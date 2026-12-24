@@ -8,6 +8,10 @@ use ApiPlatform\Metadata\Exception\InvalidArgumentException as ApiPlatformInvali
 use ApiPlatform\OpenApi\Factory\OpenApiFactoryInterface;
 use ApiPlatform\State\ProcessorInterface;
 use ApiPlatform\Validator\Exception\ConstraintViolationListAwareExceptionInterface;
+use GardenManager\Platform\Api\Audit\ReadReportProcessor;
+use GardenManager\Platform\Api\Audit\RouteAuditClassifier;
+use GardenManager\Platform\Api\Audit\RouteAuditGuard;
+use GardenManager\Platform\Api\Audit\RouteAuditTable;
 use GardenManager\Platform\Api\Concurrency\ConditionalRequests;
 use GardenManager\Platform\Api\Concurrency\EntityTagProcessor;
 use GardenManager\Platform\Api\Concurrency\ExpectedVersion;
@@ -52,6 +56,8 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_it
  * With idempotency enabled, every POST but those of routes_without_idempotency_key needs an Idempotency-Key, which it
  * claims in the table idempotency_key of the connection and in the transaction of the request; with a system_connection,
  * the command idempotency:purge deletes the expired keys. Every PATCH needs an If-Match.
+ * Every route has an audit classification, #[RouteAudit] or the extra property "audit" of its operation, or a reason in
+ * route_audit not to have one; a request of a route without either is a 500.
  * With PlatformTenancyBundle, the health routes and the routes and error resources of API Platform are tenant-less;
  * with PlatformPersistenceBundle, the health routes get no request transaction.
  */
@@ -97,6 +103,17 @@ final class PlatformApiBundle extends AbstractBundle
         \ApiPlatform\Validator\Exception\ValidationException::class => 'The validation errors of API Platform describe a failed request.',
     ];
 
+    /**
+     * Why no route of the health endpoints and of API Platform itself is audited.
+     */
+    public const array NOT_AUDITED_ROUTES = [
+        'platform_api_liveness' => 'The liveness check reads no data.',
+        'platform_api_readiness' => 'The readiness check reads no data.',
+        'api_doc' => 'The documentation of API Platform describes the API.',
+        'api_genid' => 'The generated identifiers of API Platform are not resources.',
+        'api_validation_errors' => 'The validation errors of API Platform describe a failed request.',
+    ];
+
     public function configure(DefinitionConfigurator $definition): void
     {
         $definition->rootNode()
@@ -113,6 +130,32 @@ final class PlatformApiBundle extends AbstractBundle
                     ->normalizeKeys(false)
                     ->scalarPrototype()
                         ->validate()->ifTrue(self::isBlank(...))->thenInvalid('A POST without an idempotency key needs a reason, not %s.')->end()
+                    ->end()
+                ->end()
+                ->arrayNode('route_audit')
+                    ->info('The routes that are not audited and declare no classification themselves, each with a reason')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->arrayNode('not_audited_routes')
+                            ->info('Reasons by route name')
+                            ->useAttributeAsKey('route')
+                            ->normalizeKeys(false)
+                            ->scalarPrototype()
+                                ->validate()->ifTrue(self::isBlank(...))->thenInvalid('A route that is not audited needs a reason, not %s.')->end()
+                            ->end()
+                        ->end()
+                        ->arrayNode('not_audited_resources')
+                            ->info('Reasons by class of an API Platform resource')
+                            ->useAttributeAsKey('class')
+                            ->normalizeKeys(false)
+                            ->scalarPrototype()
+                                ->validate()->ifTrue(self::isBlank(...))->thenInvalid('A resource that is not audited needs a reason, not %s.')->end()
+                            ->end()
+                        ->end()
+                        ->booleanNode('records_reads')
+                            ->info('Whether the application records its reads, which PlatformAuditBundle sets')
+                            ->defaultFalse()
+                        ->end()
                     ->end()
                 ->end()
                 ->arrayNode('idempotency')
@@ -186,6 +229,7 @@ final class PlatformApiBundle extends AbstractBundle
             ->tag('kernel.event_listener', ['event' => 'kernel.exception', 'method' => 'onProblemException', 'priority' => ProblemDetailsListener::PROBLEM_EXCEPTION_PRIORITY])
             ->tag('kernel.event_listener', ['event' => 'kernel.exception', 'priority' => ProblemDetailsListener::PRIORITY]);
         $services->set(HealthRouteLoader::class)->tag('routing.loader');
+        $this->classifyRoutes(is_array($config['route_audit'] ?? null) ? $config['route_audit'] : [], $services);
         $services->set(KeyedRoutes::class)->args([$config['routes_without_idempotency_key'] ?? []]);
         $services->set(ExpectedVersion::class)->args([service('request_stack')]);
         $services->set(ConditionalRequests::class)
@@ -193,6 +237,9 @@ final class PlatformApiBundle extends AbstractBundle
             ->tag('kernel.event_listener', ['event' => 'kernel.response', 'method' => 'onResponse', 'priority' => ConditionalRequests::RESPONSE_PRIORITY]);
         if (interface_exists(ProcessorInterface::class)) {
             $services->set(EntityTagProcessor::class)
+                ->decorate('api_platform.state_processor.respond', invalidBehavior: ContainerInterface::IGNORE_ON_INVALID_REFERENCE)
+                ->args([service('.inner')]);
+            $services->set(ReadReportProcessor::class)
                 ->decorate('api_platform.state_processor.respond', invalidBehavior: ContainerInterface::IGNORE_ON_INVALID_REFERENCE)
                 ->args([service('.inner')]);
         }
@@ -228,6 +275,26 @@ final class PlatformApiBundle extends AbstractBundle
             ->args([tagged_iterator(self::READINESS_CHECK_TAG), service('logger')])
             ->public()
             ->tag('controller.service_arguments');
+    }
+
+    /**
+     * @param array<array-key, mixed> $config
+     */
+    private function classifyRoutes(array $config, ServicesConfigurator $services): void
+    {
+        $services->set(RouteAuditClassifier::class)->args([
+            array_replace(self::NOT_AUDITED_ROUTES, is_array($config['not_audited_routes'] ?? null) ? $config['not_audited_routes'] : []),
+            array_replace(self::TENANT_LESS_RESOURCES, is_array($config['not_audited_resources'] ?? null) ? $config['not_audited_resources'] : []),
+            null,
+            true === ($config['records_reads'] ?? false),
+            service('api_platform.metadata.resource.metadata_collection_factory')->nullOnInvalid(),
+        ]);
+        $services->set(RouteAuditTable::class)
+            ->args([service('router'), service(RouteAuditClassifier::class), service('config_cache_factory'), '%kernel.cache_dir%'])
+            ->tag('kernel.cache_warmer');
+        $services->set(RouteAuditGuard::class)
+            ->args([service(RouteAuditTable::class)])
+            ->tag('kernel.event_listener', ['event' => 'kernel.request', 'priority' => RouteAuditGuard::PRIORITY]);
     }
 
     /**

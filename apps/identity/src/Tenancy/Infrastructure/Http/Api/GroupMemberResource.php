@@ -13,6 +13,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\GroupFull;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupMemberNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
+use GardenManager\Platform\Api\Audit\AuditClassification;
 use Symfony\Component\Routing\Requirement\Requirement;
 
 /**
@@ -39,7 +40,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             read: false,
             deserialize: false,
             processor: AddGroupMemberProcessor::class,
-            extraProperties: ['problems' => [GroupNotFound::class, MembershipNotFound::class, GroupFull::class]],
+            extraProperties: ['problems' => [GroupNotFound::class, MembershipNotFound::class, GroupFull::class], 'audit' => AuditClassification::Write],
             name: 'add_group_member',
         ),
         new Delete(
@@ -57,7 +58,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             output: false,
             read: false,
             processor: RemoveGroupMemberProcessor::class,
-            extraProperties: ['problems' => [GroupNotFound::class, GroupMemberNotFound::class]],
+            extraProperties: ['problems' => [GroupNotFound::class, GroupMemberNotFound::class], 'audit' => AuditClassification::Write],
             name: 'remove_group_member',
         ),
     ],

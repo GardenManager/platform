@@ -35,7 +35,7 @@ final readonly class InvitedTenant
      *
      * @return T
      */
-    public function run(Principal $principal, string $tokenHash, callable $work, bool $readOnly = false): mixed
+    public function run(Principal $principal, string $tokenHash, callable $work): mixed
     {
         $tenantId = $this->transaction->run(fn(): Ulid => $this->queries->ask(new FindInvitationTenantQuery($principal, $tokenHash)), readOnly: true);
         $this->context->reset();
@@ -45,6 +45,6 @@ final readonly class InvitedTenant
             $this->status->admit($tenantId);
 
             return $work($tenantId);
-        }, $readOnly);
+        });
     }
 }

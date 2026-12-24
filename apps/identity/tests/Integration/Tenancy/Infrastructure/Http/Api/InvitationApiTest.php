@@ -587,7 +587,7 @@ final class InvitationApiTest extends WebTestCase
             }
             $audited += str_contains($event['payload'], '"identity.invitation"') ? 1 : 0;
         }
-        self::assertSame(3, $audited, 'The audit log gets the creation, the new link and the revocation.');
+        self::assertSame(4, $audited, 'The audit log gets the creation, the new link, the revocation and the read of the list.');
     }
 
     /**

@@ -11,7 +11,11 @@ use ApiPlatform\Metadata\QueryParameter;
 use GardenManager\Identity\Tenancy\Application\View\GroupsView;
 use GardenManager\Identity\Tenancy\Domain\Entity\Group;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleNotFound;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\ReportsRead;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /**
@@ -40,13 +44,13 @@ use Symfony\Component\Validator\Constraints as Assert;
                     constraints: [new Assert\NotBlank(allowNull: true), new Assert\Regex('/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/D')],
                 ),
             ],
-            extraProperties: ['problems' => [RoleNotFound::class]],
+            extraProperties: ['problems' => [RoleNotFound::class], 'audit' => new RouteAudit(AuditClassification::StandardRead, 'identity.group', filters: ['withoutRole'])],
             name: 'groups',
         ),
     ],
     normalizationContext: ['skip_null_values' => false],
 )]
-final readonly class GroupsResource
+final readonly class GroupsResource implements ReportsRead
 {
     /** The name of the list in its cursors. */
     public const string LIST = 'groups';
@@ -86,5 +90,10 @@ final readonly class GroupsResource
             null === $view->nextAfter ? null : IdCursor::after(self::LIST, $view->nextAfter),
             null === $view->previousBefore ? null : IdCursor::before(self::LIST, $view->previousBefore),
         );
+    }
+
+    public function readIds(): array
+    {
+        return array_map(static fn(GroupResource $group): Ulid => Ulid::fromString($group->id), $this->items);
     }
 }

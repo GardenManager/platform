@@ -47,7 +47,10 @@ final class TestKernel extends Kernel
     private function configureContainer(ContainerConfigurator $container): void
     {
         $container->extension('framework', ['secret' => 'platform-api', 'test' => true]);
-        $container->extension('platform_api', ['exception_status' => [DomainException::class => 409]]);
+        $container->extension('platform_api', [
+            'exception_status' => [DomainException::class => 409],
+            'route_audit' => ['not_audited_routes' => ['throw' => 'A probe of the tests.']],
+        ]);
 
         $services = $container->services()->defaults()->autowire()->autoconfigure();
         $services->set(RecordingLogger::class)->public();
@@ -61,5 +64,6 @@ final class TestKernel extends Kernel
     {
         $routes->import('.', HealthRouteLoader::TYPE);
         $routes->add('throw', '/throw/{kind}')->controller(ThrowingController::class);
+        $routes->add('unclassified', '/unclassified')->controller(ThrowingController::class);
     }
 }

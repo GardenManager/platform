@@ -13,6 +13,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleAssignmentNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleFull;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleNotFound;
+use GardenManager\Platform\Api\Audit\AuditClassification;
 use Symfony\Component\Routing\Requirement\Requirement;
 
 /**
@@ -39,7 +40,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             read: false,
             deserialize: false,
             processor: AssignRoleToMemberProcessor::class,
-            extraProperties: ['problems' => [RoleNotFound::class, MembershipNotFound::class, RoleFull::class]],
+            extraProperties: ['problems' => [RoleNotFound::class, MembershipNotFound::class, RoleFull::class], 'audit' => AuditClassification::Write],
             name: 'assign_role_to_member',
         ),
         new Delete(
@@ -57,7 +58,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             output: false,
             read: false,
             processor: UnassignRoleFromMemberProcessor::class,
-            extraProperties: ['problems' => [RoleNotFound::class, RoleAssignmentNotFound::class]],
+            extraProperties: ['problems' => [RoleNotFound::class, RoleAssignmentNotFound::class], 'audit' => AuditClassification::Write],
             name: 'unassign_role_from_member',
         ),
     ],

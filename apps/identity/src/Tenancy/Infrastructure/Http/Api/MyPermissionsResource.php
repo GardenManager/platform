@@ -9,6 +9,8 @@ use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Get;
 use GardenManager\Identity\Tenancy\Application\TenantPermissionCatalog;
 use GardenManager\Identity\Tenancy\Application\View\MyPermissionsView;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use Symfony\Component\Routing\Requirement\Requirement;
 
 /**
@@ -24,6 +26,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             requirements: ['tenantId' => Requirement::ULID],
             description: 'The permissions of the tenant that the principal holds, in the order of the catalog.',
             provider: MyPermissionsProvider::class,
+            extraProperties: ['audit' => new RouteAudit(AuditClassification::NotAudited, reason: 'The permissions are those of the caller, which web reads for every page.')],
             name: 'my_permissions',
         ),
     ],

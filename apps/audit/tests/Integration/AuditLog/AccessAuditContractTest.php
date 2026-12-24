@@ -9,6 +9,7 @@ use GardenManager\Audit\AuditLog\Infrastructure\Messaging\AccessDeniedHandler;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\AuditEventEntries;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\AuthorizationObject;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\PermissionChangedHandler;
+use GardenManager\Audit\AuditLog\Infrastructure\Messaging\ResourceReadHandler;
 use GardenManager\Audit\Tests\Fixture\AuditLog\AuditEvents;
 use GardenManager\Audit\Tests\Fixture\AuditLog\AuditLogTables;
 use GardenManager\Platform\Messaging\Consumer\ConsumedEvent;
@@ -21,16 +22,18 @@ use GardenManager\Platform\Messaging\Consumer\UnprocessableEvent;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
+use stdClass;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * The consumer side of the contracts of audit.access.denied.v1 and audit.permission.changed.v1: their examples and the
+ * The consumer side of the contracts of audit.access.denied.v1, audit.permission.changed.v1 and audit.resource.read.v1: their examples and the
  * events derived from them, through the decoder and the handlers of the audit service, each one entry of its tenant
  * whose resource is the object of the authorization model.
  */
 #[CoversClass(AccessDeniedHandler::class)]
 #[CoversClass(PermissionChangedHandler::class)]
+#[CoversClass(ResourceReadHandler::class)]
 #[CoversClass(AuditEventEntries::class)]
 #[CoversClass(AuthorizationObject::class)]
 final class AccessAuditContractTest extends KernelTestCase
@@ -112,6 +115,49 @@ final class AccessAuditContractTest extends KernelTestCase
         self::assertSame(self::sorted($before), self::sorted($entry['before_values']));
         self::assertSame(self::sorted($after), self::sorted($entry['after_values']));
         self::assertSame(AuditEvents::traceId($event), $entry['trace_id']);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, string, string|null, array<string, mixed>}>
+     */
+    public static function reads(): iterable
+    {
+        $example = AuditEvents::example(ResourceReadHandler::TYPE);
+        $data = self::data($example);
+        $group = new Ulid()->toRfc4122();
+
+        yield 'the example of a list' => [$example, 'sensitive-read', null, array_diff_key($data, ['tier' => true, 'resourceType' => true])];
+        yield 'a standard read of one resource' => [
+            [...$example, 'id' => new Ulid()->toBase32(), 'data' => ['tier' => 'standard', 'route' => 'group', 'resourceType' => 'identity.group', 'resourceId' => $group, 'filter' => new stdClass(), 'count' => 1, 'ids' => [$group]]],
+            'read',
+            $group,
+            ['route' => 'group', 'count' => 1, 'ids' => [$group]],
+        ];
+        yield 'an empty list' => [
+            [...$example, 'id' => new Ulid()->toBase32(), 'data' => [...$data, 'filter' => new stdClass(), 'count' => 0, 'ids' => []]],
+            'sensitive-read',
+            null,
+            ['route' => 'members', 'count' => 0, 'ids' => []],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $event
+     * @param array<string, mixed> $after
+     */
+    #[DataProvider('reads')]
+    public function testAReadIsTheEntryOfItsTenantWithTheOneResourceOrNoneForAList(array $event, string $action, ?string $resourceId, array $after): void
+    {
+        AuditEvents::assertValid($event);
+        $this->partitionOf($event);
+
+        self::assertSame(ProcessOutcome::Handled, $this->consume($event));
+
+        $entry = AuditLogTables::entryOf(Ulid::fromString(self::text($event, 'id')));
+        self::assertSame([$action, self::text(self::data($event), 'resourceType'), $resourceId], [$entry['action'], $entry['resource_type'], $entry['resource_id']]);
+        self::assertSame($event['actor'] ?? null, $entry['actor']);
+        self::assertNull($entry['before_values']);
+        self::assertSame(self::sorted($after), self::sorted($entry['after_values']));
     }
 
     public function testAnEventDeliveredAgainRecordsNoSecondEntry(): void

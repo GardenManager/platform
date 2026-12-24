@@ -13,6 +13,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\EmailNotVerified;
 use GardenManager\Identity\Tenancy\Domain\Exception\OrganizationCreationNotAllowed;
 use GardenManager\Identity\Tenancy\Domain\Exception\SelfSignUpDisabled;
 use GardenManager\Identity\User\Application\Query\GetCurrentUserQuery;
+use GardenManager\Platform\Api\Audit\AuditClassification;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 
 /**
@@ -26,7 +27,7 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
             uriTemplate: '/organizations',
             input: CreateOrganizationInput::class,
             processor: CreateOrganizationProcessor::class,
-            extraProperties: ['problems' => [OrganizationCreationNotAllowed::class, EmailNotVerified::class, ...GetCurrentUserQuery::PROBLEMS]],
+            extraProperties: ['problems' => [OrganizationCreationNotAllowed::class, EmailNotVerified::class, ...GetCurrentUserQuery::PROBLEMS], 'audit' => AuditClassification::Write],
         ),
         new Post(
             uriTemplate: '/me/sign-up',
@@ -34,7 +35,7 @@ use GardenManager\Platform\Tenancy\Attribute\TenantLess;
             description: 'Creates the personal organization of the principal and its tenant, unless it has one, and answers the organization.',
             input: false,
             processor: SignUpProcessor::class,
-            extraProperties: ['problems' => [SelfSignUpDisabled::class, EmailNotVerified::class, ...GetCurrentUserQuery::PROBLEMS]],
+            extraProperties: ['problems' => [SelfSignUpDisabled::class, EmailNotVerified::class, ...GetCurrentUserQuery::PROBLEMS], 'audit' => AuditClassification::Write],
             name: 'sign_up',
         ),
     ],

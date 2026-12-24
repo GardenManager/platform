@@ -98,6 +98,8 @@ when@test:
             decorates: platform_authz.http_client
             arguments: ['@.inner']
             public: true
+        GardenManager\Platform\Messaging\BestEffort\BestEffortPublisher:
+            class: GardenManager\Platform\Messaging\Testing\RecordedBestEffort
         GardenManager\Platform\Security\Testing\StubOidcProvider: ~
         GardenManager\Identity\Tests\Fixture\Tenancy\TenancyProbeController:
             autowire: true

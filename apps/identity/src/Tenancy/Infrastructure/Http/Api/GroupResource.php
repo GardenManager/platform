@@ -20,8 +20,12 @@ use GardenManager\Identity\Tenancy\Application\View\GroupView;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupInUse;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupNameTaken;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupNotFound;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\ReportsRead;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use GardenManager\Platform\Api\Concurrency\Versioned;
 use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /**
@@ -36,7 +40,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             requirements: ['tenantId' => Requirement::ULID, 'id' => Requirement::ULID],
             description: 'A group of the tenant with the number of its members.',
             provider: GroupProvider::class,
-            extraProperties: ['problems' => [GroupNotFound::class]],
+            extraProperties: ['problems' => [GroupNotFound::class], 'audit' => new RouteAudit(AuditClassification::StandardRead, 'identity.group', id: 'id')],
             name: 'group',
         ),
         new Post(
@@ -56,7 +60,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             input: CreateGroupInput::class,
             read: false,
             processor: CreateGroupProcessor::class,
-            extraProperties: ['problems' => [GroupNameTaken::class]],
+            extraProperties: ['problems' => [GroupNameTaken::class], 'audit' => AuditClassification::Write],
             name: 'create_group',
         ),
         new Patch(
@@ -78,7 +82,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             input: ChangeGroupInput::class,
             read: false,
             processor: ChangeGroupProcessor::class,
-            extraProperties: ['problems' => [GroupNotFound::class, GroupNameTaken::class]],
+            extraProperties: ['problems' => [GroupNotFound::class, GroupNameTaken::class], 'audit' => AuditClassification::Write],
             name: 'change_group',
         ),
         new Delete(
@@ -99,12 +103,12 @@ use Symfony\Component\Validator\Constraints as Assert;
             output: false,
             read: false,
             processor: DeleteGroupProcessor::class,
-            extraProperties: ['problems' => [GroupNotFound::class, GroupInUse::class]],
+            extraProperties: ['problems' => [GroupNotFound::class, GroupInUse::class], 'audit' => AuditClassification::Write],
             name: 'delete_group',
         ),
     ],
 )]
-final readonly class GroupResource implements Versioned
+final readonly class GroupResource implements ReportsRead, Versioned
 {
     public function __construct(
         #[ApiProperty(required: true)]
@@ -129,5 +133,10 @@ final readonly class GroupResource implements Versioned
     public function version(): int
     {
         return $this->version;
+    }
+
+    public function readIds(): array
+    {
+        return [Ulid::fromString($this->id)];
     }
 }

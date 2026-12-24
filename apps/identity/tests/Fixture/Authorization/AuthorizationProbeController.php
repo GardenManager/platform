@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Fixture\Authorization;
 
 use GardenManager\Identity\Tenancy\Application\Query\GetTenantQuery;
+use GardenManager\Platform\Api\Audit\AuditClassification;
+use GardenManager\Platform\Api\Audit\RouteAudit;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
@@ -20,6 +22,7 @@ use Symfony\Component\Security\Core\Exception\AccessDeniedException;
  * Dispatches messages that require a permission on the tenant of the URL, through the buses and their permission
  * checker, and asks the voter for one, as denyAccessUnlessGranted() of a controller does. Test environment only.
  */
+#[RouteAudit(AuditClassification::NotAudited, reason: 'A probe of the checks.')]
 final readonly class AuthorizationProbeController
 {
     public function __construct(

@@ -18,7 +18,7 @@ use Symfony\Component\Uid\Ulid;
  * Appends entries to the audit log of the test database as the system role, committed at once, as the consumer would
  * record them: each with an id of its own and a time to the second.
  *
- * @phpstan-type Values array{actor?: string, on_behalf_of?: string|null, action?: string, resource_type?: string, resource_id?: AbstractUid, before?: array<string, mixed>|null, after?: array<string, mixed>|null, trace_id?: string}
+ * @phpstan-type Values array{actor?: string, on_behalf_of?: string|null, action?: string, resource_type?: string, resource_id?: AbstractUid|null, before?: array<string, mixed>|null, after?: array<string, mixed>|null, trace_id?: string}
  */
 final class StoredAuditEntries
 {
@@ -59,7 +59,7 @@ final class StoredAuditEntries
                         'on_behalf_of' => $values['on_behalf_of'] ?? null,
                         'action' => $values['action'] ?? 'update',
                         'resource_type' => $values['resource_type'] ?? 'identity.tenant',
-                        'resource_id' => ($values['resource_id'] ?? $tenantId)->toRfc4122(),
+                        'resource_id' => (array_key_exists('resource_id', $values) ? $values['resource_id'] : $tenantId)?->toRfc4122(),
                         'before_values' => self::json(array_key_exists('before', $values) ? $values['before'] : ['status' => 'active']),
                         'after_values' => self::json(array_key_exists('after', $values) ? $values['after'] : ['status' => 'suspended']),
                         'trace_id' => $values['trace_id'] ?? self::TRACE_ID,
