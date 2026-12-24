@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace GardenManager\Audit\Tests\Integration\AuditLog;
 
 use DateTimeImmutable;
+use GardenManager\Audit\AuditLog\Domain\Enum\PartitionedLog;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\AccessDeniedHandler;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\AuditEventEntries;
+use GardenManager\Audit\AuditLog\Infrastructure\Messaging\AuthenticationHandler;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\AuthorizationObject;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\PermissionChangedHandler;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\ResourceReadHandler;
@@ -27,13 +29,14 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * The consumer side of the contracts of audit.access.denied.v1, audit.permission.changed.v1 and audit.resource.read.v1: their examples and the
- * events derived from them, through the decoder and the handlers of the audit service, each one entry of its tenant
+ * The consumer side of the contracts of audit.access.denied.v1, audit.permission.changed.v1, audit.resource.read.v1 and
+ * audit.authentication.recorded.v1: their examples and the events derived from them, through the decoder and the handlers of the audit service, each one entry of its tenant
  * whose resource is the object of the authorization model.
  */
 #[CoversClass(AccessDeniedHandler::class)]
 #[CoversClass(PermissionChangedHandler::class)]
 #[CoversClass(ResourceReadHandler::class)]
+#[CoversClass(AuthenticationHandler::class)]
 #[CoversClass(AuditEventEntries::class)]
 #[CoversClass(AuthorizationObject::class)]
 final class AccessAuditContractTest extends KernelTestCase
@@ -158,6 +161,24 @@ final class AccessAuditContractTest extends KernelTestCase
         self::assertSame($event['actor'] ?? null, $entry['actor']);
         self::assertNull($entry['before_values']);
         self::assertSame(self::sorted($after), self::sorted($entry['after_values']));
+    }
+
+    public function testASwitchOfTheTenantIsAnEntryOfTheTenantThatTheUserEnteredAndNoneOfTheCell(): void
+    {
+        $event = [...AuditEvents::example(AuthenticationHandler::TYPE), 'id' => new Ulid()->toBase32()];
+        AuditEvents::assertValid($event);
+        $this->partitionOf($event);
+        $id = Ulid::fromString(self::text($event, 'id'));
+
+        self::assertSame([ProcessOutcome::Handled, ProcessOutcome::HeldByInbox], [$this->consume($event), $this->consume($event, 1)]);
+
+        $tenant = Ulid::fromString(self::text($event, 'tenant'))->toRfc4122();
+        $entry = AuditLogTables::entryOf($id);
+        self::assertSame(
+            [$tenant, 'user:' . self::text(self::data($event), 'userId'), 'tenant-switch', 'identity.tenant', $tenant, null, null, AuditEvents::traceId($event)],
+            [$entry['tenant_id'], $entry['actor'], $entry['action'], $entry['resource_type'], $entry['resource_id'], $entry['before_values'], $entry['after_values'], $entry['trace_id']],
+        );
+        self::assertSame([], AuditLogTables::entriesOf($id, PartitionedLog::Cell));
     }
 
     public function testAnEventDeliveredAgainRecordsNoSecondEntry(): void

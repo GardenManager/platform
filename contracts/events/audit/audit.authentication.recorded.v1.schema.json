@@ -1,0 +1,47 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "A user entered the tenant in the web application: they opened a page of it while another tenant, or none, was the one they used last. No event names that other tenant. The actor is the principal that reported it; the subject is a ULID of its own per event, so the events have no order between them on the topic.",
+    "allOf": [
+        {
+            "$ref": "../envelope.schema.json"
+        }
+    ],
+    "type": "object",
+    "required": [
+        "tenant",
+        "time"
+    ],
+    "properties": {
+        "type": {
+            "const": "audit.authentication.recorded.v1"
+        },
+        "tenant": {
+            "$ref": "../envelope.schema.json#/definitions/ulid"
+        },
+        "time": {
+            "$ref": "../envelope.schema.json#/properties/time"
+        },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "action",
+                "userId"
+            ],
+            "properties": {
+                "action": {
+                    "description": "What happened: tenant-switch, the user opened a page of the tenant, which was not the tenant they used last.",
+                    "type": "string",
+                    "enum": [
+                        "tenant-switch"
+                    ]
+                },
+                "userId": {
+                    "description": "The principal id of the user who entered the tenant.",
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+            }
+        }
+    }
+}

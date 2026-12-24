@@ -118,6 +118,17 @@ final class AuditEntriesApiTest extends WebTestCase
         self::assertSame([], $this->ids($this->list(['resourceId' => (string) $other])), 'a filter does not reach into another tenant');
     }
 
+    public function testASwitchToTheTenantIsNoChangeAndNoRead(): void
+    {
+        $ids = StoredAuditEntries::addAll($this->tenant, array_map(static fn(string $action, int $day): array => [self::at($day), ['action' => $action]], ['update', 'tenant-switch', 'read'], range(1, 3)));
+        [$update, $switch, $read] = self::base32($ids) + [null, null, null];
+
+        self::assertSame([$switch], $this->ids($this->list(['kind' => 'authentication'])));
+        self::assertSame([$switch], $this->ids($this->list(['action' => 'tenant-switch'])));
+        self::assertSame([$update], $this->ids($this->list(['kind' => 'change'])));
+        self::assertSame([$read], $this->ids($this->list(['kind' => 'read'])));
+    }
+
     /**
      * @param array<string, string> $filter
      * @param list<string>          $expected the entries that match, of those setUp's filterable() appends
@@ -145,7 +156,7 @@ final class AuditEntriesApiTest extends WebTestCase
         yield 'action' => [['action' => 'delete'], ['other-delete']];
         yield 'the reads' => [['kind' => 'read'], ['list-read', 'tenant-read']];
         yield 'everything but the reads' => [['kind' => 'change'], ['other-delete', 'service-membership', 'other-update', 'actor-create']];
-        yield 'the logins and logouts, which only the cell has' => [['kind' => 'authentication'], []];
+        yield 'the switches of the tenant, of which there is none' => [['kind' => 'authentication'], []];
         yield 'a kind and an action of the other' => [['kind' => 'change', 'action' => 'read'], []];
         yield 'resource type' => [['resourceType' => 'identity.membership'], ['service-membership']];
         yield 'resource id as a ULID' => [['resourceId' => 'tenant-ulid'], ['other-update', 'actor-create']];
