@@ -367,7 +367,7 @@ The implementing session chose: the enum `TenantAccess` and the value object `Ac
 
 ### Audit of access
 
-Decided by the owner on 2026-12-21 for GM-111: a denied request of a tenant and a grant or revocation of a relation in a tenant are entries of the audit log of the tenant, in the columns it has, with the actions `access-denied`, `grant` and `revoke`, the object of the check or the relation as the resource and the details as the values before and after; a denial is delivered through the outbox in a transaction of its own, and a permission change in the transaction of its command. Denials on tenant-less routes and the grants and revocations of organization admins belong to the cell and wait for its log (GM-124). Only the APIs record denials: `web` holds no data, turns the membership gate off, and every call it makes meets the gate and the checks of an API. The audit log records the first 10 denials of a principal in a tenant per minute, counted in Valkey, and counts the rest; no upstream limit exists yet, as Traefik limits no rate and the chart routes only `web`. On 2026-12-22, after the first review round, the owner added a limit of 30 denials of a principal in every tenant per minute, so that a principal that tries one tenant after another, which need not exist, records no more; and accepted that a refusal of the membership gate runs the transaction of its record, which changes the rule of GM-107 that a refused request runs no statement: it still reads nothing of the tenant.
+Decided by the owner on 2026-12-21 for GM-111: a denied request of a tenant and a grant or revocation of a relation in a tenant are entries of the audit log of the tenant, in the columns it has, with the actions `access-denied`, `grant` and `revoke`, the object of the check or the relation as the resource and the details as the values before and after; a denial is delivered through the outbox in a transaction of its own, and a permission change in the transaction of its command. Denials on tenant-less routes and the grants and revocations of organization admins belong to the cell and wait for its log (GM-124). Only the APIs record denials: `web` holds no data, turns the membership gate off, and every call it makes meets the gate and the checks of an API. The audit log records the first 10 denials of a principal in a tenant per minute, counted in Valkey, and counts the rest; no upstream limit existed then; `GM-149` added [one for a client](#limit-of-a-client-at-the-edge). On 2026-12-22, after the first review round, the owner added a limit of 30 denials of a principal in every tenant per minute, so that a principal that tries one tenant after another, which need not exist, records no more; and accepted that a refusal of the membership gate runs the transaction of its record, which changes the rule of GM-107 that a refused request runs no statement: it still reads nothing of the tenant.
 
 The implementing session chose: the types `audit.access.denied.v1` and `audit.permission.changed.v1`, of four parts as the envelope requires, where the story named them `audit.access-denied.v1` and `audit.permission-changed.v1`; the data of a denial `permission`, `object` (`<type>:<ULID>`), `deniedBy` (`membership-gate`, `permission`, `voter`), `route` and `messageClass` for a message, the principal as the actor; the data of a change `change` (`grant`, `revoke`), `subject` (`user:<principal id>`), `relation` and `object`; `AccessAuditEmitter` and `DeniedAccessRecorder` in `platform-audit`, which every service loads; the recorder at priority 16 of `kernel.exception`, after the request transaction rolled back, dispatching `RecordDeniedAccessCommand` (`#[NoPermissionRequired]`) as the denied principal in `TenantTransaction::run()` inside the tenant of the request, because the outbox takes the actor of a command; `TenantMembership::permission()`, which `TenantAccessRevoked` keeps as `permission`, so the refusal of the gate names `can_view_tenant`; a denial of the voter recorded when its `AccessDeniedException` names one permission and an `ObjectReference`, as `denyAccessUnlessGranted()` and `#[IsGranted]` do; a fixed window per minute in the keys `audit:denials:<principal>:<tenant>:<minute>` and `audit:denials:<principal>:<minute>`, which expire a minute after their own, so a key without its expiry never holds a limit longer; the entity manager cleared before the record, or replaced once a failure closed it, so that no change of the denied request commits with the record; a denial recorded with a warning while Valkey cannot count it, and a failure to record logged as an error with the answer unchanged; the counter `audit.denials` by `outcome`, which a request worker exports since GM-144; `PermissionAudit` of `identity`, called by `CreateTenantCommand`, `SignUpCommand` and `MembershipRemoval`, with the relation of the tuple of the membership; on the side of `audit`, the resource type `<module>.<type>` by the module of `contracts/authz` that defines the type, so a denial on `tenant:<id>` names the resource `identity.tenant` of the data changes of the tenant, with `AuthorizationObjectTest` keeping the map in step with `model.json`; `AuditEventEntries`, which the three handlers share.
 
@@ -1855,6 +1855,37 @@ Surprises:
 - The routes of the login do not see every login that starts: a page opened without one goes to the provider from the exception listener of the firewall, which first keeps the page in a new session. `LimitLoginStarts` runs before it.
 - Listeners of the same priority run in the order of their bundles, so `PlatformRateLimitBundle` stands before `PlatformTenancyBundle`, and a request over the limit costs no permission check.
 
+### Limit of a client at the edge
+
+Added on 2026-12-24 by `GM-149` with Traefik 3.8.1 and Valkey 9.2.2. `make test-edge` and `make test-chart` pin it. [Rate limits](conventions/rate-limits.md#at-the-edge) is the guide.
+
+Measured before, without a limit, from the access log of Traefik:
+
+| Client | Requests to `web` or the APIs | Most in 1 s | Most in 60 s | Burst that refuses nothing at 50 a second |
+|---|---|---|---|---|
+| the browser of `make test-e2e` to `web` | 3134, 2340 of them assets | 66 | 623 | 36 |
+| `web` to the APIs in `make test-e2e` | 1649 | 32 | 366 | 3 |
+| `web` to the APIs in `make test-login` and `make test-conformance` | 77 | 39 | 77 | 11 |
+
+Decided by the owner on 2026-12-24 for `GM-149`:
+
+- 50 requests a second and 250 at once of one client; 100 with 500 and 20 with 150 were turned down;
+- no `inFlightReq`: only a limit below the 4 threads of a pod would protect them, and it would break the load of one page;
+- one count in Valkey or the Redis of the cell for all instances of Traefik, although an outage of it then answers 500; a count per instance was turned down;
+- in development `web` keeps calling the APIs through Traefik, as one client.
+
+The implementing session chose: one middleware and so one count for `web` and the APIs; the /64 network of an IPv6 client, as `platform-rate-limit` counts; 500 ms to connect to Valkey and 1 s for an answer; the metrics of Traefik over OTLP to the Collector in place of an access log, which would hold addresses and paths.
+
+Surprises:
+
+- Without `redis` each router has a count of its own for the same middleware, so the two routers of `web` would double the limit. With `redis`, since Traefik 3.4, the key is the middleware and the client.
+- Traefik forgets a client 2 s after its last request, whatever the burst. Measured: 254 requests passed, 57 a second later, and 254 again after each pause of 2.2 s.
+- `ipStrategy.depth` reads `X-Forwarded-For`, which Traefik removes from an untrusted client. The client is then the empty text, and all clients share one count. The same goes for `excludedIPs`.
+- The default client of `inFlightReq` is the host of the request, not the address as for `rateLimit`.
+- The Kubernetes provider refuses a `redis.secret` without both `username` and `password`; `default` is the user of a Redis with a password only.
+- With Valkey stopped a request answered 500 after 1.8 s, with Valkey paused after 1 to 2 s.
+- The metrics of a router count the answers of its middlewares, so `traefik_router_requests_total` holds the 429 and the 500 of the limit.
+
 ## Connection to Valkey
 
 Verified on 2026-12-24 by `GM-143` on linux/amd64 with PHP 8.6.0, phpredis 6.4.0RC3, Symfony Cache and DependencyInjection 8.2.1, Valkey 9.2.2 and FrankenPHP 1.14.1. `ValkeyConnectionTest` of `platform-api` pins the behaviour of the connection, `UnreachableValkeyTest` of `web`, `identity`, `audit` and the template that a service and its cache pools use it.
@@ -2228,6 +2259,7 @@ Decided by the owner on 2026-12-16 for the smoke test of the vertical slice (`GM
 - PHPUnit 13 marks every method that names the running test and `status()` as internal. `BrowserTestCase` tells a passed test by a `#[PostCondition]` method, which runs only after a test method that passed, and names the artifact directory through `nameWithDataSet()` with an inline ignore.
 - `docker compose up --wait` returns once the containers are healthy, which can be before Traefik routes to them; the bootstrap of the suite waits until `web` and Authentik answer through Traefik.
 - A video is complete only once its page is closed, and `video()->saveAs()` waits for that; `Recording` reads the path first, closes the context, then copies the file.
+- `isClosed()` of Playwright PHP 1.6.0 knows only a page closed through the same object. Its bridge reports no closing, and may announce a tab twice, once from `waitForPopup()` and once by itself, so `pages()` may still hold a closed tab. `Recording::policyViolations()` leaves such a tab out.
 - Playwright PHP 1.6.0 has no `waitForTimeout()`; a test waits for a condition with `waitForFunction()` or an expectation.
 - In the shadcn kit the ring of an invalid control (`aria-invalid:ring-destructive/20`) replaces the focus ring of an input, a textarea, a checkbox and a native select, so focusing an invalid control changed nothing visible; `aria-invalid:focus-visible:ring-ring/50` in our copies shows the focus over it. `GalleryTest` counts only what is visible: a ring of 0 px or a transparent shadow is no focus indicator.
 - The destructive button and badge of the kit draw their focus in `destructive` at 20 % to 40 % instead of the ring, about 1.5:1 to 2.2:1, and their label on the hover tint at 4.4:1. Our copies keep the ring of the kit; the button tints by 15 % on hover (dark 25 %), a badge used as a link by 15 % in both themes.

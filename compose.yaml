@@ -73,6 +73,15 @@ services:
       - --entrypoints.websecure.http.tls=true
       - --api.dashboard=true
       - --ping=true
+      # The requests by router and status, such as the 429 of client-limit.
+      - --metrics.otlp=true
+      - --metrics.otlp.addrouterslabels=true
+      - --metrics.otlp.pushinterval=5s
+      - --metrics.otlp.http.endpoint=http://otel-collector:4318/v1/metrics
+    # client-limit counts in it.
+    depends_on:
+      valkey:
+        condition: service_healthy
     ports:
       - "127.0.0.1:80:80"
       - "127.0.0.1:443:443"

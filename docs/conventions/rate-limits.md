@@ -1,6 +1,6 @@
 # Rate limits
 
-How `web` and the service APIs limit the requests of one client. `PlatformRateLimitBundle` of `packages/platform-rate-limit` counts them in Valkey, so every instance of an application shares the counters.
+How `web` and the service APIs limit the requests of one client. `PlatformRateLimitBundle` of `packages/platform-rate-limit` counts them in Valkey, so every instance of an application shares the counters. In front of them, Traefik limits [a client as a whole](#at-the-edge).
 
 ## The limits
 
@@ -22,8 +22,8 @@ A cell sets them in its values, `web.rateLimits`, `identity.rateLimits` and `ide
 What they do not limit:
 
 - The guessing of passwords. A wrong password never reaches `web` or an API; the provider has to slow it down.
-- `/csp-reports`, `/login/failed`, `/signed-out` and every other route. A limit of the whole client belongs to the edge.
-- An address in a service API. `web` calls it for every user from its own address, so an API counts principals only, and a request without a valid token is a 401 that nothing counts.
+- `/csp-reports`, `/login/failed`, `/signed-out` and every other route. Only the limit at the edge covers them.
+- An address in a service API. `web` calls it for every user from its own address, so an API counts principals only. A request without a valid token is a 401 that only the edge counts, in development; a cell does not route the APIs.
 
 ## The client
 
@@ -38,6 +38,25 @@ Everybody behind one address shares its limits, such as an office behind NAT. Wh
 - `web` answers a page with the status 429, the seconds to wait and `Retry-After`, or a toast to a form that Turbo submits. A refused login start or callback starts no session. Reloading the page after the wait goes on with the login; after a callback only while the provider still takes its code, else the user signs in again. The page has `Referrer-Policy: no-referrer` and `no-store`, since its URL may hold the token of an invitation or that code. A 429 of an API shows the same way.
 - The metric `rate_limit.requests` counts the requests by `limiter` and `outcome`: `refused` over the limit, `uncounted` when Valkey did not count, also for an email of an invitation, whose limiter then is `invitation-email`. Requests within the limit are not in it.
 - The first refusal of a window is a warning in the log. Neither the log nor the metric names the address.
+
+## At the edge
+
+The middleware `client-limit` of Traefik limits all requests of one client to `web` and the service APIs together: 50 a second on average and 250 at once. It is the first middleware of each of their routers. The other hosts, such as Authentik and Grafana, have no limit.
+
+| | Development | A cell |
+|---|---|---|
+| Definition | [client-limit.yaml](../../docker/traefik/dynamic/client-limit.yaml) | the `Middleware` of the chart |
+| Rate and burst | fixed in that file | `edge.rateLimit.requestsPerSecond`, `edge.rateLimit.burst` |
+| Routers | `web`, `web-secret` and that of every service API | the routes of `web`; the route of the traces is of the cluster's network only and has none |
+| Refused requests | `traefik_router_requests_total` with `code="429"` by `router`, in VictoriaMetrics with `obs` | the same metric, where the cluster collects the metrics of its Traefik |
+
+- **The client** is the peer of the connection to Traefik, or its /64 network for IPv6. Traefik does not read `X-Forwarded-For` for it. Behind a load balancer or proxy that hides the addresses, everybody is one client.
+- **The answer** is a plain `Too Many Requests` with the status 429 and `Retry-After`, no page of `web` and no problem document. So the limit is looser than those of `web`: 120 logins a minute with empty browser caches are about 48 requests a second, since the first page of a browser takes about 24, 20 of them assets.
+- **The count** is in Valkey, one for all routers and all instances of Traefik, under `rate:<middleware>:<address>`, where the middleware is `client-limit@file` in development and carries the namespace of the cell and `@kubernetescrd` in a cluster. Without Valkey every request to these routers is a 500 after up to about 2 s, while the other hosts go on.
+- **The average is not a hard bound.** Traefik forgets a client that sent nothing for 2 s, so it starts with the whole burst again: a client that sends 250 requests and then waits gets about 125 a second through. A burst of at most twice the rate closes that.
+- **In development** `web` calls the APIs through Traefik, so for their limit all its users are one client. In a cell it calls them inside the cluster.
+
+A new service gets the limit from the template. `make test-edge` fails for a router of `web` or an API without it.
 
 ## Add a limit
 

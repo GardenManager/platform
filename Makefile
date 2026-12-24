@@ -15,7 +15,7 @@ DEV_HOSTS := app api auth grafana kafka temporal mail oidc traefik
 ROOT_CA := docker/certs/rootCA.pem
 
 FRANKENPHP_CHECK := docker/frankenphp/check-image.sh
-EDGE_COMPOSE := $(COMPOSE) --file compose.yaml --file docker/traefik/compose.check.yaml --profile core
+EDGE_COMPOSE := $(COMPOSE) --file compose.yaml --file docker/traefik/compose.check.yaml --profile core --profile obs
 INFRA_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/frankenphp/compose.check.yaml --profile core
 AUTHENTIK_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file docker/authentik/compose.check.yaml --profile core
 LOGIN_COMPOSE := $(COMPOSE) --progress quiet --file compose.yaml --file tests/login/compose.yaml --profile core
@@ -236,16 +236,17 @@ test-build-cache: .env ## Fill a cache from this machine's builder and again on 
 	@sh tests/build-cache/check.sh $(if $(cache),--cache=$(cache))
 
 .PHONY: test-edge
-test-edge: .env $(ROOT_CA) ## Check name resolution and certificate trust through Traefik, from a container and from the host
+test-edge: .env $(ROOT_CA) ## Check name resolution and certificate trust through Traefik, from a container and from the host, and the limit of one client: 429 over it, whatever X-Forwarded-For it sends, while another client is served
 	@status=0; \
-	if $(EDGE_COMPOSE) up --detach --wait --build --quiet-build traefik edge-check; then \
+	if $(EDGE_COMPOSE) up --detach --wait --build --quiet-build traefik edge-check edge-client otel-collector victoria-metrics; then \
 		$(EDGE_COMPOSE) exec -T edge-check sh -s $(DEV_DOMAIN) $(DEV_HOSTS) < docker/traefik/check-edge.sh || status=1; \
 		sh docker/traefik/check-host.sh $(DEV_DOMAIN) $(ROOT_CA) || status=1; \
+		sh docker/traefik/check-limit.sh $(DEV_DOMAIN) || status=1; \
 	else \
 		status=1; \
 	fi; \
 	sh docker/check-doctor.sh $(DEV_HOSTS) || status=1; \
-	$(EDGE_COMPOSE) rm --stop --force edge-check; \
+	$(EDGE_COMPOSE) rm --stop --force edge-check edge-client; \
 	exit $$status
 
 .PHONY: test-kafka

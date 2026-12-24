@@ -72,7 +72,7 @@ services:
     labels:
       traefik.enable: "true"
       traefik.http.routers.identity.rule: Host(`api.gm.localtest.me`) && PathPrefix(`/identity/`)
-      traefik.http.routers.identity.middlewares: identity-prefix
+      traefik.http.routers.identity.middlewares: client-limit@file,identity-prefix
       traefik.http.middlewares.identity-prefix.stripprefix.prefixes: /identity
       traefik.http.services.identity.loadbalancer.server.port: "8080"
     healthcheck:

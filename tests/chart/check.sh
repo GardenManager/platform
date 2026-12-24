@@ -4,7 +4,8 @@
 # contracts/events/topics.csv, the alerts of docker/vmalert/rules, the roles of the databases and of the replay of the
 # audit dead letters, the order of migrations, partition job, workloads and alerts, the certificate of the routes, the
 # containers' security, the start of the Collector without a deprecation, its sums of the deltas of the request
-# workers, the access log of Traefik for a link with a token and the settings it refuses to render without.
+# workers, the limit of a client at Traefik, its access log for a link with a token and the settings it refuses to
+# render without.
 # Helm, at the version Argo CD renders with, kubeconform, yq, the Collector and Traefik run in containers. Run from the
 # repository root.
 set -u
@@ -169,7 +170,7 @@ expect 'web gets the limits of a client address, those of its Symfony .env' \
 expect 'identity gets the limits of a user, those of its Symfony .env' \
     "$(grep -E '^[A-Z_]+_PER_USER_AND_MINUTE=' apps/identity/.env | sort)" "$(limits_of identity)"
 
-for limit in web.rateLimits.loginStarts identity.rateLimits.logouts; do
+for limit in web.rateLimits.loginStarts identity.rateLimits.logouts edge.rateLimit.requestsPerSecond edge.rateLimit.burst; do
     if output=$(render --set "$limit=0" 2>&1); then
         fail "the chart refuses 0 as $limit"
     elif printf '%s\n' "$output" | grep -qF "$limit must be at least 1"; then
@@ -178,6 +179,20 @@ for limit in web.rateLimits.loginStarts identity.rateLimits.logouts; do
         fail "the chart refuses 0 as $limit, naming it"
     fi
 done
+
+printf '\n== Limit of one client at the edge\n'
+client_limit() { yq -o=json -I=0 'select(.kind == "Middleware" and .metadata.name == "client-limit") | .spec.rateLimit | sort_keys(..)'; }
+expect 'Traefik limits a client as in the development stack, and counts in the Redis of the cell' \
+    "$(yq -o=json -I=0 '.http.middlewares.client-limit.rateLimit | .redis += {"endpoints": ["redis.cache.svc:6379"], "db": 5, "secret": "redis-credentials"} | sort_keys(..)' docker/traefik/dynamic/client-limit.yaml)" \
+    "$(printf '%s\n' "$manifests" | client_limit)"
+expect 'every route of web has the limit as its first middleware' \
+    'client-limit' "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "IngressRoute" and .metadata.name == "web") | .spec.routes[] | .middlewares[0].name // "none"' | sort -u)"
+expect 'a cell sets its rate and burst' \
+    '100 500' "$(render --set edge.rateLimit.requestsPerSecond=100 --set edge.rateLimit.burst=500 | client_limit | yq -p=json '.average + " " + .burst')"
+# shellcheck disable=SC2016
+expect 'Traefik signs in to Redis as its default user with the password of the store' \
+    'default {{ .password }} redis password' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "ExternalSecret" and .spec.target.name == "redis-credentials") | .spec.target.template.data.username + " " + .spec.target.template.data.password + " " + .spec.data[0].remoteRef.key + " " + .spec.data[0].remoteRef.property')"
 
 printf '\n== Invitations\n'
 expect 'identity knows the address of web, the public key of notification and the limits of the emails' \

@@ -24,6 +24,13 @@ images:
 interim:
   allTenantsActive: false
 
+edge:
+  # The requests that one client may send through the Traefik of the cluster: a second on average, and at once. A client
+  # is the peer of its connection to Traefik, or the /64 network of an IPv6 one, whatever X-Forwarded-For says.
+  rateLimit:
+    requestsPerSecond: 50
+    burst: 250
+
 web:
   # Required: the host of web.
   host: ""

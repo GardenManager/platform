@@ -230,16 +230,16 @@ check_checks() {
         'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
     expect 'the app Compose file runs the guard and the OpenFGA check, which reads the environment it gives' \
         'apps/audit/compose.yaml' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-authz test-build-cache'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-authz test-build-cache test-edge'
     expect 'the Compose file of identity runs the OpenFGA check, which reads the environment it gives' \
         'apps/identity/compose.yaml' \
-        'apps/identity' 'cross-cutting test-isolation test-new-service test-rls test-login test-obs test-conformance test-e2e test-identity-events test-authz test-build-cache'
+        'apps/identity' 'cross-cutting test-isolation test-new-service test-rls test-login test-obs test-conformance test-e2e test-identity-events test-authz test-build-cache test-edge'
     expect 'the Compose file of notification runs no OpenFGA check' \
         'apps/notification/compose.yaml' \
-        'apps/notification' 'cross-cutting test-isolation test-rls test-notification test-identity-events test-build-cache test-e2e'
+        'apps/notification' 'cross-cutting test-isolation test-rls test-notification test-identity-events test-build-cache test-e2e test-edge'
     expect 'the Compose file of web runs no OpenFGA check, but the chart check, which requests its routes' \
         'apps/web/compose.yaml' \
-        'apps/web' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e test-assets test-build-cache test-chart'
+        'apps/web' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e test-assets test-build-cache test-chart test-edge'
     expect 'the Symfony .env of web runs the chart check, which compares its rate limits' \
         'apps/web/.env' \
         'apps/web' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-assets test-chart'
@@ -267,6 +267,12 @@ check_checks() {
     expect 'Traefik runs the edge check only' \
         'docker/traefik/check-edge.sh' \
         '' 'cross-cutting test-isolation test-edge'
+    expect 'the limit of a client runs the edge check, the chart, whose values repeat it, and every check that goes through Traefik' \
+        'docker/traefik/dynamic/client-limit.yaml' \
+        '' 'cross-cutting test-isolation test-edge test-chart test-new-service test-identity-events test-login test-obs test-conformance test-e2e'
+    expect 'the routers of the template run the edge check and the new-service check' \
+        'templates/service/compose.yaml' \
+        '' 'cross-cutting test-isolation test-edge test-new-service'
     expect 'a doctor script runs the edge check only' \
         'docker/check-doctor.sh' \
         '' 'cross-cutting test-isolation test-edge'
@@ -338,7 +344,7 @@ tests/conformance/profiles/hydra.env' \
         '' 'cross-cutting test-isolation test-obs'
     expect 'the Collector runs the telemetry check, the relay, consumer and audit partitions checks, whose metrics pass it, the browser suite and the chart check, which compares the Collector of a cell with it' \
         'docker/otel-collector/config.yaml' \
-        '' 'cross-cutting test-isolation test-obs test-relay test-consumer test-identity-events test-audit-consumer test-notification test-audit-partitions test-e2e test-chart'
+        '' 'cross-cutting test-isolation test-obs test-relay test-consumer test-identity-events test-audit-consumer test-notification test-audit-partitions test-e2e test-chart test-edge'
     expect 'Grafana runs the telemetry check and the browser suite, which opens a trace in it' \
         'docker/grafana/provisioning/datasources/datasources.yaml' \
         '' 'cross-cutting test-isolation test-obs test-e2e'
