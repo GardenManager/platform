@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 // The authentik API for init.php, check-authentik.php and check-tokens.php.
 
-const BLUEPRINTS = ['custom/users.yaml', 'custom/web.yaml'];
+const BLUEPRINTS = ['custom/services.yaml', 'custom/users.yaml', 'custom/web.yaml'];
 
 function env(string $name): string
 {

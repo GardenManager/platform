@@ -3,12 +3,14 @@
 declare(strict_types=1);
 
 // Checks the authentik of development as a service sees it, from a container of the dev base image:
-//   php check-authentik.php, with AUTHENTIK_URL, AUTHENTIK_TOKEN, WEB_OIDC_CLIENT_SECRET and DEV_USER_PASSWORD set.
+//   php check-authentik.php, with AUTHENTIK_URL, AUTHENTIK_TOKEN, WEB_OIDC_CLIENT_SECRET, DEV_USER_PASSWORD and
+//   <SERVICE>_SERVICE_CLIENT_SECRET of each of SERVICES set.
 // Nothing waits: after `make up` everything has to be in place.
 
 require __DIR__ . '/api.php';
 
 const SCOPES = ['email', 'offline_access', 'openid', 'profile'];
+const SERVICES = ['identity', 'audit', 'notification'];
 const MEMBERS = ['gm-users' => ['alice', 'bob'], 'gm-admins' => ['alice']];
 
 /**
@@ -83,6 +85,30 @@ function checkApplication(Client $api): string
     );
 }
 
+/**
+ * The client of each service, and the token it gets with the client credentials grant.
+ */
+function checkServices(Client $api, string $base): string
+{
+    foreach (SERVICES as $service) {
+        $clientId = 'service-' . $service;
+        $secret = env(strtoupper($service) . '_SERVICE_CLIENT_SECRET');
+        $provider = one($api, '/api/v3/providers/oauth2/?name=' . $clientId);
+        expect(field(one($api, '/api/v3/core/applications/?slug=' . $clientId), 'provider') === field($provider, 'pk'), sprintf('the application %s does not use its provider', $clientId));
+        foreach (['client_type' => 'confidential', 'client_id' => $clientId, 'grant_types' => ['client_credentials'], 'redirect_uris' => [], 'property_mappings' => []] as $key => $value) {
+            expect(field($provider, $key) === $value, sprintf('%s has %s %s, expected %s', $clientId, $key, json_encode(field($provider, $key)), json_encode($value)));
+        }
+        $answer = new Client($base)->form('/application/o/token/', ['grant_type' => 'client_credentials'], ['Authorization: Basic ' . base64_encode($clientId . ':' . $secret)]);
+        $claims = json_decode((string) base64_decode(strtr(explode('.', text($answer, 'access_token'))[1] ?? '', '-_', '+/'), true), true);
+        $claims = is_array($claims) ? array_intersect_key($claims, ['iss' => true, 'aud' => true, 'azp' => true, 'email' => true, 'groups' => true]) : [];
+        ksort($claims);
+        expect($claims === ['aud' => $clientId, 'azp' => $clientId, 'iss' => $base . '/'], sprintf('the token of %s has the claims %s', $clientId, json_encode($claims)));
+        expect(field($answer, 'expires_in') === 300, sprintf('the token of %s lives %s s', $clientId, json_encode(field($answer, 'expires_in'))));
+    }
+
+    return sprintf('the confidential clients of %s take the client credentials grant only and get a JWT of the issuer of web that names their client and no person', implode(', ', SERVICES));
+}
+
 function checkUsers(Client $api): string
 {
     $users = [];
@@ -114,6 +140,7 @@ function snapshot(Client $api): string
     $paths = [
         '/api/v3/core/applications/?slug=web',
         '/api/v3/providers/oauth2/?name=web',
+        ...array_merge(...array_map(static fn(string $service): array => ['/api/v3/core/applications/?slug=service-' . $service, '/api/v3/providers/oauth2/?name=service-' . $service], SERVICES)),
         '/api/v3/core/users/?username=alice',
         '/api/v3/core/users/?username=bob',
         '/api/v3/core/groups/?name=gm-users',
@@ -174,6 +201,7 @@ $api = new Client($base, env('AUTHENTIK_TOKEN'));
 $checks = [
     'discovery' => static fn(): string => checkDiscovery($base),
     'application and provider' => static fn(): string => checkApplication($api),
+    'clients of the services' => static fn(): string => checkServices($api, $base),
     'users and groups' => static fn(): string => checkUsers($api),
     'blueprints' => static fn(): string => checkBlueprints($api),
     'blueprints applied again' => static fn(): string => checkReapply($api),

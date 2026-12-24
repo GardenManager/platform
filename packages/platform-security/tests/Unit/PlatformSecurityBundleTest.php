@@ -10,6 +10,9 @@ use GardenManager\Platform\Security\Http\BearerChallenge;
 use GardenManager\Platform\Security\Oidc\OidcSettings;
 use GardenManager\Platform\Security\PlatformSecurityBundle;
 use GardenManager\Platform\Security\PrincipalIdFactory;
+use GardenManager\Platform\Security\ServiceToken\ClientCredentialsGrant;
+use GardenManager\Platform\Security\ServiceToken\ServiceAccessTokens;
+use GardenManager\Platform\Security\ServiceToken\ServiceClient;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -31,6 +34,7 @@ final class PlatformSecurityBundleTest extends TestCase
             '%env(OIDC_AUDIENCES)%',
             '%env(OIDC_SUBJECT_CLAIM)%',
             '%env(OIDC_ACCESS_TOKEN_HANDLER)%',
+            '%env(OIDC_SERVICE_CLIENTS)%',
         ], $settings->getArguments());
     }
 
@@ -52,14 +56,30 @@ final class PlatformSecurityBundleTest extends TestCase
         self::assertEquals([new Reference('logger')], $container->getDefinition(BearerChallenge::class)->getArguments());
     }
 
-    private function load(): ContainerBuilder
+    public function testTheTokensOfTheServiceItselfAreOffUntilAServiceTurnsThemOn(): void
+    {
+        self::assertFalse($this->load()->hasDefinition(ServiceAccessTokens::class));
+
+        $container = $this->load(['service_client' => true]);
+
+        self::assertTrue($container->hasDefinition(ServiceAccessTokens::class));
+        $client = $container->getDefinition(ServiceClient::class);
+        self::assertSame([ServiceClient::class, 'fromEnvironment'], $client->getFactory());
+        self::assertSame(['%env(OIDC_SERVICE_CLIENT_ID)%', '%env(OIDC_SERVICE_CLIENT_SECRET)%', '%env(OIDC_SERVICE_AUDIENCE)%'], $client->getArguments());
+        self::assertSame([['method' => 'reset']], $container->getDefinition(ClientCredentialsGrant::class)->getTag('kernel.reset'));
+    }
+
+    /**
+     * @param array<string, bool> $config
+     */
+    private function load(array $config = []): ContainerBuilder
     {
         $container = new ContainerBuilder();
         $container->setParameter('kernel.environment', 'test');
         $container->setParameter('kernel.build_dir', sys_get_temp_dir());
         $extension = new PlatformSecurityBundle()->getContainerExtension();
         self::assertNotNull($extension);
-        $extension->load([], $container);
+        $extension->load([$config], $container);
 
         return $container;
     }

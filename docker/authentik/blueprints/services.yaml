@@ -1,0 +1,72 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+version: 1
+metadata:
+  name: Garden Manager - services
+  labels:
+    blueprints.goauthentik.io/description: The OIDC clients of the services, for the client credentials grant only.
+entries:
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        path: default/flow-default-provider-authorization-implicit-consent.yaml
+      required: true
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        path: default/flow-default-provider-invalidation.yaml
+      required: true
+  - model: authentik_providers_oauth2.oauth2provider
+    id: identity-provider
+    identifiers:
+      name: service-identity
+    attrs: &client
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      client_type: confidential
+      client_id: service-identity
+      client_secret: !Env IDENTITY_SERVICE_CLIENT_SECRET
+      grant_types:
+        - client_credentials
+      redirect_uris: []
+      issuer_mode: global
+      sub_mode: user_uuid
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      access_token_validity: minutes=5
+      property_mappings: []
+  - model: authentik_core.application
+    identifiers:
+      slug: service-identity
+    attrs:
+      name: Garden Manager - identity
+      provider: !KeyOf identity-provider
+      meta_launch_url: blank://blank
+  - model: authentik_providers_oauth2.oauth2provider
+    id: audit-provider
+    identifiers:
+      name: service-audit
+    attrs:
+      <<: *client
+      client_id: service-audit
+      client_secret: !Env AUDIT_SERVICE_CLIENT_SECRET
+  - model: authentik_core.application
+    identifiers:
+      slug: service-audit
+    attrs:
+      name: Garden Manager - audit
+      provider: !KeyOf audit-provider
+      meta_launch_url: blank://blank
+  - model: authentik_providers_oauth2.oauth2provider
+    id: notification-provider
+    identifiers:
+      name: service-notification
+    attrs:
+      <<: *client
+      client_id: service-notification
+      client_secret: !Env NOTIFICATION_SERVICE_CLIENT_SECRET
+  - model: authentik_core.application
+    identifiers:
+      slug: service-notification
+    attrs:
+      name: Garden Manager - notification
+      provider: !KeyOf notification-provider
+      meta_launch_url: blank://blank

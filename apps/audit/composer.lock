@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "be5fc2d75b5eed186aa9e1ce5eda08d3",
+    "content-hash": "e9c13089c2dcf39209f5ba4a2d715e80",
     "packages": [
         {
             "name": "api-platform/documentation",
@@ -2468,6 +2468,43 @@
             }
         },
         {
+            "name": "garden-manager/platform-api-client",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../../packages/platform-api-client"
+            },
+            "require": {
+                "php": ">=8.6",
+                "symfony/http-client": "^8.2.1",
+                "symfony/http-client-contracts": "^3.8.1",
+                "symfony/service-contracts": "^3.8.1"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^13.5",
+                "psr/log": "^3.0.2",
+                "symfony/validator": "^8.2.1"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "GardenManager\\Platform\\ApiClient\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "GardenManager\\Platform\\ApiClient\\Tests\\": "tests/"
+                }
+            },
+            "license": [
+                "AGPL-3.0-only"
+            ],
+            "description": "Calls to the service APIs: the bearer access token, and their problem details as typed exceptions",
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
             "name": "garden-manager/platform-audit",
             "version": "dev-main",
             "dist": {
@@ -2782,7 +2819,10 @@
             },
             "require": {
                 "ext-openssl": "*",
+                "ext-redis": "*",
+                "ext-sodium": "*",
                 "garden-manager/platform-api": "dev-main",
+                "garden-manager/platform-api-client": "dev-main",
                 "php": ">=8.6",
                 "psr/clock": "^1.0",
                 "psr/log": "^3.0.2",
@@ -2793,6 +2833,7 @@
                 "symfony/http-client-contracts": "^3.8.1",
                 "symfony/http-foundation": "^8.2.1",
                 "symfony/http-kernel": "^8.2.1",
+                "symfony/lock": "^8.2",
                 "symfony/security-core": "^8.2.1",
                 "symfony/security-http": "^8.2.1",
                 "symfony/service-contracts": "^3.8.1",
@@ -6799,6 +6840,93 @@
             ],
             "time": "2026-12-10T12:16:16+00:00",
             "published-time": "2026-12-10T12:19:38+00:00"
+        },
+        {
+            "name": "symfony/lock",
+            "version": "v8.2.1",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/symfony/lock.git",
+                "reference": "1304282f60fc3a34f44a30097f2e6c22021983a2"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/symfony/lock/zipball/1304282f60fc3a34f44a30097f2e6c22021983a2",
+                "reference": "1304282f60fc3a34f44a30097f2e6c22021983a2",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=8.4.1",
+                "psr/log": "^1|^2|^3"
+            },
+            "conflict": {
+                "doctrine/dbal": "<4.3",
+                "symfony/config": "<8.2",
+                "symfony/dependency-injection": "<8.2"
+            },
+            "require-dev": {
+                "doctrine/dbal": "^4.3",
+                "predis/predis": "^1.1|^2.0",
+                "symfony/config": "^8.2",
+                "symfony/dependency-injection": "^8.2",
+                "symfony/serializer": "^6.4|^7.0"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Symfony\\Component\\Lock\\": ""
+                },
+                "exclude-from-classmap": [
+                    "/Tests/"
+                ]
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Jérémy Derussé",
+                    "email": "jeremy@derusse.com"
+                },
+                {
+                    "name": "Symfony Community",
+                    "homepage": "https://symfony.com/contributors"
+                }
+            ],
+            "description": "Creates and manages locks, a mechanism to provide exclusive access to a shared resource",
+            "homepage": "https://symfony.com",
+            "keywords": [
+                "cas",
+                "flock",
+                "locking",
+                "mutex",
+                "redlock",
+                "semaphore"
+            ],
+            "support": {
+                "source": "https://github.com/symfony/lock/tree/v8.2.1"
+            },
+            "funding": [
+                {
+                    "url": "https://symfony.com/sponsor",
+                    "type": "custom"
+                },
+                {
+                    "url": "https://github.com/fabpot",
+                    "type": "github"
+                },
+                {
+                    "url": "https://github.com/nicolas-grekas",
+                    "type": "github"
+                },
+                {
+                    "url": "https://tidelift.com/funding/github/packagist/symfony/symfony",
+                    "type": "tidelift"
+                }
+            ],
+            "time": "2026-12-10T11:05:09+00:00",
+            "published-time": "2026-12-10T12:19:28+00:00"
         },
         {
             "name": "symfony/mailer",
@@ -12371,6 +12499,7 @@
     "minimum-stability": "stable",
     "stability-flags": {
         "garden-manager/platform-api": 20,
+        "garden-manager/platform-api-client": 20,
         "garden-manager/platform-audit": 20,
         "garden-manager/platform-authz": 20,
         "garden-manager/platform-cqrs": 20,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Security\Tests\Unit\AccessToken;
 
+use GardenManager\Platform\Security\AccessToken\ApiService;
 use GardenManager\Platform\Security\AccessToken\ConfiguredAccessTokenHandler;
 use GardenManager\Platform\Security\Oidc\OidcSettings;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
@@ -13,9 +14,12 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\JsonMockResponse;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\Security\Core\Exception\BadCredentialsException;
 
 #[CoversClass(ConfiguredAccessTokenHandler::class)]
+#[CoversClass(ApiService::class)]
 #[CoversClass(StubOidcProvider::class)]
 final class ConfiguredAccessTokenHandlerTest extends TestCase
 {
@@ -133,6 +137,84 @@ final class ConfiguredAccessTokenHandlerTest extends TestCase
             ->getUserBadgeFrom(StubOidcProvider::accessToken(self::SUBJECT));
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function handlers(): iterable
+    {
+        yield 'a cell with JWT access tokens' => ['oidc'];
+        yield 'a cell with opaque access tokens' => ['oidc_user_info'];
+    }
+
+    #[DataProvider('handlers')]
+    public function testATokenOfAServiceClientNamesItsServiceAndNoUser(string $handler): void
+    {
+        $handler = $this->handler(handler: $handler);
+        $badge = $handler->getUserBadgeFrom(StubOidcProvider::accessToken(self::SUBJECT, ['aud' => 'service-audit', 'azp' => 'service-audit']));
+        $handler->reset();
+
+        $service = $badge->getUser();
+        self::assertInstanceOf(ApiService::class, $service);
+        self::assertSame(['audit', 'service:audit', ['ROLE_SERVICE']], [$service->name, $service->getUserIdentifier(), $service->getRoles()]);
+        self::assertSame('service:audit', $badge->getUserIdentifier());
+    }
+
+    /** As Hydra writes a JWT access token: no azp, a client_id and an audience the client asked for. */
+    #[DataProvider('handlers')]
+    public function testTheClientIdNamesTheServiceOfATokenWithoutAnAuthorizedParty(string $handler): void
+    {
+        $token = StubOidcProvider::accessToken('service-audit', ['aud' => ['web'], 'azp' => null, 'client_id' => 'service-audit']);
+
+        self::assertSame('service:audit', $this->handler(handler: $handler)->getUserBadgeFrom($token)->getUserIdentifier());
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function refusedServiceTokens(): iterable
+    {
+        $service = ['aud' => 'service-audit', 'azp' => 'service-audit'];
+        $cases = [
+            'for another audience' => StubOidcProvider::accessToken(self::SUBJECT, ['aud' => 'other'] + $service),
+            'without an audience' => StubOidcProvider::accessToken(self::SUBJECT, ['aud' => []] + $service),
+            'of another issuer' => StubOidcProvider::accessToken(self::SUBJECT, ['iss' => 'https://other.test/'] + $service),
+            'expired' => StubOidcProvider::accessToken(self::SUBJECT, ['iat' => time() - 600, 'exp' => time() - 300] + $service),
+            'signed with another key' => StubOidcProvider::accessTokenOfAnotherKey(self::SUBJECT, $service),
+        ];
+        foreach (['oidc', 'oidc_user_info'] as $handler) {
+            foreach ($cases as $case => $token) {
+                yield $case . ', ' . $handler => [$token, $handler];
+            }
+        }
+        yield 'of a client nobody listed' => [StubOidcProvider::accessToken(self::SUBJECT, ['aud' => 'service-other', 'azp' => 'service-other']), 'oidc'];
+        yield 'for the client of a service, of nobody' => [StubOidcProvider::accessToken(self::SUBJECT, ['aud' => 'service-audit', 'azp' => null]), 'oidc'];
+        yield 'of the client of the users for a service' => [StubOidcProvider::accessToken(self::SUBJECT, ['aud' => 'service-audit']), 'oidc'];
+    }
+
+    #[DataProvider('refusedServiceTokens')]
+    public function testRefusesATokenOfAService(string $token, string $handler): void
+    {
+        $this->expectException(BadCredentialsException::class);
+
+        $this->handler(handler: $handler)->getUserBadgeFrom($token);
+    }
+
+    public function testAUserinfoAnswerThatNamesAServiceClientIsNoUser(): void
+    {
+        $http = new MockHttpClient(static fn(string $method, string $url): MockResponse => str_ends_with($url, '/userinfo')
+            ? new JsonMockResponse(['sub' => 'service-audit', 'aud' => ['service-audit']])
+            : new JsonMockResponse(['issuer' => StubOidcProvider::ISSUER, 'userinfo_endpoint' => 'https://oidc.test/userinfo']));
+        $handler = new ConfiguredAccessTokenHandler(
+            OidcSettings::fromEnvironment(StubOidcProvider::DISCOVERY_URL, StubOidcProvider::ISSUER, 'web', 'sub', 'oidc_user_info', 'service-audit=audit'),
+            $http,
+            new ArrayAdapter(),
+        );
+
+        $this->expectException(BadCredentialsException::class);
+
+        $handler->getUserBadgeFrom('ory_at_opaque');
+    }
+
     private function handler(
         string $issuer = StubOidcProvider::ISSUER,
         string $subjectClaim = 'sub',
@@ -141,7 +223,7 @@ final class ConfiguredAccessTokenHandlerTest extends TestCase
         string $discoveryUrl = StubOidcProvider::DISCOVERY_URL,
     ): ConfiguredAccessTokenHandler {
         return new ConfiguredAccessTokenHandler(
-            OidcSettings::fromEnvironment($discoveryUrl, $issuer, 'web, api', $subjectClaim, $handler),
+            OidcSettings::fromEnvironment($discoveryUrl, $issuer, 'web, api', $subjectClaim, $handler, 'service-identity=identity, service-audit=audit'),
             new MockHttpClient(new StubOidcProvider()),
             $cache,
         );
