@@ -65,7 +65,8 @@ final class TracingTest extends WebTestCase
         $clients = array_values(array_filter($this->spans->spans(), static fn(SpanDataInterface $span): bool => SpanKind::KIND_CLIENT === $span->getKind()));
         self::assertSame('GET home_landing', $server->getName());
         self::assertFalse($server->getParentContext()->isValid());
-        self::assertSame([StubIdentityApi::MY_TENANTS, StubIdentityApi::ME], array_map(static fn(SpanDataInterface $span): mixed => $span->getAttributes()->get(UrlAttributes::URL_FULL), $clients));
+        // The cache of the tests forgets the origins of the provider with each kernel.
+        self::assertSame([StubIdentityApi::MY_TENANTS, StubIdentityApi::ME, StubOidcProvider::DISCOVERY], array_map(static fn(SpanDataInterface $span): mixed => $span->getAttributes()->get(UrlAttributes::URL_FULL), $clients));
         foreach ($clients as $client) {
             self::assertSame($server->getTraceId(), $client->getTraceId());
             self::assertSame($server->getSpanId(), $client->getParentSpanId());

@@ -17,6 +17,8 @@ final readonly class Recording
         public PageInterface $page,
         private BrowserContextInterface $context,
         private string $videos,
+        /** @var \ArrayObject<int, string> */
+        private \ArrayObject $violations,
     ) {}
 
     /**
@@ -28,7 +30,16 @@ final readonly class Recording
         $context = Chromium::browser()->newContext([...$options, 'recordVideo' => ['dir' => $videos]]);
         $context->tracing()->start(['title' => $title, 'screenshots' => true, 'snapshots' => true]);
 
-        return new self($context->newPage(), $context, $videos);
+        $page = $context->newPage();
+        $violations = new \ArrayObject();
+        $page->events()->onConsole(static function (ConsoleMessage $message) use ($violations): void {
+            $violation = self::violation($message);
+            if (null !== $violation) {
+                $violations->append($violation);
+            }
+        });
+
+        return new self($page, $context, $videos, $violations);
     }
 
     /**
@@ -72,6 +83,46 @@ final readonly class Recording
         if ([] !== $problems) {
             file_put_contents($artifacts . '/capture-problems.log', implode("\n", $problems) . "\n");
         }
+    }
+
+    /**
+     * What the browser refused, or reported only, for the Content Security Policy of web: of every document that the page
+     * showed, and of those that further tabs of the context, while open, remember in their console.
+     *
+     * @return list<string>
+     */
+    public function policyViolations(): array
+    {
+        $violations = [];
+        foreach ($this->context->pages() as $page) {
+            if ($page->isClosed()) {
+                continue;
+            }
+            // Reading the history also delivers the events that are still on their way.
+            $messages = $page->consoleMessages(['filter' => 'all']);
+            if ($page !== $this->page) {
+                $violations = [...$violations, ...array_filter(array_map(self::violation(...), $messages), is_string(...))];
+            }
+        }
+
+        return [...array_values($this->violations->getArrayCopy()), ...array_values($violations)];
+    }
+
+    /**
+     * The text of a message about the policy of web, or null for any other, such as that of the provider's own policy.
+     */
+    private static function violation(ConsoleMessage $message): ?string
+    {
+        if (!str_contains($message->text(), 'Content Security Policy')) {
+            return null;
+        }
+        $url = $message->location()['url'] ?? '';
+        $url = is_string($url) ? $url : '';
+        if (1 === preg_match('#^https?://#', $url) && !str_starts_with($url, Environment::app())) {
+            return null;
+        }
+
+        return $message->text() . ' at ' . $url;
     }
 
     /**

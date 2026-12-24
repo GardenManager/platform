@@ -49,6 +49,7 @@ FROM base-prod AS prod
 
 WORKDIR /app
 ENV APP_ENV=prod \
-    FRANKENPHP_CONFIG="worker ./public/index.php"
+    FRANKENPHP_CONFIG="worker ./public/index.php" \
+    CADDY_SERVER_EXTRA_DIRECTIVES="import /app/config/assets.caddyfile"
 
 COPY --link --from=vendor --chown=10001:10001 /srv/gm/apps/web ./

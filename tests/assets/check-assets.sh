@@ -175,6 +175,21 @@ else
     fail "the prod image does not serve the compiled stylesheet: ${href:-no link}"
 fi
 
+strict_transport=$(printf '%s\n' "$headers" | tr -d '\r' | grep -ciE '^strict-transport-security: max-age=31536000$')
+nosniff=$(printf '%s\n' "$headers" | tr -d '\r' | grep -ciE '^x-content-type-options: nosniff$')
+if [ "$strict_transport" -eq 1 ] && [ "$nosniff" -eq 1 ]; then
+    ok 'Caddy sends the compiled assets with Strict-Transport-Security and nosniff'
+else
+    fail "the compiled stylesheet has $strict_transport Strict-Transport-Security and $nosniff nosniff headers, not one of each"
+fi
+
+missing=$(in_prod curl -sS -o /dev/null -D - http://localhost:8080/assets/none.js | tr -d '\r' | grep -ciE '^(strict-transport-security|x-content-type-options):')
+if [ "$missing" -eq 2 ]; then
+    ok 'an asset that does not exist has each of the two headers once, from Symfony'
+else
+    fail "an asset that does not exist has $missing of these headers, not 2"
+fi
+
 turbo=$(printf '%s\n' "$page" | sed -n 's/.*"@hotwired\/turbo": "\([^"]*\)".*/\1/p' | head -n 1)
 if printf '%s\n' "$turbo" | grep -qE '^/assets/vendor/@hotwired/turbo/turbo\.index-[A-Za-z0-9_-]{7}\.js$' \
     && in_prod curl -fsS -o /dev/null "http://localhost:8080$turbo"; then

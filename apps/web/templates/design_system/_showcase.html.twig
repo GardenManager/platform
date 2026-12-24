@@ -315,7 +315,7 @@
 <div id="{{ theme }}-sidebar" class="flex scroll-mt-6 flex-col gap-3" data-test="sidebar" data-gallery-components="ui:Sidebar">
     <h3 class="text-sm font-medium text-muted-foreground">{{ 'components.sidebar.title'|trans }}</h3>
     <p class="text-sm text-muted-foreground">{{ 'components.sidebar.states'|trans }}</p>
-    <div class="flex h-96 overflow-hidden rounded-lg border" style="--sidebar-width: 16rem;">
+    <div class="flex h-96 overflow-hidden rounded-lg border [--sidebar-width:16rem]">
         <twig:ui:Sidebar collapsible="none" label="{{ 'components.sidebar.label'|trans({theme: theme}) }}">
             <twig:ui:Sidebar:Header>
                 <twig:ui:Sidebar:Input type="search" aria-label="{{ 'components.sidebar.search'|trans }}" placeholder="{{ 'components.sidebar.search'|trans }}" />

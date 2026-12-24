@@ -1,0 +1,6 @@
+# Imported into the site of the prod image, where Caddy answers the files of public/assets without Symfony. The values
+# are those of SecurityHeaders, which sets them on every other answer.
+header /assets/* {
+	?X-Content-Type-Options nosniff
+	?Strict-Transport-Security max-age=31536000
+}

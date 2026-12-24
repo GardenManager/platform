@@ -966,6 +966,24 @@ Surprises:
 - The stateless CSRF check stores its strategy in the session after the response. After a logout that would start a session anew and set its cookie, so `EndSessionOnLogout` removes the request attribute `csrf-token`.
 - The ID token travels in the URL of the end-session request, through the history of the browser and the access log of the provider. The `oidc` handler of the APIs accepts an ID token of a listed client (ADR-020), so it is worth an access token there until it expires, 5 minutes with authentik as the blueprint sets it.
 
+## Browser security headers
+
+Added on 2026-12-24 by `GM-72` with Symfony 8.2.1, Symfony UX 3.9.0 and Turbo 8.0.23, checked in Chromium 160 of the browser suite; Firefox and Safari were not tried. [Browser security](conventions/browser-security.md) is the guide.
+
+Decided by the owner on 2026-12-24 for `GM-72`: Symfony sets the headers of `web`, and Caddy those of the compiled assets; the violation reports go to the log, up to 60 a minute, and to a metric; `Strict-Transport-Security` for a year without `includeSubDomains`, in development too; every feature of `Permissions-Policy` off, and `Referrer-Policy: same-origin`.
+
+The implementing session chose: a listener of our own in place of NelmioSecurityBundle; the origins of the provider from discovery, cached for an hour; `report-uri` alone, although it is deprecated, since every browser sends it at once and in one format, while Chrome keeps the reports of `report-to` back; no `'strict-dynamic'`, which would ignore `'self'` and block the `modulepreload` links that AssetMapper renders without a nonce; the progress bar of Turbo by its hash.
+
+Surprises:
+
+- AssetMapper maps a CSS file that JavaScript imports to a script of a `data:` URL, also when the page links the file. Chromium does not extend the nonce of the importing script to it and blocks the whole module graph, so no script of the page ran.
+- `importmap()` renders a second inline script that loads es-module-shims from `ga.jspm.io` in a browser without import maps, unless `importmap_polyfill` is `false`.
+- Turbo empties the `nonce` attributes of the head when it compares two pages, those of the open document too.
+- In debug mode `ErrorListener` of HttpKernel removes `Content-Security-Policy` from every error page (`kernel.response`, -128), so `SecurityHeaders` runs later.
+- `consoleMessages()` of Playwright answers what a page logged since its last navigation and keeps 200 messages at most, so the browser suite listens to the console events.
+- `addScriptTag()` of Playwright adds an inline script, which the policy blocks; `evaluate()` is not subject to it.
+- A changed bundle of `packages/` reached the container of `identity` only after `cache:clear`.
+
 ## Web-to-API client
 
 Verified on 2026-12-11 by `GM-70` with the lockfile of `apps/web`: Symfony HttpClient 8.2.1, on PHP 8.6.0 in FrankenPHP 1.14.1 worker mode, behind Traefik 3.8.1, against `identity` and authentik 2026.11.0. `make test-login` signs in through `web`, whose login hook and landing page call `identity` through Traefik.
@@ -1016,7 +1034,7 @@ Verified on 2026-12-11 by `GM-83` with the lockfile and the import map of `apps/
 |---|---|---|
 | Symfony AssetMapper | 8.2.1 | Import maps without a build step; `symfony/asset` 8.2.0 is the latest release of the Asset component |
 | Symfony UX StimulusBundle, Turbo, TwigComponent | 3.9.0 | Released 2026-11-27 to 2026-12-11 |
-| Symfony UX LiveComponent | 3.9.0 | `DesignSystem:DataTable`; its controller and `live.min.css` come from `vendor/` through `controllers.json` |
+| Symfony UX LiveComponent | 3.9.0 | `DesignSystem:DataTable`; its controller comes from `vendor/` through `controllers.json`; `base.html.twig` links its `live.min.css` |
 | Symfony Form | 8.2.1 | Without Symfony Validator; the form theme is `templates/form/theme.html.twig`. Symfony Validator 8.2.1 is a development dependency of `platform-api-client` only |
 | Symfony UX Toolkit | 3.9.0 | Development only; `ux:install <recipe> --kit=shadcn` copies a recipe into `templates/components/ui` |
 | shadcn kit | UX Toolkit 3.9.0 | `button`, `input`, `label`, `card`, `badge`, `alert`, copied unchanged; `sidebar` with `sheet` and `dialog`, `dropdown-menu`, `breadcrumb`, `toast` and `separator` since GM-85, with their texts as keys of the translation domain `ui` and the backdrop as the token `--overlay`; `field`, `textarea`, `native-select`, `checkbox`, `table`, `pagination`, `empty` and `skeleton` since GM-92, the texts of `pagination` as keys of `ui` |
@@ -2058,7 +2076,7 @@ Verified on 2026-12-12 by `GM-104` on linux/amd64 with Docker Engine 29.10.1, ag
 | Chromium | Chrome for Testing 160.0.8195.19 | Playwright's headless shell, revision 1259, with ffmpeg revision 1013 for the videos; `playwright install --with-deps --only-shell chromium` installs both and their Debian 13 packages into `/ms-playwright`, which follows the Playwright version |
 | Node.js | 26.15.0 | Active LTS; the binary of `node:26.15.0-trixie-slim`, pinned by digest `sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818`. Playwright 1.66 needs Node.js 20 or later |
 | libnss3-tools | 3.110 | Debian 13 package; `certutil` adds the root CA to Chromium's NSS database |
-| axe-core | 4.14.1 | The npm package `axe-core` (MPL-2.0), released 2026-11-16, installed globally in the image at this exact version beside `playwright`; `Accessibility` adds its `axe.min.js` to a page with `addScriptTag()` and runs the rules tagged `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` |
+| axe-core | 4.14.1 | The npm package `axe-core` (MPL-2.0), released 2026-11-16, installed globally in the image at this exact version beside `playwright`; `Accessibility` evaluates its `axe.min.js` in a page and runs the rules tagged `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` |
 
 Decided by the owner on 2026-12-12: the browser runs through Playwright PHP and PHPUnit, so that tests are PHP like the rest of the repository; Node.js inside the test image is acceptable, because the "no Node" rule is that of the asset pipeline of `web`, and the repository still has no `package.json`, lockfile or `node_modules`, which `make test-assets` checks. The runner is a service of `tests/e2e/compose.yaml`, used by `make test-e2e` only, on the default network, so it reaches `app.gm.localtest.me` and `auth.gm.localtest.me` through the aliases of Traefik whatever ports Traefik publishes on the host. The test user is `alice` of the blueprints, signed in through Authentik's sign-in page once per run, whose cookies the later pages of the run reuse; the cookies stay in the runner's `/tmp`, and each run starts with a new login. A failed test leaves its screenshot, HTML, console log, trace and video in `var/e2e`, which the CI job uploads only when the suite fails, for 14 days. The CI job runs on the paths of `make test-login` but `tests/login/`, on `tests/e2e/`, and on the QA toolchain, which checks the code of `tests/e2e` in that job only. There is no `make init`: the acceptance criterion reads "after `make up`", and `make test-e2e` also sets up what it needs on a fresh clone, as `make up` does.
 

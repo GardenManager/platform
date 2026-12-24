@@ -26,7 +26,7 @@ final class Accessibility
         $page->waitForLoadState('networkidle');
         self::settle($page);
         if (true !== $page->evaluate('() => typeof window.axe === "object"')) {
-            $page->addScriptTag(['path' => self::AXE]);
+            $page->evaluate(self::axe());
         }
 
         $lines = $page->evaluate(
@@ -49,6 +49,19 @@ final class Accessibility
         }
 
         return array_values(array_map(static fn(mixed $line): string => is_string($line) ? $line : throw new \UnexpectedValueException('axe-core returned a violation that is no string'), $lines));
+    }
+
+    /**
+     * The source of axe-core as an expression, since the policy of web blocks a script tag that the test adds.
+     */
+    private static function axe(): string
+    {
+        $source = file_get_contents(self::AXE);
+        if (false === $source) {
+            throw new \RuntimeException(sprintf('%s cannot be read', self::AXE));
+        }
+
+        return sprintf('() => { %s }', $source);
     }
 
     /**

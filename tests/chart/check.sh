@@ -332,6 +332,13 @@ expect 'without the interim setting, audit keeps every tenant closed' \
     "$(printf '%s\n' "$defaults" | yq -N '.. | select(has("env")) | .env[] | select(.name == "INTERIM_ALL_TENANTS_ACTIVE") | .value' | sort -u)"
 expect 'the chart closes it by default' \
     'false' "$(yq '.interim.allTenantsActive | tostring' "$CHART/values.yaml")"
+expect 'browsers enforce the Content Security Policy of web, and only report it with the setting' \
+    'false true' \
+    "$(for values in false true; do
+        render --set "web.contentSecurityPolicy.reportOnly=$values" | yq -N 'select(.kind == "Deployment" and .metadata.name == "web") | .spec.template.spec.containers[0].env[] | select(.name == "CSP_REPORT_ONLY") | .value'
+    done | paste -s -d ' ' -)"
+expect 'the chart enforces it by default' \
+    'false' "$(yq '.web.contentSecurityPolicy.reportOnly | tostring' "$CHART/values.yaml")"
 for required in images.tag web.host oidc.issuer cell.namespace audit.partitions.retentionMonths telemetry.traces.entryPoints mailer.host mailer.from externalSecrets.smtpPassword.key notification.publicKey externalSecrets.notificationPrivateKey.key; do
     if output=$(run "$HELM" template garden-manager "$CHART" --values "$VALUES" --set images.tag="$TAG" --set "$required=" 2>&1); then
         fail "the chart refuses to render without $required"
