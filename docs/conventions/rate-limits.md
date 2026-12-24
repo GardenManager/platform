@@ -47,12 +47,12 @@ The middleware `client-limit` of Traefik limits all requests of one client to `w
 |---|---|---|
 | Definition | [client-limit.yaml](../../docker/traefik/dynamic/client-limit.yaml) | the `Middleware` of the chart |
 | Rate and burst | fixed in that file | `edge.rateLimit.requestsPerSecond`, `edge.rateLimit.burst` |
-| Routers | `web`, `web-secret` and that of every service API | the routes of `web`, the only ones of a cell |
+| Routers | `web`, `web-secret` and that of every service API | the routes of `web`; the route of the traces is of the cluster's network only and has none |
 | Refused requests | `traefik_router_requests_total` with `code="429"` by `router`, in VictoriaMetrics with `obs` | the same metric, where the cluster collects the metrics of its Traefik |
 
 - **The client** is the peer of the connection to Traefik, or its /64 network for IPv6. Traefik does not read `X-Forwarded-For` for it. Behind a load balancer or proxy that hides the addresses, everybody is one client.
 - **The answer** is a plain `Too Many Requests` with the status 429 and `Retry-After`, no page of `web` and no problem document. So the limit is looser than those of `web`: 120 logins a minute with empty browser caches are about 48 requests a second, since the first page of a browser takes about 24, 20 of them assets.
-- **The count** is in Valkey, one for all routers and all instances of Traefik, under `rate:client-limit@…:<address>`. Without Valkey every request to these routers is a 500 after up to about 2 s, while the other hosts go on.
+- **The count** is in Valkey, one for all routers and all instances of Traefik, under `rate:<middleware>:<address>`, where the middleware is `client-limit@file` in development and carries the namespace of the cell and `@kubernetescrd` in a cluster. Without Valkey every request to these routers is a 500 after up to about 2 s, while the other hosts go on.
 - **The average is not a hard bound.** Traefik forgets a client that sent nothing for 2 s, so it starts with the whole burst again: a client that sends 250 requests and then waits gets about 125 a second through. A burst of at most twice the rate closes that.
 - **In development** `web` calls the APIs through Traefik, so for their limit all its users are one client. In a cell it calls them inside the cluster.
 

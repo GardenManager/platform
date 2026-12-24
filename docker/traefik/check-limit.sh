@@ -47,9 +47,10 @@ done
 FLOOD
 }
 
+# Those that the running container of Traefik counted, not one before it.
 refused_in_metrics() {
     in_client curl -s --max-time 5 --get http://victoria-metrics:8428/api/v1/query \
-        --data-urlencode 'query=sum(last_over_time(traefik_router_requests_total{router="edge-check@docker",code="429"}[15s]))' \
+        --data-urlencode 'query=sum(last_over_time(traefik_router_requests_total{router="edge-check@docker",code="429",host.name="'"$traefik"'"}[15s]))' \
         --data-urlencode latency_offset=1ms --data-urlencode nocache=1 \
         | sed -n 's/.*"value":\[[^,]*,"\([0-9]*\)"\].*/\1/p'
 }
@@ -64,6 +65,7 @@ for file in apps/*/compose.yaml templates/service/compose.yaml; do
     fi
 done
 
+traefik=$(compose exec -T traefik hostname < /dev/null)
 before=$(refused_in_metrics)
 flood > "$codes" 2>/dev/null &
 flooding=$!
@@ -102,14 +104,15 @@ else
     fail "one client got $passed requests through, expected $burst to $most, and these answers: $(sort "$codes" | uniq -c | tr '\n' ' ')"
 fi
 
-wanted=$((${before:-0} + $(count 429)))
+refused=$(count 429)
+wanted=$((${before:-0} + refused))
 tries=0
-until [ "$(refused_in_metrics || true)" = "$wanted" ] || [ "$tries" -ge 20 ]; do
+# A Traefik that was restarted just before counts from zero again.
+until found=$(refused_in_metrics) && { [ "$found" = "$wanted" ] || [ "$found" = "$refused" ]; } || [ "$tries" -ge 20 ]; do
     tries=$((tries + 1))
     sleep 1
 done
-found=$(refused_in_metrics)
-if [ "$found" = "$wanted" ]; then
+if [ "$found" = "$wanted" ] || [ "$found" = "$refused" ]; then
     ok 'VictoriaMetrics counts the refused requests of the router'
 else
     fail "VictoriaMetrics counts '$found' refused requests of the router, expected $wanted"

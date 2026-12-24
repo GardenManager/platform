@@ -4,7 +4,8 @@
 # contracts/events/topics.csv, the alerts of docker/vmalert/rules, the roles of the databases and of the replay of the
 # audit dead letters, the order of migrations, partition job, workloads and alerts, the certificate of the routes, the
 # containers' security, the start of the Collector without a deprecation, its sums of the deltas of the request
-# workers, the access log of Traefik for a link with a token and the settings it refuses to render without.
+# workers, the limit of a client at Traefik, its access log for a link with a token and the settings it refuses to
+# render without.
 # Helm, at the version Argo CD renders with, kubeconform, yq, the Collector and Traefik run in containers. Run from the
 # repository root.
 set -u
