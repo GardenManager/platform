@@ -281,10 +281,11 @@ fi
 step 'Prod image'
 if output=$(make build service="$name" target=prod 2>&1); then
     ok "make build service=$name target=prod builds $prod_image from the repository root, with the cache warmed up"
-    # The database of the running service as its app role: every request but the health checks begins a transaction.
-    database=$(compose exec -T "$name" printenv DATABASE_URL)
+    # The app role and the OIDC settings of the running service: the firewall builds its token handler from them for
+    # every request, with or without a token.
+    compose exec -T "$name" env | grep -E '^(DATABASE_URL|CELL_NAMESPACE|OIDC_[A-Z_]+)=' >"$work/prod.env"
     docker run --detach --name "$name-prod-check" --network "${project}_default" \
-        --env APP_SECRET=check --env DATABASE_URL="$database" "$prod_image" >/dev/null
+        --env APP_SECRET=check --env-file "$work/prod.env" "$prod_image" >/dev/null
     tries=0
     until docker exec "$name-prod-check" curl -fsS -o /dev/null http://localhost:8080/health/live 2>/dev/null; do
         tries=$((tries + 1))
@@ -303,6 +304,7 @@ if output=$(make build service="$name" target=prod 2>&1); then
         ok "  the example API refuses a request without a token: $denied"
     else
         fail "  the example API answers: $denied"
+        docker logs --tail 20 "$name-prod-check" 2>&1 | indent
     fi
 else
     fail 'the prod target does not build'
