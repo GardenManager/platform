@@ -6,6 +6,7 @@
 # containers' security, the start of the Collector without a deprecation, its sums of the deltas of the request
 # workers, the limit of a client at Traefik, its access log for a link with a token and the settings it refuses to
 # render without.
+# kubeconform downloads the schemas from GitHub and tries again for up to 225 s in all while a download fails.
 # Helm, at the version Argo CD renders with, kubeconform, yq, the Collector and Traefik run in containers. Run from the
 # repository root.
 set -u
@@ -20,6 +21,12 @@ CRDS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/c8d113b36f975e6aa9
 CHART=deploy/charts/garden-manager
 VALUES=tests/chart/cell.yaml
 TAG=0123456789abcdef0123456789abcdef01234567
+# The seconds to wait before each further download of the schemas, shared by every validation.
+waits='15 30 60 120'
+# The Docker network of kubeconform, the default one when empty.
+network=
+schemas=$(mktemp -d)
+trap 'rm -rf "$schemas"' EXIT
 
 failures=0
 ok() { printf 'ok    %s\n' "$*"; }
@@ -38,6 +45,25 @@ helm() {
     return "$helm_status"
 }
 yq() { run "$YQ" "$@"; }
+
+# validate <manifests>: checks the manifests against their schemas, with the report in $output; tries again after each of
+# $waits only while a schema fails to download and no manifest is invalid.
+validate() {
+    while ! output=$(printf '%s\n' "$1" | docker run --rm -i ${network:+--network "$network"} -u "$(id -u):$(id -g)" \
+        -v "$schemas:/schemas" "$KUBECONFORM" -strict -summary -cache /schemas -schema-location default -schema-location "$CRDS" -); do
+        case $output in
+            *' is invalid: '*) return 1 ;;
+            *'failed downloading schema at '* | *'error while downloading schema at '* | *'failed parsing schema from '*) ;;
+            *) return 1 ;;
+        esac
+        [ -n "$waits" ] || return 1
+        pause=${waits%% *}
+        waits=${waits#"$pause"}
+        waits=${waits# }
+        printf '      a schema failed to download, next try in %s s\n' "$pause"
+        sleep "$pause"
+    done
+}
 
 # render [helm arguments]: the manifests of the chart for the cell; Helm's errors go to the standard error.
 render() {
@@ -72,7 +98,7 @@ for tls in issued existing; do
     fi
     if ! rendered=$(render "$@"); then
         fail 'the chart renders'
-    elif output=$(printf '%s\n' "$rendered" | run "$KUBECONFORM" -strict -summary -schema-location default -schema-location "$CRDS" -); then
+    elif validate "$rendered"; then
         ok "the manifests match their schemas: $(printf '%s\n' "$output" | tail -n 1)"
     else
         fail 'the manifests match their schemas'
@@ -84,6 +110,45 @@ if ! manifests=$(render); then
     fail 'the chart renders'
     exit 1
 fi
+
+printf '\n== Schemas\n'
+# refused <description> <expected report> <manifests>
+refused() {
+    if validate "$3"; then
+        fail "$1"
+    else
+        case $output in
+            *"$2"*) ok "$1" ;;
+            *) fail "$1"; printf '%s\n' "$output" | sed 's/^/      /' ;;
+        esac
+    fi
+}
+topic=$(printf '%s\n' "$manifests" | yq 'select(.kind == "KafkaTopic" and .spec.topicName == "audit.events.v1")')
+refused 'a manifest that breaks its schema is refused' "at '/spec/partitions': got string, want integer" \
+    "$(printf '%s\n' "$topic" | yq '.spec.partitions = "three"')"
+refused 'a manifest without a schema is refused' 'could not find schema for KafkaTopik' \
+    "$(printf '%s\n' "$topic" | yq '.kind = "KafkaTopik"')"
+# outage: validates the topic without a network for two tries, then with it and the waits that are left.
+outage() (
+    waits="0 0 $waits"
+    network=none
+    sleep() {
+        [ "${waits%% *}" = 0 ] || network=
+        command sleep "$1"
+    }
+    validate "$topic" && return
+    printf '%s\n' "$output"
+    return 1
+)
+if output=$(outage); then
+    ok 'schemas that download at a later try are validated'
+else
+    fail 'schemas that download at a later try are validated'
+    printf '%s\n' "$output" | sed 's/^/      /'
+fi
+waits=
+network=none
+refused 'schemas that never download fail the check' 'failed downloading schema at ' "$topic"
 
 printf '\n== Kafka\n'
 expected=$(tail -n +2 contracts/events/topics.csv | grep -v '^$' | sort)
@@ -333,7 +398,7 @@ collector_args=${collector_pod#* }
 collector_mount=${collector_args%% *}
 collector_args=${collector_args#* }
 collector=gm-chart-collector-$$
-trap 'docker rm --force "$collector" "gm-chart-traefik-$$" > /dev/null 2>&1; rm -f "$collector_config"' EXIT
+trap 'docker rm --force "$collector" "gm-chart-traefik-$$" > /dev/null 2>&1; rm -rf "$collector_config" "$schemas"' EXIT
 collector_log=''
 # shellcheck disable=SC2086
 if docker run --detach --name "$collector" --volume "$collector_config:$collector_mount/config.yaml:ro" "$collector_image" $collector_args > /dev/null; then
