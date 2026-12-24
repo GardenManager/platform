@@ -63,7 +63,7 @@ final class ValkeyPrincipalActivityTest extends TestCase
     public static function unreachableConnections(): iterable
     {
         yield 'a connection' => [TestValkey::unreachable(...)];
-        yield 'a lazy connection of Symfony Cache' => [TestValkey::unreachableLazily(...)];
+        yield 'the connection of an application' => [TestValkey::unreachableLazily(...)];
     }
 
     /**

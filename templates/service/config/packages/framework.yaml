@@ -6,7 +6,7 @@ framework:
         log: true
     cache:
         app: cache.adapter.redis
-        default_redis_provider: '%env(REDIS_URL)%'
+        default_redis_provider: Redis
     mailer:
         dsn: '%env(MAILER_DSN)%'
         headers:

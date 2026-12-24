@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Authz\Tests\Fixture;
 
+use GardenManager\Platform\Api\Valkey\ValkeyConnection;
 use LogicException;
 use Redis;
 use RedisException;
-use Symfony\Component\Cache\Adapter\RedisAdapter;
 
 /**
  * The Valkey of the integration tests, at PLATFORM_TEST_VALKEY_URL.
@@ -28,16 +28,11 @@ final class TestValkey
     }
 
     /**
-     * A lazy connection of Symfony Cache, as the applications make their Redis service, to a port where nothing listens.
+     * The Redis service of the applications for a port where nothing listens.
      */
     public static function unreachableLazily(): Redis
     {
-        $redis = RedisAdapter::createConnection('redis://127.0.0.1:9', ['lazy' => true]);
-        if (!$redis instanceof Redis) {
-            throw new LogicException('A lazy connection of Symfony Cache is no Redis.');
-        }
-
-        return $redis;
+        return ValkeyConnection::fromUrl('redis://127.0.0.1:9');
     }
 
     /**

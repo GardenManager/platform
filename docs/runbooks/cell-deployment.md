@@ -39,7 +39,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
   ```
 
   Put the private key into the store at once and keep it nowhere else. After a change of the pair, restart `notification-consumer` once the Secret `notification-private-key` is refreshed; the emails that were on their way are dead letters, and their invitations are sent again.
-- **Redis.** A database index of its own.
+- **Redis.** One server at one address, without Sentinel or Cluster, and a database index of its own. The services wait 0.5 s for a connect and 1 s for an answer, and use it again at the first request after an outage.
 - **VictoriaMetrics.** A `-dedup.minScrapeInterval` of at least `1ms`, up to the 60 s of the homelab. The Collector may write several sums of one counter with the same millisecond, which count as restarts of the counter without it.
 - **Network.** Entry points of the cluster's network only, in `telemetry.traces.entryPoints`, for the Jaeger API of the traces, which has no authentication. A CNI that enforces network policies: Kafka has no authentication, and the network policy that Strimzi creates for its listener lets in only the pods of the namespace of the cell. Every one of them can read the addresses of the invited on `notification.send-email.v1`, whose links are sealed, so a cell with real data sends no invitation until Kafka has users and access control lists.
 - **Argo CD Application.**

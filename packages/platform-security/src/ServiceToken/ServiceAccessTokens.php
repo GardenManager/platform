@@ -19,8 +19,8 @@ use Symfony\Component\Lock\SharedLockInterface;
  *
  * It comes from the memory of the worker, else from Valkey, else from the provider, which one process at a time asks
  * under a lock, after it read Valkey again. Any other process waits for the lock and finds the new token. While Valkey
- * cannot be reached each process asks the provider for itself; a lazy connection of Symfony Cache reports a server it
- * cannot connect to with an InvalidArgumentException.
+ * cannot be reached each process asks the provider for itself; ValkeyConnection reports that with an
+ * InvalidArgumentException.
  */
 #[WorkerState(reason: 'The token names the service and no request or tenant; its times decide how long it is used.')]
 final class ServiceAccessTokens implements AccessTokenSource

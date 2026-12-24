@@ -13,10 +13,11 @@ services:
             - '../src/*/Domain/{Entity,Enum,Exception,ValueObject}/'
             - '../src/*/Infrastructure/Http/Api/*Resource.php'
 
+    # The one connection to Valkey, also of the cache pools.
     Redis:
-        class: Redis
-        factory: ['Symfony\Component\Cache\Adapter\RedisAdapter', 'createConnection']
-        arguments: ['%env(REDIS_URL)%', { lazy: true }]
+        class: GardenManager\Platform\Api\Valkey\ValkeyConnection
+        factory: ['GardenManager\Platform\Api\Valkey\ValkeyConnection', 'fromUrl']
+        arguments: ['%env(REDIS_URL)%']
 
     GardenManager\Audit\AuditLog\Infrastructure\Observability\AuditPartitionMetrics:
         arguments:
