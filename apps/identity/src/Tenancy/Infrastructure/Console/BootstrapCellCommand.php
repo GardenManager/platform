@@ -66,8 +66,7 @@ final readonly class BootstrapCellCommand
 
             return Command::FAILURE;
         } catch (Throwable $failure) {
-            // Its message may quote the row, which holds the hash of the token.
-            $span->setStatus(StatusCode::STATUS_ERROR, $failure::class);
+            $span->setStatus(StatusCode::STATUS_ERROR, $failure->getMessage());
 
             throw $failure;
         } finally {

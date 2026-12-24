@@ -25,6 +25,8 @@ use GardenManager\Platform\Messaging\Testing\EventContract;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Security\Testing\StubOidcProvider;
+use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\SDK\Trace\SpanDataInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use stdClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
@@ -85,8 +87,10 @@ final class BootstrapApiTest extends WebTestCase
         foreach ([$token, (string) $cell['token_hash']] as $secret) {
             self::assertFalse(str_contains(json_encode($this->events(), JSON_THROW_ON_ERROR), $secret));
         }
+        self::assertSame([StatusCode::STATUS_UNSET], $this->commandStatuses());
         $this->refused(false, 'still active');
         $this->refused(true, 'still active');
+        self::assertSame([StatusCode::STATUS_UNSET, StatusCode::STATUS_ERROR, StatusCode::STATUS_ERROR], $this->commandStatuses());
         self::assertSame($cell, $this->cell());
         self::assertSame([self::ISSUED], $this->audit());
         self::assertFalse(str_contains(CapturedLog::output(), $token));
@@ -324,6 +328,18 @@ final class BootstrapApiTest extends WebTestCase
         self::assertSame(1, $command->execute(['--reissue' => $reissue]));
         self::assertTrue(str_contains($command->getDisplay(), $reason));
         self::assertFalse(1 === preg_match('/[a-f0-9]{64}/', $command->getDisplay()));
+    }
+
+    /**
+     * The status of the span of each run of the command, in their order.
+     *
+     * @return list<string>
+     */
+    private function commandStatuses(): array
+    {
+        $runs = array_filter($this->recordedSpans()->spans(), static fn(SpanDataInterface $span): bool => 'identity:cell:bootstrap' === $span->getName());
+
+        return array_values(array_map(static fn(SpanDataInterface $span): string => $span->getStatus()->getCode(), $runs));
     }
 
     private function command(): CommandTester
