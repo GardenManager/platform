@@ -7,6 +7,7 @@ namespace GardenManager\Web\Tests\Integration\Authentication\Infrastructure\Toke
 use Closure;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\LoginExpired;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\OidcTokens;
+use GardenManager\Web\Authentication\Infrastructure\TokenStore\RefreshClient;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\RefreshGrant;
 use GardenManager\Web\Authentication\Infrastructure\TokenStore\RefreshUnavailable;
 use GardenManager\Web\Tests\Fixture\Services;
@@ -21,6 +22,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
  * What an answer of the provider means for the login of the session.
  */
 #[CoversClass(RefreshGrant::class)]
+#[CoversClass(RefreshClient::class)]
 #[CoversClass(LoginExpired::class)]
 #[CoversClass(RefreshUnavailable::class)]
 final class RefreshGrantTest extends KernelTestCase
@@ -45,6 +47,9 @@ final class RefreshGrantTest extends KernelTestCase
         yield 'a refused refresh token' => [static fn(): MockResponse => StubOidcProvider::refusal('invalid_grant'), LoginExpired::class];
         yield 'a client that may not refresh' => [static fn(): MockResponse => StubOidcProvider::refusal('unauthorized_client'), LoginExpired::class];
         yield 'refused client credentials' => [static fn(): MockResponse => StubOidcProvider::refusal('invalid_client', 401), LoginExpired::class];
+        yield 'a refusal without a body' => [static fn(): MockResponse => new MockResponse('', ['http_code' => 400]), LoginExpired::class];
+        yield 'a refusal of a proxy' => [static fn(): MockResponse => new MockResponse('<html>', ['http_code' => 403, 'response_headers' => ['Content-Type' => 'text/html']]), LoginExpired::class];
+        yield 'a token of another type' => [static fn(): MockResponse => self::json(['access_token' => 'new', 'token_type' => 'DPoP']), LoginExpired::class];
         yield 'an answer without an access token' => [static fn(): MockResponse => self::json(['token_type' => 'Bearer']), LoginExpired::class];
         yield 'an ID token of another user' => [static fn(): MockResponse => self::tokens(['sub' => 'another-user']), LoginExpired::class];
         yield 'an ID token for another client' => [static fn(): MockResponse => self::tokens(['aud' => 'another-client']), LoginExpired::class];
@@ -53,6 +58,7 @@ final class RefreshGrantTest extends KernelTestCase
         yield 'too many requests' => [static fn(): MockResponse => new MockResponse('', ['http_code' => 429]), RefreshUnavailable::class];
         yield 'an internal error' => [static fn(): MockResponse => new MockResponse('', ['http_code' => 500]), RefreshUnavailable::class];
         yield 'a proxy without the provider' => [static fn(): MockResponse => new MockResponse('<html>', ['http_code' => 502]), RefreshUnavailable::class];
+        yield 'a redirect' => [static fn(): MockResponse => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => 'https://oidc.test/maintenance']]), RefreshUnavailable::class];
         yield 'a page in place of the tokens' => [static fn(): MockResponse => new MockResponse('<html>', ['response_headers' => ['Content-Type' => 'text/html']]), RefreshUnavailable::class];
         yield 'a failed connection' => [static fn(): MockResponse => new MockResponse('', ['error' => 'Could not connect']), RefreshUnavailable::class];
         yield 'a timeout' => [static fn(): MockResponse => new MockResponse((static function (): iterable {
@@ -70,6 +76,14 @@ final class RefreshGrantTest extends KernelTestCase
         StubOidcProvider::answerRefresh($answer);
 
         self::assertInstanceOf($expected, $this->failure());
+    }
+
+    public function testATokenEndpointThatDiscoverySpellsInAnotherWayRefusesTheSame(): void
+    {
+        StubOidcProvider::announceTokenEndpoint('https://OIDC.test:443/token');
+        StubOidcProvider::answerRefresh(static fn(): MockResponse => StubOidcProvider::refusal('unauthorized_client'));
+
+        self::assertInstanceOf(LoginExpired::class, $this->failure());
     }
 
     public function testADiscoveryDocumentThatCannotBeReadIsNoRefusal(): void

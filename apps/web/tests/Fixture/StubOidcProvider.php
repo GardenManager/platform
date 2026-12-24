@@ -37,6 +37,7 @@ final class StubOidcProvider
     private static string $name = '';
     private static string $nonce = '';
     private static int $latency = 0;
+    private static string $tokenEndpoint = self::TOKEN;
 
     /** @var (Closure(array<string, string>): ?MockResponse)|null */
     private static ?Closure $refreshAnswer = null;
@@ -75,6 +76,7 @@ final class StubOidcProvider
         self::$latency = $latency;
         self::$refreshAnswer = null;
         self::$answers = [];
+        self::$tokenEndpoint = self::TOKEN;
         self::$nonce = '';
         self::$tokenRequests = [];
         self::$tokenAuthorizations = [];
@@ -97,6 +99,14 @@ final class StubOidcProvider
     public static function answer(string $url, MockResponse $response): void
     {
         self::$answers[$url] = $response;
+    }
+
+    /**
+     * Announces the token endpoint in another spelling of its URL.
+     */
+    public static function announceTokenEndpoint(string $url): void
+    {
+        self::$tokenEndpoint = $url;
     }
 
     /**
@@ -169,7 +179,7 @@ final class StubOidcProvider
             self::DISCOVERY => self::json([
                 'issuer' => self::ISSUER,
                 'authorization_endpoint' => self::AUTHORIZE,
-                'token_endpoint' => self::TOKEN,
+                'token_endpoint' => self::$tokenEndpoint,
                 'userinfo_endpoint' => self::USERINFO,
                 'jwks_uri' => self::JWKS,
                 'response_types_supported' => ['code'],

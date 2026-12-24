@@ -56,6 +56,22 @@ services:
             $key: '%env(base64:WEB_TOKEN_KEY)%'
             $lifetime: '%web.session_lifetime%'
 
+    # The refresher of oidc_login with RefreshClient in place of its client.
+    web.token_refresher:
+        class: Symfony\Component\Security\Http\Authenticator\Oidc\OidcTokenRefresher
+        arguments:
+            - '@GardenManager\Web\Authentication\Infrastructure\TokenStore\RefreshClient'
+            - '@security.authenticator.oidc_login.discovery.main'
+            - '@security.authenticator.oidc_login.id_token.main'
+            - '%env(OIDC_CLIENT_ID)%'
+            - '@security.authenticator.oidc_login.signature_verifier.main'
+            - 0
+            - '@clock'
+            - main
+    GardenManager\Web\Authentication\Infrastructure\TokenStore\RefreshGrant:
+        arguments:
+            $refresher: '@web.token_refresher'
+
     web.token_refresh_lock_store:
         class: Symfony\Component\Lock\Store\RedisStore
         arguments: ['@Redis']

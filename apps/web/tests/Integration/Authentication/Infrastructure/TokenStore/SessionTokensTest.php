@@ -124,7 +124,7 @@ final class SessionTokensTest extends KernelTestCase
 
     public function testARequestThatDoesNotGetTheLockInTimeUsesTheTokenWhileItIsValid(): void
     {
-        $stored = $this->store(5);
+        $stored = $this->store(SessionTokens::LAST_USE + 1);
         $lock = $this->locks->createLock($this->lockName(), 30);
         self::assertTrue($lock->acquire());
 
@@ -138,7 +138,7 @@ final class SessionTokensTest extends KernelTestCase
 
     public function testARequestThatDoesNotGetTheLockInTimeFailsOnceTheTokenExpired(): void
     {
-        $stored = $this->store(0);
+        $stored = $this->store(SessionTokens::LAST_USE);
         $lock = $this->locks->createLock($this->lockName(), 30);
         self::assertTrue($lock->acquire());
 
@@ -164,10 +164,10 @@ final class SessionTokensTest extends KernelTestCase
     public function testWhileTheProviderDoesNotAnswerTheTokenIsUsedUntilItExpires(): void
     {
         StubOidcProvider::answerRefresh(static fn(): MockResponse => new MockResponse('', ['http_code' => 503]));
-        $stored = $this->store(1);
+        $stored = $this->store(SessionTokens::LAST_USE + 1);
         self::assertEquals($stored, $this->tokens->of($this->sessionId));
 
-        $expired = $this->store(0);
+        $expired = $this->store(SessionTokens::LAST_USE);
         try {
             $this->tokens->of($this->sessionId);
             self::fail('An expired token was used.');
@@ -201,7 +201,7 @@ final class SessionTokensTest extends KernelTestCase
 
     public function testARefusedRefreshDeletesTheTokens(): void
     {
-        $this->store(5);
+        $this->store(SessionTokens::LAST_USE + 1);
         StubOidcProvider::answerRefresh(static fn(): MockResponse => StubOidcProvider::refusal('invalid_grant'));
 
         $this->assertLoginExpired();
@@ -226,10 +226,10 @@ final class SessionTokensTest extends KernelTestCase
     #[TestWith([600, null])]
     public function testATokenThatMayNotBeRefreshedIsUsedUntilItExpires(int $loggedInAgo, ?string $refreshToken): void
     {
-        $stored = $this->store(1, $loggedInAgo, $refreshToken);
+        $stored = $this->store(SessionTokens::LAST_USE + 1, $loggedInAgo, $refreshToken);
         self::assertEquals($stored, $this->tokens->of($this->sessionId));
 
-        $this->store(0, $loggedInAgo, $refreshToken);
+        $this->store(SessionTokens::LAST_USE, $loggedInAgo, $refreshToken);
         $this->assertLoginExpired();
         self::assertSame(0, StubOidcProvider::acceptedRefreshes());
     }

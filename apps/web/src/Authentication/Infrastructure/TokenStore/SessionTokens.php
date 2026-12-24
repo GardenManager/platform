@@ -29,6 +29,8 @@ final readonly class SessionTokens
     public const string LOCK_PREFIX = 'web:token-refresh:';
     /** Seconds before its expiry from which an access token is refreshed; a call may take 5 s. */
     public const int LEEWAY = 30;
+    /** Seconds an access token must still be valid to be used without a refresh, as long as a call may take. */
+    public const int LAST_USE = 5;
     /** Seconds the lock lives, more than the discovery, token and JWKS requests of a refresh take, 5 s each at most. */
     public const float LOCK_LIFETIME = 30.0;
 
@@ -88,7 +90,7 @@ final readonly class SessionTokens
     {
         $tooOld = $this->clock->now()->getTimestamp() >= $tokens->loggedInAt + $this->maxAge;
         if ($tooOld || null === $tokens->refreshToken) {
-            if (!$this->expiresWithin($tokens, 0)) {
+            if (!$this->expiresWithin($tokens, self::LAST_USE)) {
                 return $tokens;
             }
             $this->store->delete($sessionId);
@@ -121,7 +123,7 @@ final readonly class SessionTokens
      */
     private function whileValid(OidcTokens $tokens): OidcTokens
     {
-        return $this->expiresWithin($tokens, 0) ? throw RefreshUnavailable::expired() : $tokens;
+        return $this->expiresWithin($tokens, self::LAST_USE) ? throw RefreshUnavailable::expired() : $tokens;
     }
 
     /**
