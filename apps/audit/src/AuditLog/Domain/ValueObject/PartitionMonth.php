@@ -7,13 +7,14 @@ namespace GardenManager\Audit\AuditLog\Domain\ValueObject;
 use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
+use GardenManager\Audit\AuditLog\Domain\Enum\PartitionedLog;
 
 /**
- * A month in UTC and the name of the partition of audit_entry that holds its entries, audit_entry_<YYYY>_<MM>.
+ * A month in UTC and the name of the partition that holds its entries in an audit log, <table>_<YYYY>_<MM>.
  */
 final readonly class PartitionMonth
 {
-    private const string NAME = '/^audit_entry_(\d{4})_(0[1-9]|1[0-2])$/D';
+    private const string NAME = '/^%s_(\d{4})_(0[1-9]|1[0-2])$/D';
 
     private function __construct(
         public DateTimeImmutable $firstDay,
@@ -27,11 +28,11 @@ final readonly class PartitionMonth
     }
 
     /**
-     * The month of a partition name, or null for a name of another form.
+     * The month of the name of a partition of the log, or null for a name of another form.
      */
-    public static function fromPartitionName(string $name): ?self
+    public static function fromPartitionName(PartitionedLog $log, string $name): ?self
     {
-        if (1 !== preg_match(self::NAME, $name, $matches)) {
+        if (1 !== preg_match(sprintf(self::NAME, $log->value), $name, $matches)) {
             return null;
         }
         $firstDay = DateTimeImmutable::createFromFormat('!Y-m-d', sprintf('%s-%s-01', $matches[1], $matches[2]), new DateTimeZone('UTC'));
@@ -39,9 +40,9 @@ final readonly class PartitionMonth
         return false === $firstDay ? null : new self($firstDay);
     }
 
-    public function partitionName(): string
+    public function partitionName(PartitionedLog $log): string
     {
-        return 'audit_entry_' . $this->firstDay->format('Y_m');
+        return $log->value . '_' . $this->firstDay->format('Y_m');
     }
 
     /**

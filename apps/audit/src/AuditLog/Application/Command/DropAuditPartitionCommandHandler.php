@@ -27,16 +27,16 @@ final readonly class DropAuditPartitionCommandHandler
         $month = $command->month;
         $now = $this->clock->now();
         if (!$command->retention->expires($month, $now)) {
-            throw new DomainException(sprintf('The partition %s holds entries younger than %d months.', $month->partitionName(), $command->retention->months));
+            throw new DomainException(sprintf('The partition %s holds entries younger than %d months.', $month->partitionName($command->log), $command->retention->months));
         }
         $this->partitions->lockPartitions();
-        if (!$month->isIn($this->partitions->months())) {
+        if (!$month->isIn($this->partitions->months($command->log))) {
             return;
         }
-        $this->partitions->drop($month);
-        $this->partitions->record(AuditPartitionChange::dropped($month, $command->retention, $now, $this->trace->traceParent()?->traceId));
+        $this->partitions->drop($command->log, $month);
+        $this->partitions->record(AuditPartitionChange::dropped($command->log, $month, $command->retention, $now, $this->trace->traceParent()?->traceId));
         $this->logger->notice('Dropped the audit log partition {partition}, past the retention of {retention_months} months.', [
-            'partition' => $month->partitionName(),
+            'partition' => $month->partitionName($command->log),
             'month' => $month->firstDay->format('Y-m'),
             'retention_months' => $command->retention->months,
         ]);

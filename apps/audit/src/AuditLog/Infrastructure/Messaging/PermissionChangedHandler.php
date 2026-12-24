@@ -10,14 +10,16 @@ use GardenManager\Platform\Messaging\Consumer\ConsumedEvent;
 use GardenManager\Platform\Messaging\Consumer\EventHandler;
 
 /**
- * Records each grant and revocation of the audit topic in the audit log of its tenant, as the audit service: the
+ * Records each grant and revocation of the audit topic in the audit log of its tenant or of the cell, as the audit service: the
  * object of the relation is the resource, and the subject with its relation is the value after a grant and before a
  * revocation.
  */
 #[AsEventHandler(self::TYPE)]
+#[AsEventHandler(self::CELL_TYPE)]
 final readonly class PermissionChangedHandler implements EventHandler
 {
     public const string TYPE = 'audit.permission.changed.v1';
+    public const string CELL_TYPE = 'audit.cell-permission.changed.v1';
 
     public function __construct(
         private AuditEventEntries $entries,

@@ -8,6 +8,7 @@ use GardenManager\Audit\AuditLog\Application\Command\CreateAuditPartitionCommand
 use GardenManager\Audit\AuditLog\Application\Command\DropAuditPartitionCommand;
 use GardenManager\Audit\AuditLog\Application\Query\ListAuditPartitionsQuery;
 use GardenManager\Audit\AuditLog\Application\View\AuditPartitionsView;
+use GardenManager\Audit\AuditLog\Domain\Enum\PartitionedLog;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionCoverage;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionMonth;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionPolicy;
@@ -30,12 +31,12 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
 
 /**
- * Keeps a partition of the audit log for the current month, the next ones and every month since its oldest partition
- * within the retention, and drops the partitions of the months past the retention, each change in a transaction of its
- * own; runs on the connection of the owner of the audit log. Records the reach of the partitions in its metrics, also
- * in a dry run. The retention comes from its setting only.
+ * Keeps a partition of each audit log, that of the tenants and that of the cell, for the current month, the next ones and
+ * every month since its oldest partition within the retention, and drops the partitions of the months past the retention,
+ * each change in a transaction of its own; runs on the connection of the owner of the logs. Records in its metrics how
+ * far the partitions of both logs reach, also in a dry run. The retention comes from its setting only.
  */
-#[AsCommand(name: 'audit:partitions:maintain', description: 'Create the partitions of the next months of the audit log and drop those past the retention.')]
+#[AsCommand(name: 'audit:partitions:maintain', description: 'Create the partitions of the next months of the audit logs and drop those past the retention.')]
 final readonly class MaintainAuditPartitionsCommand
 {
     public function __construct(
@@ -92,29 +93,32 @@ final readonly class MaintainAuditPartitionsCommand
 
             return false;
         }
-        $plan = $policy->plan($partitions->months, $this->clock->now());
-        if ($plan->isEmpty()) {
+        $succeeded = $inPlace = true;
+        foreach (PartitionedLog::cases() as $log) {
+            $plan = $policy->plan($partitions->months($log), $this->clock->now());
+            $inPlace = $inPlace && $plan->isEmpty();
+            foreach ($plan->create as $month) {
+                $succeeded = $this->change($log, $month, 'create', $dryRun, $output, new CreateAuditPartitionCommand(self::principal(), $log, $month)) && $succeeded;
+            }
+            foreach ($plan->drop as $month) {
+                $succeeded = $this->change($log, $month, 'drop', $dryRun, $output, new DropAuditPartitionCommand(self::principal(), $log, $month, $policy->retention)) && $succeeded;
+            }
+        }
+        if ($inPlace) {
             $output->writeln('Every partition is in place, and none is past the retention.');
         }
 
-        $succeeded = true;
-        foreach ($plan->create as $month) {
-            $succeeded = $this->change($month, 'create', $dryRun, $output, new CreateAuditPartitionCommand(self::principal(), $month)) && $succeeded;
-        }
-        foreach ($plan->drop as $month) {
-            $succeeded = $this->change($month, 'drop', $dryRun, $output, new DropAuditPartitionCommand(self::principal(), $month, $policy->retention)) && $succeeded;
-        }
-
-        $months = $dryRun ? $partitions->months : $this->partitions()->months;
-        $this->metrics->record(PartitionCoverage::of($months, $this->clock->now()));
+        $reached = $dryRun ? $partitions : $this->partitions();
+        $now = $this->clock->now();
+        $this->metrics->record(PartitionCoverage::ofAll(PartitionCoverage::of($reached->tenants, $now), PartitionCoverage::of($reached->cell, $now)));
 
         return $succeeded;
     }
 
-    private function change(PartitionMonth $month, string $verb, bool $dryRun, OutputInterface $output, CreateAuditPartitionCommand|DropAuditPartitionCommand $command): bool
+    private function change(PartitionedLog $log, PartitionMonth $month, string $verb, bool $dryRun, OutputInterface $output, CreateAuditPartitionCommand|DropAuditPartitionCommand $command): bool
     {
         if ($dryRun) {
-            $output->writeln(sprintf('Would %s %s.', $verb, $month->partitionName()));
+            $output->writeln(sprintf('Would %s %s.', $verb, $month->partitionName($log)));
 
             return true;
         }
@@ -122,14 +126,14 @@ final readonly class MaintainAuditPartitionsCommand
             $this->transaction->run(fn() => $this->commands->dispatch($command));
         } catch (Throwable $failure) {
             $this->logger->error('The audit log partition {partition} could not be changed; the next run tries again.', [
-                'partition' => $month->partitionName(),
+                'partition' => $month->partitionName($log),
                 'exception' => $failure,
             ]);
-            self::errors($output)->writeln(sprintf('Failed to %s %s: %s', $verb, $month->partitionName(), $failure->getMessage()));
+            self::errors($output)->writeln(sprintf('Failed to %s %s: %s', $verb, $month->partitionName($log), $failure->getMessage()));
 
             return false;
         }
-        $output->writeln(sprintf('%s %s.', 'create' === $verb ? 'Created' : 'Dropped', $month->partitionName()));
+        $output->writeln(sprintf('%s %s.', 'create' === $verb ? 'Created' : 'Dropped', $month->partitionName($log)));
 
         return true;
     }

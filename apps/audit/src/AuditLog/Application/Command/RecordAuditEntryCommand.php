@@ -13,12 +13,13 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * Appends the change an audit event reports to the audit log of its tenant.
+ * Appends the change an audit event reports to the audit log of its tenant, or of the cell for an event without one.
  */
 #[NoPermissionRequired(reason: 'The audit consumer records what other services changed; the command that made the change checked its permission.')]
 final readonly class RecordAuditEntryCommand implements Command
 {
     /**
+     * @param Ulid|null            $tenantId   the tenant of the event, null for a fact of the cell
      * @param string               $actor      the principal who made the change, user:<uuid> or service:<name>
      * @param string|null          $onBehalfOf the user a service acted for, user:<uuid>
      * @param Uuid|null            $resourceId the one resource, null for the read of a list
@@ -28,7 +29,7 @@ final readonly class RecordAuditEntryCommand implements Command
      */
     public function __construct(
         public Principal $principal,
-        public Ulid $tenantId,
+        public ?Ulid $tenantId,
         public Ulid $sourceEventId,
         public DateTimeImmutable $occurredAt,
         public string $actor,

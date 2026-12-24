@@ -8,7 +8,7 @@ use DateTimeZone;
 use GardenManager\Audit\AuditLog\Application\View\AuditEntryView;
 
 /**
- * An entry of the audit log as GET /v1/tenants/{tenantId}/audit-entries lists it: its time in RFC 3339 in UTC, its
+ * An entry of an audit log as GET /v1/tenants/{tenantId}/audit-entries and GET /v1/cell/audit-entries list it: its time in RFC 3339 in UTC, its
  * resource id in the lowercase RFC 4122 form of the audit event.
  */
 final readonly class AuditEntryResource

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Audit\Tests\Unit\AuditLog\Domain\ValueObject;
 
 use DateTimeImmutable;
+use GardenManager\Audit\AuditLog\Domain\Enum\PartitionedLog;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionMonth;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -21,7 +22,7 @@ final class PartitionMonthTest extends TestCase
     {
         $month = PartitionMonth::of(new DateTimeImmutable($instant));
 
-        self::assertSame($partition, $month->partitionName());
+        self::assertSame($partition, $month->partitionName(PartitionedLog::Tenants));
         self::assertSame($firstDay, $month->firstDay->format(DATE_ATOM));
     }
 
@@ -39,16 +40,16 @@ final class PartitionMonthTest extends TestCase
     #[TestWith([0, 'audit_entry_2026_12'])]
     public function testMonthsAreCountedAcrossYears(int $months, string $partition): void
     {
-        self::assertSame($partition, PartitionMonth::of(new DateTimeImmutable('2026-12-31T23:00:00Z'))->plus($months)->partitionName());
+        self::assertSame($partition, PartitionMonth::of(new DateTimeImmutable('2026-12-31T23:00:00Z'))->plus($months)->partitionName(PartitionedLog::Tenants));
     }
 
     public function testAPartitionNameGivesItsMonth(): void
     {
-        $month = PartitionMonth::fromPartitionName('audit_entry_2099_03');
+        $month = PartitionMonth::fromPartitionName(PartitionedLog::Tenants, 'audit_entry_2099_03');
 
         self::assertNotNull($month);
         self::assertSame('2099-03-01T00:00:00+00:00', $month->firstDay->format(DATE_ATOM));
-        self::assertSame('audit_entry_2099_03', $month->partitionName());
+        self::assertSame('audit_entry_2099_03', $month->partitionName(PartitionedLog::Tenants));
     }
 
     #[TestWith(['audit_entry_2099_13'])]
@@ -60,7 +61,17 @@ final class PartitionMonthTest extends TestCase
     #[TestWith(['outbox'])]
     public function testANameOfAnotherFormHasNoMonth(string $name): void
     {
-        self::assertNull(PartitionMonth::fromPartitionName($name));
+        self::assertNull(PartitionMonth::fromPartitionName(PartitionedLog::Tenants, $name));
+    }
+
+    public function testEachLogNamesItsPartitionsAfterItsTable(): void
+    {
+        $month = PartitionMonth::fromPartitionName(PartitionedLog::Cell, 'cell_audit_entry_2099_03');
+
+        self::assertNotNull($month);
+        self::assertSame(['cell_audit_entry_2099_03', 'audit_entry_2099_03'], [$month->partitionName(PartitionedLog::Cell), $month->partitionName(PartitionedLog::Tenants)]);
+        self::assertNull(PartitionMonth::fromPartitionName(PartitionedLog::Tenants, 'cell_audit_entry_2099_03'));
+        self::assertNull(PartitionMonth::fromPartitionName(PartitionedLog::Cell, 'audit_entry_2099_03'));
     }
 
     public function testAMonthIsInAListThatHoldsTheSameMonth(): void

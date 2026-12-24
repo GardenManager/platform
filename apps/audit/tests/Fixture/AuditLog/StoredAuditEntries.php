@@ -36,13 +36,14 @@ final class StoredAuditEntries
     }
 
     /**
-     * Appends the entries of the tenant, each at its time, in one transaction, and gives their ids in the same order.
+     * Appends the entries of the tenant, or for null of the cell, each at its time, in one transaction, and gives their ids
+     * in the same order.
      *
      * @param list<array{DateTimeImmutable, Values}> $entries
      *
      * @return list<Ulid>
      */
-    public static function addAll(Ulid $tenantId, array $entries): array
+    public static function addAll(?Ulid $tenantId, array $entries): array
     {
         $system = self::connect();
         try {
@@ -50,8 +51,7 @@ final class StoredAuditEntries
                 $ids = [];
                 foreach ($entries as [$occurredAt, $values]) {
                     $id = new Ulid();
-                    $system->insert('audit_entry', [
-                        'tenant_id' => $tenantId->toRfc4122(),
+                    $system->insert(null === $tenantId ? 'cell_audit_entry' : 'audit_entry', (null === $tenantId ? [] : ['tenant_id' => $tenantId->toRfc4122()]) + [
                         'id' => $id->toRfc4122(),
                         'occurred_at' => $occurredAt->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s+00'),
                         'source_event_id' => new Ulid()->toRfc4122(),

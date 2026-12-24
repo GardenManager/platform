@@ -10,7 +10,7 @@ use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Message\Query;
 
 /**
- * The months that have a partition of the audit log, and whether the connection may change them.
+ * The months that have a partition of each audit log, and whether the connection may change them.
  *
  * @implements Query<AuditPartitionsView>
  */

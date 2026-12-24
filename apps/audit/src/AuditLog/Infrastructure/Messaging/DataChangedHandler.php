@@ -12,12 +12,14 @@ use stdClass;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * Records each data change of the audit topic in the audit log of its tenant, as the audit service.
+ * Records each data change of the audit topic in the audit log of its tenant or of the cell, as the audit service.
  */
 #[AsEventHandler(self::TYPE)]
+#[AsEventHandler(self::CELL_TYPE)]
 final readonly class DataChangedHandler implements EventHandler
 {
     public const string TYPE = 'audit.data.changed.v1';
+    public const string CELL_TYPE = 'audit.cell-data.changed.v1';
 
     public function __construct(
         private AuditEventEntries $entries,

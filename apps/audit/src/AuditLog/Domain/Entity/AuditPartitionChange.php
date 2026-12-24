@@ -8,18 +8,19 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use GardenManager\Audit\AuditLog\Domain\Enum\PartitionAction;
+use GardenManager\Audit\AuditLog\Domain\Enum\PartitionedLog;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionMonth;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionRetention;
 use GardenManager\Platform\Audit\Attribute as Audit;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * The record of a partition of the audit log that the partition job created or dropped, written in the transaction of
+ * The record of a partition of an audit log that the partition job created or dropped, written in the transaction of
  * the change; a drop names the retention it applied.
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'audit_partition_change')]
-#[Audit\NotAudited(reason: 'The local record of the partitions of the audit log, which belong to the cell and to no tenant.')]
+#[Audit\NotAudited(reason: 'The local record of the partitions of the audit logs, which outlives the entries that the retention drops.')]
 final class AuditPartitionChange
 {
     #[ORM\Id]
@@ -43,13 +44,13 @@ final class AuditPartitionChange
         $this->id = new Ulid();
     }
 
-    public static function created(PartitionMonth $month, DateTimeImmutable $now, ?string $traceId): self
+    public static function created(PartitionedLog $log, PartitionMonth $month, DateTimeImmutable $now, ?string $traceId): self
     {
-        return new self(PartitionAction::Create, $month->partitionName(), $month->firstDay, null, $now, $traceId);
+        return new self(PartitionAction::Create, $month->partitionName($log), $month->firstDay, null, $now, $traceId);
     }
 
-    public static function dropped(PartitionMonth $month, PartitionRetention $retention, DateTimeImmutable $now, ?string $traceId): self
+    public static function dropped(PartitionedLog $log, PartitionMonth $month, PartitionRetention $retention, DateTimeImmutable $now, ?string $traceId): self
     {
-        return new self(PartitionAction::Drop, $month->partitionName(), $month->firstDay, $retention->months, $now, $traceId);
+        return new self(PartitionAction::Drop, $month->partitionName($log), $month->firstDay, $retention->months, $now, $traceId);
     }
 }

@@ -11,8 +11,10 @@ use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Tools\DsnParser;
 use GardenManager\Audit\AuditLog\Application\Query\ListAuditPartitionsQuery;
 use GardenManager\Audit\AuditLog\Application\View\AuditPartitionsView;
+use GardenManager\Audit\AuditLog\Domain\Enum\PartitionedLog;
 use GardenManager\Audit\AuditLog\Infrastructure\Console\PartitionSettings;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\MissingPartitionSelector;
+use GardenManager\Audit\AuditLog\Infrastructure\Messaging\PermissionChangedHandler;
 use GardenManager\Audit\Tests\Fixture\AuditLog\AuditEvents;
 use GardenManager\Audit\Tests\Fixture\AuditLog\AuditLogTables;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
@@ -62,6 +64,10 @@ final class MissingPartitionDeadLettersTest extends KernelTestCase
      */
     private array $partitionsBefore;
     /**
+     * @var list<string>
+     */
+    private array $cellPartitionsBefore;
+    /**
      * @var array<string, array{server: mixed, env: mixed}>
      */
     private array $settingsBefore = [];
@@ -72,7 +78,8 @@ final class MissingPartitionDeadLettersTest extends KernelTestCase
             $this->settingsBefore[$name] = ['server' => $_SERVER[$name] ?? null, 'env' => $_ENV[$name] ?? null];
         }
         $this->owner = DriverManager::getConnection(new DsnParser(['postgresql' => 'pdo_pgsql'])->parse(self::url('MIGRATIONS_DATABASE_URL')));
-        $this->partitionsBefore = $this->partitions();
+        $this->partitionsBefore = AuditLogTables::partitions();
+        $this->cellPartitionsBefore = AuditLogTables::partitions(PartitionedLog::Cell);
         self::setting('AUDIT_PARTITIONS_AHEAD_MONTHS', '3');
         self::setting('AUDIT_RETENTION_MONTHS', '12');
     }
@@ -83,7 +90,8 @@ final class MissingPartitionDeadLettersTest extends KernelTestCase
         foreach ($this->settingsBefore as $name => ['server' => $server, 'env' => $env]) {
             self::setting($name, is_string($server) ? $server : null, is_string($env) ? $env : null);
         }
-        $this->onlyPartitions(...$this->partitionsBefore);
+        AuditLogTables::onlyPartitions(PartitionedLog::Tenants, ...$this->partitionsBefore);
+        AuditLogTables::onlyPartitions(PartitionedLog::Cell, ...$this->cellPartitionsBefore);
         $this->owner->executeStatement('DELETE FROM audit_partition_change');
         $this->owner->close();
         parent::tearDown();
@@ -92,9 +100,9 @@ final class MissingPartitionDeadLettersTest extends KernelTestCase
     public function testTheEventsOfAMissingPartitionAreReplayedOnceTheirMonthHasOneAndEveryOtherDeadLetterStays(): void
     {
         self::mockTime('2100-06-15 12:00:00 UTC');
-        $this->onlyPartitions('audit_entry_2099_05', 'audit_entry_2099_07', 'audit_entry_2100_06', 'audit_entry_2100_07');
+        AuditLogTables::onlyPartitions(PartitionedLog::Tenants, 'audit_entry_2099_05', 'audit_entry_2099_07', 'audit_entry_2100_06', 'audit_entry_2100_07');
         self::bootKernel();
-        $missing = $this->missingPartition();
+        $missing = $this->missingPartition(AuditEvents::event(['time' => '2001-01-01T00:00:00Z']));
         $events = [
             'this month' => AuditEvents::event(['time' => '2100-06-10T08:00:00Z']),
             'a gap since the oldest partition' => AuditEvents::event(['time' => '2100-01-10T08:00:00Z']),
@@ -149,11 +157,26 @@ final class MissingPartitionDeadLettersTest extends KernelTestCase
         foreach (['this month', 'a gap since the oldest partition', 'a month ahead'] as $case) {
             self::assertCount(1, AuditLogTables::entriesOf(Ulid::fromString(self::id($events[$case]))), $case);
         }
-        $partitions = $this->partitions();
+        $partitions = AuditLogTables::partitions();
         foreach (['audit_entry_2099_03', 'audit_entry_2099_05', 'audit_entry_2099_06', 'audit_entry_2101_01'] as $none) {
             self::assertNotContains($none, $partitions);
         }
         self::assertSame(['audit_entry_2099_07', 'audit_entry_2099_08'], array_slice($partitions, 0, 2));
+    }
+
+    public function testAnEventOfTheCellWaitsForThePartitionOfItsOwnLog(): void
+    {
+        self::mockTime('2100-06-15 12:00:00 UTC');
+        AuditLogTables::onlyPartitions(PartitionedLog::Tenants, 'audit_entry_2100_06');
+        AuditLogTables::onlyPartitions(PartitionedLog::Cell);
+        self::bootKernel();
+        $event = [...AuditEvents::example(PermissionChangedHandler::CELL_TYPE), 'id' => new Ulid()->toBase32(), 'time' => '2100-06-10T08:00:00Z'];
+        $letters = ['this month' => self::letter($event, DeadLetterReason::RetriesExhausted, $this->missingPartition($event))];
+
+        self::assertSame(['this month' => ReplayDecision::Wait], $this->decide($letters));
+        AuditLogTables::onlyPartitions(PartitionedLog::Cell, 'cell_audit_entry_2100_06');
+        self::assertSame(['this month' => ReplayDecision::Replay], $this->decide($letters));
+        self::assertSame(ProcessOutcome::Handled, $this->consume(AuditEvents::record($event)));
     }
 
     public function testTheReplayRefusesToRunWithoutTheSettingsOfThePartitions(): void
@@ -184,18 +207,20 @@ final class MissingPartitionDeadLettersTest extends KernelTestCase
     {
         $queries = self::service(QueryBus::class);
         $view = self::service(TenantTransaction::class)->run(static fn(): AuditPartitionsView => $queries->ask(new ListAuditPartitionsQuery(Principal::service('audit'))), readOnly: true);
-        $selector = new MissingPartitionSelector(self::service(PartitionSettings::class)->policy(), $view->months, self::service(ClockInterface::class)->now(), new NullLogger());
+        $selector = new MissingPartitionSelector(self::service(PartitionSettings::class)->policy(), $view, self::service(ClockInterface::class)->now(), new NullLogger());
 
         return array_map($selector->select(...), $letters);
     }
 
     /**
-     * The first line of the message with which the audit log refuses an entry of a month without a partition.
+     * The message with which the audit log refuses the entry of the event, of a month without a partition.
+     *
+     * @param array<string, mixed> $event
      */
-    private function missingPartition(): string
+    private function missingPartition(array $event): string
     {
         try {
-            $this->consume(AuditEvents::record(AuditEvents::event(['time' => '2001-01-01T00:00:00Z'])));
+            $this->consume(AuditEvents::record($event));
         } catch (DriverException $exception) {
             self::assertSame('23514', $exception->getSQLState());
 
@@ -260,30 +285,6 @@ final class MissingPartitionDeadLettersTest extends KernelTestCase
     private static function id(array $event): string
     {
         return is_string($event['id'] ?? null) ? $event['id'] : throw new RuntimeException('The event has no id.');
-    }
-
-    /**
-     * Leaves exactly the partitions named, creating those that are missing.
-     */
-    private function onlyPartitions(string ...$names): void
-    {
-        foreach (array_diff($this->partitions(), $names) as $name) {
-            $this->owner->executeStatement('DROP TABLE ' . $this->owner->quoteSingleIdentifier($name));
-        }
-        foreach (array_diff($names, $this->partitions()) as $name) {
-            $this->owner->fetchOne('SELECT audit_entry_create_partition(?)', [substr($name, strlen('audit_entry_'), 4) . '-' . substr($name, -2) . '-01']);
-        }
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function partitions(): array
-    {
-        return array_map(
-            static fn(mixed $name): string => is_string($name) ? $name : throw new RuntimeException('Expected a partition.'),
-            $this->owner->fetchFirstColumn("SELECT inhrelid::regclass::text FROM pg_inherits WHERE inhparent = 'audit_entry'::regclass ORDER BY 1"),
-        );
     }
 
     private static function before(mixed $value): ?string

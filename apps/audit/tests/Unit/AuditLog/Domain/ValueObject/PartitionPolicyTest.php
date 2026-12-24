@@ -6,6 +6,7 @@ namespace GardenManager\Audit\Tests\Unit\AuditLog\Domain\ValueObject;
 
 use DateTimeImmutable;
 use GardenManager\Audit\AuditLog\Domain\Enum\Admission;
+use GardenManager\Audit\AuditLog\Domain\Enum\PartitionedLog;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionMonth;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionPlan;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionPolicy;
@@ -69,7 +70,7 @@ final class PartitionPolicyTest extends TestCase
     {
         $existing = self::months('2025_01', '2026_06', '2026_12');
 
-        $of = PartitionMonth::fromPartitionName('audit_entry_' . $month) ?? self::fail('No month: ' . $month);
+        $of = PartitionMonth::fromPartitionName(PartitionedLog::Tenants, 'audit_entry_' . $month) ?? self::fail('No month: ' . $month);
 
         self::assertSame($admission, new PartitionPolicy(2, new PartitionRetention(12))->admits($of, $existing, new DateTimeImmutable('2026-12-16T10:00:00Z')));
     }
@@ -123,7 +124,7 @@ final class PartitionPolicyTest extends TestCase
         $plan = new PartitionPolicy(24, new PartitionRetention(12))->plan([], new DateTimeImmutable('2026-12-16T10:00:00Z'));
 
         self::assertCount(25, $plan->create);
-        self::assertSame('audit_entry_2028_12', $plan->create[24]->partitionName());
+        self::assertSame('audit_entry_2028_12', $plan->create[24]->partitionName(PartitionedLog::Tenants));
     }
 
     /**
@@ -131,7 +132,7 @@ final class PartitionPolicyTest extends TestCase
      */
     private static function months(string ...$suffixes): array
     {
-        return array_map(static fn(string $suffix): PartitionMonth => PartitionMonth::fromPartitionName('audit_entry_' . $suffix) ?? self::fail('No month: ' . $suffix), array_values($suffixes));
+        return array_map(static fn(string $suffix): PartitionMonth => PartitionMonth::fromPartitionName(PartitionedLog::Tenants, 'audit_entry_' . $suffix) ?? self::fail('No month: ' . $suffix), array_values($suffixes));
     }
 
     /**
@@ -141,6 +142,6 @@ final class PartitionPolicyTest extends TestCase
      */
     private static function names(array $months): array
     {
-        return array_map(static fn(PartitionMonth $month): string => $month->partitionName(), $months);
+        return array_map(static fn(PartitionMonth $month): string => $month->partitionName(PartitionedLog::Tenants), $months);
     }
 }

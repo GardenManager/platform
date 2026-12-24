@@ -46,9 +46,9 @@ final readonly class ReplayDeadLettersCommand
 
             return Command::FAILURE;
         }
-        $months = $this->transaction->run(fn(): AuditPartitionsView => $this->queries->ask(new ListAuditPartitionsQuery(Principal::service('audit'))), readOnly: true)->months;
+        $partitions = $this->transaction->run(fn(): AuditPartitionsView => $this->queries->ask(new ListAuditPartitionsQuery(Principal::service('audit'))), readOnly: true);
         try {
-            $report = $this->replay->run(new MissingPartitionSelector($policy, $months, $this->clock->now(), $this->logger));
+            $report = $this->replay->run(new MissingPartitionSelector($policy, $partitions, $this->clock->now(), $this->logger));
         } catch (ReplayFailed $failed) {
             $this->fail($output, 'The replay of the audit dead letters failed; its next run goes on from the last record it committed: {reason}', $failed->getMessage());
 

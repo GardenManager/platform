@@ -7,14 +7,14 @@ namespace GardenManager\Audit\AuditLog\Infrastructure\Persistence;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use GardenManager\Audit\AuditLog\Domain\Entity\AuditPartitionChange;
+use GardenManager\Audit\AuditLog\Domain\Enum\PartitionedLog;
 use GardenManager\Audit\AuditLog\Domain\Persistence\AuditPartitionRepository;
 use GardenManager\Audit\AuditLog\Domain\ValueObject\PartitionMonth;
 
 final readonly class DoctrineAuditPartitionRepository implements AuditPartitionRepository
 {
-    private const string PARENT = "'public.audit_entry'::regclass";
     /**
-     * How long a change of the partitions waits for its lock on audit_entry, which holds up the reads and inserts that
+     * How long a change of the partitions waits for its lock on an audit log, which holds up the reads and inserts that
      * queue behind it.
      */
     private const string LOCK_TIMEOUT = '5s';
@@ -29,25 +29,25 @@ final readonly class DoctrineAuditPartitionRepository implements AuditPartitionR
 
     public function mayChangePartitions(): bool
     {
-        return true === $this->connection()->createQueryBuilder()
+        return array_all(PartitionedLog::cases(), fn(PartitionedLog $log): bool => true === $this->connection()->createQueryBuilder()
             ->select("pg_has_role(c.relowner, 'MEMBER')")
             ->from('pg_class', 'c')
-            ->where('c.oid = ' . self::PARENT)
-            ->fetchOne();
+            ->where('c.oid = ' . self::parent($log))
+            ->fetchOne());
     }
 
-    public function months(): array
+    public function months(PartitionedLog $log): array
     {
         $names = $this->connection()->createQueryBuilder()
             ->select('c.relname')
             ->from('pg_inherits', 'i')
             ->innerJoin('i', 'pg_class', 'c', 'c.oid = i.inhrelid')
-            ->where('i.inhparent = ' . self::PARENT)
+            ->where('i.inhparent = ' . self::parent($log))
             ->orderBy('c.relname')
             ->fetchFirstColumn();
         $months = [];
         foreach ($names as $name) {
-            $month = is_string($name) ? PartitionMonth::fromPartitionName($name) : null;
+            $month = is_string($name) ? PartitionMonth::fromPartitionName($log, $name) : null;
             if (null !== $month) {
                 $months[] = $month;
             }
@@ -69,23 +69,28 @@ final readonly class DoctrineAuditPartitionRepository implements AuditPartitionR
             ->fetchOne();
     }
 
-    public function create(PartitionMonth $month): void
+    public function create(PartitionedLog $log, PartitionMonth $month): void
     {
         $this->connection()->createQueryBuilder()
-            ->select('audit_entry_create_partition(:day)')
+            ->select($log->value . '_create_partition(:day)')
             ->setParameter('day', $month->firstDay->format('Y-m-d'))
             ->fetchOne();
     }
 
-    public function drop(PartitionMonth $month): void
+    public function drop(PartitionedLog $log, PartitionMonth $month): void
     {
         $connection = $this->connection();
-        $connection->executeStatement($connection->getDatabasePlatform()->getDropTableSQL('public.' . $month->partitionName()));
+        $connection->executeStatement($connection->getDatabasePlatform()->getDropTableSQL('public.' . $month->partitionName($log)));
     }
 
     public function record(AuditPartitionChange $change): void
     {
         $this->entityManager->persist($change);
+    }
+
+    private static function parent(PartitionedLog $log): string
+    {
+        return sprintf("'public.%s'::regclass", $log->value);
     }
 
     private function connection(): Connection

@@ -1,0 +1,3 @@
+platform_tenancy:
+    tenant_less_routes:
+        cell_audit_entries: 'The audit log of the cell holds what belongs to no tenant.'

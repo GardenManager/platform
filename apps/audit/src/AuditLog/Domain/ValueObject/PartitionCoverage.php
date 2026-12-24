@@ -36,4 +36,17 @@ final readonly class PartitionCoverage
 
         return new self($ahead, $newest);
     }
+
+    /**
+     * The coverage that every one of the logs reaches.
+     */
+    public static function ofAll(self $coverage, self ...$others): self
+    {
+        foreach ($others as $other) {
+            $newest = null === $coverage->newest || null === $other->newest ? null : ($other->newest->firstDay < $coverage->newest->firstDay ? $other->newest : $coverage->newest);
+            $coverage = new self(min($coverage->monthsAhead, $other->monthsAhead), $newest);
+        }
+
+        return $coverage;
+    }
 }

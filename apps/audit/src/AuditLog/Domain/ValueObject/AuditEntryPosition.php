@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Audit\AuditLog\Domain\ValueObject;
 
 use DateTimeImmutable;
-use GardenManager\Audit\AuditLog\Domain\Entity\AuditEntry;
+use GardenManager\Audit\AuditLog\Domain\Entity\LogEntry;
 use Symfony\Component\Uid\Ulid;
 
 /**
@@ -19,7 +19,7 @@ final readonly class AuditEntryPosition
         public Ulid $id,
     ) {}
 
-    public static function of(AuditEntry $entry): self
+    public static function of(LogEntry $entry): self
     {
         return new self($entry->occurredAt(), $entry->id());
     }

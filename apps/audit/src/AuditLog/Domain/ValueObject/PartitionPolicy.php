@@ -9,7 +9,7 @@ use GardenManager\Audit\AuditLog\Domain\Enum\Admission;
 use InvalidArgumentException;
 
 /**
- * Which partitions the audit log has: one for each month from its oldest partition within the retention, or from the
+ * Which partitions an audit log has: one for each month from its oldest partition within the retention, or from the
  * current month, to $monthsAhead months after the current one, and none for a month past the retention. A month before
  * the oldest partition gets none, so a month that the retention dropped never comes back.
  */
