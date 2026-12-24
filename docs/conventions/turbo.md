@@ -19,6 +19,7 @@ has one working example of each, and a frame and a Live table behind the login, 
 - What a user links to or reloads is in the URL of the page: a Drive visit changes it, and so do the URL props of a
   Live Component, such as the order and the cursor of a table. A frame and a stream leave it.
 - A link into the OIDC flow, `/oidc/start` or `/login`, carries `data-turbo="false"`.
+- A page has no inline script, style or event handler, as [Browser security](browser-security.md#the-policy) describes.
 
 ## Names
 
