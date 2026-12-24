@@ -72,6 +72,28 @@ final class AuditLogTest extends TenancyTestCase
         $this->expect($page->locator('[data-entry-id]'))->toHaveCount(self::OF_A_NEW_TENANT);
     }
 
+    public function testTheReadOfTheMembersShowsOnDemandWithWhatWasRead(): void
+    {
+        [$page, $tenant] = $this->signUp($this->newUser('Robin Example'));
+        $page->goto(Environment::app('/t/' . $tenant . '/members'));
+        $log = Environment::app('/t/' . $tenant . '/audit-log');
+
+        $page->goto($log . '?resourceType=identity.user&action=sensitive-read');
+        $this->entries($page, 1);
+        $page->goto($log);
+        $this->entries($page, self::OF_A_NEW_TENANT);
+        $page->locator('#kind')->selectOption('read');
+        $this->testId($page, 'audit-log-filter')->click();
+        $page->waitForURL($log . '?kind=read');
+
+        $read = self::row($page, 'user', 'sensitive-read')->first();
+        $this->expect($read->locator('[data-test="entry-actor"]'))->toHaveExactText('You');
+        $this->expect($read->locator('[data-test="entry-resource-id"]'))->toHaveCount(0);
+        $read->locator('[data-test="entry-changes"] summary')->click();
+        $this->expect($read->locator('tr[data-field="count"] td'))->toHaveExactText('1');
+        self::assertSame([], Accessibility::violations($page));
+    }
+
     public function testPagingForwardShowsEveryEntryOnce(): void
     {
         [$page, $tenant] = $this->signUp($this->newUser('Quinn Example'));

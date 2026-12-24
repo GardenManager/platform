@@ -4,8 +4,10 @@
 # outbox of identity; a relay publishes them and is killed between the delivery reports and the mark, so nothing is
 # marked; identity-relay publishes them again; a consumer built on the consumer runtime handles each event once, in its
 # tenant or in none, in the trace of the request that wrote it; and an invitation of alice reaches the mail server
-# through the outbox, identity-relay and notification-consumer, with its token nowhere but in the email. At the end, also
-# when a step failed, starts identity-relay again if the run left it stopped and waits until it has emptied the outbox,
+# through the outbox, identity-relay and notification-consumer, with its token nowhere but in the email; and the reads of
+# alice reach audit.events.v1, a sensitive one through the outbox and a standard one from identity itself, which answers
+# without the broker too and counts what it dropped. At the end, also
+# when a step failed, starts Kafka and identity-relay again if the run left it stopped and waits until it has emptied the outbox,
 # saying so with its logs when it has not, then removes the organization of the run with what it holds, the tuples they
 # grant, the consumer and the killed relay, and fails when the organization or its tuples could not be removed. A further
 # signal does not stop the cleanup. Leaves identity, identity-relay and notification-consumer running. Needs the store and
@@ -23,6 +25,8 @@ compose() {
 
 # Set while this script holds identity-relay stopped.
 relay_stopped=
+# Set while this script holds the broker stopped.
+kafka_stopped=
 
 cleanup() {
     status=$?
@@ -30,6 +34,10 @@ cleanup() {
     trap : HUP INT TERM
     if [ "$status" -ne 0 ]; then
         compose logs --no-color identity-relay identity-relay-faulty identity-events-consumer notification-consumer >&2 || true
+    fi
+    if [ -n "$kafka_stopped" ] && ! compose up --detach --wait --wait-timeout 120 --no-deps kafka; then
+        printf 'FAIL  Kafka did not start again\n' >&2
+        [ "$status" -ne 0 ] || status=1
     fi
     if [ -n "$relay_stopped" ]; then
         # The faulty relay may still hold the leader lock.
@@ -73,10 +81,10 @@ wait_for() {
 }
 
 step 'Start'
-if ! compose up --detach --wait --wait-timeout 300 identity kafka-init otel-collector victoria-traces \
+if ! compose up --detach --wait --wait-timeout 300 identity kafka-init otel-collector victoria-traces victoria-metrics \
     || ! compose run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then
     sh docker/init-logs.sh postgres-init authentik-init kafka-init
-    fail 'identity, Kafka and VictoriaTraces start'
+    fail 'identity, Kafka, VictoriaTraces and VictoriaMetrics start'
 fi
 compose build --quiet identity-relay-faulty identity-events-consumer identity-events-check
 check setup
@@ -131,3 +139,13 @@ if compose logs --no-color traefik identity identity-relay notification-consumer
     fail 'the token of the invitation is in the output of a container'
 fi
 ok 'the token of the invitation is in no line of Traefik, identity, identity-relay and notification-consumer'
+
+step 'The reads of a tenant, with the broker and without it'
+check reads 60
+kafka_stopped=1
+compose stop kafka
+check dropped 5
+compose up --detach --wait --wait-timeout 120 --no-deps kafka
+kafka_stopped=
+check reads 60
+ok 'identity sends its standard reads again once the broker is back'

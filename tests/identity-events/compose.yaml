@@ -91,6 +91,7 @@ services:
       CELL_NAMESPACE: ${CELL_NAMESPACE}
       TRACES_URL: http://victoria-traces:10428
       MAIL_URL: http://mailpit:8025
+      METRICS_URL: http://victoria-metrics:8428
       STATE_DIR: /state
     volumes:
       - ./packages:/srv/gm/packages:ro
