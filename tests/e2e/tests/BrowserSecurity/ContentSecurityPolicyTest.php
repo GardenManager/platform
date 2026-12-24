@@ -104,7 +104,8 @@ final class ContentSecurityPolicyTest extends TenancyTestCase
                 'body' => str_replace('</body>', $injected, $answer['body']),
             ]);
         });
-        $reported = PolicyReports::count();
+        $start = time();
+        $reported = PolicyReports::countSince($start);
 
         $page->goto(Environment::app(self::DEMO));
         $page->waitForLoadState('networkidle');
@@ -112,8 +113,19 @@ final class ContentSecurityPolicyTest extends TenancyTestCase
         self::assertTrue($page->evaluate('() => window.gmTrusted === true'), 'a script with the nonce of the page runs');
         self::assertTrue($page->evaluate('() => window.gmInjected === undefined'), 'an injected script does not run');
         Arrival::await(
-            static fn(): ?bool => PolicyReports::count() >= $reported + 3 ? true : null,
+            static fn(): ?bool => PolicyReports::countSince($start) >= $reported + 3 ? true : null,
             static fn(int $seconds): string => sprintf('The browser did not report the three injected scripts to web within %d s.', $seconds),
         );
+    }
+
+    public function testAViolationOfADocumentThatThePageLeftIsFoundToo(): void
+    {
+        $this->expectPolicyViolation('Executing inline script violates');
+        $page = $this->newPage();
+        $page->goto(Environment::app(self::DEMO));
+        $page->evaluate('() => { const script = document.createElement("script"); script.textContent = "window.gmInjected = true;"; document.body.append(script); }');
+
+        $page->goto(Environment::app('/_components/form'));
+        $page->goto(Environment::app('/_components'));
     }
 }

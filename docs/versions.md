@@ -980,6 +980,7 @@ Surprises:
 - `importmap()` renders a second inline script that loads es-module-shims from `ga.jspm.io` in a browser without import maps, unless `importmap_polyfill` is `false`.
 - Turbo empties the `nonce` attributes of the head when it compares two pages, those of the open document too.
 - In debug mode `ErrorListener` of HttpKernel removes `Content-Security-Policy` from every error page (`kernel.response`, -128), so `SecurityHeaders` runs later.
+- `consoleMessages()` of Playwright answers what a page logged since its last navigation and keeps 200 messages at most, so the browser suite listens to the console events.
 - `addScriptTag()` of Playwright adds an inline script, which the policy blocks; `evaluate()` is not subject to it.
 - A changed bundle of `packages/` reached the container of `identity` only after `cache:clear`.
 
