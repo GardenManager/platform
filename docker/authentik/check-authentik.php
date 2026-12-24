@@ -11,6 +11,8 @@ require __DIR__ . '/api.php';
 
 const SCOPES = ['email', 'offline_access', 'openid', 'profile'];
 const SERVICES = ['identity', 'audit', 'notification'];
+/** The identifier of the app password that the check gives bob and deletes again. */
+const APP_PASSWORD = 'service-client-check';
 const MEMBERS = ['gm-users' => ['alice', 'bob'], 'gm-admins' => ['alice']];
 
 /**
@@ -109,6 +111,32 @@ function checkServices(Client $api, string $base): string
     return sprintf('the confidential clients of %s take the client credentials grant only and get a JWT of the issuer of web that names their client and no person', implode(', ', SERVICES));
 }
 
+/**
+ * Authentik takes the name and an app password of a user in place of the client secret; the policy of each application
+ * has to refuse them.
+ */
+function checkAppPasswords(Client $api, string $base): string
+{
+    $key = bin2hex(random_bytes(32));
+    $path = '/api/v3/core/tokens/' . APP_PASSWORD . '/';
+    if (lookup($api, '/api/v3/core/tokens/?identifier=' . APP_PASSWORD) !== []) {
+        $api->delete($path);
+    }
+    $api->post('/api/v3/core/tokens/', ['identifier' => APP_PASSWORD, 'intent' => 'app_password', 'user' => field(one($api, '/api/v3/core/users/?username=bob'), 'pk')]);
+    try {
+        $set = $api->request('POST', $path . 'set_key/', json_encode(['key' => $key], JSON_THROW_ON_ERROR), ['Content-Type: application/json']);
+        expect($set['status'] === 204, sprintf('setting the app password of bob answered %d: %s', $set['status'], substr($set['body'], 0, 200)));
+        foreach (SERVICES as $service) {
+            $answer = new Client($base)->request('POST', '/application/o/token/', http_build_query(['grant_type' => 'client_credentials', 'client_id' => 'service-' . $service, 'username' => 'bob', 'password' => $key]), ['Content-Type: application/x-www-form-urlencoded']);
+            expect($answer['status'] === 400 && !str_contains($answer['body'], 'access_token'), sprintf('bob gets a token of service-%s with an app password: the token endpoint answered %d', $service, $answer['status']));
+        }
+    } finally {
+        $api->delete($path);
+    }
+
+    return 'bob gets no token of a service with an app password of his own';
+}
+
 function checkUsers(Client $api): string
 {
     $users = [];
@@ -202,6 +230,7 @@ $checks = [
     'discovery' => static fn(): string => checkDiscovery($base),
     'application and provider' => static fn(): string => checkApplication($api),
     'clients of the services' => static fn(): string => checkServices($api, $base),
+    'app passwords and the clients of the services' => static fn(): string => checkAppPasswords($api, $base),
     'users and groups' => static fn(): string => checkUsers($api),
     'blueprints' => static fn(): string => checkBlueprints($api),
     'blueprints applied again' => static fn(): string => checkReapply($api),

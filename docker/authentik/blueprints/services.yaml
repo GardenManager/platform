@@ -5,6 +5,8 @@ metadata:
   labels:
     blueprints.goauthentik.io/description: The OIDC clients of the services, for the client credentials grant only.
 entries:
+  # The client credentials grant of Authentik also takes the name and an app password of any user in place of the client
+  # secret. So each application admits only the account that Authentik generates for its client.
   - model: authentik_blueprints.metaapplyblueprint
     attrs:
       identifiers:
@@ -34,12 +36,25 @@ entries:
       access_token_validity: minutes=5
       property_mappings: []
   - model: authentik_core.application
+    id: identity-application
     identifiers:
       slug: service-identity
     attrs:
       name: Garden Manager - identity
       provider: !KeyOf identity-provider
       meta_launch_url: blank://blank
+  - model: authentik_policies_expression.expressionpolicy
+    id: identity-policy
+    identifiers:
+      name: service-identity
+    attrs:
+      expression: return request.user.type == "service_account" and request.user.username == "ak-service-identity-client_credentials"
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf identity-application
+      order: 0
+    attrs:
+      policy: !KeyOf identity-policy
   - model: authentik_providers_oauth2.oauth2provider
     id: audit-provider
     identifiers:
@@ -49,12 +64,25 @@ entries:
       client_id: service-audit
       client_secret: !Env AUDIT_SERVICE_CLIENT_SECRET
   - model: authentik_core.application
+    id: audit-application
     identifiers:
       slug: service-audit
     attrs:
       name: Garden Manager - audit
       provider: !KeyOf audit-provider
       meta_launch_url: blank://blank
+  - model: authentik_policies_expression.expressionpolicy
+    id: audit-policy
+    identifiers:
+      name: service-audit
+    attrs:
+      expression: return request.user.type == "service_account" and request.user.username == "ak-service-audit-client_credentials"
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf audit-application
+      order: 0
+    attrs:
+      policy: !KeyOf audit-policy
   - model: authentik_providers_oauth2.oauth2provider
     id: notification-provider
     identifiers:
@@ -64,9 +92,22 @@ entries:
       client_id: service-notification
       client_secret: !Env NOTIFICATION_SERVICE_CLIENT_SECRET
   - model: authentik_core.application
+    id: notification-application
     identifiers:
       slug: service-notification
     attrs:
       name: Garden Manager - notification
       provider: !KeyOf notification-provider
       meta_launch_url: blank://blank
+  - model: authentik_policies_expression.expressionpolicy
+    id: notification-policy
+    identifiers:
+      name: service-notification
+    attrs:
+      expression: return request.user.type == "service_account" and request.user.username == "ak-service-notification-client_credentials"
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf notification-application
+      order: 0
+    attrs:
+      policy: !KeyOf notification-policy
