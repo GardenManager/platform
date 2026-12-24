@@ -24,9 +24,9 @@ use Throwable;
  * firewall refuses the login of a remembered `sid`. For the user the login expired: a page starts a new one that returns
  * there, and a fetched request gets the 401 of LoginEntryPoint.
  *
- * After the response it reports the logout to identity with the access token of the ended login, unless that expired, and
- * RevokeTokensAfterLogout revokes the refresh token. Neither failure keeps the session, and of several requests at once
- * only the one that took the tokens does either.
+ * After the response, or before the new login that a callback completes, it reports the logout to identity with the
+ * access token of the ended login, unless that expired, and RevokeTokensAfterLogout revokes the refresh token. Neither
+ * failure keeps the session, and of several requests at once only the one that took the tokens does either.
  */
 final class EndSessionEndedAtProvider implements ResetInterface
 {
@@ -65,11 +65,25 @@ final class EndSessionEndedAtProvider implements ResetInterface
         if (null !== $tokens->refreshToken) {
             $this->revocation->schedule($tokens->refreshToken);
         }
+        if (CountFailedCallbacks::isCallback($request)) {
+            // identity records the new login within this request, and the logout comes before it.
+            $this->report();
+        }
     }
 
     #[AsEventListener(priority: self::BEFORE_REVOCATION)]
+    public function reportAfterResponse(TerminateEvent $event): void
+    {
+        $this->report();
+    }
+
+    public function reset(): void
+    {
+        $this->accessToken = null;
+    }
+
     #[HandlesApiFailures(reason: 'The session has ended; the logout stands without its entry in the audit log.')]
-    public function report(TerminateEvent $event): void
+    private function report(): void
     {
         $accessToken = $this->accessToken;
         $this->accessToken = null;
@@ -83,11 +97,6 @@ final class EndSessionEndedAtProvider implements ResetInterface
         }
     }
 
-    public function reset(): void
-    {
-        $this->accessToken = null;
-    }
-
     private function restartSession(Request $request): void
     {
         // The session holds the state of the login that ends with this request, and the login gives it a new id.
@@ -98,7 +107,9 @@ final class EndSessionEndedAtProvider implements ResetInterface
         $session->invalidate();
         if (!TurboRequest::isFetched($request)) {
             ExpiredLogin::mark($session);
-            SessionLoginReturn::request($session, $request->isMethodSafe() ? $request->getUri() : $this->urls->generate('home_landing'));
+            // Without the query, which may hold a secret, such as the token of an invitation.
+            $page = $request->getBaseUrl() . $request->getPathInfo();
+            SessionLoginReturn::request($session, $request->isMethodSafe() ? $page : $this->urls->generate('home_landing'));
         }
     }
 }

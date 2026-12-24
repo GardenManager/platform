@@ -174,6 +174,24 @@ final class BackChannelLogoutTest extends WebTestCase
         $this->browser->request('GET', self::APP . '/');
         self::assertResponseIsSuccessful();
         self::assertSame(['Bearer ' . $issued['access_token']], self::reportedLogouts());
+        $session = array_filter(StubIdentityApi::requests(), static fn(array $request): bool => StubIdentityApi::SESSION === $request['url']);
+        self::assertSame(['POST', 'DELETE', 'POST'], array_column($session, 'method'), 'identity hears of the logout before the new login');
+    }
+
+    /**
+     * The page asks for no user, but any log line does, such as that of a failed discovery of the provider.
+     */
+    public function testTheSessionNeverHoldsTheTokenOfAnInvitation(): void
+    {
+        self::signIn($this->browser);
+        $sessionId = $this->sessionId();
+        $this->endSessionAtProvider();
+        StubOidcProvider::answer(StubOidcProvider::DISCOVERY, new MockResponse('', ['error' => 'Connection refused']));
+
+        $this->browser->request('GET', self::APP . '/invitation?token=the-invitation-token');
+
+        self::assertFalse(self::hasTokens($sessionId), 'the request did not notice the end of the session');
+        self::assertStringNotContainsString('the-invitation-token', serialize($this->browser->getRequest()->getSession()->all()));
     }
 
     public function testTheUserMenuOfAnEndedSessionLeadsToTheSignedOutPage(): void
