@@ -13,6 +13,7 @@ use GardenManager\Audit\AuditLog\Domain\Entity\AuditEntry;
 use GardenManager\Audit\AuditLog\Domain\Exception\AuditEntryAlreadyRecorded;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\AccessDeniedHandler;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\AuditEventEntries;
+use GardenManager\Audit\AuditLog\Infrastructure\Messaging\AuthenticationHandler;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\DataChangedHandler;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\PermissionChangedHandler;
 use GardenManager\Audit\AuditLog\Infrastructure\Messaging\ResourceReadHandler;
@@ -191,7 +192,8 @@ final class DataChangedHandlerTest extends KernelTestCase
         self::assertInstanceOf(AccessDeniedHandler::class, $handlers->for(AccessDeniedHandler::CELL_TYPE));
         self::assertInstanceOf(PermissionChangedHandler::class, $handlers->for(PermissionChangedHandler::CELL_TYPE));
         self::assertInstanceOf(ResourceReadHandler::class, $handlers->for(ResourceReadHandler::CELL_TYPE));
-        self::assertCount(8, $handlers->types());
+        self::assertInstanceOf(AuthenticationHandler::class, $handlers->for(AuthenticationHandler::CELL_TYPE));
+        self::assertCount(9, $handlers->types());
         self::assertInstanceOf(LazyCommand::class, new Application($kernel)->find(ConsumeCommand::NAME));
     }
 

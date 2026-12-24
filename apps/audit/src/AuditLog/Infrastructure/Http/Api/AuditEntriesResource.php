@@ -61,7 +61,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         'action' => new QueryParameter(
             schema: ['type' => 'string', 'enum' => self::ACTIONS],
-            description: 'Only the entries of this action: a change, a denied request, a grant or revocation of a relation, or a read, sensitive-read for one that is recorded for certain and read for one that may be lost.',
+            description: 'Only the entries of this action: a change, a denied request, a grant or revocation of a relation, a read, sensitive-read for one that is recorded for certain and read for one that may be lost, or the logout of a user, which only the log of the cell holds.',
             required: false,
             constraints: [new Assert\Choice(choices: self::ACTIONS)],
         ),
@@ -130,6 +130,7 @@ final readonly class AuditEntriesResource implements ReportsRead
         AuditAction::Revoke->value,
         AuditAction::SensitiveRead->value,
         AuditAction::Read->value,
+        AuditAction::Logout->value,
     ];
     /**
      * The query parameters whose values the audit log may show: ids, names of the platform and instants.
