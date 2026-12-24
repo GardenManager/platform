@@ -11,8 +11,9 @@ use RuntimeException;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Counts the denials of a principal per minute in Valkey, in a tenant under `audit:denials:<principal>:<tenant>:<minute>`,
- * outside every tenant under `audit:denials:<principal>:cell:<minute>` and all of them under `audit:denials:<principal>:<minute>`, keys that expire a minute after their own.
+ * Counts the denials of a principal per minute in Valkey, in a tenant under
+ * `audit:denials:<principal>:<tenant>:<minute>`, outside every tenant under `audit:denials:<principal>:cell:<minute>` and
+ * all of them under `audit:denials:<principal>:<minute>`, keys that expire a minute after their own.
  */
 final readonly class DenialLimit
 {
@@ -40,7 +41,8 @@ final readonly class DenialLimit
     ) {}
 
     /**
-     * Counts one more denial of the principal in the tenant, or outside every tenant for null, and answers its denials in this minute, this one included.
+     * Counts one more denial of the principal in the tenant, or outside every tenant for null, and answers its denials in
+     * this minute, this one included.
      *
      * @throws RuntimeException when Valkey cannot count, as a lazy connection of Symfony Cache reports a connection it cannot open
      */

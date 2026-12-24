@@ -20,8 +20,8 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /**
- * A page of the audit log of the tenant of the URL, or of that of the cell, newest first by the time of the change, with the opaque cursors of
- * the next, older, and the previous, newer, page, null at the ends.
+ * A page of the audit log of the tenant of the URL, or of that of the cell, newest first by the time of the change, with
+ * the opaque cursors of the next, older, and the previous, newer, page, null at the ends.
  */
 #[ApiResource(
     shortName: 'AuditEntries',

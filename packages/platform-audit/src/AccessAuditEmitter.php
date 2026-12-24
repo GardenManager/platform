@@ -18,9 +18,8 @@ use Symfony\Component\Uid\Ulid;
  * Records who was denied what and who changed who may do what in a tenant, as the audit events audit.access.denied.v1
  * and audit.permission.changed.v1 of the tenant, and outside every tenant, for which the tenant is null, as
  * audit.cell-access.denied.v1 and audit.cell-permission.changed.v1 of the cell, in the outbox, in the transaction of the
- * command. The actor of the
- * envelope is the principal of the command: the principal that was denied, or the one that changed the permission.
- * Each event is an aggregate of its own, as an audit event of a data change is.
+ * command. The actor of the envelope is the principal of the command: the principal that was denied, or the one that
+ * changed the permission. Each event is an aggregate of its own, as an audit event of a data change is.
  */
 final readonly class AccessAuditEmitter
 {

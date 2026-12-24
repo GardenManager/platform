@@ -16,9 +16,9 @@ use stdClass;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * Records an audit event as the entry of its tenant, or of the cell for an event without one, as the audit service, with the actor, the time and the trace of
- * its envelope. An event whose entry the log holds already, as when it comes again after the inbox forgot it, counts
- * as processed before.
+ * Records an audit event as the entry of its tenant, or of the cell for an event without one, as the audit service, with
+ * the actor, the time and the trace of its envelope. An event whose entry the log holds already, as when it comes again
+ * after the inbox forgot it, counts as processed before.
  */
 final readonly class AuditEventEntries
 {

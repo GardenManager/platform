@@ -23,12 +23,12 @@ use Throwable;
 
 /**
  * Records a request of a tenant that was denied as audit.access.denied.v1 of the tenant, and one outside every tenant as
- * audit.cell-access.denied.v1 of the cell, in a transaction of its own
- * after the transaction of the request rolled back: a refusal of the membership gate, the denial of the permission a
- * command or a query declares, and the denial of a voter whose exception names the permission and the object. The
- * audit log records the denials of a principal up to the limits of DenialLimit per minute and counts the rest.
- * The changes the denied request left in the entity manager are cleared first, so that none of them
- * commits with the record. A failure to record is logged and leaves the answer to the request as it is.
+ * audit.cell-access.denied.v1 of the cell, in a transaction of its own after the transaction of the request rolled back:
+ * a refusal of the membership gate, the denial of the permission a command or a query declares, and the denial of a voter
+ * whose exception names the permission and the object. The audit log records the denials of a principal up to the limits
+ * of DenialLimit per minute and counts the rest. The changes the denied request left in the entity manager are cleared
+ * first, so that none of them commits with the record. A failure to record is logged and leaves the answer to the
+ * request as it is.
  */
 final readonly class DeniedAccessRecorder
 {
