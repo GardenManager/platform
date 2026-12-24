@@ -78,6 +78,23 @@ final class PagesTest extends BrowserTestCase
         self::assertSame([], Accessibility::violations($page));
     }
 
+    public function testTheUserMenuAndTheSignedOutPageHaveNoViolations(): void
+    {
+        $user = $this->newUser('Robin Example');
+        $page = $this->newPage();
+        $page->goto(Environment::app());
+        $this->signIn($page, $user);
+        $this->testId($page, 'user-menu-trigger')->click();
+        $this->expect($page->getByRole('menuitem', ['name' => 'Sign out']))->toBeVisible();
+        $found = ['user menu' => Accessibility::violations($page)];
+        $page->keyboard()->press('Escape');
+
+        $this->signOut($page);
+        $found['signed out'] = Accessibility::violations($page);
+
+        self::assertSame([], array_filter($found));
+    }
+
     /**
      * @return iterable<string, array{string}>
      */
