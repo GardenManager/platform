@@ -71,6 +71,18 @@ final class TokenStoreSessionHandlerTest extends TestCase
         self::assertSame(0, $this->redis->exists(self::SESSION_PREFIX . $this->sessionId, TokenStore::PREFIX . $this->sessionId));
     }
 
+    public function testALateWriteOfAConcurrentRequestDoesNotBringADestroyedSessionBack(): void
+    {
+        $this->handler->write($this->sessionId, 'data');
+        self::assertSame('data', $this->handler->read($this->sessionId));
+
+        $logout = new TokenStoreSessionHandler(new RedisSessionHandler($this->redis, ['prefix' => self::SESSION_PREFIX, 'ttl' => self::LIFETIME]), $this->tokens);
+        self::assertTrue($logout->destroy($this->sessionId));
+
+        self::assertTrue($this->handler->write($this->sessionId, 'changed'));
+        self::assertSame(0, $this->redis->exists(self::SESSION_PREFIX . $this->sessionId, TokenStore::PREFIX . $this->sessionId));
+    }
+
     public function testEmptyingTheSessionDeletesItsTokens(): void
     {
         $this->handler->write($this->sessionId, 'data');
