@@ -123,7 +123,7 @@ What belongs to no tenant has a log of its own, by the owner's decision for GM-1
 | `audit.access.denied.v1` | `audit.cell-access.denied.v1` |
 | `audit.permission.changed.v1` | `audit.cell-permission.changed.v1` |
 | `audit.resource.read.v1` | `audit.cell-resource.read.v1` |
-| None | `audit.cell-authentication.recorded.v1` |
+| `audit.authentication.recorded.v1`, a switch of the tenant | `audit.cell-authentication.recorded.v1`, a login or a logout |
 
 - By the owner's decision the events of the cell have types of their own, whose schemas forbid the tenant, so an event that lost its tenant fails its schema instead of landing in the log of the cell. They share `audit.events.v1` with the events of the tenants.
 - The emitters of `platform-audit` take the tenant as null for the cell. The object of a relation of the cell may be the cell itself, `cell:<CELL_NAMESPACE>`, whose id is a UUID. The membership gate denies nothing outside a tenant, and a userset or an object that a tenant scopes is refused.
@@ -155,9 +155,27 @@ What `identity` records in it:
 - A service that calls one of the three gets the 403 `not-a-user` and leaves no such entry.
 - Both are entries of the kind `authentication`, which the filter `kind` selects, and not of the kind `change`. Another action of that kind is a case of `AuditAction` whose `kind()` says so.
 
-By the owner's decisions for GM-64 the log records authentication only from what `web` observes, so that it is the same with every provider, and no event of a provider is ingested. A switch of the tenant will be an entry in the log of that tenant, which is not implemented yet. A failed callback, which names no user, is no entry but a log line and the metric `login.failures`, see [Failed logins](../runbooks/cell-deployment.md#failed-logins). A wrong password never reaches `web`: only the log of the provider has it. [Authentication events](../versions.md#authentication-events) has the reasons.
+By the owner's decisions for GM-64 the log records authentication only from what `web` observes, so that it is the same with every provider, and no event of a provider is ingested. A [switch of the tenant](#switches-of-the-tenant) is an entry in the log of that tenant. A failed callback, which names no user, is no entry but a log line and the metric `login.failures`, see [Failed logins](../runbooks/cell-deployment.md#failed-logins). A wrong password never reaches `web`: only the log of the provider has it. [Authentication events](../versions.md#authentication-events) has the reasons.
 
 The retention drops these entries too. Who operates the cell stays in `cell_bootstrap`.
+
+## Switches of the tenant
+
+A user who opens a page of another tenant than the one they used last leaves an entry in the log of the tenant they enter: the action `tenant-switch` of the kind `authentication` on the `identity.tenant`, with the user as the actor, the trace of the page and no values. Neither the event nor the entry names the tenant they came from, or a tenant would learn where else its user is a member.
+
+1. `TenantAccessGate` of `web` lets the user into the page and makes the tenant the last-used one in Valkey. `LastUsedTenant::remember()` writes and reads the earlier value in one command, so of two requests at the same time one is the switch. An error of Valkey is none.
+2. `ReportTenantSwitch` calls `POST /v1/tenants/{tenantId}/me/session` of `identity` once the response is sent. The page never waits for it.
+3. `identity` lets the call past the membership gate and writes `audit.authentication.recorded.v1` of the tenant to its outbox, whose data are the action and the `userId`.
+
+What counts, by the owner's decisions for GM-159:
+
+- Every change of the last-used tenant, also from none: the first tenant of a user after a sign-up or an invitation, the first page after 30 days without one, and the page after a tenant that the user left or lost.
+- Not a login that returns to the last-used tenant, a further page of the same tenant, or a prefetched page before the user opens a page of that tenant.
+- Each switch of a user who alternates between two tabs, up to 30 a minute, as [Rate limits](rate-limits.md) lists.
+
+A switch has no entry when the report fails, is over the limit or gets no answer. The page is open all the same, `web` logs a warning and does not try again. A tenant that an API refuses while its first page renders was not entered and is not reported.
+
+The page of the audit log shows the switches on demand, as the reads: with *Switches to this tenant* or *Everything* under *Show*, or with the action.
 
 ## Classify every route
 
@@ -271,7 +289,7 @@ Deduplicate by the id of the event, not by its subject, a ULID of its own that m
 
 - The entries come newest first by the time of the change, `occurredAt`, and within a second by their id; an event that arrived late or was replayed shows at the time of its change, not of its arrival. The time is RFC 3339 in UTC to the second, the resource id the RFC 4122 form of the audit event, an empty side of the values, before a creation or after a deletion, is `null`, and so is the resource id of a list that was read.
 - Reading the log is a sensitive read, so every request for a page adds an entry of its own.
-- The query parameters filter, and every filter given must match: `actor`, the principal who acted (`user:<principal id>` or `service:<name>`, not the user a service acted for), `action` (`create`, `update`, `delete`, `access-denied`, `grant`, `revoke`, `sensitive-read`, `read`, and `login` and `logout`, which only the log of the cell holds), `kind` (`read` for the reads, `authentication` for the logins and logouts, `change` for every other entry), `resourceType` (`<service>.<resource>`), `resourceId`, a ULID or a UUID, `from`, the first instant, and `to`, the instant after the last, both RFC 3339 to the second with a zone, in the years 1 to 9999 in UTC, `to` after `from`. An empty value is invalid. `limit` is the size of a page, 1 to 100, 50 by default.
+- The query parameters filter, and every filter given must match: `actor`, the principal who acted (`user:<principal id>` or `service:<name>`, not the user a service acted for), `action` (`create`, `update`, `delete`, `access-denied`, `grant`, `revoke`, `sensitive-read`, `read`, `tenant-switch`, which only the log of a tenant holds, and `login` and `logout`, which only the log of the cell holds), `kind` (`read` for the reads, `authentication` for the switches of the tenant, the logins and the logouts, `change` for every other entry), `resourceType` (`<service>.<resource>`), `resourceId`, a ULID or a UUID, `from`, the first instant, and `to`, the instant after the last, both RFC 3339 to the second with a zone, in the years 1 to 9999 in UTC, `to` after `from`. An empty value is invalid. `limit` is the size of a page, 1 to 100, 50 by default.
 - `next` and `previous` are opaque cursors, `null` at the ends: send one back as `cursor` with the same filters and `limit`. A cursor holds the place of an entry, so following `next` lists every entry once while entries are appended; those appended newer than the first page show on a new first page.
 - An invalid value is a 422 `validation-failed` problem whose violations name the parameter in `propertyPath`, a parameter the list does not take a 400 `bad-request`, a cursor the list did not give a 400 `cursor-invalid`, the problem of every list of a service API, `InvalidCursor` of `platform-api`.
 - A time range, and the cursor of a page, bound `occurred_at`, so PostgreSQL reads only the partitions of those months; without a range the first page reads every partition. The indexes serve the time, the actor and the resource; `action` has none, so a filter on it alone reads the entries of the tenant in those partitions until the page is full, all of them when few match.

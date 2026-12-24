@@ -2056,7 +2056,7 @@ What `web` observes with any provider:
 |---|---|---|
 | Successful callback | The user, the access token, the trace | An entry of the log of the cell since `GM-157`, see [Recorded logins](#recorded-logins) |
 | Logout in `web` | The same | An entry of the log of the cell since `GM-59` |
-| Another tenant than the last one | The user, the tenant, the trace | `TenantAccessGate` writes the last-used tenant to Valkey; no entry |
+| Another tenant than the last one | The user, the tenant, the trace | An entry of the log of the tenant entered since `GM-159`, see [Recorded switches of the tenant](#recorded-switches-of-the-tenant) |
 | Refused refresh | The user of the session, but no valid access token to report it with | A log line, then a new login |
 | Failed callback: an unknown `state`, an error of the provider, a failed exchange of the code | A reason and no user | The page `/login/failed`, and since `GM-158` a log line and a count in `login.failures`, see [Failed login callbacks](#failed-login-callbacks) |
 | Wrong password, unknown user, lockout, a refused application at the provider | Nothing: the browser never comes back | Nothing |
@@ -2078,6 +2078,22 @@ Decided by the owner on 2026-12-24 for `GM-157`:
 - 30 logins a minute of a user at `identity`, which passes without Valkey, since each call leaves an entry; this changes the decision of `GM-69`.
 
 The implementing session chose: the limiter `login` with `LOGINS_PER_USER_AND_MINUTE`; the version 0.7.0 of the event catalog for the new action; the page of the audit log of `web` as it is, since the log of a tenant has no entry of the kind `authentication` until the switch of the tenant is recorded.
+
+### Recorded switches of the tenant
+
+Added on 2026-12-24 by `GM-159`. `ReportTenantSwitchTest` and `LastUsedTenantTest` of `web`, `EnterTenantApiTest` of `identity`, `AccessAuditContractTest` of `audit` and `TenantSwitchEntriesTest` of `tests/e2e` pin it. [Switches of the tenant](conventions/audit.md#switches-of-the-tenant) is the guide.
+
+Decided by the owner on 2026-12-24 for `GM-159`:
+
+- every change of the last-used tenant is a switch, also from none, as after a sign-up, an invitation or 30 days; a login that returns to the last-used tenant is none; only a switch from a known tenant, and an entry for the first tenant of every login, were turned down;
+- 30 switches a minute of a user at `identity`, which passes without Valkey; reporting a tenant once an hour at most was turned down, so two tabs on two tenants leave an entry for each page that alternates;
+- the page of the audit log shows them on demand only;
+- the event `audit.authentication.recorded.v1`, the counterpart of the cell's type for a tenant, whose entry has the tenant as its resource and never names the tenant the user came from;
+- `POST /v1/tenants/{tenantId}/me/session` takes the report, without an idempotency key, as the login hook does.
+
+The implementing session chose: the report after the response, so that the page waits for nothing and a lost report is a warning; the action `tenant-switch`; the version 0.8.0 of the event catalog; the permission `can_view_tenant` for the command; that a sign-up no longer writes the last-used tenant itself, or the first tenant of a user would have no entry.
+
+Found on the way: `SET … EX … GET` answers `false` in phpredis both for a key that did not exist and for an error such as `WRONGTYPE` or `OOM`, and only `getLastError()` tells the two apart. A failed connection throws instead. The server span of a request ends with `HttpKernel::terminate()`, so a call of a `kernel.terminate` listener is still in the trace of the page.
 
 ## Symfony security and OIDC
 
