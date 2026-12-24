@@ -71,8 +71,10 @@ final readonly class ConfiguredAccessTokenHandler implements AccessTokenHandlerI
             throw self::refused(sprintf('The authorized party %s is not an accepted audience.', is_string($authorizedParty) ? '"' . $authorizedParty . '"' : get_debug_type($authorizedParty)));
         }
         // A userinfo endpoint may answer the opaque token of a service, which names no user.
-        $named = [...(array) ($claims['aud'] ?? []), $claims['client_id'] ?? null];
-        foreach ($named as $clientId) {
+        $clients = AccessTokenHandlerType::OidcUserInfo === $this->settings->accessTokenHandler && null === $authorizedParty
+            ? [...(array) ($claims['aud'] ?? []), $claims['client_id'] ?? null]
+            : [];
+        foreach ($clients as $clientId) {
             if (is_string($clientId) && isset($this->settings->serviceClients[$clientId])) {
                 throw self::refused(sprintf('The token of the service client "%s" is no signed JWT that names its client.', $clientId));
             }

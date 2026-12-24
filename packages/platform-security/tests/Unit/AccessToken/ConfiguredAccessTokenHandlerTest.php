@@ -137,6 +137,13 @@ final class ConfiguredAccessTokenHandlerTest extends TestCase
             ->getUserBadgeFrom(StubOidcProvider::accessToken(self::SUBJECT));
     }
 
+    public function testATokenOfAUserMayAlsoNameTheClientOfAServiceAsAnAudience(): void
+    {
+        $badge = $this->handler()->getUserBadgeFrom(StubOidcProvider::accessToken(self::SUBJECT, ['aud' => ['web', 'service-audit']]));
+
+        self::assertSame(self::SUBJECT, $badge->getUserIdentifier());
+    }
+
     /**
      * @return iterable<string, array{string}>
      */
