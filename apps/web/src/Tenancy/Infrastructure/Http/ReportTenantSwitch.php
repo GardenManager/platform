@@ -37,7 +37,7 @@ final readonly class ReportTenantSwitch
     }
 
     /**
-     * For a tenant that turned out not to admit the user.
+     * For a tenant that turned out not to admit the user, or that the request left.
      */
     public static function cancel(Request $request): void
     {

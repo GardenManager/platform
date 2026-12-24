@@ -10,7 +10,7 @@ use Symfony\Component\Uid\Ulid;
 /**
  * The tenant whose pages a user opened last, in Valkey under web:last_tenant:<principal id> for LIFETIME seconds after
  * its last use, so that it outlives the session and follows the user to every browser (ADR-021). Only the redirect
- * after a login reads it.
+ * after a login enters a tenant by it; remember() tells a switch of the tenant from it.
  */
 final readonly class LastUsedTenant
 {

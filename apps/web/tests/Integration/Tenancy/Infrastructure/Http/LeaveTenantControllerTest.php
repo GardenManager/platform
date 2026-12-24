@@ -88,6 +88,19 @@ final class LeaveTenantControllerTest extends WebTestCase
         self::assertResponseRedirects('/', Response::HTTP_SEE_OTHER);
     }
 
+    public function testWhoLeavesATenantAfterOpeningAnotherOneInAnotherTabDoesNotEnterItAgain(): void
+    {
+        StubIdentityApi::permissions(['can_view_tenant']);
+        $form = $this->settings()->filter('form[data-test="leave-form"]')->form();
+        $this->browser->request('GET', self::APP . '/t/' . self::SOUTH);
+        $reported = StubIdentityApi::reportedSwitches();
+
+        $this->browser->submit($form);
+
+        self::assertResponseRedirects('/', Response::HTTP_SEE_OTHER);
+        self::assertSame($reported, StubIdentityApi::reportedSwitches());
+    }
+
     public function testWhoLeavesTheirOnlyTenantLandsOnTheOnboardingWithTheToast(): void
     {
         StubIdentityApi::tenants([['id' => StubIdentityApi::TENANT_ID, 'name' => 'North plots', 'status' => 'active']]);

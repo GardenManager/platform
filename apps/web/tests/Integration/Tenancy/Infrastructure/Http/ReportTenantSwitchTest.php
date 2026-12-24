@@ -102,6 +102,17 @@ final class ReportTenantSwitchTest extends WebTestCase
         self::assertSame([self::NORTH, self::EAST], self::reported());
     }
 
+    public function testAPrefetchFromAnOpenPageOfTheTenantIsReportedSinceTurboShowsItOnTheClick(): void
+    {
+        $this->open(self::EAST);
+        $this->open(self::NORTH);
+
+        $this->browser->request('GET', self::APP . '/t/' . self::EAST . '/settings', server: ['HTTP_X_SEC_PURPOSE' => 'prefetch', 'HTTP_REFERER' => self::APP . '/t/' . self::EAST]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame([self::EAST, self::NORTH, self::EAST], self::reported());
+    }
+
     #[TestWith([self::FOREIGN], 'not a tenant of the user')]
     #[TestWith([self::SUSPENDED], 'suspended')]
     public function testATenantThatDoesNotLetTheUserInIsNotReported(string $tenant): void
