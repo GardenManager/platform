@@ -9,16 +9,12 @@ use GardenManager\Platform\Api\OpenApi\ProblemSource;
 use GardenManager\Platform\Api\OpenApi\ValidatedClasses;
 use GardenManager\Platform\Cqrs\Authorization\AuthenticatedPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
-use GardenManager\Platform\Cqrs\Authorization\DevelopmentPrincipal;
-use GardenManager\Platform\Cqrs\Authorization\NoAuthentication;
 use GardenManager\Platform\Cqrs\Authorization\NoPermissions;
 use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
 use GardenManager\Platform\Cqrs\Authorization\PermissionVoter;
 use GardenManager\Platform\Cqrs\Authorization\PrincipalKeyOwner;
-use GardenManager\Platform\Cqrs\Authorization\StubPermissionChecker;
 use GardenManager\Platform\Cqrs\DependencyInjection\BusMiddlewarePass;
 use GardenManager\Platform\Cqrs\DependencyInjection\HandlerBusPass;
-use GardenManager\Platform\Cqrs\DependencyInjection\ReleaseGuardPass;
 use GardenManager\Platform\Cqrs\Message\Command;
 use GardenManager\Platform\Cqrs\Message\Query;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
@@ -38,16 +34,14 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 /**
  * Configures command.bus (kind, permission, validation, transaction) and query.bus (kind, permission).
- * An application answers permission checks by aliasing PermissionChecker to its own checker; only the
- * development environments get the stub as a default. Likewise CurrentPrincipal defaults to DevelopmentPrincipal
- * in the development environments only. NoAuthentication is there to be aliased by an application that does not
- * authenticate yet; with SecurityBundle, AuthenticatedPrincipal by one that authenticates, and PermissionVoter answers
- * is_granted() of a permission on an ObjectReference through the same checker.
+ * An application aliases PermissionChecker to its checker in every environment, or its container does not build, and
+ * CurrentPrincipal to AuthenticatedPrincipal, which is there with SecurityBundle, once it serves requests of a
+ * principal. With SecurityBundle, PermissionVoter answers is_granted() of a permission on an ObjectReference through
+ * the same checker.
  */
 final class PlatformCqrsBundle extends AbstractBundle
 {
     public const string MESSAGE_KIND_MIDDLEWARE = 'platform_cqrs.middleware.message_kind';
-    public const array DEVELOPMENT_ENVIRONMENTS = ['dev', 'test'];
 
     /**
      * @return array<string, array{middleware: list<string|array{id: string, arguments: list<string>}>, unwrap_exceptions: true}>
@@ -86,7 +80,6 @@ final class PlatformCqrsBundle extends AbstractBundle
         $services->set(PermissionDeclarations::class);
         $services->set(PermissionMiddleware::class)
             ->args([service(PermissionChecker::class), service(PermissionDeclarations::class)]);
-        $services->set(NoAuthentication::class);
         $services->set(NoPermissions::class);
         $services->set(OperationMessages::class);
         $services->set(MessageProblems::class)
@@ -99,13 +92,6 @@ final class PlatformCqrsBundle extends AbstractBundle
             $services->set(AuthenticatedPrincipal::class)->args([service('security.token_storage')]);
             $services->set(PermissionVoter::class)->args([service(PermissionChecker::class)])->tag('security.voter');
         }
-        $environment = $builder->getParameter('kernel.environment');
-        if (in_array($environment, self::DEVELOPMENT_ENVIRONMENTS, true)) {
-            $services->set(StubPermissionChecker::class)->args([service('logger')]);
-            $services->alias(PermissionChecker::class, StubPermissionChecker::class);
-            $services->set(DevelopmentPrincipal::class);
-            $services->alias(CurrentPrincipal::class, DevelopmentPrincipal::class);
-        }
         $services->set(CommandBus::class)->args([service('command.bus')]);
         $services->set(QueryBus::class)->args([service('query.bus')]);
     }
@@ -114,6 +100,5 @@ final class PlatformCqrsBundle extends AbstractBundle
     {
         $container->addCompilerPass(new BusMiddlewarePass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, 10);
         $container->addCompilerPass(new HandlerBusPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -10);
-        $container->addCompilerPass(new ReleaseGuardPass(), PassConfig::TYPE_BEFORE_REMOVING);
     }
 }

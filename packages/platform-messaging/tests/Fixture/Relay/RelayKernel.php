@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Tests\Fixture\Relay;
 
+use GardenManager\Platform\Cqrs\Authorization\NoPermissions;
+use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
 use GardenManager\Platform\Messaging\Relay\DbalOutboxRepository;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -61,6 +63,7 @@ final class RelayKernel extends Kernel
             'shutdown_timeout' => 5000,
             'metrics_interval' => 1000,
         ]]);
+        $container->services()->alias(PermissionChecker::class, NoPermissions::class);
         if ($this->killBeforeMark) {
             $container->services()->set(KillBeforeMark::class)
                 ->decorate(DbalOutboxRepository::class)

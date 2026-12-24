@@ -11,6 +11,7 @@ use GardenManager\Platform\Cqrs\Messenger\QueryBus;
 use GardenManager\Platform\Cqrs\Tests\Fixture\Handler\CountProbesHandler;
 use GardenManager\Platform\Cqrs\Tests\Fixture\Handler\DescribeProbeHandler;
 use GardenManager\Platform\Cqrs\Tests\Fixture\Handler\RecordProbeHandler;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -28,7 +29,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
 
     private const array PUBLIC = [
         CommandBus::class, QueryBus::class, GrantingChecker::class, CurrentPrincipal::class,
-        RecordingLogger::class, TransactionCounter::class,
+        TransactionCounter::class,
     ];
 
     /**
@@ -88,8 +89,7 @@ final class TestKernel extends Kernel implements CompilerPassInterface
         ]);
 
         $services = $container->services()->defaults()->autowire()->autoconfigure();
-        $services->set(RecordingLogger::class);
-        $services->alias('logger', RecordingLogger::class);
+        $services->set('logger', NullLogger::class);
         $services->set(TransactionCounter::class);
         $services->set(CountingMiddleware::class)->tag('doctrine.middleware');
         $services->set(RecordProbeHandler::class);

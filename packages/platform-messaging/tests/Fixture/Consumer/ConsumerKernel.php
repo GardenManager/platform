@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Tests\Fixture\Consumer;
 
+use GardenManager\Platform\Cqrs\Authorization\NoPermissions;
+use GardenManager\Platform\Cqrs\Authorization\PermissionChecker;
 use GardenManager\Platform\Messaging\Consumer\EventHandlers;
 use GardenManager\Platform\Messaging\Tests\Fixture\OutboxTable;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
@@ -93,6 +95,7 @@ final class ConsumerKernel extends Kernel
                 'session.timeout.ms' => '%env(default:consumer.session_timeout:CONSUMER_SESSION_TIMEOUT)%',
             ],
         ]]);
+        $container->services()->alias(PermissionChecker::class, NoPermissions::class);
         if (in_array(OutboxTable::TOPIC, $this->topics, true)) {
             $container->services()->set(SampleHandler::class)
                 ->autoconfigure()

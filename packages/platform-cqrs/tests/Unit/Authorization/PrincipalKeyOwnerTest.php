@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Cqrs\Tests\Unit\Authorization;
 
+use GardenManager\Platform\Cqrs\Authorization\AuthenticatedPrincipal;
 use GardenManager\Platform\Cqrs\Authorization\CurrentPrincipal;
-use GardenManager\Platform\Cqrs\Authorization\NoAuthentication;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Authorization\PrincipalKeyOwner;
 use GardenManager\Platform\Cqrs\Exception\Unauthenticated;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 
 #[CoversClass(PrincipalKeyOwner::class)]
 final class PrincipalKeyOwnerTest extends TestCase
@@ -31,6 +32,6 @@ final class PrincipalKeyOwnerTest extends TestCase
     {
         $this->expectException(Unauthenticated::class);
 
-        new PrincipalKeyOwner(new NoAuthentication())->owner();
+        new PrincipalKeyOwner(new AuthenticatedPrincipal(new TokenStorage()))->owner();
     }
 }
