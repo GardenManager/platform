@@ -286,7 +286,8 @@ function checkDeactivatedUserAtAuthentik(AuthentikProvider $provider, string $se
         expect(str_starts_with($flow, '/if/flow/default-provider-invalidation-flow/'), sprintf('authentik answered the end-session request with %s', $flow));
         $browser->get('/api/v3/flows/executor/default-provider-invalidation-flow/?query=');
         $setPassword();
-        // A logout token may come late, but none belongs to a session that is still there.
+        expect($receiver->next(SILENCE) === null, 'a logout without a user logout stage or a new password sent a logout token');
+        // The token of a session that ended may come later than that.
         $sessions = lookup($api, '/api/v3/core/authenticated_sessions/?user__username=' . TEMPORARY_USER);
         expect(count($sessions) === 2, sprintf('a logout without a user logout stage and a new password left %d of 2 sessions', count($sessions)));
 
