@@ -930,6 +930,16 @@ Surprises:
 - `symfony/lock` waits without a limit in `acquire(true)`; a timeout needs a loop over `acquire()`.
 - A provider whose access tokens live 30 s or less makes `web` refresh for every call.
 
+### Expired logins of a page
+
+Verified on 2026-12-24 by `GM-55` with the lockfile and the import map of `apps/web`, against authentik 2026.11.0 in Chromium. `FailedRefreshTest`, `LoginEntryPointTest` and `LoginControllerTest` of `web` and `ExpiredLoginTest` of `tests/e2e` pin the behaviour.
+
+Decided by the owner on 2026-12-24 for `GM-55`: a visit of Turbo Drive and the prefetch of a link get the 401 with `Login-Required` too, which changes the decision of `GM-98`; the user is told that the session expired by a toast on the page that the login returns to; the values of a form that was submitted with an expired login are not kept.
+
+- LiveComponent turns every redirect of an answer to a component into a 204 with `X-Live-Redirect`, and the browser visits its `Location`. A redirect that restarts a login therefore sent the whole page to the landing page, and the user did not return to the page.
+- Each request that ended the session set a cookie of its own. With four Turbo Frames whose refresh the provider refused, the late answers replaced the cookie of the session in which `/login` had stored the state, and four of four logins ended on `/login/failed`. The session listener of Symfony also clears the cookie in the answer to a request with an unknown session id.
+- authentik lets the origin of a redirect URI read its answers, so `fetch()` follows the whole login there: the prefetch of a link signed the user in without a click. A provider that does not allow it would leave a CORS error in the console.
+
 ## Web-to-API client
 
 Verified on 2026-12-11 by `GM-70` with the lockfile of `apps/web`: Symfony HttpClient 8.2.1, on PHP 8.6.0 in FrankenPHP 1.14.1 worker mode, behind Traefik 3.8.1, against `identity` and authentik 2026.11.0. `make test-login` signs in through `web`, whose login hook and landing page call `identity` through Traefik.

@@ -1,8 +1,8 @@
 # Turbo
 
 How a screen of `web` updates the page: which of Turbo Drive, Turbo Frames, Turbo Streams and Live Components it
-uses, how frames and the targets of streams are named, how a form behaves in each, and what a request of a part of the
-page does once the session expired. `/_components/turbo`, in the dev and test environments only and without login,
+uses, how frames and the targets of streams are named, how a form behaves in each, and what a request of the page does
+once the session expired. `/_components/turbo`, in the dev and test environments only and without login,
 has one working example of each, and a frame and a Live table behind the login, `/_components/turbo/table`.
 
 ## Which mechanism
@@ -67,35 +67,38 @@ has one working example of each, and a frame and a Live table behind the login, 
 
 ## An expired session
 
-A request of a part of the page cannot follow the login: the redirect to the provider leads to another origin, which
-the `fetch` of Turbo and of Live Components does not follow, and the part of the page breaks. `web` answers such a
-request with a marker instead, and the page signs in again as a whole.
+A script that fetches a part of the page or the next page cannot follow the login: the redirect to the provider leads
+to another origin. `web` answers such a request with a marker instead, and the page signs in again as a whole.
 
-- `TurboRequest::isPartial()` tells such a request: a `Turbo-Frame` header, `text/vnd.turbo-stream.html` in `Accept`,
-  as for a form that Turbo submits, or a request of a Live Component.
+- `TurboRequest::isFetched()` tells such a request: every request of Turbo, by its `X-Turbo-Request-Id`, a
+  `Turbo-Frame` header or `text/vnd.turbo-stream.html` in `Accept`, so a visit of Turbo Drive and the prefetch of a
+  link too, and every request of a Live Component.
 - Without a login, `LoginEntryPoint`, the entry point of the firewall, answers it with `401`, the header
   `Login-Required: 1`, `Cache-Control: no-store`, no body and no `Location`, and the firewall keeps no URL to return
-  to. Every other request, a visit of Turbo Drive included, still redirects to the provider and returns to its URL
-  after the login; Turbo Drive loads such a URL as a full page itself.
+  to. A page that the browser loads itself redirects to the provider, without the marker, and returns to its URL after
+  the login.
+- When an API refuses the access token of the session, or the provider refuses to refresh it, or 12 hours after the
+  login, `RestartLoginOnRefusedToken` ends the session. A fetched request gets the same 401 at once; any other request
+  is redirected to the same URL, or to the landing page after another method than GET, which starts a new login. While
+  the provider cannot be reached, the request fails with a 503 and the session stays.
 - The Stimulus controller `session-expiry` on the `<html>` of `base.html.twig`, which Turbo Drive keeps, sees the 401
   with the marker of a Turbo request (`turbo:before-fetch-response`) and of a Live Component (`response:error`), and
-  sends the whole page to `/login?target=<path and query of the page>`. It leaves alone the answer to a prefetch or a
-  preload of a link, which Turbo sends when the pointer rests on a link, since the user did not ask for it yet; a click
-  on the link takes the same answer and signs in.
-- The page signs in once and from then on holds every request of Turbo (`turbo:before-fetch-request`), such as the
-  prefetch of the link under the pointer, which Turbo sends when a Live Component shows its content again after the
-  401. The page stays until the last redirect of the login, which is quick while the provider still knows the user, and
-  a request of it carries the session that `/login` started for the login: once the callback has replaced that session,
-  the answer deletes the session cookie, also after the callback has set the new one. A visit of Turbo Drive becomes a
-  full visit of its URL (`turbo:before-visit`), so a page whose login the user stops still opens its links. A page that
-  the browser shows again from its back-forward cache (`pageshow` with `persisted`) loads again. The requests of Live
-  Components are not held.
+  sends the whole page to `/login?target=<path and query>&expired=1`. The target is the page itself, and for a visit of
+  Turbo Drive the page that the user opened. It leaves alone the answer to a prefetch or a preload of a link, since the
+  user did not ask for it yet; a click on the link takes the same answer and signs in.
 - `/login` (`authentication_login`) keeps `target` as the page to return to when it is a path of `web`: one slash
   first, no backslash, control character or fragment. Then it starts the login at the provider. A signed-in user goes
   to the target at once.
-- When an API refuses the access token of the session, `RestartLoginOnRefusedToken` ends the session and redirects to
-  the same URL, or to the landing page after another method than GET; inside a frame or a Live Component that redirect
-  ends in the 401 with the marker, and the page signs in again the same way.
-- `web` refreshes the access token before it expires, for one request of the session at a time, so an expired access
-  token alone ends no session. When the provider refuses the refresh, or 12 hours after the login, the same listener
-  starts a new login; while the provider cannot be reached, the request fails with a 503 and the session stays.
+- After a login that followed an expired session, the page it returns to shows the toast `session.expired` of
+  `authentication` once (`ExpiredLogin`). A page that the browser loads without a session signs in without it, since
+  `web` cannot tell whether that session expired. What the user had entered and not saved is lost, a submitted form
+  included, which changes nothing.
+- A refusal within 60 s of such a login starts no further login, or an API that refuses even new tokens would send the
+  page to the provider for ever. It is an error, shown as [Errors](errors.md#where-it-shows) describes.
+- Several requests of a page may get the 401. The controller signs in once, and `KeepSessionCookie` leaves the session
+  cookie out of these answers: a late one would otherwise replace or delete the cookie of the session in which `/login`
+  keeps the state of the login, and the login would fail.
+- Once the page signs in, it holds every request of Turbo (`turbo:before-fetch-request`), such as the prefetch of the
+  link under the pointer. A visit of Turbo Drive becomes a full visit of its URL (`turbo:before-visit`), so a page
+  whose login the user stops still opens its links. A page that the browser shows again from its back-forward cache
+  (`pageshow` with `persisted`) loads again. The requests of Live Components are not held.
