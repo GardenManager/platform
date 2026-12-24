@@ -12,6 +12,7 @@ use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\StatusCode;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
@@ -19,6 +20,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Uid\NilUuid;
 use Symfony\Component\Uid\Uuid;
+use Throwable;
 
 #[AsCommand(name: 'identity:cell:bootstrap', description: 'Fix the cell namespace and issue the first operator token.')]
 final readonly class BootstrapCellCommand
@@ -54,13 +56,20 @@ final readonly class BootstrapCellCommand
         try {
             $this->transaction->run(fn() => $this->commands->dispatch($command));
         } catch (DomainException $failure) {
+            $span->setStatus(StatusCode::STATUS_ERROR, $failure->getMessage());
             $output->writeln($failure->getMessage());
 
             return Command::FAILURE;
         } catch (UniqueConstraintViolationException) {
+            $span->setStatus(StatusCode::STATUS_ERROR, 'Another job already initialized this cell.');
             $output->writeln('Another job already initialized this cell.');
 
             return Command::FAILURE;
+        } catch (Throwable $failure) {
+            // Its message may quote the row, which holds the hash of the token.
+            $span->setStatus(StatusCode::STATUS_ERROR, $failure::class);
+
+            throw $failure;
         } finally {
             $scope->detach();
             $span->end();

@@ -34,7 +34,7 @@ final readonly class AccessTupleWriter
      * the tuples are written: a command that revokes them meanwhile waits and deletes the tuples, and what one revoked
      * before is not written. The second transaction waits for a lock as long as the lock_timeout of the first one allows.
      * Once it wrote a grant, it deletes $replaced. Outside every tenant a command only grants the access of rows that it
-     * creates itself, which replaces nothing.
+     * creates itself, or of the operator of the cell, which nothing revokes; neither replaces anything.
      *
      * @param list<TupleKey>            $grants
      * @param Closure(): list<TupleKey> $standing what the rows of the grants grant now, the rows locked for share
