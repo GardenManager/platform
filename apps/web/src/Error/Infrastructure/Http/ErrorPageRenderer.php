@@ -6,6 +6,7 @@ namespace GardenManager\Web\Error\Infrastructure\Http;
 
 use GardenManager\Platform\ApiClient\Attribute\HandlesApiFailures;
 use GardenManager\Platform\Observability\Trace\TraceContext;
+use GardenManager\Web\Error\Application\Query\ExceptionPage;
 use GardenManager\Web\Error\Infrastructure\Presentation\ErrorTexts;
 use GardenManager\Web\Shell\Application\Query\TurboRequest;
 use Psr\Log\LoggerInterface;
@@ -51,7 +52,12 @@ final readonly class ErrorPageRenderer implements ErrorRendererInterface
 
     public function render(Throwable $exception): FlattenException
     {
+        $request = $this->requests->getMainRequest();
         if ($this->exceptionPage && !$exception instanceof HttpExceptionInterface) {
+            if (null !== $request) {
+                ExceptionPage::mark($request);
+            }
+
             return $this->inner->render($exception);
         }
         $status = $exception instanceof HttpExceptionInterface ? $exception->getStatusCode() : 500;
@@ -62,7 +68,6 @@ final readonly class ErrorPageRenderer implements ErrorRendererInterface
             'message' => ($exception instanceof PresentedApiFailure ? $exception->text : null) ?? ErrorTexts::description($status),
             'trace_id' => $traceId,
         ];
-        $request = $this->requests->getMainRequest();
 
         try {
             if (null !== $request && (TurboRequest::isLive($request) || ($exception instanceof PresentedApiFailure && $exception->toast))) {

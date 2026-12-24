@@ -6,6 +6,7 @@ namespace GardenManager\Web\Tests\Unit\Error\Infrastructure\Http;
 
 use GardenManager\Platform\Observability\Trace\TraceContext;
 use GardenManager\Platform\Observability\Trace\TraceParent;
+use GardenManager\Web\Error\Application\Query\ExceptionPage;
 use GardenManager\Web\Error\Infrastructure\Http\ErrorPageRenderer;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -14,6 +15,7 @@ use Psr\Log\AbstractLogger;
 use Stringable;
 use Symfony\Component\ErrorHandler\ErrorRenderer\ErrorRendererInterface;
 use Symfony\Component\ErrorHandler\Exception\FlattenException;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
@@ -22,17 +24,27 @@ use Twig\Environment;
 use Twig\Loader\ArrayLoader;
 
 #[CoversClass(ErrorPageRenderer::class)]
+#[CoversClass(ExceptionPage::class)]
 final class ErrorPageRendererTest extends TestCase
 {
     /** @var list<string> the levels of the records of the logger */
     private array $levels = [];
 
+    private Request $request;
+
+    protected function setUp(): void
+    {
+        $this->request = new Request();
+    }
+
     public function testWithTheExceptionPageOnlyAnExceptionThatIsNoHttpExceptionShowsIt(): void
     {
         $renderer = $this->renderer(['error/page.html.twig' => 'web {{ status }}'], exceptionPage: true);
 
-        self::assertSame('Symfony', $renderer->render(new LogicException('A bug.'))->getAsString());
         self::assertSame('web 404', $renderer->render(new NotFoundHttpException())->getAsString());
+        self::assertFalse(ExceptionPage::answers($this->request));
+        self::assertSame('Symfony', $renderer->render(new LogicException('A bug.'))->getAsString());
+        self::assertTrue(ExceptionPage::answers($this->request));
     }
 
     public function testWithoutTheExceptionPageEveryExceptionShowsTheErrorPage(): void
@@ -73,7 +85,7 @@ final class ErrorPageRendererTest extends TestCase
                 }
             },
             new Environment(new ArrayLoader($templates)),
-            new RequestStack(),
+            new RequestStack([$this->request]),
             new TokenStorage(),
             new class implements TraceContext {
                 public function traceParent(): TraceParent

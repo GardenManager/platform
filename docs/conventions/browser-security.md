@@ -12,7 +12,7 @@ headers; `SecurityHeadersTest` of `web` and of `tests/e2e` fail when one is miss
 | `X-Content-Type-Options` | `nosniff` | every answer |
 | `X-Frame-Options` | `DENY`, for browsers without `frame-ancestors` | every answer |
 | `Referrer-Policy` | `same-origin`; the link of an invitation keeps its stricter `no-referrer` | every answer |
-| `Permissions-Policy` | every feature that asks the user or reads a device is off, such as the camera and the location | every answer |
+| `Permissions-Policy` | the features that ask the user or read a device are off, such as the camera, the clipboard and the location | every answer |
 
 - `SecurityHeaders` sets them on every answer of Symfony. Caddy answers the files of `public/assets` in the prod image
   without Symfony: `config/assets.caddyfile` gives them `nosniff` and `Strict-Transport-Security`.
@@ -69,7 +69,7 @@ try a changed policy.
 
 ## Checks
 
-- `BrowserTestCase` fails every test of `tests/e2e` that leaves a violation in the console of a page of `web`; a test that
+- `BrowserTestCase` fails every test of `tests/e2e` in which any document of a page of `web` violates the policy; a test that
   causes one on purpose names it with `expectPolicyViolation()`. A new screen is covered once a browser test opens it.
 - `ContentSecurityPolicyTest` of `tests/e2e` walks a login, a frame, a Live Component and a logout, shows the progress bar
   in several slow visits, and injects scripts that must not run.

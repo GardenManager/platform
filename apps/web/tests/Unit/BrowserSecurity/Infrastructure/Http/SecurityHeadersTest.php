@@ -7,6 +7,7 @@ namespace GardenManager\Web\Tests\Unit\BrowserSecurity\Infrastructure\Http;
 use GardenManager\Web\Authentication\Application\Query\ProviderOrigins;
 use GardenManager\Web\BrowserSecurity\Infrastructure\Http\ContentSecurityPolicy;
 use GardenManager\Web\BrowserSecurity\Infrastructure\Http\SecurityHeaders;
+use GardenManager\Web\Error\Application\Query\ExceptionPage;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
@@ -32,22 +33,25 @@ final class SecurityHeadersTest extends TestCase
 
     public function testTheExceptionPageOfSymfonyInDevelopmentHasNoPolicy(): void
     {
+        // The template that failed had used the nonce in its head already.
+        $request = new Request(attributes: ['_csp_nonce' => 'abc']);
+        ExceptionPage::mark($request);
         $exception = new Response(status: 500, headers: ['Content-Type' => 'text/html']);
 
-        self::assertFalse($this->answer(clone $exception, exceptionPage: true)->headers->has('Content-Security-Policy'));
-        self::assertTrue($this->answer(clone $exception, exceptionPage: true)->headers->has('X-Frame-Options'));
         self::assertTrue($this->answer(clone $exception)->headers->has('Content-Security-Policy'));
-        self::assertTrue($this->answer(new Response(headers: ['Content-Type' => 'text/html']), exceptionPage: true)->headers->has('Content-Security-Policy'));
+        $answer = $this->answer($exception, request: $request);
+        self::assertFalse($answer->headers->has('Content-Security-Policy'));
+        self::assertTrue($answer->headers->has('X-Frame-Options'));
     }
 
-    private function answer(Response $response, bool $reportOnly = false, bool $exceptionPage = false): Response
+    private function answer(Response $response, bool $reportOnly = false, Request $request = new Request()): Response
     {
         $origins = self::createStub(ProviderOrigins::class);
         $origins->method('all')->willReturn(['https://provider.example']);
         $urls = self::createStub(UrlGeneratorInterface::class);
         $urls->method('generate')->willReturn('/csp-reports');
-        $listener = new SecurityHeaders(new ContentSecurityPolicy($origins, $urls, $reportOnly), $exceptionPage);
-        $listener(new ResponseEvent(self::createStub(HttpKernelInterface::class), new Request(), HttpKernelInterface::MAIN_REQUEST, $response));
+        $listener = new SecurityHeaders(new ContentSecurityPolicy($origins, $urls, $reportOnly));
+        $listener(new ResponseEvent(self::createStub(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST, $response));
 
         return $response;
     }

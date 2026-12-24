@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\BrowserSecurity\Infrastructure\Http;
 
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use GardenManager\Web\Error\Application\Query\ExceptionPage;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
@@ -24,13 +24,11 @@ final readonly class SecurityHeaders
         'X-Content-Type-Options' => 'nosniff',
         'X-Frame-Options' => 'DENY',
         'Referrer-Policy' => 'same-origin',
-        'Permissions-Policy' => 'accelerometer=(), bluetooth=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), idle-detection=(), local-fonts=(), magnetometer=(), microphone=(), midi=(), payment=(), screen-wake-lock=(), serial=(), usb=(), window-management=(), xr-spatial-tracking=()',
+        'Permissions-Policy' => 'accelerometer=(), bluetooth=(), camera=(), clipboard-read=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), idle-detection=(), local-fonts=(), magnetometer=(), microphone=(), midi=(), payment=(), publickey-credentials-create=(), publickey-credentials-get=(), screen-wake-lock=(), serial=(), storage-access=(), usb=(), window-management=(), xr-spatial-tracking=()',
     ];
 
     public function __construct(
         private ContentSecurityPolicy $policy,
-        #[Autowire(param: 'error.exception_page')]
-        private bool $exceptionPage,
     ) {}
 
     public function __invoke(ResponseEvent $event): void
@@ -44,23 +42,14 @@ final readonly class SecurityHeaders
                 $response->headers->set($name, $value);
             }
         }
-        $nonce = ScriptNonce::of($event->getRequest());
-        if (self::isDocument($response) && !$this->isExceptionPage($response, $nonce)) {
-            $response->headers->set($this->policy->header(), $this->policy->value($nonce));
+        // The scripts and styles of Symfony's exception page are inline.
+        if (self::isDocument($response) && !ExceptionPage::answers($event->getRequest())) {
+            $response->headers->set($this->policy->header(), $this->policy->value(ScriptNonce::of($event->getRequest())));
         }
     }
 
     private static function isDocument(Response $response): bool
     {
         return str_starts_with(strtolower((string) $response->headers->get('Content-Type')), 'text/html');
-    }
-
-    /**
-     * Whether the answer may be the exception page of Symfony, which development shows in place of the error page of web:
-     * its scripts and styles are inline.
-     */
-    private function isExceptionPage(Response $response, ?string $nonce): bool
-    {
-        return $this->exceptionPage && null === $nonce && $response->isServerError();
     }
 }
