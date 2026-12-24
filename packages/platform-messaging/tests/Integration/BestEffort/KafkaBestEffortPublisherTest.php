@@ -10,6 +10,7 @@ use GardenManager\Platform\Messaging\Kafka\KafkaLog;
 use GardenManager\Platform\Messaging\Outbox\EncodedEvent;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
 use GardenManager\Platform\Messaging\Relay\KafkaPublisher;
+use GardenManager\Platform\Messaging\Relay\PublishFailed;
 use GardenManager\Platform\Messaging\Tests\Fixture\Relay\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -40,18 +41,60 @@ final class KafkaBestEffortPublisherTest extends TestCase
             self::assertFalse($publisher->publish(self::event('{}')));
             self::assertLessThan(self::BOUND + self::SLACK, (hrtime(true) - $started) / 1_000_000);
 
-            $producer = new ReflectionProperty(KafkaBestEffortPublisher::class, 'producer')->getValue($publisher);
-            self::assertTrue(null === $producer || $producer instanceof Producer && 0 === $producer->getOutQLen(), 'No event waits for the next request.');
+            self::assertSame(0, self::producerOf($publisher)?->getOutQLen() ?? 0, 'No event waits for the next request.');
         }
     }
 
-    public function testAnEventTheProducerRefusesIsGivenUpAtOnce(): void
+    public function testAnEventTheProducerRefusesFailsAtOnce(): void
     {
         $publisher = new KafkaBestEffortPublisher(['bootstrap.servers' => self::NOWHERE], 1024, 10_000, new KafkaLog(new NullLogger()));
 
         $started = hrtime(true);
-        self::assertFalse($publisher->publish(self::event(str_repeat('x', 1024 + KafkaPublisher::RECORD_HEADROOM))));
+        self::assertRefused($publisher, self::event(str_repeat('x', 1024 + KafkaPublisher::RECORD_HEADROOM)), 'Message size too large');
         self::assertLessThan(5_000, (hrtime(true) - $started) / 1_000_000);
+    }
+
+    public function testASettingThatLibrdkafkaDoesNotKnowFailsEveryEventWithItsName(): void
+    {
+        $publisher = new KafkaBestEffortPublisher(['bootstrap.servers' => self::NOWHERE, 'securty.protocol' => 'ssl'], 1024, self::BOUND, new KafkaLog(new NullLogger()));
+
+        self::assertRefused($publisher, self::event('{}'), 'securty.protocol');
+        self::assertRefused($publisher, self::event('{}'), 'securty.protocol');
+    }
+
+    /**
+     * As after a fatal error of librdkafka, from which a producer never recovers.
+     */
+    public function testAfterARefusalTheNextEventGetsAnotherProducer(): void
+    {
+        $publisher = new KafkaBestEffortPublisher(['bootstrap.servers' => self::NOWHERE], 1024, self::BOUND, new KafkaLog(new NullLogger()));
+        $publisher->publish(self::event('{}'));
+        $refusing = self::producerOf($publisher);
+        self::assertNotNull($refusing);
+
+        self::assertRefused($publisher, self::event(str_repeat('x', 1024 + KafkaPublisher::RECORD_HEADROOM)), 'Message size too large');
+
+        self::assertFalse($publisher->publish(self::event('{}')), 'The next event waits for a broker again.');
+        self::assertNotNull(self::producerOf($publisher));
+        self::assertNotSame($refusing, self::producerOf($publisher));
+    }
+
+    private static function assertRefused(KafkaBestEffortPublisher $publisher, EncodedEvent $event, string $reason): void
+    {
+        try {
+            $publisher->publish($event);
+            self::fail('The producer took the event.');
+        } catch (PublishFailed $failure) {
+            self::assertStringContainsString($reason, $failure->getMessage());
+        }
+    }
+
+    private static function producerOf(KafkaBestEffortPublisher $publisher): ?Producer
+    {
+        $producer = new ReflectionProperty(KafkaBestEffortPublisher::class, 'producer')->getValue($publisher);
+        self::assertTrue(null === $producer || $producer instanceof Producer);
+
+        return $producer;
     }
 
     public function testTheLinesOfItsProducerNameTheClient(): void

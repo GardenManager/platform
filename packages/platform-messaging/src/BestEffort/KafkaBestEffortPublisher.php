@@ -8,6 +8,7 @@ use GardenManager\PHPStan\WorkerState;
 use GardenManager\Platform\Messaging\Kafka\KafkaLog;
 use GardenManager\Platform\Messaging\Outbox\EncodedEvent;
 use GardenManager\Platform\Messaging\Relay\KafkaPublisher;
+use GardenManager\Platform\Messaging\Relay\PublishFailed;
 use RdKafka\Conf;
 use RdKafka\Exception as KafkaException;
 use RdKafka\Message;
@@ -76,20 +77,28 @@ final class KafkaBestEffortPublisher implements BestEffortPublisher
                 $event->key(),
                 ['traceparent' => $event->traceparent, 'content-type' => KafkaPublisher::CONTENT_TYPE],
             );
-        } catch (KafkaException) {
-            return false;
+        } catch (KafkaException $exception) {
+            // A producer never recovers from a fatal error, so the next event opens another one.
+            $this->forgetProducer();
+
+            throw new PublishFailed(sprintf('The best-effort producer refused an event of %s: %s', $event->topic, $exception->getMessage()), previous: $exception);
         }
         $producer->flush($this->flushTimeout);
         if (!self::isIdle($producer)) {
             $producer->purge(RD_KAFKA_PURGE_F_QUEUE | RD_KAFKA_PURGE_F_INFLIGHT);
             $producer->flush(self::PURGE_MILLISECONDS);
             if (!self::isIdle($producer)) {
-                $this->topics = [];
-                $this->producer = null;
+                $this->forgetProducer();
             }
         }
 
         return $this->confirmed;
+    }
+
+    private function forgetProducer(): void
+    {
+        $this->topics = [];
+        $this->producer = null;
     }
 
     /**

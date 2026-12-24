@@ -102,6 +102,7 @@ An event that may be lost, such as the audit event of a standard read, goes to K
 
 - `platform_messaging.best_effort` with its `brokers` configures it; `flush_timeout` is the time the publisher waits for the broker, 100 ms by default, and `producer` holds more settings of librdkafka.
 - `KafkaBestEffortPublisher` keeps one idempotent producer per worker thread. It sends one event at a time and takes an event that was not confirmed in time out of its queue, so nothing of one request is left for the next one. Such an event may have reached the topic all the same.
+- An event that the producer refuses, such as after a fatal error of librdkafka or for a setting it does not know, throws `PublishFailed`, and the next event gets another producer, since one with a fatal error never recovers.
 - Call it after the answer was sent (`kernel.terminate`), and count what it gives up. A fact that must not be lost uses the outbox.
 
 ## Logs of librdkafka
