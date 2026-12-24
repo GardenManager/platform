@@ -2174,7 +2174,7 @@ Verified on 2026-12-11 by `GM-79` on linux/amd64 with Docker Engine 29.10.1 and 
 
 Chosen by the owner over `ghcr.io/navikt/mock-oauth2-server` 8.0.1 (505 MB, JWT access tokens only) because it issues opaque access tokens, so `oidc_user_info` runs against a real provider, and lets a test sign a user in headless with a fixed subject. Dex issues JWT access tokens; `node-oidc-provider` would need a Node container and a configuration of our own.
 
-Settings in `tests/conformance/compose.yaml`: storage in memory (`DSN=memory`), issuer `https://oidc.gm.localtest.me/realm` with `urls.self.public` under the same path, opaque access tokens of five minutes, no login or consent pages, `--sqa-opt-out`.
+Settings in `tests/conformance/compose.yaml`: storage in a PostgreSQL 19 of its own in a tmpfs (see [The store of Hydra](#the-store-of-hydra)), issuer `https://oidc.gm.localtest.me/realm` with `urls.self.public` under the same path, opaque access tokens of five minutes, no login or consent pages, `--sqa-opt-out`.
 
 ### Token profile
 
@@ -2202,7 +2202,7 @@ The profile `hydra` against the profile `authentik`, as `make test-conformance` 
 - Hydra sends anonymous usage reports to Ory unless it runs with `--sqa-opt-out`.
 - The admin API takes a chosen `client_id` when it creates a client, and `PUT /admin/clients/{id}/lifespans` sets the lifetimes of one client's tokens; the conformance check gives a second client eight-second access tokens for the expiry case.
 - Login and consent are accepted with `PUT /admin/oauth2/auth/requests/{login,consent}/accept`; `redirect_to` of the answer continues the flow in the browser, which carries Hydra's CSRF cookies from the authorization request.
-- In memory, Hydra forgets its clients when it restarts; the conformance check creates them at every run.
+- The database of Hydra is in memory, so Hydra forgets its clients with it; the conformance check creates them at every run.
 - Authentik, seen by the conformance check: the token endpoint called at `http://authentik-server:9000` issues tokens with `iss` `http://authentik-server:9000/`, signed with the key of `web`, which `identity` refuses; a changed `access_token_validity` of a provider takes effect at the next token request.
 
 ### Symfony with a second provider
@@ -2210,7 +2210,24 @@ The profile `hydra` against the profile `authentik`, as `make test-conformance` 
 - `oidc_login` signs in against Hydra with the same configuration: an opaque access token, a lowercase `token_type`, an ID token whose `aud` is a list, and `user_identifier_claim` set to `oid`, which the userinfo answer carries.
 - `oidc_user_info` works against Hydra, the first real provider it ran against: `identity` asks the userinfo endpoint once per request and reads `OIDC_SUBJECT_CLAIM` from the answer. A token of another provider is refused there, with 401, by the provider's own userinfo endpoint.
 - `oidc_login` caches the discovery document under a key derived from its URL, and `platform-security` under one derived from the URL and the issuer, so recreating `web` and `identity` with another profile reads no entry of the previous one.
-- `oidc_login` of `symfony/security-http` 8.2.1 fetches the JWKS again for an ID token whose `kid` it does not hold only when the keys it holds were fetched at least 60 s earlier (`ROTATION_COOLDOWN` of `OidcSignatureVerifier`), and the cache outlives a recreated `web`. Hydra in memory makes new keys at every start, so a login at a Hydra started within 60 s of the last fetch of the previous one fails with `The ID token signature is invalid.` and lands on `/login/failed`. `make test-conformance provider=hydra` right after another run of the check therefore failed; a full run, whose Authentik profile comes first, did not. [The keys of a restarted Hydra](#the-keys-of-a-restarted-hydra) says what the check does about it.
+- `oidc_login` of `symfony/security-http` 8.2.1 fetches the JWKS again for an ID token whose `kid` it does not hold only when the keys it holds were fetched at least 60 s earlier (`ROTATION_COOLDOWN` of `OidcSignatureVerifier`), and the cache outlives a recreated `web`. Hydra makes new keys on every new database, so a login at a Hydra started on one within 60 s of the last fetch of the previous one fails with `The ID token signature is invalid.` and lands on `/login/failed`. `make test-conformance provider=hydra` right after another run of the check therefore failed; a full run, whose Authentik profile comes first, did not. [The keys of a restarted Hydra](#the-keys-of-a-restarted-hydra) says what the check does about it.
+
+### The store of Hydra
+
+Verified on 2026-12-24 for `GM-9` on linux/amd64 with Hydra v26.2.0 and PostgreSQL 19.0, on a Hydra alone that a client signed in to and out of, over and over, while a second request revoked the refresh token during the last redirect of the logout, as `web` does after its logout response.
+
+- `DSN=memory` is SQLite with a shared cache, where a statement that meets a lock of another connection fails at once, whatever the busy timeout. Hydra logs `Unable to serialize access due to a concurrent update in another session`, and the browser lands on `/oauth2/fallbacks/error?error=error&error_description=The+error+is+unrecognizable`. The check `logout` of `make test-conformance` failed with that page in two CI runs, whose Hydra left no log.
+- The pool of Hydra has two connections per CPU unless the DSN sets `max_conns`. With one connection Hydra hung for a single user, and with the default for six users on one CPU, until the requests timed out; with 20 it did not.
+
+| Store | One user | Several users at once |
+|---|---|---|
+| `memory` | 1 of 248 logouts failed with half a CPU, none of 533 with two, none of 315 without the revocation | Three users: 14 of 118 and 6 of 80 logouts failed, and earlier steps of the login too |
+| `memory` with `max_conns=1` | Hangs | |
+| SQLite file with a write-ahead log | None of 197 failed | Three users: hangs, also with `max_conns=20` |
+| PostgreSQL | None of 157 failed | Three users: none of 146 failed; six users: one hang |
+| PostgreSQL with `max_conns=20` | | Six users: none of 472 failed |
+
+Decided by the owner on 2026-12-24 for `GM-9`: a PostgreSQL of its own for Hydra, and the logs of Hydra, its migrations and its database printed when `make test-conformance` fails, rather than the logs alone. A retry of the refused step was not tried: it would cover that one step, and Hydra may have used the logout request up by then.
 
 ### The keys of a restarted Hydra
 
@@ -2224,6 +2241,8 @@ Verified on 2026-12-17 for `GM-136` on linux/amd64 against `web` with the lockfi
 `make test-conformance` empties the pool in `web` each time it recreates `web`, for every profile and at the restore. `make test-conformance provider=hydra` right after a full run failed at the login of `alice` before, and passes since, also twice in a row. Either step alone would do for runs of the check one after another: a mutant whose restore does not empty the pool passes twice in a row too, while the script of `main` right after it fails; the step before each profile also covers a run that stopped before its restore. CI is not affected either way: each job starts from a fresh stack.
 
 Decided by the owner on 2026-12-17 for `GM-136`: the check empties the discovery cache of `web` whenever it recreates it, rather than giving Hydra signing keys that survive its restarts, which would put a private key of the mock provider into the repository, or waiting out the cooldown when the previous Hydra stopped less than 60 s earlier; CI runs the Hydra profile once, without a second run right after the first. The implementing session chose: the whole pool rather than its JWKS entry alone, whose key is a hash of the `jwks_uri`; at every recreate, the restore included, rather than before the Hydra profile alone, so that the script names no provider there; no change to `web` or its cache settings.
+
+Since 2026-12-24 (`GM-9`) the check empties the pool in `identity` and `audit` too, by the owner's decision. `identity` checks the signed token of a service with the keys it holds, so at a new Hydra it refused that token with a 401 in every run that started right after another on the same stack, seven of seven, with the scripts of `main` and with those of this change, and in none of three after the pools of `identity` and `audit` were emptied by hand.
 
 ### The audit API
 

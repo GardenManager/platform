@@ -450,7 +450,7 @@ final class AuthentikProvider implements Provider
 }
 
 /**
- * Ory Hydra in memory, from tests/conformance/compose.yaml. It has no login or consent pages: the check accepts both
+ * Ory Hydra, from tests/conformance/compose.yaml. It has no login or consent pages: the check accepts both
  * through the admin API, with the subject and the claims of alice, which carry no email_verified but for the token of
  * the sign-up.
  */
