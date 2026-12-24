@@ -312,6 +312,20 @@ final class ErrorPagesTest extends WebTestCase
         self::assertSame(self::SERVER_ERROR, $frame->filter('turbo-frame#design-system-errors-frame [data-test="error-message"]')->text());
     }
 
+    public function testALimitOfTheApiIsAToastOverThePageOrAPageOf429(): void
+    {
+        $text = 'Too many requests came from your account or your network. Please try again in 30 seconds.';
+
+        $this->browser->request('POST', self::ERRORS . '/api/limited', server: ['HTTP_ACCEPT' => self::TURBO_STREAM . ', text/html, application/xhtml+xml']);
+        self::assertResponseStatusCodeSame(Response::HTTP_TOO_MANY_REQUESTS);
+        self::assertSame([['error', $text, null]], $this->toasts());
+
+        $page = $this->browser->request('GET', self::ERRORS . '/api/limited');
+        self::assertResponseStatusCodeSame(Response::HTTP_TOO_MANY_REQUESTS);
+        self::assertResponseHeaderSame('Retry-After', '30');
+        self::assertSame(['Too many requests', $text], [$page->filter('[data-test=error-title]')->text(), $page->filter('[data-test=error-message]')->text()]);
+    }
+
     /**
      * @return iterable<string, array{string, string}>
      */

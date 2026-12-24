@@ -281,6 +281,7 @@ errors_demo:
         not_found: 'Unknown to the API'
         plant_gone: 'Unknown, of a registered type'
         server_error: 'Error of the API'
+        limited: 'Over a limit of the API'
         bad_gateway: 'Error of a proxy'
         timeout: 'No answer in time'
         unreachable: 'API not reachable'
@@ -289,9 +290,10 @@ errors_demo:
         unknown: 'Unknown page'
     toasts:
         title: Toasts
-        description: 'Each button sends a request that the API refuses with a conflict, and the page stays.'
+        description: 'Each button sends a request that the API refuses, and the page stays.'
         busy: 'Conflict of an unknown type'
         resting: 'Conflict of a registered type'
+        limited: 'Over a limit'
         form: 'Conflict of a form'
     frame:
         title: 'Turbo Frame'
