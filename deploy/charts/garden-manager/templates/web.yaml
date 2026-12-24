@@ -129,6 +129,31 @@ spec:
       traceparent: ""
       tracestate: ""
 ---
+# The Traefik of the cluster counts the requests of a client in the Redis of the cell, one count for all its instances.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: client-limit
+  labels:
+    {{- include "gm.labels" (dict "root" $root "name" "web") | nindent 4 }}
+  annotations:
+    {{- include "gm.wave" 1 | nindent 4 }}
+spec:
+  rateLimit:
+    average: {{ include "gm.rateLimit" (dict "name" "edge.rateLimit.requestsPerSecond" "value" .Values.edge.rateLimit.requestsPerSecond) | trimAll "\"" }}
+    period: 1s
+    burst: {{ include "gm.rateLimit" (dict "name" "edge.rateLimit.burst" "value" .Values.edge.rateLimit.burst) | trimAll "\"" }}
+    sourceCriterion:
+      ipStrategy:
+        ipv6Subnet: 64
+    redis:
+      endpoints: ["{{ .Values.redis.host }}:{{ .Values.redis.port }}"]
+      db: {{ .Values.redis.database }}
+      secret: redis-credentials
+      dialTimeout: 500ms
+      readTimeout: 1s
+      writeTimeout: 1s
+---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
@@ -151,6 +176,7 @@ spec:
         accessLogs: false
         tracing: false
       middlewares:
+        - name: client-limit
         - name: web-new-trace
       services:
         - name: web
@@ -158,6 +184,7 @@ spec:
     - kind: Rule
       match: Host(`{{ $host }}`)
       middlewares:
+        - name: client-limit
         - name: web-new-trace
       services:
         - name: web
