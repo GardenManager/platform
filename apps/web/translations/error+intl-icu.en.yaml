@@ -4,6 +4,10 @@ forbidden:
 not_found:
     title: 'Not found'
     description: 'What you are looking for does not exist or was removed.'
+too_many:
+    title: 'Too many requests'
+    description: 'Too many requests came from your account or your network. Please try again in a minute.'
+    wait: 'Too many requests came from your account or your network. Please try again in {seconds, plural, one {# second} other {# seconds}}.'
 server_error:
     title: 'Something went wrong'
     description: 'Your request could not be completed. Please try again in a moment.'

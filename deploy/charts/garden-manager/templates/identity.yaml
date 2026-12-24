@@ -41,6 +41,12 @@ spec:
               value: {{ $identity.invitationEmails.perUserAndHour | quote }}
             - name: INVITATION_EMAILS_PER_TENANT_AND_DAY
               value: {{ $identity.invitationEmails.perTenantAndDay | quote }}
+            - name: INVITATION_TOKENS_PER_USER_AND_MINUTE
+              value: {{ include "gm.rateLimit" (dict "name" "identity.rateLimits.invitationTokens" "value" $identity.rateLimits.invitationTokens) }}
+            - name: INVITATION_REQUESTS_PER_USER_AND_MINUTE
+              value: {{ include "gm.rateLimit" (dict "name" "identity.rateLimits.invitationRequests" "value" $identity.rateLimits.invitationRequests) }}
+            - name: LOGOUTS_PER_USER_AND_MINUTE
+              value: {{ include "gm.rateLimit" (dict "name" "identity.rateLimits.logouts" "value" $identity.rateLimits.logouts) }}
           {{- include "gm.probes" . | nindent 10 }}
           resources:
             {{- toYaml $identity.resources | nindent 12 }}

@@ -6,6 +6,7 @@ namespace GardenManager\Web\Error\Infrastructure\Http;
 
 use GardenManager\Platform\ApiClient\Attribute\HandlesApiFailures;
 use GardenManager\Platform\Observability\Trace\TraceContext;
+use GardenManager\Platform\RateLimit\RateLimitExceeded;
 use GardenManager\Web\Error\Application\Query\ExceptionPage;
 use GardenManager\Web\Error\Infrastructure\Presentation\ErrorTexts;
 use GardenManager\Web\Shell\Application\Query\TurboRequest;
@@ -16,6 +17,7 @@ use Symfony\Component\DependencyInjection\Attribute\AutowireDecorated;
 use Symfony\Component\ErrorHandler\ErrorRenderer\ErrorRendererInterface;
 use Symfony\Component\ErrorHandler\ErrorRenderer\HtmlErrorRenderer;
 use Symfony\Component\ErrorHandler\Exception\FlattenException;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
@@ -27,7 +29,7 @@ use Twig\Environment;
  * The answer of web to an exception, which Symfony's error controller sends with its status: the error page, inside
  * the app shell for a signed-in user and in a minimal layout otherwise; the error inside the Turbo Frame that the
  * request loads; or an error toast as a Turbo Stream to a Live Component, and to a submission of Turbo whose page
- * stays. A page of 403 and of 404 has texts of its own; any other status is a failure the user can only retry, and
+ * stays. A page of 403, of 404 and of 429 has texts of its own; any other status is a failure the user can only retry, and
  * from 500 on, a traced request shows its trace id as the reference the user can quote. With $exceptionPage, as in
  * development, an exception that is no HTTP exception shows Symfony's exception page instead.
  */
@@ -65,12 +67,16 @@ final readonly class ErrorPageRenderer implements ErrorRendererInterface
         $error = [
             'status' => $status,
             'title' => ErrorTexts::title($status),
-            'message' => ($exception instanceof PresentedApiFailure ? $exception->text : null) ?? ErrorTexts::description($status),
+            'message' => match (true) {
+                $exception instanceof PresentedApiFailure => $exception->text,
+                $exception instanceof RateLimitExceeded => ErrorTexts::wait($exception->seconds),
+                default => null,
+            } ?? ErrorTexts::description($status),
             'trace_id' => $traceId,
         ];
 
         try {
-            if (null !== $request && (TurboRequest::isLive($request) || ($exception instanceof PresentedApiFailure && $exception->toast))) {
+            if (null !== $request && (TurboRequest::isLive($request) || self::isToast($exception, $request))) {
                 return self::answer($exception, 'text/vnd.turbo-stream.html', $this->twig->render('shell/_toast.stream.html.twig', [
                     'type' => 'error',
                     'message' => $error['message'],
@@ -88,6 +94,11 @@ final readonly class ErrorPageRenderer implements ErrorRendererInterface
 
             return new HtmlErrorRenderer(false)->render($exception);
         }
+    }
+
+    private static function isToast(Throwable $exception, Request $request): bool
+    {
+        return $exception instanceof PresentedApiFailure ? $exception->toast : $exception instanceof RateLimitExceeded && TurboRequest::keepsPage($request);
     }
 
     /**
@@ -110,7 +121,13 @@ final readonly class ErrorPageRenderer implements ErrorRendererInterface
 
     private static function answer(Throwable $exception, string $contentType, string $content): FlattenException
     {
-        return FlattenException::createFromThrowable($exception, null, ['Content-Type' => $contentType . '; charset=UTF-8'])
+        $headers = ['Content-Type' => $contentType . '; charset=UTF-8'];
+        if ($exception instanceof RateLimitExceeded) {
+            // The URL may hold the token of an invitation or the code of a login, which no handler moved out of it.
+            $headers += ['Referrer-Policy' => 'no-referrer', 'Cache-Control' => 'no-store'];
+        }
+
+        return FlattenException::createFromThrowable($exception, null, $headers)
             ->setAsString($content);
     }
 }

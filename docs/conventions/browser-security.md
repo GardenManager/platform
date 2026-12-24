@@ -11,7 +11,7 @@ headers; `SecurityHeadersTest` of `web` and of `tests/e2e` fail when one is miss
 | `Strict-Transport-Security` | `max-age=31536000`, for the host of `web` only | every answer |
 | `X-Content-Type-Options` | `nosniff` | every answer |
 | `X-Frame-Options` | `DENY`, for browsers without `frame-ancestors` | every answer |
-| `Referrer-Policy` | `same-origin`; the link of an invitation keeps its stricter `no-referrer` | every answer |
+| `Referrer-Policy` | `same-origin`; the link of an invitation and a page over a [rate limit](rate-limits.md), whose URL may hold a token, have the stricter `no-referrer` | every answer |
 | `Permissions-Policy` | the features that ask the user or read a device are off, such as the camera, the clipboard and the location | every answer |
 
 - `SecurityHeaders` sets them on every answer of Symfony. Caddy answers the files of `public/assets` in the prod image

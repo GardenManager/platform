@@ -240,6 +240,12 @@ check_checks() {
     expect 'the Compose file of web runs no OpenFGA check, but the chart check, which requests its routes' \
         'apps/web/compose.yaml' \
         'apps/web' 'cross-cutting test-isolation test-rls test-login test-obs test-conformance test-e2e test-assets test-build-cache test-chart'
+    expect 'the Symfony .env of web runs the chart check, which compares its rate limits' \
+        'apps/web/.env' \
+        'apps/web' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-assets test-chart'
+    expect 'the Symfony .env of identity runs the chart check, which compares its rate limits' \
+        'apps/identity/.env' \
+        'apps/identity' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-identity-events test-chart'
     expect 'the environment defaults run every project and check' \
         '.env.dist' \
         "$ALL_PROJECTS" "$CHECKS"

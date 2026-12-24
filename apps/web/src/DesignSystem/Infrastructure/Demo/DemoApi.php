@@ -76,6 +76,7 @@ final class DemoApi
             })()),
             'unreachable' => new MockResponse('', ['error' => 'Could not resolve host: demo.invalid']),
             'busy' => self::conflict('demo-garden-busy'),
+            'limited' => self::problem(429, ['type' => 'too-many-requests', 'title' => 'Too Many Requests', 'status' => 429], ['Retry-After' => '30']),
             'resting' => self::conflict(self::BED_RESTING),
             default => self::problem(404, ['type' => 'not-found', 'title' => 'Not Found', 'status' => 404]),
         };
@@ -200,9 +201,10 @@ final class DemoApi
 
     /**
      * @param array<string, mixed> $members
+     * @param array<string, string> $headers
      */
-    private static function problem(int $status, array $members): MockResponse
+    private static function problem(int $status, array $members, array $headers = []): MockResponse
     {
-        return new MockResponse(json_encode($members, JSON_THROW_ON_ERROR), ['http_code' => $status, 'response_headers' => ['Content-Type' => 'application/problem+json']]);
+        return new MockResponse(json_encode($members, JSON_THROW_ON_ERROR), ['http_code' => $status, 'response_headers' => ['Content-Type' => 'application/problem+json', ...$headers]]);
     }
 }

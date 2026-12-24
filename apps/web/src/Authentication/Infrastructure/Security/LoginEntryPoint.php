@@ -76,7 +76,7 @@ final readonly class LoginEntryPoint implements AuthenticationEntryPointInterfac
     /**
      * Whether the firewall may ask for the entry point. Any other failure may be that of the session store itself.
      */
-    private static function asksForLogin(Throwable $exception): bool
+    public static function asksForLogin(Throwable $exception): bool
     {
         for ($current = $exception; null !== $current; $current = $current->getPrevious()) {
             if ($current instanceof AuthenticationException || $current instanceof AccessDeniedException) {

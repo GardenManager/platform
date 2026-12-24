@@ -17,6 +17,7 @@
                     "garden-manager/platform-messaging": "dev-main",
                     "garden-manager/platform-observability": "dev-main",
                     "garden-manager/platform-persistence": "dev-main",
+                    "garden-manager/platform-rate-limit": "dev-main",
                     "garden-manager/platform-security": "dev-main",
                     "garden-manager/platform-tenancy": "dev-main"
                 }
@@ -37,6 +38,7 @@
         "garden-manager/platform-messaging": "dev-main",
         "garden-manager/platform-observability": "dev-main",
         "garden-manager/platform-persistence": "dev-main",
+        "garden-manager/platform-rate-limit": "dev-main",
         "garden-manager/platform-security": "dev-main",
         "garden-manager/platform-tenancy": "dev-main",
         "open-telemetry/opentelemetry-auto-doctrine": "^0.5.1",
@@ -47,7 +49,6 @@
         "symfony/dotenv": "^8.2.1",
         "symfony/framework-bundle": "^8.2.1",
         "symfony/http-client": "^8.2.1",
-        "symfony/lock": "^8.2",
         "symfony/mailer": "^8.2.1",
         "symfony/messenger": "^8.2.1",
         "symfony/monolog-bundle": "^4.1",

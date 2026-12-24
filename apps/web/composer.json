@@ -12,6 +12,7 @@
                     "garden-manager/platform-api": "dev-main",
                     "garden-manager/platform-api-client": "dev-main",
                     "garden-manager/platform-observability": "dev-main",
+                    "garden-manager/platform-rate-limit": "dev-main",
                     "garden-manager/platform-security": "dev-main",
                     "garden-manager/platform-tenancy": "dev-main",
                     "garden-manager/platform-translation": "dev-main"
@@ -27,6 +28,7 @@
         "garden-manager/platform-api": "dev-main",
         "garden-manager/platform-api-client": "dev-main",
         "garden-manager/platform-observability": "dev-main",
+        "garden-manager/platform-rate-limit": "dev-main",
         "garden-manager/platform-security": "dev-main",
         "garden-manager/platform-tenancy": "dev-main",
         "symfony/asset": "^8.2",

@@ -1574,11 +1574,10 @@ Verified on 2026-12-14 for GM-34 in `identity` with PHP 8.6.0, PostgreSQL 19.0 a
 
 | Component | Version | Finding |
 |---|---|---|
-| symfony/rate-limiter | 8.2.1 | A fixed window starts on the first attempt. The standard CacheStorage ignores a failed pool save. Bootstrap uses a strict Valkey store and limits deserialization to the fixed-window state. Check its class when upgrading. |
-| symfony/lock | 8.2.1 | RedisStore uses the same connection as the counter. Each principal has a distinct lock and counter. |
+| symfony/rate-limiter | 8.2.1 | Its interfaces only: the windows are counted by [platform-rate-limit](#rate-limits). |
 | api-platform/symfony | 5.0.13 | With a POST-only resource and no output, marking the input property unreadable omitted it from the exported schema. The explicit writeOnly schema keeps it in the request contract. |
 
-The owner chose to preserve a configured namespace, generate one only on an empty cell, expire tokens after 24 hours, require explicit reissue after expiry, and keep the local audit append-only for the application and system roles. The authenticated principal needs a login record. Creating an organization still needs a verified email. The operator bypasses only the invite-only restriction on that operation. The owner chose five attempts per minute per user, a shared Valkey lock and counter, rejection on store failure, and no response replay on redemption as an exception to ADR-018.
+The owner chose to preserve a configured namespace, generate one only on an empty cell, expire tokens after 24 hours, require explicit reissue after expiry, and keep the local audit append-only for the application and system roles. The authenticated principal needs a login record. Creating an organization still needs a verified email. The operator bypasses only the invite-only restriction on that operation. The owner chose five attempts per minute per user, a shared Valkey counter, rejection on store failure, and no response replay on redemption as an exception to ADR-018.
 
 The implementation uses a singleton row with a unique, checked flag. A row lock serializes redemption and reissue. The expiry check runs after taking the lock. The command generates 32 random bytes, sends only their hex representation's SHA-256 digest over the bus and prints the clear value once after commit. The operator is a foreign key to `app_user`. The two cell-wide tables have no tenant column. Audit delivery belongs to GM-5, shared rate limiting to GM-69 and authorization integration to GM-7.
 
@@ -1835,6 +1834,26 @@ Verified on 2026-12-10 by `GM-36` on linux/amd64 with Docker Engine 29.10.1 and 
 - A superuser's `REVOKE` acts as the owner of the object, so it does not remove a privilege that another role passed on with a grant option, and it fails on dependent privileges without `CASCADE`. `init.sh` revokes with `CASCADE` from every grantee except the owner.
 - By default PostgreSQL grants `EXECUTE` on every new function to `PUBLIC`. Only the global form, `ALTER DEFAULT PRIVILEGES FOR ROLE ... REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`, removes that; the `IN SCHEMA` form can only add privileges.
 - The PHP 8.6 build of phpredis 6.4.0RC3 returns `true` for a `PING` without an argument.
+
+## Rate limits
+
+Added on 2026-12-24 by `GM-69` with Symfony RateLimiter 8.2.1, phpredis 6.4.0RC3 and Valkey 9.2.2. `ValkeyWindowTest` and `RequestLimitTest` of `platform-rate-limit` and `RateLimitTest` of `web` and `identity` pin the behaviour. [Rate limits](conventions/rate-limits.md) is the guide.
+
+Decided by the owner on 2026-12-24 for `GM-69`:
+
+- 120 requests a minute of a client address for each limiter of `web`; 300, for large offices, and 60 were turned down;
+- in `identity`, 30 a minute of a principal for looking up and accepting invitations, for creating and resending them, and for the logout; the login hook and the sign-up have no limit, since a refused login hook fails the login;
+- without Valkey the new limits let every request pass, with a warning and a metric; the bootstrap token and the invitation emails stay closed;
+- `/csp-reports` is limited at the edge only (`GM-149`), since counting a report costs `web` as much as answering it;
+- an atomic counter in Valkey behind the interfaces of Symfony RateLimiter, in place of its storage with a lock, a deviation from the story. The bootstrap and the email limits use it too, and `identity` needs `symfony/lock` no more.
+
+The implementing session chose: a package of its own, since only `web` and `identity` need it; a fixed window that begins with the first request; the /64 network of an IPv6 client; the limits by address before the firewall, so that a refused request reads and starts no session; one limiter for every way to start a login; the problem type `too-many-requests`, which a 429 without a class had before; a page of 429 in `web` in place of the error page of 500 for a 429 of an API without a page that stays; one log line per window and client, without the address.
+
+Surprises:
+
+- The limiters of Symfony read and write their state in two steps under a lock. `RedisStore` cannot block, so `acquire(true)` tries again about every 100 ms without a limit of time, and the lock lives 300 s: a worker that dies while it holds the lock would stop every request of the same client for that long.
+- The routes of the login do not see every login that starts: a page opened without one goes to the provider from the exception listener of the firewall, which first keeps the page in a new session. `LimitLoginStarts` runs before it.
+- Listeners of the same priority run in the order of their bundles, so `PlatformRateLimitBundle` stands before `PlatformTenancyBundle`, and a request over the limit costs no permission check.
 
 ## Connection to Valkey
 

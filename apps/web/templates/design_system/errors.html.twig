@@ -24,6 +24,7 @@
                 <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'not-found'}) }}">{{ 'errors_demo.pages.not_found'|trans }}</twig:ui:Button>
                 <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'plant-gone'}) }}">{{ 'errors_demo.pages.plant_gone'|trans }}</twig:ui:Button>
                 <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'server-error'}) }}">{{ 'errors_demo.pages.server_error'|trans }}</twig:ui:Button>
+                <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'limited'}) }}">{{ 'errors_demo.pages.limited'|trans }}</twig:ui:Button>
                 <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'bad-gateway'}) }}">{{ 'errors_demo.pages.bad_gateway'|trans }}</twig:ui:Button>
                 <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'timeout'}) }}">{{ 'errors_demo.pages.timeout'|trans }}</twig:ui:Button>
                 <twig:ui:Button as="a" variant="outline" href="{{ path('design_system_errors_api', {failure: 'unreachable'}) }}">{{ 'errors_demo.pages.unreachable'|trans }}</twig:ui:Button>
@@ -41,6 +42,9 @@
                 </form>
                 <form method="post" action="{{ path('design_system_errors_api', {failure: 'resting'}) }}">
                     <twig:ui:Button type="submit" variant="outline">{{ 'errors_demo.toasts.resting'|trans }}</twig:ui:Button>
+                </form>
+                <form method="post" action="{{ path('design_system_errors_api', {failure: 'limited'}) }}">
+                    <twig:ui:Button type="submit" variant="outline">{{ 'errors_demo.toasts.limited'|trans }}</twig:ui:Button>
                 </form>
                 <twig:ui:Button as="a" variant="link" href="{{ path('design_system_form') }}">{{ 'errors_demo.toasts.form'|trans }}</twig:ui:Button>
             </div>

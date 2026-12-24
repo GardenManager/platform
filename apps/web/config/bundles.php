@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use GardenManager\Platform\Observability\PlatformObservabilityBundle;
+use GardenManager\Platform\RateLimit\PlatformRateLimitBundle;
 use GardenManager\Platform\Tenancy\PlatformTenancyBundle;
 use GardenManager\Platform\Translation\PlatformTranslationBundle;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
@@ -34,6 +35,7 @@ return [
     SymfonycastsTailwindBundle::class => ['all' => true],
     UXToolkitBundle::class => ['dev' => true],
     PlatformObservabilityBundle::class => ['all' => true],
+    PlatformRateLimitBundle::class => ['all' => true],
     PlatformTenancyBundle::class => ['all' => true],
     PlatformTranslationBundle::class => ['dev' => true, 'test' => true],
 ];

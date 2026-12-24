@@ -159,10 +159,30 @@ expect 'the user and the password of the store go into the URL escaped' \
     '{{ .username | urlquery | replace "+" "%20" }} {{ .password | urlquery | replace "+" "%20" }} smtp username,smtp password' \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "ExternalSecret" and .metadata.name == "notification-mailer") | .spec.target.template.data.username + " " + .spec.target.template.data.password + " " + ([.spec.data[] | .remoteRef.key + " " + .remoteRef.property] | join(","))')"
 
+printf '\n== Rate limits\n'
+# The limits that the container of the app $1 gets, sorted.
+limits_of() {
+    printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .metadata.name == "'"$1"'") | .spec.template.spec.containers[].env[] | select(.name | test("_PER_(ADDRESS|USER)_AND_MINUTE$")) | .name + "=" + .value' | sort
+}
+expect 'web gets the limits of a client address, those of its Symfony .env' \
+    "$(grep -E '^[A-Z_]+_PER_ADDRESS_AND_MINUTE=' apps/web/.env | sort)" "$(limits_of web)"
+expect 'identity gets the limits of a user, those of its Symfony .env' \
+    "$(grep -E '^[A-Z_]+_PER_USER_AND_MINUTE=' apps/identity/.env | sort)" "$(limits_of identity)"
+
+for limit in web.rateLimits.loginStarts identity.rateLimits.logouts; do
+    if output=$(render --set "$limit=0" 2>&1); then
+        fail "the chart refuses 0 as $limit"
+    elif printf '%s\n' "$output" | grep -qF "$limit must be at least 1"; then
+        ok "the chart refuses 0 as $limit"
+    else
+        fail "the chart refuses 0 as $limit, naming it"
+    fi
+done
+
 printf '\n== Invitations\n'
 expect 'identity knows the address of web, the public key of notification and the limits of the emails' \
     "$(printf 'INVITATION_EMAILS_PER_TENANT_AND_DAY=100\nINVITATION_EMAILS_PER_USER_AND_HOUR=20\nNOTIFICATION_PUBLIC_KEY=%s\nWEB_BASE_URL=https://app.cell.example.test' "$(yq '.notification.publicKey' "$VALUES")")" \
-    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .metadata.name == "identity") | .spec.template.spec.containers[].env[] | select(.name | test("^(INVITATION_|NOTIFICATION_|WEB_)")) | .name + "=" + .value' | sort)"
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .metadata.name == "identity") | .spec.template.spec.containers[].env[] | select(.name | test("^(INVITATION_EMAILS_|NOTIFICATION_|WEB_)")) | .name + "=" + .value' | sort)"
 expect 'only the consumer of notification holds the private key' \
     'notification-consumer' \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.. | select(has("secretKeyRef")) | .secretKeyRef.name == "notification-private-key") | .metadata.name' | sort -u)"

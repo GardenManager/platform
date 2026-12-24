@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "0a8570a533b019869dee01851d7c393f",
+    "content-hash": "470dd27d7356925f96c8ce13a9fe048a",
     "packages": [
         {
             "name": "api-platform/documentation",
@@ -2807,6 +2807,53 @@
                 "AGPL-3.0-only"
             ],
             "description": "The tenant transaction of every request on the tenant connection, and the system connection of cross-tenant jobs",
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
+            "name": "garden-manager/platform-rate-limit",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../../packages/platform-rate-limit"
+            },
+            "require": {
+                "ext-redis": "*",
+                "garden-manager/platform-api": "dev-main",
+                "open-telemetry/api": "^1.13",
+                "php": ">=8.6",
+                "psr/clock": "^1.0",
+                "psr/log": "^3.0.2",
+                "symfony/config": "^8.2.1",
+                "symfony/dependency-injection": "^8.2.1",
+                "symfony/event-dispatcher": "^8.2.1",
+                "symfony/http-foundation": "^8.2.1",
+                "symfony/http-kernel": "^8.2.1",
+                "symfony/rate-limiter": "^8.2.1",
+                "symfony/security-core": "^8.2.1"
+            },
+            "require-dev": {
+                "garden-manager/platform-observability": "dev-main",
+                "phpunit/phpunit": "^13.5",
+                "symfony/clock": "^8.2",
+                "symfony/framework-bundle": "^8.2.1"
+            },
+            "type": "symfony-bundle",
+            "autoload": {
+                "psr-4": {
+                    "GardenManager\\Platform\\RateLimit\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "GardenManager\\Platform\\RateLimit\\Tests\\": "tests/"
+                }
+            },
+            "license": [
+                "AGPL-3.0-only"
+            ],
+            "description": "Limits of requests per client address or principal, counted in Valkey",
             "transport-options": {
                 "relative": true
             }
@@ -12590,6 +12637,7 @@
         "garden-manager/platform-messaging": 20,
         "garden-manager/platform-observability": 20,
         "garden-manager/platform-persistence": 20,
+        "garden-manager/platform-rate-limit": 20,
         "garden-manager/platform-security": 20,
         "garden-manager/platform-tenancy": 20
     },
