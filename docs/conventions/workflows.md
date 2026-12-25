@@ -22,6 +22,9 @@ lists the versions, the measurements and the known incompatibilities.
 Workflows and activities belong to `Infrastructure` of their module, as the handlers of events do. An activity
 translates its input into a command or a query on the bus, with the principal of its service, and does nothing else.
 
+- **An activity cannot write to the outbox yet.** `OutboxEmitter`, and with it every command that emits an event or
+  changes an audited entity, needs a trace context, which nothing gives an activity until GM-97. Such a command throws
+  `The outbox requires a valid trace context.` at every attempt.
 - A workflow is a class with `#[WorkflowInterface]` and one method with `#[WorkflowMethod(name: '…')]`; an activity a
   class with `#[ActivityInterface(prefix: '…')]` and methods with `#[ActivityMethod(name: '…')]`. Service discovery
   registers both on the worker of the service; no configuration names them.
@@ -58,8 +61,8 @@ Nothing is reset after a workflow task. Workflow code uses no service, so nothin
 The Doctrine integration of the bundle, `vanta/temporal-doctrine`, is not installed: it pings the connection outside a
 transaction, which the tenant connection refuses.
 
-`ActivityWorkerTest` of `identity` shows all of this without RoadRunner or Temporal: `ActivityTasks` hands the worker
-its tasks.
+`ActivityWorkerTest` of `identity` shows the tenant, the transaction and the connection between two activities, without
+RoadRunner or Temporal: `ActivityTasks` hands the worker its tasks.
 
 ## Add a worker to a service
 

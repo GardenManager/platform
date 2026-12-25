@@ -874,6 +874,7 @@ On 2026-12-25 on the machine above, which other stacks kept busy, with a load of
 | What | Result |
 |---|---|
 | Compiling ext-grpc without `-g` on 8 cores | 778 s; the layers of both other base images, with the bundled extensions, rdkafka and protobuf, take about 2 minutes |
+| `make build service="qa identity-worker"` on a GitHub runner without a cache of `frankenphp-worker` | 10 min 53 s, in the job `test-temporal` of the first run of pull request #137, which took 12 min 59 s |
 | Compiling ext-grpc with install-php-extensions on 4 cores, with `-g` | Failed after 1013 s, at the C files of the extension |
 | `grpc.so`, stripped | 16.3 MB |
 | `sockets.so` | 0.13 MB |
@@ -890,6 +891,7 @@ On 2026-12-25 on the machine above, which other stacks kept busy, with a load of
 - A worker with ZTS PHP is a process, not a thread: RoadRunner starts `php public/index.php` once for the workflows and `num_workers` times for the activities and talks to each through its standard input and output. The JSON lines of the service go to the standard error on the CLI, so they do not disturb that, and RoadRunner passes them on unchanged with the log channel `worker` in the mode `raw`; without it they end up as text inside its own lines.
 - The bundle resets the services after activities only, not after workflow tasks.
 - After PostgreSQL closed the connection, the next activity fails and closes it, and the one after it connects again.
+- A command that writes to the outbox fails in an activity, with `The outbox requires a valid trace context.`: a worker has no span, whether the SDK is on or off. GM-97 brings the spans but depends on GM-86, whose activities emit events: relevant for the order of both.
 - An activity that calls `exit` fails with a network error of RoadRunner, which starts another process.
 - The converter of the bundle writes the class of an object into the metadata of its payload (`symfony.serializer.type`) and reads the payload as that class, whatever type the reader declares. A renamed class breaks the histories that name it, and so does a class that the worker of another service lacks: relevant for GM-88 and GM-94.
 - A change of a running workflow that does not fit its history fails its workflow task again and again (`WorkflowTaskFailed`, `Workflow panic` in the log of the worker) and leaves the workflow open; it completed once the code fitted again.
