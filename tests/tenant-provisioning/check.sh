@@ -2,7 +2,8 @@
 # make test-tenant-provisioning: checks in a private Compose project with PostgreSQL, Valkey, OpenFGA, Kafka and Temporal
 # how the workflow tenant-provisioning of identity-worker provisions the tenant of a sign-up: active with its owner, the
 # default roles and their access, and known to other services only then; with the default roles failing for good, a failed
-# tenant without a membership, a role, a tuple and an event, also after the projector and the reconcile ran; started again
+# tenant without a membership, a role, a tuple and an event, also after the projector and the reconcile ran, and although a
+# compensation failed more often than a step may; started again
 # by an operator once the cause is gone; and with OpenFGA away, no manual action, while a run cancelled meanwhile is undone
 # once OpenFGA is back. The histories hold ids only.
 set -eu
@@ -63,6 +64,11 @@ retried() {
     temporal workflow describe --workflow-id "$1" --output json | grep -q '"attempt": *[2-9]'
 }
 
+# Whether the step fail of a run is at its sixth attempt or a later one.
+retries_fail() {
+    temporal workflow describe --workflow-id "$1" --output json | tr -d '\n ' | grep -qE '"name":"tenant-provisioning\.fail".*"attempt":([6-9]|[1-9][0-9])[,}]'
+}
+
 wait_for() {
     seconds=$1
     description=$2
@@ -104,9 +110,13 @@ ok 'other services learn of the tenant once, for its founder, in the trace of th
 
 step 'Default roles that fail for good'
 sql 'ALTER TABLE role ADD CONSTRAINT no_default_roles CHECK (default_role IS NULL) NOT VALID' > /dev/null
+# The last step of the compensation fails too, and not because the database is away.
+sql "ALTER TABLE tenant ADD CONSTRAINT no_failed_tenant CHECK (status <> 'failed') NOT VALID" > /dev/null
 # shellcheck disable=SC2046
 set -- $(sign_up 'Orchard of kim@example.com')
 tenant=$4
+wait_for 60 'the last step of the compensation is tried again' retries_fail "tenant-provisioning/$tenant"
+sql 'ALTER TABLE tenant DROP CONSTRAINT no_failed_tenant' > /dev/null
 wait_for 60 'the tenant is failed, with nothing left' state_is "$tenant" "$FAILED"
 wait_for 10 'the workflow fails' workflow_is "tenant-provisioning/$tenant" FAILED
 ran=$(history "tenant-provisioning/$tenant" "$tenant")
@@ -114,7 +124,7 @@ ran=$(history "tenant-provisioning/$tenant" "$tenant")
 attempts=$(temporal workflow show --workflow-id "tenant-provisioning/$tenant" --output json | check history "$tenant" | tr -d '\r' | grep -c '^create-default-roles$')
 [ "$attempts" = 5 ] || fail "create-default-roles was scheduled $attempts times, not 5"
 compose logs --no-color --no-log-prefix identity-worker | grep -qF "The provisioning of tenant $tenant failed" || fail 'the worker does not log the failure'
-ok 'after five attempts the steps before were undone in reverse order, and the workflow failed'
+ok 'after five attempts the steps before were undone in reverse order, the last of them once it could be, and the workflow failed'
 read_topic
 [ "$(events "$tenant" '[a-z.-]*')" = 0 ] || fail 'other services learned of the failed tenant'
 wait_for 30 'the projector reads every event' consumed
