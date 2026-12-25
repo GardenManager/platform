@@ -634,7 +634,7 @@ The owner decided on 2026-12-22:
 - Kafka deletes only closed segments, and an active segment as a whole once its newest record is past the retention. With a record a second, a topic with `retention.ms` of 20 s still held every record after 80 s; the same topic with `segment.ms` of 5 s had dropped the first 62 of 87. The default of `segment.ms` is 7 days.
 - With Messenger installed, Symfony Mailer dispatches its message on the default bus, which here is `command.bus` and refuses what is no `Command`; `framework.mailer.message_bus: false` sends directly.
 - `EsmtpTransport` throws the same `UnexpectedResponseException` for a refused greeting, `STARTTLS`, sender, recipient or content. Its `getDebug()` holds the commands sent on the connection since the last email, never the content, so a `RCPT TO` in it tells that the reply is about the email. A failed sign-in is a `TransportException` whose message names the user and quotes the reply.
-- An `UnexpectedResponseException` of the mailer quotes the whole reply of the server, and a server may quote the recipient or a refused link. As the cause of another exception it reaches the span of the event, whose stack trace lists the causes, and the log line of an attempt that is tried again.
+- An `UnexpectedResponseException` of the mailer quotes the whole reply of the server, and a server may quote the recipient or a refused link. As the cause of another exception it reaches the log line of an attempt that is tried again; the span of the event names classes only since `GM-97`.
 - `doctrine:schema:drop` answers "No Metadata Classes to process" for an application without an entity and leaves the tables, also with `--full-database`, so the test database of `notification` is emptied table by table.
 - In debug mode the logging middleware of DBAL writes the parameters of every statement at `debug`. The outbox of a service that asks for an email inserts the address this way, and inserted the link until `GM-14` sealed it, so its `LOG_LEVEL` stays at `info` in development.
 - Mailpit refuses recipients on request through its chaos API, which `MP_ENABLE_CHAOS` turns on; it keeps its messages in memory, so a restart empties it.
@@ -979,7 +979,7 @@ On 2026-12-25 on the machine of [Temporal workers](#measured-for-the-worker).
 - `Saga` of the SDK runs its compensations in a detached scope already, so a cancelled workflow is undone without more code.
 - `RetryOptions` tells failures apart by the class name of the exception only, and only as retried or not. A limit for one kind of failure and none for another needs a loop in the workflow.
 - The failure that an activity reports carries its stack trace with the arguments of each call, besides its message and those of its causes. An exception thrown anew without a cause, by code that got ids only, keeps the history free of values.
-- With the OpenTelemetry SDK on, a command that an activity dispatches writes its events in the span of the dispatch, not in that of the request: only the trace is the same. The worker has the SDK off until GM-97, so the events name the span of the request there.
+- With the OpenTelemetry SDK on, a command that an activity dispatches writes its events in the span of the dispatch, not in that of the request: only the trace is the same.
 - Before `grant-access` ran, the membership gate refuses the founder with 403 `tenant-access-revoked`, before the status gate could answer 409 `tenant-provisioning`.
 - An aggregate that a workflow works on needs its other writers told: the reconcile would have written the tuple of the organization of a failed tenant again every day, since the row is still there.
 - The check of the starter failed on `main` after the merge of `GM-82`: VictoriaMetrics answers the last sample of a stopped starter for 30 s beside that of the running one, and the check gave up after 20 s. It asks for the highest now.
@@ -1003,6 +1003,39 @@ The implementing session chose: an advisory lock of the transaction in place of 
 - It writes the class of an object into the metadata of its payload and prefers it over the declared type when it reads.
 - `DateTimeImmutable` loses its fractions of a second in a payload.
 - The serializer writes the result of a getter like a property, so a payload class without methods is part of the rule.
+
+## Telemetry of workflows
+
+Verified on 2026-12-25 by `GM-97` with the versions of [Temporal workers](#temporal-workers) and [Observability](#observability). `make test-tenant-provisioning`, `VerticalSliceTest` of `tests/e2e`, `WorkflowTraceInterceptorTest` of `platform-temporal` and `ActivityTraceTest` of `identity` pin the behaviour; [Workflows](conventions/workflows.md#the-trace-of-a-workflow) is the guide.
+
+Decided by the owner on 2026-12-25 for `GM-97`:
+
+- the run of a workflow is one real span, made when the run ends, with an id computed from the run id. Not chosen: a short span at its start and one at its end, which show no duration and may appear twice, or the activities alone;
+- alerts for a tenant that is failed or provisioning for more than five minutes come with this story, measured from the rows by the starter. Not chosen: counters of the worker, which a worker that is down does not report and which forget a tenant that is still failed;
+- the worker exports two counters as deltas of one series. Not chosen: no metrics, or those of RoadRunner as well, which need a scraping receiver in the Collector;
+- an exception leaves its class in a span, in every service. Not chosen: the first line of its message, which some errors of PostgreSQL fill with a value, or a rule for the spans of workflows only;
+- the trace is checked by the checks there are, `VerticalSliceTest` and `make test-tenant-provisioning`, not by a target of its own.
+
+The implementing session chose: the tenant in a header of its own (`tenant-id`), so that no activity has to name it; the export at the end of the loop of the SDK rather than in a finalizer of the bundle, which runs after activities only; the pause of 30 s after a failed export; `for: 1m` and the severities of the alerts; and no index for the query of the gauges, which reads the `tenant` table every 5 s.
+
+### Measured for the telemetry
+
+On 2026-12-25 on the machine of [Temporal workers](#measured-for-the-worker), with the hello workflow of `tests/Fixture/Workflow`.
+
+| What | Result |
+|---|---|
+| The flush at the end of a task, 160 tasks of 40 workflows | 0.08 ms at the median, for the tasks with nothing to export, 2.7 ms at p95, 11.9 ms for the first one of a process |
+| The same without the Collector, before the pause | 1.1 s for each activity, three retries each for the spans and the logs, with two log lines at `error` |
+
+### Surprises of the telemetry
+
+- `temporal.pool.globalFinalizers` of the bundle, which GM-80 named for the flush, runs after activities only, and a listener of the loop runs once and must not add itself again to the event that is running, or the loop never ends. `FlushAfterTask` therefore goes from the first event of a task to its last.
+- The answer of an activity reaches a workflow without passing the plugin hook `runWorker()` of the SDK, which sees requests only, so the end of a run cannot be seen there.
+- A replay with `temporal:workflow:replay` runs the interceptors with `isReplaying()` true up to the completion. A worker that takes a run up replays the past and completes it live, so exactly one process makes the span.
+- The time of a workflow task has whole seconds, so the span of a run that another process took up begins up to a second early.
+- `TracerProviderBuilder` of the OpenTelemetry SDK takes no id generator; the constructor of `TracerProvider` does.
+- The SDK of Temporal numbers its commands from the time in microseconds, which its JSON codec refuses to read back. RoadRunner speaks protobuf; a test that speaks JSON resets the counter first.
+- No interceptor surrounds the resumed code of a workflow, so no span can be current there. The log processors look the run up instead, and `OtlpHandler` takes the trace from the record where no span is current.
 
 ## platform-cqrs
 

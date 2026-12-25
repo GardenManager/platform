@@ -205,15 +205,64 @@ its runbook and `make test-tenant-provisioning` its check.
 
 ## The trace of a workflow
 
-The row of a start holds the `traceparent` of its command. The starter puts it into the header of the workflow
-(`_tracer-data`, as the OpenTelemetry interceptors of the Temporal SDKs do), and the SDK passes the header on to the
-activities, the child workflows and the run that continues the workflow. `ActivityTraceInterceptor`, which
-`PlatformTemporalBundle` adds to the worker, runs each activity in a span of that trace. So a command that an activity
-dispatches can write to the outbox and to the audit log, in the trace of the request that asked for the workflow.
+The creation of a tenant is one trace, from the request of `web` to the last write of its workflow:
 
-The worker exports no spans until GM-97 (`OTEL_SDK_DISABLED`), so the events of an activity name the span of the first
-command as their parent. A workflow that was started by hand, such as with the CLI, has no trace, and its commands that
-emit fail with `The outbox requires a valid trace context.`
+```
+POST tenancy_tenant_create                     web
+└ POST …/organizations/{organizationId}/tenants    identity
+  ├ start tenant-provisioning                  identity-starter, one span for each attempt
+  └ workflow tenant-provisioning               identity-worker, one span for the run
+    ├ run tenant-provisioning.create-owner     one span for each attempt, with its statements, commands and calls below it
+    ├ run tenant-provisioning.grant-access
+    └ …
+```
+
+The row of a start holds the `traceparent` of its command and its tenant. The starter puts both into the header of the
+workflow (`_tracer-data`, as the OpenTelemetry interceptors of the Temporal SDKs do, and `tenant-id`), and the SDK passes
+the header on to the activities, the child workflows and the run that continues the workflow. `PlatformTemporalBundle`
+adds the rest to the worker, so a workflow and an activity need no code for it:
+
+- **The run** is one span, `workflow <type>`, from its first task to its end. The code of a workflow runs again from the
+  start when another process takes the run up, so `WorkflowTraceInterceptor` makes the span when the run ends, and never
+  in a replay. Its id is computed from the run id, so the activities name it as their parent before it exists. Until the
+  run ends, the trace shows its activities without their parent, and a run that is terminated or times out never gets
+  its span, because its code does not run then.
+- **An attempt of an activity** is a span `run <activity type>`. Its statements, its calls of OpenFGA and its commands are
+  below it, so the commands can write to the outbox and to the audit log in the trace of the request. The attempts that
+  Temporal repeats have the same `temporal.activity.id` and a growing `temporal.activity.attempt`; `Steps::attempt()`
+  calls a new activity after a `StepFailed`, which has another id and begins at 1 again. An attempt whose process dies leaves
+  no span; the next one shows by its number that it was not the first. A failed attempt names `StepFailed` or
+  `StepUnavailable`, and the log line of the failure the exception behind it.
+- **Attributes**: `temporal.workflow.type`, `temporal.workflow.id`, `temporal.workflow.run_id`, `tenant_id`, for an activity
+  `temporal.activity.type`, `temporal.activity.id` and `temporal.activity.attempt`, and for a run its `outcome`:
+  `completed`, `failed`, `cancelled` or `continued`. They hold ids and names of the code only.
+- **Log lines** of an activity carry its trace and span and the tenant it entered, those of a workflow
+  (`Workflow::getLogger()`) the span of the run and the tenant of its start. The logger writes nothing in a replay.
+- **Exceptions** leave their class in a span and nothing else, in every service, because a message may hold the values of a
+  row. The log line of the failure, which names the same trace, has the rest.
+
+A workflow that was started by hand, such as with the CLI, has no span of its own, and each of its activities begins a
+trace.
+
+Changing a span, an attribute or the header changes no command of a workflow, so recorded histories go on to replay.
+
+### Metrics and the export
+
+The worker counts `workflow.runs` by `temporal.workflow.type` and `outcome`, and `workflow.activity.attempts` by
+`temporal.workflow.type`, `temporal.activity.type` and `outcome`: `completed`, `unavailable` for a `StepUnavailable`, else
+`failed`. Its processes send deltas of one series (`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` and
+`OTEL_PHP_DETECTORS=none`), which the Collector adds up; [Observability](../versions.md#metrics-of-request-workers) has
+the query of such a counter.
+
+`FlushAfterTask` exports the telemetry of a process at the end of each task, before RoadRunner gets the answer, and the
+two `OTEL_*_SCHEDULE_DELAY` keep the SDK from exporting within one. After an export that failed the process exports
+nothing for 30 s, so that a Collector that is away costs one attempt of about half a second in that time, not one for
+each task; what it records meanwhile waits in the queues of the SDK.
+
+A service whose aggregates wait for a workflow reports that from its rows, not from the worker, which may be down: a
+service that implements `ReportedMetrics` of `platform-temporal` is asked by the starter whenever it exports its own
+metrics. `ProvisioningMetrics` of `identity` reports `tenant.provisioning.age` and `tenant.provisioning.failed`, which
+`TenantProvisioningSlow` and `TenantProvisioningFailed` watch.
 
 ## Between two activities
 
@@ -275,4 +324,5 @@ docker compose --profile temporal run --rm temporal-cli workflow list
 ```
 
 The UI shows the same with the history of each. The worker writes the JSON lines of the service and those of
-RoadRunner to its standard output (`make logs service=identity-worker`). It exports no telemetry yet; the starter does.
+RoadRunner to its standard output (`make logs service=identity-worker`). Grafana shows the trace of a run by the trace id of
+any of these lines.
