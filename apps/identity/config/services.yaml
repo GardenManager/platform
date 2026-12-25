@@ -29,10 +29,13 @@ services:
             $webBaseUrl: '%env(WEB_BASE_URL)%'
 
     GardenManager\Identity\Tenancy\Infrastructure\Observability\AccessDriftMetrics:
-        arguments:
+        arguments: &meters
             $meters: !service
                 class: OpenTelemetry\API\Metrics\MeterProviderInterface
                 factory: ['OpenTelemetry\API\Globals', 'meterProvider']
+
+    GardenManager\Identity\Tenancy\Infrastructure\Observability\ProvisioningMetrics:
+        arguments: *meters
 
     GardenManager\Platform\Api\Health\Check\DatabaseCheck: ~
     GardenManager\Platform\Api\Health\Check\RedisCheck: ~

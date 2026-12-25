@@ -47,3 +47,40 @@ tests:
                 The workflows that its commands ask for wait meanwhile.
               runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/workflow-starts.md
       - {eval_time: 6m, groupname: workflow, alertname: WorkflowStarterMissing, exp_alerts: []}
+
+  - name: a tenant that waits for nine minutes while the starter is replaced, and one that failed until 8m
+    interval: 5s
+    input_series:
+      - series: 'tenant.provisioning.age{service.name="identity",host.name="starter-1"}'
+        values: '0+5x60'
+      - series: 'tenant.provisioning.age{service.name="identity",host.name="starter-2"}'
+        values: '_x60 300+5x48 0x40'
+      - series: 'tenant.provisioning.failed{service.name="identity",host.name="starter-1"}'
+        values: '0x24 1x36'
+      - series: 'tenant.provisioning.failed{service.name="identity",host.name="starter-2"}'
+        values: '_x60 1x36 0x52'
+    alert_rule_test:
+      - {eval_time: 5m45s, groupname: workflow, alertname: TenantProvisioningSlow, exp_alerts: []}
+      - eval_time: 6m30s
+        groupname: workflow
+        alertname: TenantProvisioningSlow
+        exp_alerts:
+          - exp_labels: {severity: critical, service.name: identity}
+            exp_annotations:
+              summary: A new tenant has been provisioning for more than five minutes.
+              description: >-
+                The tenant of identity whose provisioning began first has waited for 6m 30s, and nobody can enter it. A
+                worker that is down, an OpenFGA or a database that is away and a run that was terminated all show so.
+              runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/tenant-provisioning.md
+      - {eval_time: 10m30s, groupname: workflow, alertname: TenantProvisioningSlow, exp_alerts: []}
+      - {eval_time: 2m, groupname: workflow, alertname: TenantProvisioningFailed, exp_alerts: []}
+      - eval_time: 4m
+        groupname: workflow
+        alertname: TenantProvisioningFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, service.name: identity}
+            exp_annotations:
+              summary: The provisioning of a new tenant failed.
+              description: 1 tenant(s) of identity are failed until an operator provisions them again.
+              runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/tenant-provisioning.md
+      - {eval_time: 9m, groupname: workflow, alertname: TenantProvisioningFailed, exp_alerts: []}

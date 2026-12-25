@@ -12,7 +12,24 @@ describes the pieces. Its workflow id is `tenant-provisioning/<tenant id>`; a fu
 Nobody enters such a tenant: its founder sees it marked in `web`, and the API of a tenant answers 403
 `tenant-access-revoked` before its access is written, 409 `tenant-provisioning` after, and 403 again once the provisioning
 failed. A check that OpenFGA still caches gets the 409 `tenant-provisioning-failed` for a few seconds.
-No alert watches the tenants yet: the worker exports no metrics before GM-97.
+
+## Recognise it
+
+`identity-starter` reports two gauges from the rows of the tenants every 5 seconds, also while the worker is down:
+`tenant.provisioning.age`, how many seconds ago the run began of the tenant that has been provisioning longest, and
+`tenant.provisioning.failed`, the number of failed tenants. vmalert evaluates the rules of
+[docker/vmalert/rules/workflow.yaml](../../docker/vmalert/rules/workflow.yaml):
+
+| Alert | Fires when | Means |
+|---|---|---|
+| `TenantProvisioningSlow` | the age stays above 300 for a minute | [A tenant stays provisioning](#a-tenant-stays-provisioning) |
+| `TenantProvisioningFailed` | a tenant is failed for a minute, until it is provisioned again | [A provisioning failed](#a-provisioning-failed) |
+
+Without a starter neither gauge is reported; `WorkflowStarterMissing` of [Workflow starts](workflow-starts.md) fires then.
+
+The run is one trace with the request that created the tenant, with a span for each attempt of a step. Find it in Grafana by
+the `trace_id` of a log line of the tenant, or by the attribute `tenant_id`; the span of the run itself shows only once
+the run ended.
 
 ## Find the tenants
 

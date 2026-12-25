@@ -1,5 +1,6 @@
-# The alerts of the workflow starters, in the rule format of Prometheus. docs/runbooks/workflow-starts.md handles them.
-# They read the samples of the last 30 s only, as those of the outbox relays do.
+# The alerts of the workflow starters and of the provisioning of tenants, which a starter reports, in the rule format of
+# Prometheus. docs/runbooks/workflow-starts.md and docs/runbooks/tenant-provisioning.md handle them. They read the samples
+# of the last 30 s only, as those of the outbox relays do.
 groups:
   - name: workflow
     rules:
@@ -38,3 +39,32 @@ groups:
             No starter of {{ index $labels "service.name" }} has held the leader lock for a minute: none runs, or none
             reaches PostgreSQL. The workflows that its commands ask for wait meanwhile.
           runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/workflow-starts.md
+      - alert: TenantProvisioningSlow
+        expr: >-
+          max by (deployment.environment.name, service.namespace, service.name) (
+            last_over_time({__name__="tenant.provisioning.age"}[30s])
+          ) > 300
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: A new tenant has been provisioning for more than five minutes.
+          description: >-
+            The tenant of {{ index $labels "service.name" }} whose provisioning began first has waited for
+            {{ $value | humanizeDuration }}, and nobody can enter it. A worker that is down, an OpenFGA or a database that
+            is away and a run that was terminated all show so.
+          runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/tenant-provisioning.md
+      - alert: TenantProvisioningFailed
+        expr: >-
+          max by (deployment.environment.name, service.namespace, service.name) (
+            last_over_time({__name__="tenant.provisioning.failed"}[30s])
+          ) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: The provisioning of a new tenant failed.
+          description: >-
+            {{ $value }} tenant(s) of {{ index $labels "service.name" }} are failed until an operator provisions them
+            again.
+          runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/tenant-provisioning.md
