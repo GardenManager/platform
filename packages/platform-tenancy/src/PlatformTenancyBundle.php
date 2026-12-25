@@ -18,6 +18,7 @@ use GardenManager\Platform\Tenancy\Routing\RouteClassifier;
 use GardenManager\Platform\Tenancy\Routing\RouteTenancyTable;
 use GardenManager\Platform\Tenancy\Routing\TenantRoutePrefix;
 use GardenManager\Platform\Tenancy\Status\InterimTenantStatuses;
+use GardenManager\Platform\Tenancy\Status\MemberTenantStatuses;
 use GardenManager\Platform\Tenancy\Status\StubTenantStatuses;
 use GardenManager\Platform\Tenancy\Status\TenantStatuses;
 use GardenManager\Platform\Tenancy\Status\UnknownTenantStatuses;
@@ -37,7 +38,9 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
  * Platform resource classes that no #[TenantLess] marks.
  *
  * The membership gate of TenantResolver lets a request into its tenant only when TenantMembership admits its principal,
- * which another bundle provides, such as PlatformAuthzBundle; membership_gate.enabled: false, with a reason, drops it.
+ * which another bundle provides, such as PlatformAuthzBundle; membership_gate.enabled: false, with a reason, drops it. An
+ * application that knows the members of its tenants aliases MemberTenantStatuses to its source, which tells a refused
+ * member of a tenant that is not active its status.
  *
  * TenantStatusGate lets a request into its tenant only while TenantStatuses says the tenant is active. An application
  * aliases TenantStatuses to its source; only the dev and test environments default to StubTenantStatuses, and
@@ -134,6 +137,7 @@ final class PlatformTenancyBundle extends AbstractBundle
                 service(RouteTenancyTable::class),
                 service(TenantRoutePrefix::class),
                 self::enabled($config['membership_gate'] ?? []) ? service(TenantMembership::class) : null,
+                service(MemberTenantStatuses::class)->nullOnInvalid(),
             ])
             ->tag('kernel.event_listener', ['event' => 'kernel.request', 'priority' => TenantResolver::PRIORITY]);
         $services->set(TenantProblems::class)

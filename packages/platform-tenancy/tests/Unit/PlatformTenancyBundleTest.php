@@ -17,6 +17,7 @@ use GardenManager\Platform\Tenancy\PlatformTenancyBundle;
 use GardenManager\Platform\Tenancy\Routing\RouteClassifier;
 use GardenManager\Platform\Tenancy\Routing\RouteTenancyTable;
 use GardenManager\Platform\Tenancy\Routing\TenantRoutePrefix;
+use GardenManager\Platform\Tenancy\Status\MemberTenantStatuses;
 use GardenManager\Platform\Tenancy\Status\StubTenantStatuses;
 use GardenManager\Platform\Tenancy\Status\TenantStatuses;
 use GardenManager\Platform\Tenancy\Status\UnknownTenantStatuses;
@@ -26,6 +27,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Reference;
 
 #[CoversClass(PlatformTenancyBundle::class)]
@@ -43,7 +45,13 @@ final class PlatformTenancyBundleTest extends TestCase
 
         self::assertSame([['event' => 'kernel.request', 'priority' => 7]], $resolver->getTag('kernel.event_listener'));
         self::assertEquals(
-            [new Reference(TenantContext::class), new Reference(RouteTenancyTable::class), new Reference(TenantRoutePrefix::class), new Reference(TenantMembership::class)],
+            [
+                new Reference(TenantContext::class),
+                new Reference(RouteTenancyTable::class),
+                new Reference(TenantRoutePrefix::class),
+                new Reference(TenantMembership::class),
+                new Reference(MemberTenantStatuses::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            ],
             $resolver->getArguments(),
         );
     }

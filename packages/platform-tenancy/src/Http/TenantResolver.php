@@ -9,6 +9,7 @@ use GardenManager\Platform\Tenancy\Membership\TenantMembership;
 use GardenManager\Platform\Tenancy\Routing\RouteKind;
 use GardenManager\Platform\Tenancy\Routing\RouteTenancyTable;
 use GardenManager\Platform\Tenancy\Routing\TenantRoutePrefix;
+use GardenManager\Platform\Tenancy\Status\MemberTenantStatuses;
 use GardenManager\Platform\Tenancy\TenantContext;
 use LogicException;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
@@ -21,8 +22,9 @@ use Symfony\Component\Uid\Ulid;
  * tenant of an earlier request of the worker survives.
  *
  * The membership gate then lets a tenant-scoped request in only for a member of its tenant, before the request
- * transaction begins, and refuses any other with TenantAccessRevoked. An application without the gate passes no
- * membership.
+ * transaction begins, and refuses any other with TenantAccessRevoked. A principal whom MemberTenantStatuses knows to
+ * belong to the tenant gets the problem of its status instead, when the tenant is not active. An application without the
+ * gate passes no membership.
  *
  * A tenant that is no ULID in its canonical form is a 404. An unclassified route fails.
  */
@@ -38,6 +40,7 @@ final readonly class TenantResolver
         private RouteTenancyTable $routes,
         private TenantRoutePrefix $prefix,
         private ?TenantMembership $membership = null,
+        private ?MemberTenantStatuses $memberStatuses = null,
     ) {}
 
     public function __invoke(RequestEvent $event): void
@@ -65,6 +68,11 @@ final readonly class TenantResolver
         $tenantId = self::tenantId(is_array($parameters) ? $parameters[$this->prefix->variable] ?? null : null);
         $this->context->enter($tenantId);
         if (null !== $this->membership && !$this->membership->admits($tenantId)) {
+            $status = $this->memberStatuses?->statusForMember($tenantId);
+            if (null !== $status) {
+                TenantStatusGate::assertActive($tenantId, $status);
+            }
+
             throw TenantAccessRevoked::tenant($tenantId, $this->membership->permission());
         }
     }
