@@ -52,6 +52,7 @@ jobs:
       test-authz: ${{ steps.affected.outputs.test-authz }}
       test-temporal: ${{ steps.affected.outputs.test-temporal }}
       test-workflow-start: ${{ steps.affected.outputs.test-workflow-start }}
+      test-tenant-provisioning: ${{ steps.affected.outputs.test-tenant-provisioning }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -157,18 +158,19 @@ jobs:
       - run: make build service=frankenphp-dev cache=gha
       - run: make test-edge
 
+  # Without the cache of main it compiles ext-grpc for the worker of identity.
   test-new-service:
     name: test-new-service
     needs: plan
     if: needs.plan.outputs.test-new-service == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: make build service="frankenphp-dev frankenphp-prod qa fga" cache=gha
+      - run: make build service="frankenphp-dev frankenphp-prod qa identity identity-worker fga" cache=gha
       - run: make test-new-service
 
   test-qa:
@@ -228,18 +230,19 @@ jobs:
       - run: make build service="frankenphp-dev qa" cache=gha
       - run: make test-consumer
 
+  # Without the cache of main it compiles ext-grpc for the worker of identity.
   test-identity-events:
     name: test-identity-events
     needs: plan
     if: needs.plan.outputs.test-identity-events == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: make build service="frankenphp-dev qa identity notification fga" cache=gha
+      - run: make build service="frankenphp-dev qa identity identity-worker notification fga" cache=gha
       - run: make test-identity-events
 
   test-audit-consumer:
@@ -367,32 +370,34 @@ jobs:
       - run: make build service="frankenphp-dev qa identity fga" cache=gha
       - run: make test-isolation
 
+  # Without the cache of main it compiles ext-grpc for the worker of identity.
   test-obs:
     name: test-obs
     needs: plan
     if: needs.plan.outputs.test-obs == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: make build service="frankenphp-dev qa web web-assets identity grafana fga" cache=gha
+      - run: make build service="frankenphp-dev qa web web-assets identity identity-worker grafana fga" cache=gha
       - run: make test-obs
 
+  # Without the cache of main it compiles ext-grpc for the worker of identity.
   test-conformance:
     name: test-conformance
     needs: plan
     if: needs.plan.outputs.test-conformance == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: make build service="frankenphp-dev qa web web-assets identity audit fga" cache=gha
+      - run: make build service="frankenphp-dev qa web web-assets identity identity-worker audit fga" cache=gha
       - run: make test-conformance
 
   test-assets:
@@ -409,19 +414,20 @@ jobs:
       - run: make build service="frankenphp-dev frankenphp-prod qa web web-assets" cache=gha
       - run: make test-assets cache=gha
 
+  # Without the cache of main it compiles ext-grpc for the worker of identity.
   test-e2e:
     name: test-e2e
     needs: plan
     if: needs.plan.outputs.test-e2e == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
       # The runner of the suite is a service of tests/e2e/compose.yaml.
-      - run: make build service="frankenphp-dev qa web web-assets identity audit notification grafana e2e fga" cache=gha
+      - run: make build service="frankenphp-dev qa web web-assets identity identity-worker audit notification grafana e2e fga" cache=gha
         env:
           COMPOSE_FILE: compose.yaml:tests/e2e/compose.yaml
       - run: make lint path=tests/e2e
@@ -512,6 +518,21 @@ jobs:
       - run: make build service="qa identity identity-worker" cache=gha
       - run: make test-workflow-start
 
+  # Without the cache of main it compiles ext-grpc, as test-temporal does.
+  test-tenant-provisioning:
+    name: test-tenant-provisioning
+    needs: plan
+    if: needs.plan.outputs.test-tenant-provisioning == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: make build service="qa identity identity-worker fga" cache=gha
+      - run: make test-tenant-provisioning
+
   # The images of the chart of deploy/charts for every commit of main, or of a branch run by hand, tagged with the
   # commit that the values of a cell name. The only job that writes to the registry, and on main the writer of the
   # cache scopes of the prod images.
@@ -589,7 +610,7 @@ jobs:
   # The required check. A skipped job counts as passed; a failed or cancelled one fails it.
   ci:
     name: ci
-    needs: [plan, cross-cutting, project, test-images, test-build-cache, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-notification, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, fga-test, test-authz, test-temporal, test-workflow-start, publish-images, cache, test-ci, conventions]
+    needs: [plan, cross-cutting, project, test-images, test-build-cache, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-notification, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, fga-test, test-authz, test-temporal, test-workflow-start, test-tenant-provisioning, publish-images, cache, test-ci, conventions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

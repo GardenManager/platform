@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-build-cache test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-notification test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz test-temporal test-workflow-start'
+CHECKS='cross-cutting test-images test-build-cache test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-notification test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz test-temporal test-workflow-start test-tenant-provisioning'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -146,6 +146,16 @@ classify() {
         apps/identity/* | contracts/events/* | tests/workflow-start/* | docker/temporal/* | docker/kafka/* | \
         docker/postgres/* | docker/frankenphp/* | docker/otel-collector/* | docker/vmalert/*) turn_on test-workflow-start ;;
     esac
+    # The tenant provisioning check runs the starter, the worker, the relay and the consumer of identity with kafka-init,
+    # PostgreSQL, OpenFGA and Temporal.
+    case $1 in
+        apps/identity/* | contracts/events/* | contracts/authz/* | tests/tenant-provisioning/* | docker/temporal/* | \
+        docker/openfga/* | docker/kafka/* | docker/postgres/* | docker/frankenphp/*) turn_on test-tenant-provisioning ;;
+    esac
+    # The checks that create a tenant wait until the workflow of identity provisioned it.
+    case $1 in
+        docker/temporal/*) turn_on test-identity-events test-obs test-conformance test-e2e test-new-service ;;
+    esac
     # The checks whose flows ask OpenFGA for a permission run on the model that make fga-apply writes.
     case $1 in
         contracts/authz/* | docker/openfga/*) turn_on test-identity-events test-obs test-conformance test-e2e ;;
@@ -202,7 +212,8 @@ classify() {
         contracts/*) select_every_app ;;
         tests/kafka/* | docker/kafka/*) turn_on test-kafka ;;
         tests/relay/* | tests/consumer/* | tests/identity-events/* | tests/audit-consumer/* | tests/audit-partitions/* | \
-        tests/notification/* | tests/temporal/* | tests/workflow-start/* | docker/temporal/*) ;;
+        tests/notification/* | tests/temporal/* | tests/workflow-start/* | \
+        tests/tenant-provisioning/* | docker/temporal/*) ;;
         templates/* | tests/template/*) turn_on test-new-service ;;
         tests/rls/*) turn_on test-rls ;;
         tests/qa/*) turn_on test-qa ;;
@@ -222,6 +233,7 @@ classify() {
         docker/traefik/* | docker/mkcert/* | docker/doctor.sh | docker/check-doctor.sh) turn_on test-edge ;;
         # make doctor and make up refuse profiles that start identity or audit without authz.
         docker/require-authz.sh) turn_on test-edge test-new-service ;;
+        docker/require-temporal.sh) turn_on test-edge ;;
         docker/postgres/*) turn_on test-infra test-new-service ;;
         docker/authentik/*) turn_on test-new-service test-login test-obs test-conformance test-e2e ;;
         docker/qa/*)
@@ -374,7 +386,7 @@ EOF
                 turn_on test-identity-events
             fi
             if [ -n "$changed_packages" ] && requires_changed_package apps/identity; then
-                turn_on test-temporal test-workflow-start
+                turn_on test-temporal test-workflow-start test-tenant-provisioning
             fi
             if [ -n "$changed_packages" ] && requires_changed_package apps/audit; then
                 turn_on test-audit-consumer test-audit-partitions test-conformance test-e2e
