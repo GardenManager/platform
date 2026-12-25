@@ -2498,6 +2498,8 @@ Decided by the owner on 2026-12-21 for `GM-141`, after the layer caches had hidd
 
 The first run, for pull request #83 on Docker Engine 28.0.4, [run 50757369126](https://github.com/GardenManager/platform/actions/runs/50757369126), passed in 2 min 20 s: the builder held `0B`, the PEAR step reported PEAR 1.10.18, the bundled extensions with opentelemetry and redis took 71 s, rdkafka and protobuf 26 s, the dev layer 15 s, and every check of `make test-images` passed.
 
+Decided by the owner on 2026-12-25 for `GM-80`: a job of its own, `cold-build-worker`, builds `frankenphp-worker`, RoadRunner and ext-grpc, in the same workflow, so that the time of `cold-build` stays as it is.
+
 ### Security advisories
 
 On 2026-12-24 `GM-161` updated every package with an advisory of Packagist, in every lockfile that held an affected version: 17 Symfony components to 8.2.2 (browser-kit, cache, dom-crawler, error-handler, form, http-client, http-foundation, http-kernel, mailer, mime, monolog-bridge, routing, security-bundle, security-core, security-http, serializer, validator), Twig to 3.32.1, the UX packages Icons, LiveComponent, Toolkit and Turbo to 3.9.1, and `spomky-labs/pki-framework` to 1.7.0, the version the template had; 1.6.5 has the fix too. TwigComponent 3.9.1 came along because LiveComponent 3.9.1 requires it. Nothing else moved, so FrameworkBundle, Config and other components without an advisory are at 8.2.1 in most lockfiles and at 8.2.2 in the newer ones.
