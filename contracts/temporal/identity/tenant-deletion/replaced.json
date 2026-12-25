@@ -1,0 +1,271 @@
+{
+    "events": [
+        {
+            "eventId": "1",
+            "eventTime": "2026-12-25T21:01:43.998711731Z",
+            "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_STARTED",
+            "taskId": "1049163",
+            "workflowExecutionStartedEventAttributes": {
+                "workflowType": {
+                    "name": "tenant-deletion"
+                },
+                "taskQueue": {
+                    "name": "identity",
+                    "kind": "TASK_QUEUE_KIND_NORMAL"
+                },
+                "input": {
+                    "payloads": [
+                        {
+                            "metadata": {
+                                "encoding": "anNvbi9wbGFpbg=="
+                            },
+                            "data": "IjAxTUFRRlZYN0czTjk3WFFZOEIyNDA2NVJCIg=="
+                        },
+                        {
+                            "metadata": {
+                                "encoding": "anNvbi9wbGFpbg=="
+                            },
+                            "data": "IjAxTUFRRlZYN0czTjk3WFFZOEIyNDA2NVJBIg=="
+                        },
+                        {
+                            "metadata": {
+                                "encoding": "anNvbi9wbGFpbg=="
+                            },
+                            "data": "IjBiOGY1YzFlLTdhNTItNWQzYi05YzY0LTFmMmUzZDRjNWI2YSI="
+                        },
+                        {
+                            "metadata": {
+                                "encoding": "anNvbi9wbGFpbg=="
+                            },
+                            "data": "IjAxTUFRRzRYS0NHWTE1Q0JCMDBERjcxOEtRIg=="
+                        }
+                    ]
+                },
+                "workflowExecutionTimeout": "0s",
+                "workflowRunTimeout": "0s",
+                "workflowTaskTimeout": "10s",
+                "originalExecutionRunId": "01a2af02-76be-7ad8-9412-643b233e07c1",
+                "firstExecutionRunId": "01a2af02-76be-7ad8-9412-643b233e07c1",
+                "attempt": 1,
+                "firstWorkflowTaskBackoff": "0s",
+                "header": {
+                    "fields": {
+                        "_tracer-data": {
+                            "metadata": {
+                                "encoding": "anNvbi9wbGFpbg=="
+                            },
+                            "data": "eyJ0cmFjZXBhcmVudCI6IjAwLTRkMTBhYTRmNTgyZmRkNDMxZjgwZjc1MmRjNmFmM2E4LWVmNmVmYTljZDBjMDBiNjItMDMifQ=="
+                        },
+                        "tenant-id": {
+                            "metadata": {
+                                "encoding": "anNvbi9wbGFpbg=="
+                            },
+                            "data": "IjAxTUFRRlZYN0czTjk3WFFZOEIyNDA2NVJCIg=="
+                        }
+                    }
+                },
+                "workflowId": "tenant-deletion/01MAQFVX7G3N97XQY8B24065RB/01MAQG4XKCGY15CBB00DF718KQ",
+                "priority": {}
+            }
+        },
+        {
+            "eventId": "2",
+            "eventTime": "2026-12-25T21:01:43.998780875Z",
+            "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+            "taskId": "1049164",
+            "workflowTaskScheduledEventAttributes": {
+                "taskQueue": {
+                    "name": "identity",
+                    "kind": "TASK_QUEUE_KIND_NORMAL"
+                },
+                "startToCloseTimeout": "10s",
+                "attempt": 1
+            }
+        },
+        {
+            "eventId": "3",
+            "eventTime": "2026-12-25T21:01:48.685446981Z",
+            "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+            "taskId": "1049179",
+            "workflowTaskStartedEventAttributes": {
+                "scheduledEventId": "2",
+                "historySizeBytes": "716"
+            }
+        },
+        {
+            "eventId": "4",
+            "eventTime": "2026-12-25T21:01:48.738107635Z",
+            "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+            "taskId": "1049190",
+            "workflowTaskCompletedEventAttributes": {
+                "scheduledEventId": "2",
+                "startedEventId": "3",
+                "sdkMetadata": {
+                    "langUsedFlags": [
+                        3
+                    ],
+                    "sdkName": "temporal-php-2",
+                    "sdkVersion": "2.22.0"
+                },
+                "meteringMetadata": {}
+            }
+        },
+        {
+            "eventId": "5",
+            "eventTime": "2026-12-25T21:01:48.738138368Z",
+            "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+            "taskId": "1049191",
+            "activityTaskScheduledEventAttributes": {
+                "activityId": "5",
+                "activityType": {
+                    "name": "tenant-deletion.delete-access"
+                },
+                "taskQueue": {
+                    "name": "identity",
+                    "kind": "TASK_QUEUE_KIND_NORMAL"
+                },
+                "header": {
+                    "fields": {
+                        "_tracer-data": {
+                            "metadata": {
+                                "encoding": "anNvbi9wbGFpbg=="
+                            },
+                            "data": "eyJ0cmFjZXBhcmVudCI6IjAwLTRkMTBhYTRmNTgyZmRkNDMxZjgwZjc1MmRjNmFmM2E4LTE1OWJmNjZmZDEwNDY3YzktMDMifQ=="
+                        },
+                        "tenant-id": {
+                            "metadata": {
+                                "encoding": "anNvbi9wbGFpbg=="
+                            },
+                            "data": "IjAxTUFRRlZYN0czTjk3WFFZOEIyNDA2NVJCIg=="
+                        }
+                    }
+                },
+                "input": {
+                    "payloads": [
+                        {
+                            "metadata": {
+                                "encoding": "anNvbi9wbGFpbg==",
+                                "symfony.serializer.type": "U3ltZm9ueVxDb21wb25lbnRcVWlkXFVsaWQ="
+                            },
+                            "data": "IjAxTUFRRlZYN0czTjk3WFFZOEIyNDA2NVJCIg=="
+                        },
+                        {
+                            "metadata": {
+                                "encoding": "anNvbi9wbGFpbg==",
+                                "symfony.serializer.type": "U3ltZm9ueVxDb21wb25lbnRcVWlkXFV1aWRWNQ=="
+                            },
+                            "data": "IjBiOGY1YzFlLTdhNTItNWQzYi05YzY0LTFmMmUzZDRjNWI2YSI="
+                        },
+                        {
+                            "metadata": {
+                                "encoding": "anNvbi9wbGFpbg==",
+                                "symfony.serializer.type": "U3ltZm9ueVxDb21wb25lbnRcVWlkXFVsaWQ="
+                            },
+                            "data": "IjAxTUFRRzRYS0NHWTE1Q0JCMDBERjcxOEtRIg=="
+                        }
+                    ]
+                },
+                "scheduleToCloseTimeout": "0s",
+                "scheduleToStartTimeout": "0s",
+                "startToCloseTimeout": "120s",
+                "heartbeatTimeout": "0s",
+                "workflowTaskCompletedEventId": "4",
+                "retryPolicy": {
+                    "initialInterval": "1s",
+                    "backoffCoefficient": 2,
+                    "maximumInterval": "60s",
+                    "nonRetryableErrorTypes": [
+                        "GardenManager\\Platform\\Temporal\\Activity\\StepFailed"
+                    ]
+                },
+                "useWorkflowBuildId": true,
+                "priority": {}
+            }
+        },
+        {
+            "eventId": "6",
+            "eventTime": "2026-12-25T21:01:48.738162134Z",
+            "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+            "taskId": "1049205",
+            "activityTaskStartedEventAttributes": {
+                "scheduledEventId": "5",
+                "attempt": 1
+            }
+        },
+        {
+            "eventId": "7",
+            "eventTime": "2026-12-25T21:01:49.007191220Z",
+            "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+            "taskId": "1049206",
+            "activityTaskCompletedEventAttributes": {
+                "result": {
+                    "payloads": [
+                        {
+                            "metadata": {
+                                "encoding": "anNvbi9wbGFpbg=="
+                            },
+                            "data": "ZmFsc2U="
+                        }
+                    ]
+                },
+                "scheduledEventId": "5",
+                "startedEventId": "6"
+            }
+        },
+        {
+            "eventId": "8",
+            "eventTime": "2026-12-25T21:01:49.007207093Z",
+            "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+            "taskId": "1049207",
+            "workflowTaskScheduledEventAttributes": {
+                "taskQueue": {
+                    "name": "identity",
+                    "kind": "TASK_QUEUE_KIND_NORMAL"
+                },
+                "startToCloseTimeout": "10s",
+                "attempt": 1
+            }
+        },
+        {
+            "eventId": "9",
+            "eventTime": "2026-12-25T21:01:49.014183511Z",
+            "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+            "taskId": "1049216",
+            "workflowTaskStartedEventAttributes": {
+                "scheduledEventId": "8",
+                "historySizeBytes": "2125"
+            }
+        },
+        {
+            "eventId": "10",
+            "eventTime": "2026-12-25T21:01:49.031203485Z",
+            "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+            "taskId": "1049220",
+            "workflowTaskCompletedEventAttributes": {
+                "scheduledEventId": "8",
+                "startedEventId": "9",
+                "sdkMetadata": {},
+                "meteringMetadata": {}
+            }
+        },
+        {
+            "eventId": "11",
+            "eventTime": "2026-12-25T21:01:49.031238996Z",
+            "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED",
+            "taskId": "1049221",
+            "workflowExecutionCompletedEventAttributes": {
+                "result": {
+                    "payloads": [
+                        {
+                            "metadata": {
+                                "encoding": "anNvbi9wbGFpbg=="
+                            },
+                            "data": "ZmFsc2U="
+                        }
+                    ]
+                },
+                "workflowTaskCompletedEventId": "10"
+            }
+        }
+    ]
+}

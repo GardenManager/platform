@@ -44,10 +44,10 @@ start() { compose up -d --wait --wait-timeout 180 || fail 'the temporal profile 
 step 'docker compose --profile temporal up'
 start
 running=$(compose ps --services --status running | sort | tr '\n' ' ')
-[ "$running" = 'identity-starter identity-worker temporal temporal-postgres temporal-ui ' ] || fail "the temporal profile runs: $running"
+[ "$running" = 'audit-worker identity-starter identity-worker temporal temporal-postgres temporal-ui ' ] || fail "the temporal profile runs: $running"
 compose exec -T temporal-ui wget -qO- http://127.0.0.1:8080/api/v1/namespaces/garden-manager | grep -q '"garden-manager"' \
     || fail 'the UI does not show the namespace garden-manager'
-ok 'the profile runs Temporal, its PostgreSQL, its UI, which shows the namespace, one worker and the starter, without core'
+ok 'the profile runs Temporal, its PostgreSQL, its UI, which shows the namespace, the workers of identity and audit and the starter, without core'
 
 step 'The hello workflow'
 client hello 6 > /dev/null
