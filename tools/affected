@@ -147,10 +147,10 @@ classify() {
         docker/postgres/* | docker/frankenphp/* | docker/otel-collector/* | docker/vmalert/*) turn_on test-workflow-start ;;
     esac
     # The tenant provisioning check runs the starter, the worker, the relay and the consumer of identity with kafka-init,
-    # PostgreSQL, OpenFGA and Temporal.
+    # PostgreSQL, OpenFGA and Temporal, and reads their telemetry behind the Collector.
     case $1 in
         apps/identity/* | contracts/events/* | contracts/authz/* | tests/tenant-provisioning/* | docker/temporal/* | \
-        docker/openfga/* | docker/kafka/* | docker/postgres/* | docker/frankenphp/*) turn_on test-tenant-provisioning ;;
+        docker/openfga/* | docker/kafka/* | docker/postgres/* | docker/frankenphp/* | docker/otel-collector/*) turn_on test-tenant-provisioning ;;
     esac
     # The checks that create a tenant wait until the workflow of identity provisioned it.
     case $1 in

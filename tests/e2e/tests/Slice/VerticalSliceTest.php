@@ -30,13 +30,15 @@ final class VerticalSliceTest extends TenancyTestCase
 
         $this->testId($page, 'navigation')->getByRole('link', ['name' => 'Audit log'])->click();
         $page->waitForURL(Environment::app('/t/' . $tenant . '/audit-log'));
-        $entry = $this->creationOf($page, $tenant);
+        $entry = $this->entryOf($page, $tenant, 'create');
 
         $link = $entry->locator('[data-test="entry-trace"]');
         $traceId = (string) $link->getAttribute('data-trace-id');
         self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/D', $traceId);
         $trace = $this->slice($traceId);
         self::assertSame([], SliceTrace::gaps($trace));
+        $activation = $this->entryOf($page, $tenant, 'update')->locator('[data-test="entry-trace"]');
+        self::assertSame($traceId, $activation->getAttribute('data-trace-id'), 'The entry of the activation, which the workflow wrote, names another trace.');
 
         $href = (string) $link->getAttribute('href');
         $explore = self::explore($href);
@@ -55,13 +57,14 @@ final class VerticalSliceTest extends TenancyTestCase
     }
 
     /**
-     * Reloads the audit log on $page until it shows the creation of $tenant, within the arrival bound; returns its row.
+     * Reloads the audit log on $page until it shows the $action of $tenant, within the arrival bound; returns its row.
      */
-    private function creationOf(PageInterface $page, string $tenant): LocatorInterface
+    private function entryOf(PageInterface $page, string $tenant, string $action): LocatorInterface
     {
         $row = $page->locator(sprintf(
-            'tr:has([data-test="entry-resource"][data-resource-type="identity.tenant"] [data-test="entry-resource-id"]:text-is("%s")):has([data-test="entry-action"][data-action="create"])',
+            'tr:has([data-test="entry-resource"][data-resource-type="identity.tenant"] [data-test="entry-resource-id"]:text-is("%s")):has([data-test="entry-action"][data-action="%s"])',
             $tenant,
+            $action,
         ));
         $attempt = 0;
 
@@ -73,7 +76,7 @@ final class VerticalSliceTest extends TenancyTestCase
 
                 return $row->count() > 0 ? $row->first() : null;
             },
-            static fn(int $seconds): string => sprintf('No audit entry of the creation of tenant %s (identity.tenant, create) in the audit log after %d s.', $tenant, $seconds),
+            static fn(int $seconds): string => sprintf('No audit entry of the %s of tenant %s (identity.tenant, %s) in the audit log after %d s.', 'create' === $action ? 'creation' : 'activation', $tenant, $action, $seconds),
         );
     }
 

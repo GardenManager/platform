@@ -12,7 +12,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * The checks of the vertical slice test over traces as the Jaeger query API answers them.
  *
- * A span is given by its service, kind, name, parent and event id.
+ * A span is given by its service, kind, name, parent and event id, or the URL of a call in place of the event id.
  *
  * @phpstan-type SpanSpec array{string, string, string, ?string, ?string}
  */
@@ -69,12 +69,12 @@ final class SliceTraceTest extends TestCase
         yield 'a producer span outside the request of identity' => [
             [],
             ['send-tenant' => ['identity', 'producer', 'send audit.events.v1', 'web-request', self::TENANT_EVENT]],
-            'is no server span of identity',
+            'is below no request and no activity of identity',
         ];
         yield 'a consumer span without a parent' => [
             [],
             ['process-membership' => ['audit', 'consumer', 'process audit.events.v1', null, self::MEMBERSHIP_EVENT]],
-            'is no server span of identity',
+            'is below no request and no activity of identity',
         ];
         yield 'no request of web' => [['web-request'], [], 'is no call of the request of web that started the trace'];
         yield 'a request of web inside another trace' => [
@@ -89,6 +89,33 @@ final class SliceTraceTest extends TestCase
                 'send-membership' => ['identity', 'producer', 'send audit.events.v1', 'identity-request-2', self::MEMBERSHIP_EVENT],
             ],
             'the events come from 2 requests of identity',
+        ];
+        yield 'no start of the workflow' => [['start'], [], 'no span "start tenant-provisioning" of identity below the request'];
+        yield 'no workflow' => [['workflow'], [], '0 spans "workflow tenant-provisioning" of identity'];
+        yield 'a workflow recorded twice' => [
+            [],
+            ['workflow-again' => ['identity', 'internal', 'workflow tenant-provisioning', 'identity-request', null]],
+            '2 spans "workflow tenant-provisioning" of identity',
+        ];
+        yield 'a workflow outside the request' => [
+            [],
+            ['workflow' => ['identity', 'internal', 'workflow tenant-provisioning', 'web-request', null]],
+            '1 spans "workflow tenant-provisioning" of identity, not one below the request',
+        ];
+        yield 'no activity' => [['create-default-roles'], [], 'no span of the activity create-default-roles below that of the workflow'];
+        yield 'an activity outside the workflow' => [
+            [],
+            ['create-owner' => ['identity', 'consumer', 'run tenant-provisioning.create-owner', 'identity-request', null]],
+            'no span of the activity create-owner below that of the workflow',
+        ];
+        yield 'no write to OpenFGA' => [['write-tuples'], [], 'no write to OpenFGA below the activity grant-access'];
+        yield 'no event of the activation' => [
+            [],
+            [
+                'send-membership' => ['identity', 'producer', 'send audit.events.v1', 'identity-request', self::MEMBERSHIP_EVENT],
+                'process-membership' => ['audit', 'consumer', 'process audit.events.v1', 'identity-request', self::MEMBERSHIP_EVENT],
+            ],
+            'no audit event of the activity activate',
         ];
     }
 
@@ -111,12 +138,20 @@ final class SliceTraceTest extends TestCase
             'web-call' => ['web', 'client', 'POST', 'web-request', null],
             'identity-request' => ['identity', 'server', 'POST _api_/organizations/{organizationId}/tenants_post', 'web-call', null],
             'send-tenant' => ['identity', 'producer', 'send audit.events.v1', 'identity-request', self::TENANT_EVENT],
-            'send-membership' => ['identity', 'producer', 'send audit.events.v1', 'identity-request', self::MEMBERSHIP_EVENT],
+            'send-membership' => ['identity', 'producer', 'send audit.events.v1', 'activate', self::MEMBERSHIP_EVENT],
             'process-tenant' => ['audit', 'consumer', 'process audit.events.v1', 'identity-request', self::TENANT_EVENT],
             'dispatch-tenant' => ['audit', 'producer', 'DISPATCH RecordAuditEntryCommand', 'process-tenant', null],
             'insert-tenant' => ['audit', 'client', 'INSERT audit_entry', 'dispatch-tenant', null],
-            'process-membership' => ['audit', 'consumer', 'process audit.events.v1', 'identity-request', self::MEMBERSHIP_EVENT],
+            'process-membership' => ['audit', 'consumer', 'process audit.events.v1', 'activate', self::MEMBERSHIP_EVENT],
             'insert-membership' => ['audit', 'client', 'INSERT audit_entry', 'process-membership', null],
+            'start' => ['identity', 'producer', 'start tenant-provisioning', 'identity-request', null],
+            'workflow' => ['identity', 'internal', 'workflow tenant-provisioning', 'identity-request', null],
+            'create-owner' => ['identity', 'consumer', 'run tenant-provisioning.create-owner', 'workflow', null],
+            'grant-access' => ['identity', 'consumer', 'run tenant-provisioning.grant-access', 'workflow', null],
+            'grant-access-dispatch' => ['identity', 'producer', 'DISPATCH GrantTenantAccessCommand', 'grant-access', null],
+            'write-tuples' => ['identity', 'client', 'POST', 'grant-access-dispatch', 'http://openfga:8080/stores/01M9ZS3ZEN/write'],
+            'create-default-roles' => ['identity', 'consumer', 'run tenant-provisioning.create-default-roles', 'workflow', null],
+            'activate' => ['identity', 'consumer', 'run tenant-provisioning.activate', 'workflow', null],
         ];
     }
 
@@ -134,7 +169,7 @@ final class SliceTraceTest extends TestCase
             $processes[$service] = ['serviceName' => $service, 'tags' => []];
             $tags = [['key' => 'span.kind', 'type' => 'string', 'value' => $kind]];
             if (null !== $event) {
-                $tags[] = ['key' => 'cloudevents.event_id', 'type' => 'string', 'value' => $event];
+                $tags[] = ['key' => str_starts_with($event, 'http') ? 'url.full' : 'cloudevents.event_id', 'type' => 'string', 'value' => $event];
             }
             $traceId = $elsewhere[$id] ?? self::TRACE;
             $data[] = [
