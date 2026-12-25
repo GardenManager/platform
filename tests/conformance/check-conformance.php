@@ -524,8 +524,11 @@ $checks = [
         }
         $answer = identity('POST', '/v1/me/sign-up', $provider->tokenWithVerifiedEmail());
         expect($answer['status'] === 200, sprintf('POST /v1/me/sign-up with a token whose email the provider verified answered %d, and the check needs a cell with self sign-up: %s', $answer['status'], json_encode($answer['body'])));
-        $tenants = activeTenants($accessToken);
-        expect($tenants !== [], 'GET /v1/me/tenants of identity lists no active tenant of alice after her sign-up');
+        $deadline = microtime(true) + 60;
+        while (($tenants = activeTenants($accessToken)) === [] && microtime(true) < $deadline) {
+            usleep(500_000);
+        }
+        expect($tenants !== [], 'GET /v1/me/tenants of identity lists no active tenant of alice 60 s after her sign-up');
         $tenant = $tenants[0];
 
         return sprintf('alice, without a tenant after the login, signs up through identity with an access token whose email the provider verified, and GET /v1/me/tenants then lists her active tenant %s', $tenant);

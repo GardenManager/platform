@@ -60,7 +60,16 @@ function signUp(string $accessToken): string
         expect($answer['status'] >= 200 && $answer['status'] < 300, sprintf('POST %s of identity answered %d: %s', $path, $answer['status'], json_encode($answer['body'])));
     }
 
-    return managedTenant($accessToken) ?? throw new RuntimeException('alice manages no tenant after her sign-up');
+    $deadline = microtime(true) + 60;
+    do {
+        $tenant = managedTenant($accessToken);
+        if ($tenant !== null) {
+            return $tenant;
+        }
+        usleep(500_000);
+    } while (microtime(true) < $deadline);
+
+    throw new RuntimeException('alice manages no tenant 60 s after her sign-up');
 }
 
 /**

@@ -296,7 +296,7 @@ function api(string $service, string $method, string $path, ?string $accessToken
 
 /**
  * The page web shows at $location, through the redirects inside web: the landing page leads a user without a tenant to
- * the onboarding.
+ * the onboarding, and the page that waits for a tenant into it.
  *
  * @return array{status: int, location: string|null, cookies: list<string>, body: string}
  */
@@ -312,8 +312,8 @@ function landedPage(Browser $browser, string $app, string $location): array
 }
 
 /**
- * Runs one login from the first request to the page it lands on, the landing page, the tenant it enters or the
- * onboarding, which shows $name inside the app shell, and checks what each step leaves in the browser. $signIn takes
+ * Runs one login from the first request to the page it lands on, the landing page, the tenant it enters, the page
+ * that waits for a new tenant or the onboarding, which shows $name inside the app shell, and checks what each step leaves in the browser. $signIn takes
  * the authorization request web redirects to, signs the test user in at the provider and returns the callback to web
  * the provider answers with; the session has to carry UUIDv5 of $subject in CELL_NAMESPACE.
  *
@@ -336,7 +336,7 @@ function loginToWeb(Redis $valkey, string $authorizationEndpoint, Closure $signI
     expect(str_starts_with($callback, $app . '/oidc/callback?'), sprintf('the provider answered the authorization request with %s', $callback));
 
     $returned = $browser->get($callback);
-    expect($returned['status'] === 302 && preg_match('#^(' . preg_quote($app, '#') . ')?/(t/[0-9A-HJKMNP-TV-Z]{26})?$#', $returned['location'] ?? '') === 1, sprintf('the callback answered %d to %s, not to the landing page or a tenant', $returned['status'], $returned['location'] ?? 'nowhere'));
+    expect($returned['status'] === 302 && preg_match('#^(' . preg_quote($app, '#') . ')?/(t/[0-9A-HJKMNP-TV-Z]{26}|tenants/[0-9A-HJKMNP-TV-Z]{26}/pending)?$#', $returned['location'] ?? '') === 1, sprintf('the callback answered %d to %s, not to the landing page, a tenant or the page that waits for one', $returned['status'], $returned['location'] ?? 'nowhere'));
     $sessionCookies = array_values(array_filter($returned['cookies'], static fn(string $cookie): bool => str_starts_with($cookie, SESSION_COOKIE . '=')));
     expect(count($sessionCookies) === 1, 'the callback set no new session cookie');
     $attributes = array_map(strtolower(...), array_map(trim(...), array_slice(explode(';', $sessionCookies[0]), 1)));

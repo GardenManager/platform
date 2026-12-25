@@ -5,7 +5,8 @@ declare(strict_types=1);
 // The client of tests/identity-events/check.sh, in the identity-events-check container: php check.php <action> [arguments]
 //   setup                  creates the inbox and consumer_sample of the fixture consumer in platform_test, empty
 //   drained <seconds>      waits until the outbox of identity is empty
-//   create                 signs alice in at authentik and creates an organization and a tenant of it through the API,
+//   create                 signs alice in at authentik, creates an organization and a tenant of it through the API and
+//                          waits until its workflow activated the tenant,
 //                          each request in a trace of its own, remembering the name of the organization before its
 //                          POST and each id once it has it, and remembers the run and its five events
 //   pending                prints the number of unpublished and of marked outbox rows of the run
@@ -422,6 +423,8 @@ switch ($action) {
         $tenant = text(post(sprintf('/v1/organizations/%s/tenants', $organization), $token, $traces['tenant'], ['name' => 'Kill test ' . $suffix]), 'id');
         remember(['organization' => $organization, 'tenant' => $tenant]);
         $identity = connect('IDENTITY_SYSTEM_DATABASE_URL');
+        $status = static fn(): mixed => $identity->createQueryBuilder()->select('status')->from('tenant')->where('tenant_id = :tenant')->setParameter('tenant', Ulid::fromString($tenant)->toRfc4122())->executeQuery()->fetchOne();
+        wait_until(60, static fn(): bool => 'active' === $status(), static fn(): string => sprintf('The tenant %s is %s after 60 s.', $tenant, var_export($status(), true)));
         $memberships = $identity->createQueryBuilder()->select('id')->from('membership')->where('tenant_id = :tenant')->setParameter('tenant', Ulid::fromString($tenant)->toRfc4122())->executeQuery()->fetchFirstColumn();
         expect(1 === count($memberships), sprintf('The tenant %s has %d memberships.', $tenant, count($memberships)));
         $membership = (string) $memberships[0];
@@ -483,8 +486,10 @@ switch ($action) {
             if (ORGANIZATION === $type ? array_key_exists('tenant', $event) : ($event['tenant'] ?? null) !== $tenant) {
                 fail(sprintf('The record of %s does not carry the tenant it belongs to.', $id));
             }
-            if (($event['actor'] ?? null) !== 'user:' . $run['principal'] || 1 !== ($event['aggregateversion'] ?? null)) {
-                fail(sprintf('The record of %s does not name alice as its actor and version 1 of its aggregate.', $id));
+            // The workflow of identity provisions the tenant for alice.
+            $alice = 'user:' . $run['principal'];
+            if ((ORGANIZATION === $type ? [$alice, null] : ['service:identity', $alice]) !== [$event['actor'] ?? null, $event['onbehalfof'] ?? null] || 1 !== ($event['aggregateversion'] ?? null)) {
+                fail(sprintf('The record of %s does not name alice and version 1 of its aggregate.', $id));
             }
             if (str_contains((string) json_encode($event), '@')) {
                 fail(sprintf('The record of %s carries an email address.', $id));

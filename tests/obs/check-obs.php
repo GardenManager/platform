@@ -422,7 +422,7 @@ function accessToken(string $agent): string
 }
 
 /**
- * An active tenant that alice is a member of; she signs up when she has none.
+ * An active tenant that alice is a member of; she signs up when she has none, and the workflow of identity provisions it.
  */
 function tenantOfAlice(string $accessToken): string
 {
@@ -442,9 +442,12 @@ function tenantOfAlice(string $accessToken): string
     if ($tenant === null) {
         $answer = $http->request('POST', env('IDENTITY_URL') . '/v1/me/sign-up', 'check-obs', ['Authorization: Bearer ' . $accessToken]);
         expect($answer['status'] === 200, sprintf('POST /v1/me/sign-up answered %d: %s', $answer['status'], substr($answer['body'], 0, 200)));
-        $tenant = $find();
+        $deadline = microtime(true) + 60;
+        while (($tenant = $find()) === null && microtime(true) < $deadline) {
+            usleep(500_000);
+        }
     }
-    expect($tenant !== null, 'alice has no active tenant after her sign-up');
+    expect($tenant !== null, 'alice has no active tenant 60 s after her sign-up');
 
     return $tenant;
 }
