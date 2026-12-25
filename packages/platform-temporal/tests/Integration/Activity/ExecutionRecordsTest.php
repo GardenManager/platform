@@ -63,6 +63,14 @@ final class ExecutionRecordsTest extends TestCase
         self::assertFalse($this->second->transactional(fn(): bool => $this->answerOf($this->second, false)));
     }
 
+    public function testAnActivityWithoutAResultIsRecordedToo(): void
+    {
+        $activity = self::activity('run-1', '5');
+        $answer = fn(?bool $result): ?bool => $this->first->transactional(fn(): ?bool => $this->records($this->first)->once($this->tenant, $activity, static fn(): ?bool => $result));
+
+        self::assertSame([null, null], [$answer(null), $answer(true)], 'The recorded result, not that of the second attempt.');
+    }
+
     public function testOtherActivitiesDoNotWait(): void
     {
         $this->first->beginTransaction();

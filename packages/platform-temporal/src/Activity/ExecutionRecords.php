@@ -142,7 +142,10 @@ final readonly class ExecutionRecords
     {
         $payload = $this->converter->toPayload($result);
 
-        return json_encode(['metadata' => iterator_to_array($payload->getMetadata()), 'data' => json_decode($payload->getData(), flags: \JSON_THROW_ON_ERROR)], \JSON_THROW_ON_ERROR);
+        $data = $payload->getData();
+
+        // The converter of the SDK for null writes no JSON.
+        return json_encode(['metadata' => iterator_to_array($payload->getMetadata()), 'data' => '' === $data ? null : json_decode($data, flags: \JSON_THROW_ON_ERROR)], \JSON_THROW_ON_ERROR);
     }
 
     private function decode(string $recorded): mixed

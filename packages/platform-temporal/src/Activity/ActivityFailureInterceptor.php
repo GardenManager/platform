@@ -7,6 +7,7 @@ namespace GardenManager\Platform\Temporal\Activity;
 use GardenManager\Platform\Messaging\Consumer\TransientFailures;
 use Psr\Log\LoggerInterface;
 use Temporal\Activity;
+use Temporal\Exception\Client\ActivityCompletionException;
 use Temporal\Interceptor\ActivityInbound\ActivityInput;
 use Temporal\Interceptor\ActivityInboundInterceptor;
 use Throwable;
@@ -29,6 +30,9 @@ final readonly class ActivityFailureInterceptor implements ActivityInboundInterc
     {
         try {
             return $next($input);
+        } catch (ActivityCompletionException $end) {
+            // How a heartbeat tells an activity that it is cancelled, paused or reset; it names ids only.
+            throw $end;
         } catch (Throwable $failure) {
             $transient = TransientFailures::include($failure);
             $activity = Activity::getInfo();

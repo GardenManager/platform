@@ -10,6 +10,7 @@ use RuntimeException;
 use Temporal\Activity\ActivityInterface;
 use Temporal\Activity\ActivityMethod;
 use Temporal\DataConverter\EncodedValues;
+use Temporal\Exception\Client\ActivityCanceledException;
 use Temporal\Exception\Failure\ApplicationFailure;
 
 /**
@@ -34,6 +35,12 @@ final readonly class FailingActivity
     public function details(string $email): never
     {
         throw new ApplicationFailure($email . ' is unknown.', $email, false, EncodedValues::fromValues([$email]));
+    }
+
+    #[ActivityMethod(name: 'cancelled')]
+    public function cancelled(): never
+    {
+        throw new ActivityCanceledException();
     }
 
     #[ActivityMethod(name: 'transient')]

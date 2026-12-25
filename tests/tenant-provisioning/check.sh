@@ -150,7 +150,7 @@ tenant=$4
 wait_for 60 'the tenant is active' state_is "$tenant" "$ACTIVE"
 wait_for 60 'the workflow completes' workflow_is "tenant-provisioning/$tenant" COMPLETED
 compose exec -T identity-worker sh -c '[ -z "$(ls /tmp/kill-before-answer)" ]' || fail 'the worker did not die at each of the three steps'
-[ "$(sql "SELECT string_agg(activity_type, ' ' ORDER BY recorded_at) FROM activity_execution WHERE tenant_id = '$(check uuid "$tenant" | tr -d '\r')'")" \
+[ "$(sql "SELECT string_agg(activity_type, ' ' ORDER BY recorded_at, id) FROM activity_execution WHERE tenant_id = '$(check uuid "$tenant" | tr -d '\r')'")" \
     = 'tenant-provisioning.create-owner tenant-provisioning.grant-access tenant-provisioning.create-default-roles tenant-provisioning.grant-access tenant-provisioning.activate' ] \
     || fail 'not every step is recorded once'
 for name in create-owner create-default-roles activate; do

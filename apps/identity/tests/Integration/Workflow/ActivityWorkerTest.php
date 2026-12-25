@@ -108,6 +108,15 @@ final class ActivityWorkerTest extends KernelTestCase
         self::assertStringContainsString('jo@example.com is unknown.', CapturedLog::output(), 'The log has the rest.');
     }
 
+    public function testACancelledActivityIsNoFailedStep(): void
+    {
+        $tasks = new ActivityTasks('identity');
+        $tasks->add('failing.cancelled');
+        $tasks->runIn(self::getContainer());
+
+        self::assertStringContainsString('"canceledFailureInfo"', $tasks->failures()[0]['history'] ?? '');
+    }
+
     public function testTheCommandsOfAnActivityWriteTheirEventsInTheTraceItsWorkflowWasStartedIn(): void
     {
         $probes = [new Ulid(), new Ulid()];
