@@ -49,20 +49,9 @@ final class StoredTenants
 
         $now = new DateTimeImmutable();
         $organization = null === $organizationId ? Organization::create(Organization::newId(), 'Riverside Allotments', $now) : self::organizationOf($container, $organizationId);
-        $tenant = Tenant::provision(Tenant::newId(), $organization, $name, $now);
-        if (TenantStatus::Active === $status || TenantStatus::Suspended === $status) {
-            $tenant->activate($now);
-        }
-        if (TenantStatus::Suspended === $status) {
-            $tenant->suspend($now);
-        }
-        if (TenantStatus::Deleting === $status) {
-            $tenant->startDeletion($now);
-        }
-
-        if (null !== $owner) {
-            self::storeUser($container, $owner);
-        }
+        $founder = $owner ?? Uuid::v4();
+        $tenant = Tenants::in($status, Tenant::newId(), $organization, $name, $founder, $now);
+        self::storeUser($container, $founder);
 
         $context->reset();
         if (null === $organizationId) {

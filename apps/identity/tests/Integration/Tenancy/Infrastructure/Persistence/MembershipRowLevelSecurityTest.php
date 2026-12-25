@@ -96,20 +96,14 @@ final class MembershipRowLevelSecurityTest extends KernelTestCase
         self::assertCount(2, $this->memberships(null, $this->alice));
     }
 
-    public function testOutsideATenantAUserAddsOnlyTheirOwnOwnerMembership(): void
+    public function testOutsideATenantNobodyAddsAMembershipNotEvenTheirOwn(): void
     {
         $tenant = StoredTenants::create(self::getContainer());
         $carol = Uuid::v4();
         StoredTenants::storeUser(self::getContainer(), $carol);
 
-        $ofAnother = $this->failure(fn(): int|string => $this->inTenant(null, $this->alice, fn(): int|string => $this->connection()->insert('membership', $this->row($tenant, $carol))));
-        $withoutPrincipal = $this->failure(fn(): int|string => $this->inTenant(null, null, fn(): int|string => $this->connection()->insert('membership', $this->row($tenant, $carol))));
-        $own = $this->inTenant(null, $carol, fn(): int|string => $this->connection()->insert('membership', $this->row($tenant, $carol)));
-
-        self::assertRowLevelSecurityViolation($ofAnother);
-        self::assertRowLevelSecurityViolation($withoutPrincipal);
-        self::assertSame(1, $own);
-        self::assertSame([[$tenant->toRfc4122(), $carol->toRfc4122()]], $this->memberships($tenant, null));
+        self::assertRowLevelSecurityViolation($this->failure(fn(): int|string => $this->inTenant(null, $carol, fn(): int|string => $this->connection()->insert('membership', $this->row($tenant, $carol)))));
+        self::assertRowLevelSecurityViolation($this->failure(fn(): int|string => $this->inTenant(null, null, fn(): int|string => $this->connection()->insert('membership', $this->row($tenant, $carol)))));
     }
 
     public function testInsideTenantANoMembershipOfTenantBCanBeInserted(): void
@@ -171,7 +165,6 @@ final class MembershipRowLevelSecurityTest extends KernelTestCase
         $principal = "(user_id = (NULLIF(current_setting('app.principal_id'::text, true), ''::text))::uuid)";
 
         self::assertSame([
-            ['enabled' => true, 'forced' => true, 'policy' => 'membership_creation', 'command' => 'a', 'using' => null, 'check' => sprintf("(%s AND %s AND ((role)::text = 'owner'::text))", $outside, $principal)],
             ['enabled' => true, 'forced' => true, 'policy' => 'principal_access', 'command' => 'r', 'using' => sprintf('(%s AND %s)', $outside, $principal), 'check' => null],
             ['enabled' => true, 'forced' => true, 'policy' => 'tenant_isolation', 'command' => '*', 'using' => $tenant, 'check' => $tenant],
         ], $this->policiesOf('membership'));

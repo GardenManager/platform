@@ -947,6 +947,43 @@ The implementing session chose: the advisory lock key next to that of the relay;
 - PHPStan refuses the `yield` of a stub call whose activity returns `void` (`method.void`): relevant for GM-86.
 - Compose refuses a dependency on a service of a profile that is not enabled, unless the dependency has `required: false`.
 
+## Tenant provisioning
+
+Verified on 2026-12-25 by `GM-86` with the versions of [Workflow starts](#workflow-starts). `make test-tenant-provisioning` and `TenantProvisioningStepsTest` of `identity` pin the behaviour; [Workflows](conventions/workflows.md#undo-what-a-failed-run-did) is the guide and [Tenant provisioning](runbooks/tenant-provisioning.md) the runbook.
+
+Decided by the owner on 2026-12-25 for `GM-86`:
+
+- `temporal` is a default profile, and every check that needs a new tenant runs the real workflow, not a path of its own that activates one;
+- a failed provisioning leaves the row of the tenant in the new status `failed` with the id of its founder, and nothing else; an operator provisions it again with a console command, under a workflow id of its own, and the user has no button for it. Not chosen: removing the row, which would leave a user who signed up with an organization and no way to a tenant;
+- the command writes only the tenant; the membership and the roles come from the steps, and every event of the tenant goes out with its activation, so that other services never learn of a tenant that failed. Not chosen: an event per step and its opposite in the compensation;
+- the sign-up takes the same way, and `web` shows a page that waits and enters the tenant by itself;
+- the steps are retried as the consumers of events retry: a transient failure without a limit, any other five times, a compensation until it succeeds. Not chosen: every failure for 24 hours, or five attempts for every failure, which would turn an outage of half a minute into a failed tenant;
+- the steps are the work of `service:identity` with the founder in `onbehalfof`, as for the consumers of `GM-75`;
+- a check target and a CI job of their own.
+
+The implementing session chose: `grant-access` as an activity of its own that runs twice, since the roles need tuples as well and a write to OpenFGA belongs to no other step; the count of the attempts in the workflow, because the attempt number of Temporal counts those of an outage too; the founder as a column rather than an argument of the console command; the id of the run on the tenant and in the input of every step, after the review found that a repeated `fail` of a run could undo the next one, and with it `--take-over` for a tenant whose run was terminated or lost; the removal of the policies `membership_creation` and `role_creation`, which no command needs any more; `platform-temporal` as the place of `TenantStep` and `Steps`, for GM-94; and the marks of `web` for every tenant that is not active, suspended ones included, which linked to a page that refused them before.
+
+`founder_id` and `provisioning_run` are `NOT NULL` without a default and without a data migration: the migration fails on a database that holds a tenant, and `make reset` is the way out.
+
+### Measured for the provisioning
+
+On 2026-12-25 on the machine of [Temporal workers](#measured-for-the-worker).
+
+| What | Result |
+|---|---|
+| A sign-up on the console until the tenant is active, the start of both consoles included | 3 and 5 s |
+| `make test-tenant-provisioning` with every image cached | 167 s beside the browser suite |
+
+### Surprises of the provisioning
+
+- `Saga` of the SDK runs its compensations in a detached scope already, so a cancelled workflow is undone without more code.
+- `RetryOptions` tells failures apart by the class name of the exception only, and only as retried or not. A limit for one kind of failure and none for another needs a loop in the workflow.
+- The failure that an activity reports carries its stack trace with the arguments of each call, besides its message and those of its causes. An exception thrown anew without a cause, by code that got ids only, keeps the history free of values.
+- With the OpenTelemetry SDK on, a command that an activity dispatches writes its events in the span of the dispatch, not in that of the request: only the trace is the same. The worker has the SDK off until GM-97, so the events name the span of the request there.
+- Before `grant-access` ran, the membership gate refuses the founder with 403 `tenant-access-revoked`, before the status gate could answer 409 `tenant-provisioning`.
+- An aggregate that a workflow works on needs its other writers told: the reconcile would have written the tuple of the organization of a failed tenant again every day, since the row is still there.
+- The check of the starter failed on `main` after the merge of `GM-82`: VictoriaMetrics answers the last sample of a stopped starter for 30 s beside that of the running one, and the check gave up after 20 s. It asks for the highest now.
+
 ## platform-cqrs
 
 Verified on 2026-12-10 by `GM-33` with the lockfile of `packages/platform-cqrs`: Symfony 8.2.1, DoctrineBundle 3.4.2, ORM 3.8.0, DBAL 4.6.0, PHPUnit 13.5.2 and PHPStan 2.4.0, on PHP 8.6.0.

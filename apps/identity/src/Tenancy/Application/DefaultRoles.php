@@ -9,33 +9,46 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Persistence\RoleRepository;
+use GardenManager\Platform\Cqrs\Authorization\Principal;
 
 /**
- * Gives a new tenant the default roles in the transaction of a command: their rows, their events and the grant of each
- * permission in the audit log of the tenant. The command grants their access after its commit.
+ * Gives a provisioning tenant the default roles in the transaction of a command, inside the tenant, and takes them back,
+ * with the grant or revocation of each permission in the audit log of the tenant. No event names them before the tenant
+ * is active.
  */
 final readonly class DefaultRoles
 {
     public function __construct(
         private RoleRepository $roles,
-        private TenancyEvents $events,
+        private RoleAccess $access,
         private PermissionAudit $audit,
     ) {}
 
     /**
-     * @return list<Role> the default roles, in the order of DefaultRole
+     * Creates the default roles that the tenant has not got yet; their access is granted separately.
      */
-    public function createIn(Tenant $tenant, DateTimeImmutable $now): array
+    public function createIn(Tenant $tenant, DateTimeImmutable $now): void
     {
-        $roles = [];
+        $existing = array_map(static fn(Role $role): ?DefaultRole => $role->defaultRole(), $this->roles->ofTenantForShare($tenant->tenantId()));
         foreach (DefaultRole::cases() as $default) {
+            if (in_array($default, $existing, true)) {
+                continue;
+            }
             $role = Role::default($tenant, Role::newId(), $default, $now);
             $this->roles->add($role);
-            $this->events->roleCreated($role);
             $this->audit->grantedToRole($role, $role->permissions());
-            $roles[] = $role;
         }
+    }
 
-        return $roles;
+    /**
+     * Removes every role of the tenant, which has no others, and their access before the commit.
+     */
+    public function removeFrom(Tenant $tenant, Principal $actor): void
+    {
+        foreach ($this->roles->ofTenantForShare($tenant->tenantId()) as $role) {
+            $this->roles->remove($role);
+            $this->audit->revokedFromRole($role, $role->permissions());
+            $this->access->removeNow($actor, $role);
+        }
     }
 }

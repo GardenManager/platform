@@ -13,10 +13,12 @@ use Symfony\Component\Uid\Ulid;
 final readonly class MyTenant
 {
     public const string ACTIVE = 'active';
+    public const string PROVISIONING = 'provisioning';
+    public const string FAILED = 'failed';
     public const string ORGANIZATION_ADMIN = 'organization-admin';
 
     /**
-     * @param string $status provisioning, active, suspended or deleting
+     * @param string $status provisioning, failed, active, suspended or deleting
      * @param string $access member or organization-admin
      */
     public function __construct(
@@ -32,6 +34,22 @@ final readonly class MyTenant
     public function isActive(): bool
     {
         return self::ACTIVE === $this->status;
+    }
+
+    /**
+     * Whether it is being set up and becomes active by itself.
+     */
+    public function isPending(): bool
+    {
+        return self::PROVISIONING === $this->status;
+    }
+
+    /**
+     * Whether it could not be set up; an operator of the cell may start that again.
+     */
+    public function hasFailed(): bool
+    {
+        return self::FAILED === $this->status;
     }
 
     /**

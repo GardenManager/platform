@@ -21,6 +21,7 @@ use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * The probe of `make test-isolation`: reports from inside the tenant transaction of a request what the request can
@@ -204,6 +205,8 @@ final readonly class IsolationProbeController
                 'tenant_id' => $tenantId->toRfc4122(),
                 'organization_id' => $organizationId->toRfc4122(),
                 'name' => 'inserted by another tenant',
+                'founder_id' => Uuid::v4()->toRfc4122(),
+                'provisioning_run' => new Ulid()->toRfc4122(),
                 'status' => 'active',
                 'created_at' => $now,
                 'updated_at' => $now,

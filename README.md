@@ -185,7 +185,7 @@ The services are `identity`, `audit` and `notification`. Each database has a tes
 Start the local broker and the read-only UI with Traefik; `kafka-init` creates the topics of the catalog before `make up` returns. Inspect them:
 
 ```bash
-make up profiles="core authz events"
+make up profiles="core authz temporal events"
 docker compose --profile core --profile events exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe
 ```
 
@@ -213,17 +213,13 @@ PHP code calls OpenFGA through `packages/platform-authz`, a thin client of its H
 
 ### Workflows
 
-Temporal runs the processes of several steps. Start it with the rest of the stack, or alone:
-
-```bash
-make up profiles="core authz temporal"
-```
+Temporal runs the processes of several steps, such as the provisioning of a new tenant: without it a tenant that a sign-up or the form of `web` creates stays *Being set up*. `make up` starts it by default. Alone it starts with:
 
 ```bash
 docker compose --profile temporal up -d
 ```
 
-The first start compiles ext-grpc for the image of the worker, which takes several minutes. [The Temporal UI](https://temporal.gm.localtest.me) needs Traefik of `core`. [Workflows](docs/conventions/workflows.md) explains how to add a workflow, an activity and a worker, how the code reloads and how to replay a history.
+The first start compiles ext-grpc for the image of the worker, which takes about 13 minutes on 8 cores. An `.env` created before still has `COMPOSE_PROFILES=core,authz`: add `temporal` to it, as `make doctor` reports. [The Temporal UI](https://temporal.gm.localtest.me) needs Traefik of `core`. [Workflows](docs/conventions/workflows.md) explains how to add a workflow, an activity and a worker, how the code reloads and how to replay a history.
 
 ### Services
 
@@ -250,10 +246,10 @@ The generated service is a Symfony 8.2 and API Platform 5 application in Franken
 | `temporal` | Temporal with a PostgreSQL of its own, its UI, the worker and the starter of `identity` and the `temporal` CLI |
 | `obs` | VictoriaMetrics, vmalert and `vmalert-tool` for the unit tests of its rules, VictoriaLogs, VictoriaTraces, Grafana |
 
-`make up` starts the profiles listed in `COMPOSE_PROFILES` in `.env`, which is `core,authz` by default. Pass a list to start a different set once; a set with `core` or `events` needs `authz` too, since `identity` and `audit` ask OpenFGA for every permission:
+`make up` starts the profiles listed in `COMPOSE_PROFILES` in `.env`, which is `core,authz,temporal` by default. Pass a list to start a different set once; a set with `core` or `events` needs `authz` too, since `identity` and `audit` ask OpenFGA for every permission, and one with `core` needs `temporal` for new tenants:
 
 ```bash
-make up profiles="core authz events obs"
+make up profiles="core authz temporal events obs"
 ```
 
 `make down`, `make reset`, `make ps`, `make logs`, `make sh` and `make build` always act on every profile.

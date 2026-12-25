@@ -13,16 +13,14 @@ use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
-use Symfony\Component\Translation\TranslatableMessage;
 use Twig\Environment;
 
 /**
  * Where a user without a tenant lands. In a self sign-up cell, its button creates the personal organization and
- * tenant of the user and enters the tenant, as the login does by itself when it can; a refusal, such as an email that
+ * tenant of the user and waits for the tenant, as the login does by itself when it can; a refusal, such as an email that
  * is not verified, shows at the button. In an invite-only cell it only explains that an invitation is needed. A user
  * with a tenant goes to the landing page.
  */
@@ -59,12 +57,7 @@ final readonly class OnboardingController
             if (null === $tenant) {
                 return new RedirectResponse($this->urls->generate('home_landing'), Response::HTTP_SEE_OTHER);
             }
-            $session = $request->getSession();
-            if ($session instanceof FlashBagAwareSessionInterface) {
-                $session->getFlashBag()->add('success', new TranslatableMessage('sign_up.success', domain: 'tenancy'));
-            }
-
-            return new RedirectResponse($this->urls->generate('home_tenant', ['tenant' => (string) $tenant->id]), Response::HTTP_SEE_OTHER);
+            return new RedirectResponse($this->urls->generate('tenancy_tenant_pending', ['id' => (string) $tenant->id]), Response::HTTP_SEE_OTHER);
         }
 
         return new Response(

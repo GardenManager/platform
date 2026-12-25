@@ -11,6 +11,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -59,6 +60,6 @@ final class RoleAssignmentTest extends TestCase
     {
         $now = new DateTimeImmutable();
 
-        return Tenant::provisionActive(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $now), 'North plots', $now);
+        return Tenants::active(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $now), 'North plots', $now);
     }
 }

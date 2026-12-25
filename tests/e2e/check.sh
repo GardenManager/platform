@@ -1,5 +1,6 @@
 #!/bin/sh
-# make test-e2e: starts web, identity and audit with the OpenFGA of make fga-apply, identity-relay, Kafka, audit-consumer
+# make test-e2e: starts web, identity and audit with the OpenFGA of make fga-apply, Temporal with the starter and the
+# worker of identity, identity-relay, Kafka, audit-consumer
 # and notification-consumer of events and Grafana with VictoriaTraces of obs, applies the migrations of identity, audit
 # and notification and runs the browser suite of tests/e2e in its container, or only the tests whose name matches the given filter. After
 # the whole suite passed, it stops audit-consumer and requires the vertical slice test to fail naming the missing audit
@@ -18,7 +19,7 @@ missing='No audit entry of the creation of tenant'
 consumer_stopped=0
 
 compose() {
-    docker compose --progress quiet --profile core --profile authz --profile events --profile obs "$@"
+    docker compose --progress quiet --profile core --profile authz --profile events --profile obs --profile temporal "$@"
 }
 
 suite() {
@@ -81,7 +82,7 @@ without_consumer() {
     suite e2e php vendor/bin/phpunit --filter "$slice"
 }
 
-if ! compose up --detach --wait web identity audit identity-relay audit-consumer notification-consumer grafana \
+if ! compose up --detach --wait web identity identity-starter identity-worker audit identity-relay audit-consumer notification-consumer grafana \
     || ! compose run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet \
     || ! compose run --rm --no-deps audit-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet \
     || ! compose run --rm --no-deps notification-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then

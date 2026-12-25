@@ -7,6 +7,7 @@ namespace GardenManager\Platform\Messaging\Consumer;
 use DateTimeImmutable;
 use stdClass;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\UuidV5;
 
 /**
  * An event that passed the schema of its type, with its data projected onto the fields that schema declares. A fact of
@@ -14,6 +15,8 @@ use Symfony\Component\Uid\Ulid;
  */
 final readonly class ConsumedEvent
 {
+    private const string USER = 'user:';
+
     public function __construct(
         public Ulid $id,
         public string $type,
@@ -27,4 +30,15 @@ final readonly class ConsumedEvent
         public stdClass $data,
         public Record $record,
     ) {}
+
+    /**
+     * The user for whom a service handles the event: the one it was made on behalf of, else its actor when that is a
+     * user, so that the user stays named through every service the events pass; null for an event of a service alone.
+     */
+    public function user(): ?UuidV5
+    {
+        $principal = $this->onBehalfOf ?? $this->actor;
+
+        return str_starts_with($principal, self::USER) ? new UuidV5(substr($principal, strlen(self::USER))) : null;
+    }
 }

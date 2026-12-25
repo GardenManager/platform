@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks what doctor.sh reports for names that do not resolve, for broken certificates and for COMPOSE_PROFILES with
-# and without authz:
+# and without authz and temporal:
 #   check-doctor.sh <host>...
 set -u
 
@@ -72,7 +72,7 @@ new_fixture() {
 }
 
 profiles=core
-run_doctor "$DOMAIN does not resolve, has no certificate and COMPOSE_PROFILES lacks authz" docker/certs "$@"
+run_doctor "$DOMAIN does not resolve, has no certificate and COMPOSE_PROFILES lacks authz and temporal" docker/certs "$@"
 profiles=''
 for name in "$@"; do
     expect_line "FAIL  $name.$DOMAIN does not resolve"
@@ -80,6 +80,7 @@ for name in "$@"; do
 done
 expect_line "FAIL  missing: docker/certs/$DOMAIN.pem docker/certs/$DOMAIN-key.pem; run 'make certs'"
 expect_match '^FAIL  COMPOSE_PROFILES starts (.* )?identity( .*)?, which read the settings of make fga-apply, but not authz, so every permission check of the stack would answer 503: add authz to COMPOSE_PROFILES in .env$'
+expect_line 'FAIL  COMPOSE_PROFILES starts identity, but not temporal, so every new tenant stays in the status provisioning: add temporal to COMPOSE_PROFILES in .env'
 show_output_on_failure
 
 if ! command -v openssl >/dev/null 2>&1; then
@@ -95,13 +96,14 @@ else
     new_fixture "$tmp/wrong-root" "$tmp/issuer" "$tmp/other" "DNS:$DOMAIN,DNS:*.$DOMAIN"
     new_fixture "$tmp/no-wildcard" "$tmp/issuer" "$tmp/issuer" "DNS:$DOMAIN"
 
-    profiles=core,authz
+    profiles=core,authz,temporal
     run_doctor 'a certificate of a root CA the system does not trust' "$tmp/untrusted" app
     profiles=''
     expect_line "ok    the certificate is valid and issued by $tmp/untrusted/rootCA.pem"
     expect_line "ok    the certificate covers *.$DOMAIN"
     expect_line 'FAIL  the system trust store does not trust the root CA'
     expect_match '^ok    COMPOSE_PROFILES: authz starts OpenFGA for (.* )?identity( |$)'
+    expect_line 'ok    COMPOSE_PROFILES: temporal starts the workflows of identity'
     show_output_on_failure
 
     run_doctor 'a root CA that did not issue the certificate' "$tmp/wrong-root" app

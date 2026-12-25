@@ -10,6 +10,7 @@ use GardenManager\Identity\Tenancy\Infrastructure\Messaging\OutboxPermissionAudi
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\FailAfterTenantInsert;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Provisioning;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
@@ -69,6 +70,8 @@ final class OutboxPermissionAuditTest extends WebTestCase
         [$tenant, $traceparent] = $this->traced('POST', sprintf('/v1/organizations/%s/tenants', $organization['id']), ['name' => 'North plots']);
 
         self::assertIsString($tenant['id'] ?? null);
+        self::assertSame([], $this->changesOf($this->subject), 'The request grants nothing.');
+        Provisioning::complete(self::getContainer(), Ulid::fromString($tenant['id']));
         $changes = $this->changesOf($this->subject);
         self::assertCount(6, $changes);
         self::assertEquals((object) [
@@ -76,7 +79,7 @@ final class OutboxPermissionAuditTest extends WebTestCase
             'subject' => 'user:' . self::principalIdOf($this->subject)->toRfc4122(),
             'relation' => 'owner',
             'object' => 'tenant:' . $tenant['id'],
-        ], $this->assertChange($changes[0], Ulid::fromString($tenant['id']), $this->subject, $traceparent)->data);
+        ], $this->assertChange($changes[0], Ulid::fromString($tenant['id']), $this->subject, $traceparent, byService: true)->data);
         $roles = TenancyRows::defaultRolesOf(Ulid::fromString($tenant['id']));
         $expected = [];
         foreach ([[$roles['administrator'], RolePermission::values()], [$roles['auditor'], ['can_view_audit_log']]] as [$role, $permissions]) {
@@ -89,7 +92,7 @@ final class OutboxPermissionAuditTest extends WebTestCase
                 ];
             }
         }
-        self::assertEquals($expected, array_map(fn(array $change): mixed => $this->assertChange($change, Ulid::fromString($tenant['id']), $this->subject, $traceparent)->data, array_slice($changes, 1)));
+        self::assertEquals($expected, array_map(fn(array $change): mixed => $this->assertChange($change, Ulid::fromString($tenant['id']), $this->subject, $traceparent, byService: true)->data, array_slice($changes, 1)));
     }
 
     public function testAChangeAndTheDeletionOfARoleRecordEachPermissionItGainedOrLost(): void
@@ -186,6 +189,7 @@ final class OutboxPermissionAuditTest extends WebTestCase
     public function testASignUpRecordsTheGrantOfTheOwnerAndTheDefaultRolesOfItsTenantAndNotTheAdminOfItsOrganization(): void
     {
         [, $traceparent] = $this->traced('POST', '/v1/me/sign-up');
+        self::signUp($this->client, $this->token);
 
         $changes = $this->changesOf($this->subject);
         self::assertCount(6, $changes);
@@ -197,7 +201,7 @@ final class OutboxPermissionAuditTest extends WebTestCase
             'subject' => 'user:' . self::principalIdOf($this->subject)->toRfc4122(),
             'relation' => 'owner',
             'object' => 'tenant:' . $tenant,
-        ], $this->assertChange($changes[0], $tenant, $this->subject, $traceparent)->data);
+        ], $this->assertChange($changes[0], $tenant, $this->subject, $traceparent, byService: true)->data);
     }
 
     public function testRemovingAMembershipRecordsItsRevocationWithItsActorSubjectAndTenant(): void
@@ -349,6 +353,8 @@ final class OutboxPermissionAuditTest extends WebTestCase
     }
 
     /**
+     * @phpstan-impure
+     *
      * @return list<array{tenant_id: ?string, aggregatetype: string, aggregateid: string, aggregate_version: int, type: string, topic: string, traceparent: string, payload: string}>
      */
     private function changesOf(string $subject): array
@@ -362,15 +368,19 @@ final class OutboxPermissionAuditTest extends WebTestCase
     /**
      * @param array{tenant_id: ?string, aggregatetype: string, aggregateid: string, aggregate_version: int, type: string, topic: string, traceparent: string, payload: string} $row
      */
-    private function assertChange(array $row, Ulid $tenant, string $actor, string $traceparent): stdClass
+    private function assertChange(array $row, Ulid $tenant, string $actor, string $traceparent, bool $byService = false): stdClass
     {
         $event = json_decode($row['payload'], flags: JSON_THROW_ON_ERROR);
         self::assertInstanceOf(stdClass::class, $event);
         new EventContract(dirname(__DIR__, 7) . '/contracts/events', AccessAuditEmitter::PERMISSION_CHANGED)->assertProduced($event);
         self::assertSame($tenant->toRfc4122(), $row['tenant_id']);
         self::assertSame($tenant->toBase32(), $event->tenant ?? null);
-        self::assertSame('user:' . self::principalIdOf($actor)->toRfc4122(), $event->actor ?? null);
-        self::assertSame($traceparent, $event->traceparent ?? null);
+        $user = 'user:' . self::principalIdOf($actor)->toRfc4122();
+        self::assertSame($byService ? ['service:identity', $user] : [$user, null], [$event->actor ?? null, $event->onbehalfof ?? null]);
+        self::assertIsString($event->traceparent ?? null);
+        // A step of a workflow writes in a span of its own of the trace.
+        $length = $byService ? 36 : 55;
+        self::assertSame(substr($traceparent, 0, $length), substr($event->traceparent, 0, $length));
         self::assertInstanceOf(stdClass::class, $event->data ?? null);
 
         return $event;

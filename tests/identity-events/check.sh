@@ -20,7 +20,7 @@ export IDENTITY_EVENTS_STATE IDENTITY_EVENTS_GROUP
 
 compose() {
     docker compose --progress quiet --file compose.yaml --file tests/identity-events/compose.yaml \
-        --profile core --profile authz --profile events --profile obs "$@"
+        --profile core --profile authz --profile events --profile obs --profile temporal "$@"
 }
 
 # Set while this script holds identity-relay stopped.
@@ -33,7 +33,7 @@ cleanup() {
     # A further signal does not end the cleanup.
     trap : HUP INT TERM
     if [ "$status" -ne 0 ]; then
-        compose logs --no-color identity-relay identity-relay-faulty identity-events-consumer notification-consumer >&2 || true
+        compose logs --no-color identity-starter identity-worker identity-relay identity-relay-faulty identity-events-consumer notification-consumer >&2 || true
     fi
     if [ -n "$kafka_stopped" ] && ! compose up --detach --wait --wait-timeout 120 --no-deps kafka; then
         printf 'FAIL  Kafka did not start again\n' >&2
@@ -81,10 +81,10 @@ wait_for() {
 }
 
 step 'Start'
-if ! compose up --detach --wait --wait-timeout 300 identity kafka-init otel-collector victoria-traces victoria-metrics \
+if ! compose up --detach --wait --wait-timeout 300 identity identity-starter identity-worker kafka-init otel-collector victoria-traces victoria-metrics \
     || ! compose run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then
     sh docker/init-logs.sh postgres-init authentik-init kafka-init
-    fail 'identity, Kafka, VictoriaTraces and VictoriaMetrics start'
+    fail 'identity, its worker, Kafka, VictoriaTraces and VictoriaMetrics start'
 fi
 compose build --quiet identity-relay-faulty identity-events-consumer identity-events-check
 check setup

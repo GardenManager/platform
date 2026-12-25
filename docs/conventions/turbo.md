@@ -64,6 +64,9 @@ has one working example of each, and a frame and a Live table behind the login, 
 
 - `DesignSystem:DataTable` is the pattern: [Forms and tables](forms-and-tables.md#tables). A Live Component answers its
   re-renders and actions on `/_live/<component>/<action>`, behind the login like every page.
+- `Tenancy:PendingTenant` is the pattern for a page that waits: `data-poll="delay(2000)|check"` calls an action that
+  answers a redirect once the wait is over, which the page follows with a visit. It swallows an API that is away, since
+  the next poll follows, and the state it reaches at last has no `data-poll`. The text is in a `role="status"`.
 - How a failure shows in a Live Component: [Errors](errors.md#where-it-shows).
 
 ## An expired session

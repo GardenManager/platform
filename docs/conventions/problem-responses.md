@@ -45,7 +45,7 @@ new Patch(
 | `validation-failed` | 422 | A constraint on a parameter, on the input or, with a body, on a message |
 | `cursor-invalid` | 400 | A query parameter `cursor` |
 | The problems of the keys and versions | | The rules of [Repeated and concurrent writes](writes.md) |
-| `tenant-access-revoked`, `tenant-not-found`, `tenant-provisioning`, `tenant-suspended`, `tenant-deleting` | 403, 404, 409, 403, 410 | A path under the tenant prefix |
+| `tenant-access-revoked`, `tenant-not-found`, `tenant-provisioning`, `tenant-provisioning-failed`, `tenant-suspended`, `tenant-deleting` | 403, 404, 409, 409, 403, 410 | A path under the tenant prefix |
 | `permission-denied` | 403 | `#[RequiresPermission]` on a message |
 | `service-unavailable` | 503 | A permission check, that of the membership gate included |
 

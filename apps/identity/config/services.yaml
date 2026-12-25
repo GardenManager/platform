@@ -50,8 +50,8 @@ services:
         arguments:
             $selfSignUp: '%env(bool:SELF_SIGNUP)%'
 
-# The probe of make test-isolation, the hello workflow of make test-temporal and the probe of make test-workflow-start,
-# which run identity in the dev environment.
+# The probe of make test-isolation, the hello workflow of make test-temporal and the probes of make
+# test-workflow-start and make test-tenant-provisioning, which run identity in the dev environment.
 when@dev:
     services: &probes
         GardenManager\Identity\Tests\Fixture\Isolation\WorkerMemory: ~
@@ -69,6 +69,7 @@ when@dev:
         GardenManager\Identity\Tests\Fixture\Workflow\ProbeConsoleCommand: *workflow
         GardenManager\Identity\Tests\Fixture\Workflow\ProbeWorkflow: *workflow
         GardenManager\Identity\Tests\Fixture\Workflow\RecordProbeCommandHandler: *workflow
+        GardenManager\Identity\Tests\Fixture\Workflow\SignUpConsoleCommand: *workflow
 
 when@test:
     services:

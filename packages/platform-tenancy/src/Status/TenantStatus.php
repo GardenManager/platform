@@ -10,6 +10,7 @@ namespace GardenManager\Platform\Tenancy\Status;
 enum TenantStatus: string
 {
     case Provisioning = 'provisioning';
+    case Failed = 'failed';
     case Active = 'active';
     case Suspended = 'suspended';
     case Deleting = 'deleting';

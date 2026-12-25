@@ -157,6 +157,8 @@ abstract class BrowserTestCase extends TestCase
         $page = $this->record();
         $page->goto(Environment::app());
         $this->signIn($page, $user);
+        // The page that waits for the tenant of the first login of the stack enters it by itself.
+        $page->waitForFunction('() => !/^\/tenants\/[^/]+\/pending$/.test(location.pathname)');
 
         return $page;
     }

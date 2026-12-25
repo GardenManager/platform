@@ -8,6 +8,7 @@ use GardenManager\Platform\Api\Exception\ProblemException;
 use GardenManager\Platform\Tenancy\Exception\TenantDeleting;
 use GardenManager\Platform\Tenancy\Exception\TenantNotFound;
 use GardenManager\Platform\Tenancy\Exception\TenantProvisioning;
+use GardenManager\Platform\Tenancy\Exception\TenantProvisioningFailed;
 use GardenManager\Platform\Tenancy\Exception\TenantSuspended;
 use GardenManager\Platform\Tenancy\Http\TenantStatusGate;
 use GardenManager\Platform\Tenancy\Status\TenantStatus;
@@ -56,6 +57,7 @@ final class TenantStatusGateTest extends TestCase
     {
         yield 'unknown' => [null, TenantNotFound::class, 'tenant-not-found', 404];
         yield 'provisioning' => [TenantStatus::Provisioning, TenantProvisioning::class, 'tenant-provisioning', 409];
+        yield 'failed' => [TenantStatus::Failed, TenantProvisioningFailed::class, 'tenant-provisioning-failed', 409];
         yield 'suspended' => [TenantStatus::Suspended, TenantSuspended::class, 'tenant-suspended', 403];
         yield 'deleting' => [TenantStatus::Deleting, TenantDeleting::class, 'tenant-deleting', 410];
     }

@@ -93,6 +93,7 @@ if [ "$(grep '^OIDC_' .env.dist)" != "$(grep '^OIDC_' tests/conformance/profiles
 fi
 
 if ! compose --profile core up --detach --wait web identity audit hydra \
+    || ! compose --profile core --profile authz --profile temporal up --detach --wait identity-starter identity-worker \
     || ! compose --profile core run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet \
     || ! compose --profile core run --rm --no-deps audit-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then
     sh docker/init-logs.sh postgres-init authentik-init

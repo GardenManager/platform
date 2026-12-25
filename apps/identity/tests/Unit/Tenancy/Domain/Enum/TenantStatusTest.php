@@ -13,7 +13,8 @@ use PHPUnit\Framework\TestCase;
 final class TenantStatusTest extends TestCase
 {
     private const array ALLOWED = [
-        'provisioning' => ['active', 'deleting'],
+        'provisioning' => ['failed', 'active', 'deleting'],
+        'failed' => ['provisioning', 'deleting'],
         'active' => ['suspended', 'deleting'],
         'suspended' => ['active', 'deleting'],
         'deleting' => [],
@@ -57,8 +58,8 @@ final class TenantStatusTest extends TestCase
 
     public function testThePairsCoverEveryTransition(): void
     {
-        self::assertCount(6, iterator_to_array(self::allowedTransitions()));
-        self::assertCount(10, iterator_to_array(self::forbiddenTransitions()));
+        self::assertCount(9, iterator_to_array(self::allowedTransitions()));
+        self::assertCount(16, iterator_to_array(self::forbiddenTransitions()));
     }
 
     /**

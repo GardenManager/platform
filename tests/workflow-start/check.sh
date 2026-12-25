@@ -57,7 +57,7 @@ metric() {
     compose exec -T identity-probe curl -fsS -G http://victoria-metrics:8428/api/v1/query --data-urlencode "query=$1" --data-urlencode latency_offset=1ms \
         | sed -n 's/.*"value":\[[^,]*,"\([0-9]*\)[."].*/\1/p'
 }
-reports_pending() { [ "$(metric 'last_over_time({__name__="workflow_start.pending"}[30s])')" = "$PROBES" ]; }
+reports_pending() { [ "$(metric 'max(last_over_time({__name__="workflow_start.pending"}[30s]))')" = "$PROBES" ]; }
 
 wait_for() {
     seconds=$1

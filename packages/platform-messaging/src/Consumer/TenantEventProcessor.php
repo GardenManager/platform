@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Consumer;
 
+use GardenManager\Platform\Messaging\Outbox\ServedUser;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
 use Symfony\Contracts\Service\ResetInterface;
@@ -21,7 +22,7 @@ final readonly class TenantEventProcessor implements EventProcessor
         private TenantContext $tenants,
         private TenantTransaction $transaction,
         private InboxRepository $inbox,
-        private ConsumedEventUser $representedUser,
+        private ServedUser $servedUser,
         private ResetInterface $services,
     ) {}
 
@@ -33,7 +34,7 @@ final readonly class TenantEventProcessor implements EventProcessor
         } else {
             $this->tenants->enter($tenantId);
         }
-        $this->representedUser->enter($event);
+        $this->servedUser->serve($event->user());
         try {
             return $this->transaction->run(function () use ($event, $tenantId, $handler): ProcessOutcome {
                 $claimed = null === $tenantId
@@ -51,7 +52,7 @@ final readonly class TenantEventProcessor implements EventProcessor
                 return ProcessOutcome::Handled;
             });
         } finally {
-            $this->representedUser->reset();
+            $this->servedUser->reset();
             $this->services->reset();
         }
     }

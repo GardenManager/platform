@@ -170,22 +170,22 @@ final class EnterTenantOnLoginTest extends WebTestCase
         self::assertResponseRedirects(self::APP . '/organizations/new');
     }
 
-    public function testInASelfSignUpCellAUserWithoutATenantSignsUpAndEntersTheNewTenant(): void
+    public function testInASelfSignUpCellAUserWithoutATenantSignsUpAndWaitsForTheNewTenant(): void
     {
         self::selfSignUp(true);
         StubIdentityApi::tenants([]);
 
         $this->startBrowser();
 
-        self::assertResponseRedirects('/t/' . StubIdentityApi::SIGNED_UP_TENANT_ID);
+        self::assertResponseRedirects('/tenants/' . StubIdentityApi::SIGNED_UP_TENANT_ID . '/pending');
         self::assertSame(
             [['POST', StubIdentityApi::SESSION], ['GET', StubIdentityApi::MY_TENANTS], ['POST', StubIdentityApi::SIGN_UP], ['GET', StubIdentityApi::MY_TENANTS]],
             self::calls(),
         );
         $this->browser->followRedirect();
-        self::assertSame(StubIdentityApi::SIGNED_UP_TENANT_ID, $this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
-        self::assertSame([StubIdentityApi::enteredTenant(StubIdentityApi::SIGNED_UP_TENANT_ID)], StubIdentityApi::reportedSwitches());
-        self::assertSelectorTextSame('[data-test="tenant-name"]', 'Alice Example');
+        self::assertSelectorTextSame('main h1', 'Setting up Alice Example');
+        self::assertFalse($this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID), 'Only a tenant that was entered is the last-used one.');
+        self::assertSame([], StubIdentityApi::reportedSwitches());
     }
 
     public function testInASelfSignUpCellAUserWithATenantDoesNotSignUp(): void

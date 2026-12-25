@@ -12,6 +12,6 @@ final class AuthorizationStoreUnavailable extends RuntimeException implements Tr
 {
     public function __construct(OpenFgaUnavailable $unavailable)
     {
-        parent::__construct(sprintf('OpenFGA did not answer the projector of identity: %s', $unavailable->getMessage()), 0, $unavailable);
+        parent::__construct(sprintf('OpenFGA did not answer identity: %s', $unavailable->getMessage()), 0, $unavailable);
     }
 }

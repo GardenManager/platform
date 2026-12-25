@@ -12,6 +12,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\GroupMemberOrigin;
 use GardenManager\Identity\Tenancy\Domain\Exception\GroupFull;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -125,6 +126,6 @@ final class GroupTest extends TestCase
 
     private function tenant(): Tenant
     {
-        return Tenant::provisionActive(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $this->created), 'North plots', $this->created);
+        return Tenants::active(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $this->created), 'North plots', $this->created);
     }
 }

@@ -10,6 +10,7 @@ use GardenManager\Identity\Tests\Fixture\Authorization\AuthorizationTuples;
 use GardenManager\Identity\Tests\Fixture\Http\ApiRequests;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\FailAfterTenantInsert;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Provisioning;
 use GardenManager\Identity\Tests\Fixture\Tenancy\SelfSignUp;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
@@ -49,20 +50,26 @@ final class TenantApiTest extends WebTestCase
         $this->organizationId = $organization['id'];
     }
 
-    public function testCreatesAnActiveTenantOfTheOrganization(): void
+    public function testCreatesAPendingTenantOfTheOrganizationThatTakesNoRequestBeforeItIsProvisioned(): void
     {
         $tenant = self::call($this->client, 'POST', $this->tenants(), $this->token, ['name' => ' North plots ']);
 
         self::assertResponseStatusCodeSame(201);
         self::assertResponseHeaderSame('Content-Type', 'application/json');
-        self::assertSame(['id', 'organizationId', 'name'], array_keys($tenant));
-        self::assertSame([$this->organizationId, 'North plots'], [$tenant['organizationId'] ?? null, $tenant['name'] ?? null]);
         self::assertIsString($tenant['id'] ?? null);
+        self::assertSame(['id' => $tenant['id'], 'organizationId' => $this->organizationId, 'name' => 'North plots', 'status' => 'provisioning'], $tenant);
+        $tenantId = Ulid::fromString($tenant['id'])->toRfc4122();
         self::assertSame(
-            [['tenant_id' => Ulid::fromString($tenant['id'])->toRfc4122(), 'name' => 'North plots', 'status' => 'active']],
+            [['tenant_id' => $tenantId, 'name' => 'North plots', 'status' => 'provisioning']],
             TenancyRows::tenantsOf(Ulid::fromString($this->organizationId)->toRfc4122()),
         );
-        self::assertSame(['tenantId' => $tenant['id']], self::call($this->client, 'GET', sprintf('/v1/tenants/%s/tenancy-probe', $tenant['id']), $this->token));
+        self::assertSame([1, []], [TenancyRows::startsOf($tenantId), TenancyRows::membershipsOf($tenantId)]);
+        $probe = sprintf('/v1/tenants/%s/tenancy-probe', $tenant['id']);
+        self::assertSame('tenant-access-revoked', self::call($this->client, 'GET', $probe, $this->token)['type'] ?? null, 'Nobody is let into it before its access is written.');
+
+        Provisioning::complete(self::getContainer(), Ulid::fromString($tenant['id']));
+
+        self::assertSame(['tenantId' => $tenant['id']], self::call($this->client, 'GET', $probe, $this->token));
     }
 
     protected function tearDown(): void
@@ -72,13 +79,12 @@ final class TenantApiTest extends WebTestCase
         parent::tearDown();
     }
 
-    public function testTheCreatorIsTheOnlyMemberAndOwnsTheTenant(): void
+    public function testTheFounderIsTheOnlyMemberAndOwnsTheTenant(): void
     {
         $memberships = TenancyRows::memberships();
 
-        $tenant = self::call($this->client, 'POST', $this->tenants(), $this->token, ['name' => 'North plots']);
+        $tenant = self::createTenant($this->client, $this->token, $this->organizationId);
 
-        self::assertResponseStatusCodeSame(201);
         self::assertIsString($tenant['id'] ?? null);
         self::assertSame(
             [['user_id' => self::principalIdOf($this->subject)->toRfc4122(), 'role' => 'owner']],

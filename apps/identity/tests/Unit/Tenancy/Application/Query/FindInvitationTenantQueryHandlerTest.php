@@ -17,6 +17,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\InvitationRevoked;
 use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationReference;
 use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationToken;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryInvitationRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use GardenManager\Platform\Api\Exception\ProblemException;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -42,7 +43,7 @@ final class FindInvitationTenantQueryHandlerTest extends TestCase
     {
         $this->clock = new MockClock('2026-12-22T10:00:00Z');
         $now = $this->clock->now();
-        $tenant = Tenant::provisionActive(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $now), 'North plots', $now);
+        $tenant = Tenants::active(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $now), 'North plots', $now);
         $this->token = InvitationToken::generate();
         $this->invitation = Invitation::create($tenant, Invitation::newId(), Uuid::v7(), 'jo@example.com', $this->token, $now);
         $invitations = new InMemoryInvitationRepository();

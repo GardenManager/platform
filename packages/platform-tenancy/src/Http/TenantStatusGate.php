@@ -7,6 +7,7 @@ namespace GardenManager\Platform\Tenancy\Http;
 use GardenManager\Platform\Tenancy\Exception\TenantDeleting;
 use GardenManager\Platform\Tenancy\Exception\TenantNotFound;
 use GardenManager\Platform\Tenancy\Exception\TenantProvisioning;
+use GardenManager\Platform\Tenancy\Exception\TenantProvisioningFailed;
 use GardenManager\Platform\Tenancy\Exception\TenantSuspended;
 use GardenManager\Platform\Tenancy\Status\TenantStatus;
 use GardenManager\Platform\Tenancy\Status\TenantStatuses;
@@ -26,7 +27,7 @@ final readonly class TenantStatusGate
     public const int PRIORITY = 5;
 
     /** The problems of admit(). */
-    public const array PROBLEMS = [TenantNotFound::class, TenantProvisioning::class, TenantSuspended::class, TenantDeleting::class];
+    public const array PROBLEMS = [TenantNotFound::class, TenantProvisioning::class, TenantProvisioningFailed::class, TenantSuspended::class, TenantDeleting::class];
 
     public function __construct(
         private TenantContext $context,
@@ -46,6 +47,7 @@ final readonly class TenantStatusGate
      *
      * @throws TenantNotFound
      * @throws TenantProvisioning
+     * @throws TenantProvisioningFailed
      * @throws TenantSuspended
      * @throws TenantDeleting
      */
@@ -54,6 +56,7 @@ final readonly class TenantStatusGate
         match ($this->statuses->status($tenantId)) {
             TenantStatus::Active => null,
             TenantStatus::Provisioning => throw TenantProvisioning::tenant($tenantId),
+            TenantStatus::Failed => throw TenantProvisioningFailed::tenant($tenantId),
             TenantStatus::Suspended => throw TenantSuspended::tenant($tenantId),
             TenantStatus::Deleting => throw TenantDeleting::tenant($tenantId),
             null => throw TenantNotFound::tenant($tenantId),

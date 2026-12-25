@@ -56,6 +56,7 @@ final class TenantStatusTest extends WebTestCase
     public static function refusedStatuses(): iterable
     {
         yield 'provisioning' => [TenantStatus::Provisioning, 409, 'tenant-provisioning', 'Tenant provisioning', 'Tenant %s is still being provisioned.'];
+        yield 'failed, for a member by a cached check' => [TenantStatus::Failed, 409, 'tenant-provisioning-failed', 'Tenant provisioning failed', 'The provisioning of tenant %s failed.'];
         yield 'suspended' => [TenantStatus::Suspended, 403, 'tenant-suspended', 'Tenant suspended', 'Tenant %s is suspended.'];
         yield 'deleting' => [TenantStatus::Deleting, 410, 'tenant-deleting', 'Tenant being deleted', 'Tenant %s is being deleted.'];
     }

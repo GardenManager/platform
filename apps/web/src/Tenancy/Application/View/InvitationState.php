@@ -34,7 +34,7 @@ enum InvitationState
             'invitation-already-accepted' => self::Used,
             'invitation-revoked' => self::Revoked,
             'invitation-not-found' => self::Unknown,
-            'tenant-provisioning', 'tenant-suspended', 'tenant-deleting', 'tenant-not-found' => self::Unavailable,
+            'tenant-provisioning', 'tenant-provisioning-failed', 'tenant-suspended', 'tenant-deleting', 'tenant-not-found' => self::Unavailable,
             default => null,
         };
     }

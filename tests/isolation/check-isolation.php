@@ -209,8 +209,8 @@ function setup(string $file): void
         ];
         save($file, ['tenants' => $tenants]);
         inTenant($database, $uuid, static function (PDO $database) use ($uuid, $organizationUuid, $membershipUuid, $id, $signedIn, $now): void {
-            $database->prepare('INSERT INTO tenant (tenant_id, organization_id, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-                ->execute([$uuid, $organizationUuid, sprintf('%s initial', $id), 'active', $now, $now]);
+            $database->prepare('INSERT INTO tenant (tenant_id, organization_id, name, founder_id, provisioning_run, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+                ->execute([$uuid, $organizationUuid, sprintf('%s initial', $id), $signedIn['principal'], newUlid()[1], 'active', $now, $now]);
             $database->prepare('INSERT INTO membership (tenant_id, id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)')
                 ->execute([$uuid, $membershipUuid, $signedIn['principal'], 'owner', $now]);
         });
@@ -219,9 +219,9 @@ function setup(string $file): void
         tuples('writes', ownerTuple($tenants[array_key_last($tenants)]));
         $database->prepare('INSERT INTO organization (id, name, created_at) VALUES (?, ?, ?)')->execute([$administeredOrganizationUuid, sprintf('Administered by %s', $user), $now]);
         $database->prepare('INSERT INTO organization_admin (id, organization_id, user_id, created_at) VALUES (?, ?, ?, ?)')->execute([newUlid()[1], $administeredOrganizationUuid, $signedIn['principal'], $now]);
-        inTenant($database, $administeredUuid, static function (PDO $database) use ($administeredUuid, $administeredOrganizationUuid, $administered, $now): void {
-            $database->prepare('INSERT INTO tenant (tenant_id, organization_id, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-                ->execute([$administeredUuid, $administeredOrganizationUuid, sprintf('%s administered', $administered), 'active', $now, $now]);
+        inTenant($database, $administeredUuid, static function (PDO $database) use ($administeredUuid, $administeredOrganizationUuid, $administered, $signedIn, $now): void {
+            $database->prepare('INSERT INTO tenant (tenant_id, organization_id, name, founder_id, provisioning_run, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+                ->execute([$administeredUuid, $administeredOrganizationUuid, sprintf('%s administered', $administered), $signedIn['principal'], newUlid()[1], 'active', $now, $now]);
         });
     }
     printf("stored the tenants %s of alice and %s of bob\n", $tenants[0]['id'], $tenants[1]['id']);

@@ -68,12 +68,10 @@ final class RoleRowLevelSecurityTest extends KernelTestCase
         self::assertSame('42501', $this->sqlStateOf(fn(): int|string => $this->inTenant($this->tenantA, fn(): int|string => $this->insert($this->tenantB, default: 'administrator'))));
     }
 
-    public function testOutsideEveryTenantOnlyADefaultRoleIsInserted(): void
+    public function testOutsideEveryTenantNoRoleIsInserted(): void
     {
         self::assertSame('42501', $this->sqlStateOf(fn(): int|string => $this->inTenant(null, fn(): int|string => $this->insert($this->tenantB, name: 'Intruders', permissions: '[]'))));
-
-        self::assertSame(1, $this->inTenant(null, fn(): int|string => $this->insert($this->tenantB, default: 'administrator')));
-        self::assertCount(2, $this->visible($this->tenantB));
+        self::assertSame('42501', $this->sqlStateOf(fn(): int|string => $this->inTenant(null, fn(): int|string => $this->insert($this->tenantB, default: 'administrator'))));
     }
 
     public function testATenantHasEachDefaultRoleAndEachNameOnce(): void

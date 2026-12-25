@@ -1,0 +1,8 @@
+{% trans_default_domain 'tenancy' for _self %}
+{% extends 'tenancy/layout.html.twig' %}
+
+{% block title %}{{ tenant.hasFailed ? 'pending.failed.title'|trans({tenant: tenant.name}) : 'pending.title'|trans({tenant: tenant.name}) }}{% endblock %}
+
+{% block main %}
+    <twig:Tenancy:PendingTenant :id="tenant.id" :name="tenant.name" :failed="tenant.hasFailed" />
+{% endblock %}

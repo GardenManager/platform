@@ -15,6 +15,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\OrganizationAdmin;
 use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
+use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Domain\Persistence\CellBootstrapRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\GroupMemberRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\GroupRepository;
@@ -24,7 +25,6 @@ use GardenManager\Identity\Tenancy\Domain\Persistence\RoleRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\TenantRepository;
 use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Authz\TupleStore;
-use GardenManager\Platform\Tenancy\TenantContext;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
@@ -47,17 +47,15 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
         private OrganizationAdminRepository $organizationAdmins,
         private CellBootstrapRepository $cells,
         private EntityManagerInterface $entityManager,
-        private TenantContext $context,
     ) {}
 
-    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember ...$rows): void
+    public function grantAfterCommit(Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember ...$rows): void
     {
         $grants = [];
         foreach ($rows as $row) {
             array_push($grants, ...($row instanceof Role ? TenancyTuples::ofRole($row) : [TenancyTuples::of($row)]));
         }
-        $inTenant = null !== $this->context->current();
-        $this->writer->writeAfterCommit($grants, fn(): array => array_merge(...array_map(fn(Tenant|Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember $row): array => $this->standing($row, $inTenant), array_values($rows))));
+        $this->writer->writeAfterCommit($grants, fn(): array => array_merge(...array_map($this->standing(...), array_values($rows))));
     }
 
     public function revokeNow(Membership|OrganizationAdmin|GroupMember|RoleAssignment ...$rows): void
@@ -72,7 +70,7 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
 
     public function promoteAfterCommit(Membership $owner): void
     {
-        $this->writer->writeAfterCommit([TenancyTuples::of($owner)], fn(): array => $this->standing($owner, true), replaced: TenancyTuples::ofOtherRoles($owner));
+        $this->writer->writeAfterCommit([TenancyTuples::of($owner)], fn(): array => $this->standing($owner), replaced: TenancyTuples::ofOtherRoles($owner));
     }
 
     public function demoteNow(Membership $member): void
@@ -85,19 +83,28 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
     public function syncTenant(Ulid $tenantId): AccessRepair
     {
         $actual = $this->tuples->ofObject(TenancyTuples::tenant($tenantId));
-        $expected = [];
         $tenant = $this->tenants->findForShare($tenantId);
-        if (null !== $tenant) {
-            $expected[] = TenancyTuples::of($tenant);
-        }
-        foreach ($this->memberships->ofTenantForShare($tenantId) as $membership) {
-            $expected[] = TenancyTuples::of($membership);
-        }
-        foreach ($this->roles->ofTenantForShare($tenantId) as $role) {
-            array_push($expected, ...TenancyTuples::rolePermissions($tenantId, $role->id(), $role->permissions()));
-        }
 
-        return $this->writer->repair($expected, $actual);
+        return match ($tenant?->status()) {
+            TenantStatus::Provisioning => new AccessRepair(0, 0),
+            TenantStatus::Failed, null => $this->writer->repair([], $actual),
+            default => $this->writer->repair($this->granted($tenant), $actual),
+        };
+    }
+
+    public function provisionTenant(Tenant $tenant): void
+    {
+        $tenantId = $tenant->tenantId();
+        $this->tuples->write([
+            ...$this->granted($tenant),
+            ...array_map(static fn(Role $role): TupleKey => TenancyTuples::tenantOfRole($tenantId, $role->id()), $this->roles->ofTenantForShare($tenantId)),
+        ]);
+    }
+
+    public function removeTenantNow(Tenant $tenant): void
+    {
+        $this->entityManager->flush();
+        $this->tuples->write([], array_values(array_filter($this->tuples->ofObject(TenancyTuples::tenant($tenant->tenantId())), TenancyTuples::isOwned(...))));
     }
 
     public function syncOrganization(Ulid $organizationId): AccessRepair
@@ -118,22 +125,36 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
     }
 
     /**
-     * What the row grants now, read again with its lock for share: nothing once it is gone. Row-level security hides the
-     * rows of a tenant that a command created outside every tenant, so those count as they are, as do the tenant itself
-     * and the operator of the cell, which no command revokes.
+     * The tuples of the tenant that its row, its memberships and the permissions of its roles grant, those rows locked for
+     * share until the transaction ends.
      *
      * @return list<TupleKey>
      */
-    private function standing(Tenant|Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember $row, bool $inTenant): array
+    private function granted(Tenant $tenant): array
+    {
+        $tenantId = $tenant->tenantId();
+
+        return [
+            TenancyTuples::of($tenant),
+            ...array_map(TenancyTuples::of(...), $this->memberships->ofTenantForShare($tenantId)),
+            ...array_merge(...array_map(static fn(Role $role): array => TenancyTuples::rolePermissions($tenantId, $role->id(), $role->permissions()), $this->roles->ofTenantForShare($tenantId))),
+        ];
+    }
+
+    /**
+     * What the row grants now, read again with its lock for share: nothing once it is gone.
+     *
+     * @return list<TupleKey>
+     */
+    private function standing(Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember $row): array
     {
         $current = match (true) {
             $row instanceof OrganizationAdmin => $this->organizationAdmins->ofUserForShare($row->organizationId(), $row->userId()),
-            !$inTenant => $row,
             $row instanceof Membership => $this->memberships->ofUserForShare($row->tenantId(), $row->userId()),
             $row instanceof Role => $this->roles->findForShare($row->tenantId(), $row->id()),
             $row instanceof Group => $this->groups->findForShare($row->tenantId(), $row->id()),
-            $row instanceof GroupMember => $this->groupMembers->findForShare($row->tenantId(), $row->id()),
-            default => $row,
+            $row instanceof CellBootstrap => $row,
+            default => $this->groupMembers->findForShare($row->tenantId(), $row->id()),
         };
 
         return match (true) {

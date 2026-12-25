@@ -7,29 +7,23 @@ namespace GardenManager\Identity\Tests\Unit\Tenancy\Application\Command;
 use DateTimeImmutable;
 use GardenManager\Identity\Tenancy\Application\Command\SignUpCommand;
 use GardenManager\Identity\Tenancy\Application\Command\SignUpCommandHandler;
-use GardenManager\Identity\Tenancy\Application\DefaultRoles;
 use GardenManager\Identity\Tenancy\Application\PersonalPrincipal;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
-use GardenManager\Identity\Tenancy\Domain\Entity\Role;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
-use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Domain\Exception\EmailNotVerified;
 use GardenManager\Identity\Tenancy\Domain\Exception\SelfSignUpDisabled;
 use GardenManager\Identity\Tenancy\Domain\Policy\SignUpPolicy;
-use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
-use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryMembershipRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationAdminRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationRepository;
-use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryRoleRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryTenantRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedPermissionAudit;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyAccess;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyEvents;
+use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenantProvisioning;
 use GardenManager\Identity\Tests\Fixture\User\InMemoryUserRepository;
 use GardenManager\Identity\Tests\Fixture\User\UserQueries;
 use GardenManager\Identity\User\Domain\Exception\UserNotFound;
-use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Exception\NotAUser;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -45,31 +39,29 @@ final class SignUpCommandHandlerTest extends TestCase
 
     private InMemoryOrganizationRepository $organizations;
     private InMemoryTenantRepository $tenants;
-    private InMemoryMembershipRepository $memberships;
     private InMemoryUserRepository $users;
     private RecordedTenancyEvents $events;
     private RecordedTenancyAccess $access;
     private RecordedPermissionAudit $audit;
-    private InMemoryRoleRepository $roles;
+    private RecordedTenantProvisioning $provisioning;
     private InMemoryOrganizationAdminRepository $organizationAdmins;
     private Uuid $principalId;
 
     protected function setUp(): void
     {
         $this->organizations = new InMemoryOrganizationRepository();
-        $this->memberships = new InMemoryMembershipRepository();
-        $this->tenants = new InMemoryTenantRepository($this->memberships);
+        $this->tenants = new InMemoryTenantRepository();
         $this->users = new InMemoryUserRepository();
         $this->events = new RecordedTenancyEvents();
         $this->access = new RecordedTenancyAccess();
         $this->audit = new RecordedPermissionAudit();
-        $this->roles = new InMemoryRoleRepository();
+        $this->provisioning = new RecordedTenantProvisioning();
         $this->organizationAdmins = new InMemoryOrganizationAdminRepository();
         $this->principalId = Uuid::v4();
         $this->users->provision($this->principalId, 'Alice Example', 'alice@example.com');
     }
 
-    public function testCreatesThePersonalOrganizationAndItsActiveTenant(): void
+    public function testCreatesThePersonalOrganizationAndItsTenantForTheFounderAndStartsItsProvisioning(): void
     {
         $command = $this->command(emailVerified: true);
 
@@ -84,38 +76,21 @@ final class SignUpCommandHandlerTest extends TestCase
         self::assertCount(1, $tenants);
         self::assertTrue($command->tenantId->equals($tenants[0]->tenantId()));
         self::assertTrue($organization->id()->equals($tenants[0]->organizationId()));
-        self::assertSame(['Alice Example', TenantStatus::Active], [$tenants[0]->name(), $tenants[0]->status()]);
+        self::assertSame(['Alice Example', TenantStatus::Provisioning], [$tenants[0]->name(), $tenants[0]->status()]);
+        self::assertTrue($this->principalId->equals($tenants[0]->founderId()));
+        self::assertSame([['start', (string) $command->tenantId]], $this->provisioning->recorded());
     }
 
-    public function testThePrincipalOwnsTheTenant(): void
+    public function testReportsTheOrganizationAndNoTenantYet(): void
     {
         $command = $this->command(emailVerified: true);
 
         $this->handler(true)($command);
 
-        $memberships = $this->memberships->all();
-        self::assertCount(1, $memberships);
-        self::assertTrue($command->tenantId->equals($memberships[0]->tenantId()));
-        self::assertTrue($this->principalId->equals($memberships[0]->userId()));
-        self::assertEquals(new DateTimeImmutable(self::NOW), $memberships[0]->createdAt());
+        self::assertSame([['organization.created', (string) $command->organizationId]], $this->events->recorded());
     }
 
-    public function testReportsTheOrganizationTheTenantTheOwnerMembershipAndTheDefaultRoles(): void
-    {
-        $command = $this->command(emailVerified: true);
-
-        $this->handler(true)($command);
-
-        self::assertSame([
-            ['organization.created', (string) $command->organizationId],
-            ['tenant.created', (string) $command->tenantId],
-            ['membership.created', (string) ($this->memberships->all()[0] ?? self::fail('No membership.'))->id()],
-            ...array_map(static fn(Role $role): array => ['role.created', (string) $role->id()], $this->roles->all()),
-        ], $this->events->recorded());
-        self::assertSame([DefaultRole::Administrator, DefaultRole::Auditor], array_map(static fn(Role $role): ?DefaultRole => $role->defaultRole(), $this->roles->all()));
-    }
-
-    public function testThePrincipalAdministersTheOrganizationAndOwnsTheTenantOnceTheTransactionCommits(): void
+    public function testThePrincipalAdministersTheOrganizationOnceTheTransactionCommits(): void
     {
         $command = $this->command(emailVerified: true);
 
@@ -124,16 +99,9 @@ final class SignUpCommandHandlerTest extends TestCase
         $admins = $this->organizationAdmins->ofOrganizationForShare($command->organizationId);
         self::assertCount(1, $admins);
         self::assertTrue($this->principalId->equals($admins[0]->userId()));
-        $user = 'user:' . $this->principalId->toRfc4122();
-        self::assertSame([
-            sprintf('organization:%s#admin@%s', $command->organizationId, $user),
-            sprintf('tenant:%s#organization@organization:%s', $command->tenantId, $command->organizationId),
-            sprintf('tenant:%s#owner@%s', $command->tenantId, $user),
-            ...array_merge(...array_map(static fn(Role $role): array => array_map(static fn(TupleKey $tuple): string => $tuple->toString(), TenancyTuples::ofRole($role)), $this->roles->all())),
-        ], $this->access->granted());
-        $recorded = array_column($this->audit->recorded(), 1);
-        self::assertSame([sprintf('organization:%s#admin@%s', $command->organizationId, $user), sprintf('tenant:%s#owner@%s', $command->tenantId, $user)], array_slice($recorded, 0, 2));
-        self::assertCount(7, $recorded, 'The admin of the organization, the owner of the tenant and the five permissions of the default roles are recorded.');
+        $admin = sprintf('organization:%s#admin@user:%s', $command->organizationId, $this->principalId->toRfc4122());
+        self::assertSame([$admin], $this->access->granted());
+        self::assertSame([$admin], array_column($this->audit->recorded(), 1));
     }
 
     public function testAPrincipalWithoutAUserRecordSignsUpToNothing(): void
@@ -144,7 +112,7 @@ final class SignUpCommandHandlerTest extends TestCase
             $this->handler(true)($this->command(emailVerified: true));
             self::fail('A principal without a user record signed up.');
         } catch (UserNotFound) {
-            self::assertSame([[], [], [], [], [], []], [$this->organizations->all(), $this->tenants->all(), $this->memberships->all(), $this->events->recorded(), $this->access->granted(), $this->audit->recorded()]);
+            self::assertSame([[], [], [], [], [], []], [$this->organizations->all(), $this->tenants->all(), $this->provisioning->recorded(), $this->events->recorded(), $this->access->granted(), $this->audit->recorded()]);
         }
     }
 
@@ -156,10 +124,9 @@ final class SignUpCommandHandlerTest extends TestCase
 
         self::assertCount(1, $this->organizations->all());
         self::assertCount(1, $this->tenants->all());
-        self::assertCount(1, $this->memberships->all());
-        self::assertCount(2, $this->roles->all());
-        self::assertCount(5, $this->events->recorded());
-        self::assertCount(10, $this->access->granted());
+        self::assertCount(1, $this->provisioning->recorded());
+        self::assertCount(1, $this->events->recorded());
+        self::assertCount(1, $this->access->granted());
     }
 
     public function testAConcurrentSignUpThatStoredItsOrganizationFirstWins(): void
@@ -170,7 +137,7 @@ final class SignUpCommandHandlerTest extends TestCase
         $this->handler(true)($this->command(emailVerified: true));
 
         self::assertSame([$winner], $this->organizations->all());
-        self::assertSame([[], [], [], [], []], [$this->tenants->all(), $this->memberships->all(), $this->events->recorded(), $this->access->granted(), $this->audit->recorded()]);
+        self::assertSame([[], [], [], [], []], [$this->tenants->all(), $this->provisioning->recorded(), $this->events->recorded(), $this->access->granted(), $this->audit->recorded()]);
     }
 
     public function testAnEmailThatIsNotVerifiedCreatesNothing(): void
@@ -179,7 +146,7 @@ final class SignUpCommandHandlerTest extends TestCase
             $this->handler(true)($this->command(emailVerified: false));
             self::fail('The sign-up was not refused.');
         } catch (EmailNotVerified) {
-            self::assertSame([[], [], [], [], [], []], [$this->organizations->all(), $this->tenants->all(), $this->memberships->all(), $this->events->recorded(), $this->access->granted(), $this->audit->recorded()]);
+            self::assertSame([[], [], [], [], [], []], [$this->organizations->all(), $this->tenants->all(), $this->provisioning->recorded(), $this->events->recorded(), $this->access->granted(), $this->audit->recorded()]);
         }
     }
 
@@ -199,7 +166,7 @@ final class SignUpCommandHandlerTest extends TestCase
 
     private function handler(bool $selfSignUp): SignUpCommandHandler
     {
-        return new SignUpCommandHandler($this->organizations, $this->organizationAdmins, $this->tenants, $this->memberships, UserQueries::of($this->users), new SignUpPolicy($selfSignUp), new MockClock(self::NOW), $this->events, $this->access, $this->audit, new DefaultRoles($this->roles, $this->events, $this->audit));
+        return new SignUpCommandHandler($this->organizations, $this->organizationAdmins, $this->tenants, UserQueries::of($this->users), new SignUpPolicy($selfSignUp), new MockClock(self::NOW), $this->events, $this->access, $this->audit, $this->provisioning);
     }
 
     private function command(bool $emailVerified): SignUpCommand

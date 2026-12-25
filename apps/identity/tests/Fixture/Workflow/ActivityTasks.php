@@ -96,15 +96,12 @@ final class ActivityTasks implements HostConnectionInterface
     public function results(): array
     {
         return array_map(static function (string $answer): mixed {
-            $commands = json_decode($answer, true, flags: \JSON_THROW_ON_ERROR);
-            $command = is_array($commands) ? $commands[0] ?? null : null;
-            if (is_array($command) && is_string($command['failure'] ?? null)) {
-                $failure = new Failure();
-                $failure->mergeFromString((string) base64_decode($command['failure'], true));
-
+            $command = self::command($answer);
+            $failure = self::failure($command);
+            if (null !== $failure) {
                 return $failure->getMessage();
             }
-            if (!is_array($command) || !is_string($command['payloads'] ?? null)) {
+            if (!is_string($command['payloads'] ?? null)) {
                 throw new LogicException('The worker answered an activity task with neither a result nor a failure.');
             }
             $payloads = new Payloads();
@@ -115,5 +112,45 @@ final class ActivityTasks implements HostConnectionInterface
 
             return null;
         }, $this->answers);
+    }
+
+    /**
+     * The failure of each task in order, by which the retry policy of an activity tells what is retried, with everything
+     * the history keeps of it; null for a task that succeeded.
+     *
+     * @return list<array{type: string, history: string}|null>
+     */
+    public function failures(): array
+    {
+        return array_map(static function (string $answer): ?array {
+            $failure = self::failure(self::command($answer));
+
+            return null === $failure ? null : ['type' => (string) $failure->getApplicationFailureInfo()?->getType(), 'history' => $failure->serializeToJsonString()];
+        }, $this->answers);
+    }
+
+    /**
+     * @return array<array-key, mixed>
+     */
+    private static function command(string $answer): array
+    {
+        $commands = json_decode($answer, true, flags: \JSON_THROW_ON_ERROR);
+        $command = is_array($commands) ? $commands[0] ?? null : null;
+
+        return is_array($command) ? $command : [];
+    }
+
+    /**
+     * @param array<array-key, mixed> $command
+     */
+    private static function failure(array $command): ?Failure
+    {
+        if (!is_string($command['failure'] ?? null)) {
+            return null;
+        }
+        $failure = new Failure();
+        $failure->mergeFromString((string) base64_decode($command['failure'], true));
+
+        return $failure;
     }
 }

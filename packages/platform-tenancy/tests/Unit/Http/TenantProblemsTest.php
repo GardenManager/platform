@@ -37,9 +37,9 @@ final class TenantProblemsTest extends TestCase
     /**
      * @param array<string, int> $problems the status by type
      */
-    #[TestWith(['garden', true, true, ['tenant-access-revoked' => 403, 'tenant-not-found' => 404, 'tenant-provisioning' => 409, 'tenant-suspended' => 403, 'tenant-deleting' => 410]])]
+    #[TestWith(['garden', true, true, ['tenant-access-revoked' => 403, 'tenant-not-found' => 404, 'tenant-provisioning' => 409, 'tenant-provisioning-failed' => 409, 'tenant-suspended' => 403, 'tenant-deleting' => 410]])]
     #[TestWith(['garden', true, false, ['tenant-access-revoked' => 403]])]
-    #[TestWith(['garden', false, true, ['tenant-not-found' => 404, 'tenant-provisioning' => 409, 'tenant-suspended' => 403, 'tenant-deleting' => 410]])]
+    #[TestWith(['garden', false, true, ['tenant-not-found' => 404, 'tenant-provisioning' => 409, 'tenant-provisioning-failed' => 409, 'tenant-suspended' => 403, 'tenant-deleting' => 410]])]
     #[TestWith(['me', true, true, []])]
     public function testATenantScopedOperationHasTheProblemsOfItsGates(string $route, bool $membershipGate, bool $statusGate, array $problems): void
     {

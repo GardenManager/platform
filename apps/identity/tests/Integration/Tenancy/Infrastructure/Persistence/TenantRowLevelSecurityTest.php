@@ -18,6 +18,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 use Throwable;
 
 /**
@@ -160,9 +161,11 @@ final class TenantRowLevelSecurityTest extends KernelTestCase
     {
         $tenant = new Ulid();
         $organization = $this->organizationOf($this->tenantA);
+        $founder = Uuid::v4();
+        StoredTenants::storeUser(self::getContainer(), $founder);
 
-        $visible = $this->inTenant(null, function () use ($tenant, $organization): mixed {
-            $this->connection()->insert('tenant', $this->row($tenant, $organization));
+        $visible = $this->inTenant(null, function () use ($tenant, $organization, $founder): mixed {
+            $this->connection()->insert('tenant', ['founder_id' => $founder->toRfc4122()] + $this->row($tenant, $organization));
 
             return $this->connection()->fetchOne('SELECT count(*) FROM tenant');
         });
@@ -219,6 +222,8 @@ final class TenantRowLevelSecurityTest extends KernelTestCase
             'tenant_id' => $tenant->toRfc4122(),
             'organization_id' => $organization,
             'name' => 'Smuggled plots',
+            'founder_id' => Uuid::v4()->toRfc4122(),
+            'provisioning_run' => new Ulid()->toRfc4122(),
             'status' => 'active',
             'created_at' => '2026-12-13 09:00:00+00',
             'updated_at' => '2026-12-13 09:00:00+00',

@@ -24,10 +24,10 @@ interface TenancyAccess
 {
     /**
      * Writes the access of new rows once the transaction of the command commits, that of a role with its permissions,
-     * unless another command revoked it meanwhile; that of a tenant created outside every tenant is written all the same.
+     * unless another command revoked it meanwhile.
      * A write that fails is logged; the projector writes it from the event of the command.
      */
-    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember ...$rows): void;
+    public function grantAfterCommit(Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember ...$rows): void;
 
     /**
      * Deletes the access of rows at once, before the commit. A command calls it after it removed or changed the rows in
@@ -51,8 +51,20 @@ interface TenancyAccess
     public function demoteNow(Membership $member): void;
 
     /**
+     * Writes at once, before the commit, what the rows of a provisioning tenant grant so far, its roles included. A failure
+     * fails the command, whose step of the provisioning runs again. It runs inside the tenant.
+     */
+    public function provisionTenant(Tenant $tenant): void;
+
+    /**
+     * Deletes every tuple of a tenant that identity owns at once, before the commit, under the rules of revokeNow().
+     */
+    public function removeTenantNow(Tenant $tenant): void;
+
+    /**
      * Makes the tuples of the tenant what its row, its memberships and the permissions of its roles grant, those rows
-     * locked for share until the transaction ends. It runs inside the tenant.
+     * locked for share until the transaction ends. A provisioning tenant stays as its provisioning left it, and one whose
+     * provisioning failed grants nothing. It runs inside the tenant.
      */
     public function syncTenant(Ulid $tenantId): AccessRepair;
 

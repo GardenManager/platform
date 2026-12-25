@@ -6,8 +6,11 @@ namespace GardenManager\Platform\Temporal;
 
 use GardenManager\Platform\Messaging\Outbox\CommandScope;
 use GardenManager\Platform\Messaging\Outbox\EventTrace;
+use GardenManager\Platform\Messaging\Outbox\ServedUser;
 use GardenManager\Platform\Messaging\Relay\AdvisoryLeaderLock;
 use GardenManager\Platform\Persistence\System\SystemConnection;
+use GardenManager\Platform\Persistence\TenantTransaction;
+use GardenManager\Platform\Temporal\Activity\TenantStep;
 use GardenManager\Platform\Temporal\Start\WorkflowStarts;
 use GardenManager\Platform\Temporal\Starter\DbalStartRepository;
 use GardenManager\Platform\Temporal\Starter\StarterMetrics;
@@ -77,6 +80,12 @@ final class PlatformTemporalBundle extends AbstractBundle
     {
         $services = $container->services();
         $services->set(ActivityTraceInterceptor::class);
+        $services->set(TenantStep::class)->args([
+            service(TenantContext::class),
+            service(TenantTransaction::class),
+            service(ServedUser::class),
+            service('logger'),
+        ]);
         $services->set(WorkflowStarts::class)->args([
             service('platform_persistence.tenant_connection'),
             service(CommandScope::class),

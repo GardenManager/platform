@@ -92,7 +92,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Already a member, or Tenant provisioning.",
+                        "description": "Already a member, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -102,13 +102,17 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
                                         "propertyName": "type",
                                         "mapping": {
                                             "already-member": "#/components/schemas/AlreadyMemberProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -344,7 +348,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -522,7 +547,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Group name taken, or Request in progress, or Tenant provisioning.",
+                        "description": "Group name taken, or Request in progress, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -535,6 +560,9 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
@@ -542,7 +570,8 @@
                                         "mapping": {
                                             "group-name-taken": "#/components/schemas/GroupNameTakenProblem",
                                             "idempotency-key-in-progress": "#/components/schemas/IdempotencyKeyInProgressProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -731,7 +760,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -844,7 +894,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Group in use, or Tenant provisioning.",
+                        "description": "Group in use, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -854,13 +904,17 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
                                         "propertyName": "type",
                                         "mapping": {
                                             "group-in-use": "#/components/schemas/GroupInUseProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -1013,7 +1067,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Group name taken, or Tenant provisioning.",
+                        "description": "Group name taken, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -1023,13 +1077,17 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
                                         "propertyName": "type",
                                         "mapping": {
                                             "group-name-taken": "#/components/schemas/GroupNameTakenProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -1206,7 +1264,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Group full, or Tenant provisioning.",
+                        "description": "Group full, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -1216,13 +1274,17 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
                                         "propertyName": "type",
                                         "mapping": {
                                             "group-full": "#/components/schemas/GroupFullProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -1356,7 +1418,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -1493,7 +1576,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -1627,7 +1731,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -1748,7 +1873,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -1937,7 +2083,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Request in progress, or Invitation already open, or Invitee already member, or Tenant provisioning.",
+                        "description": "Request in progress, or Invitation already open, or Invitee already member, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -1953,6 +2099,9 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
@@ -1961,7 +2110,8 @@
                                             "idempotency-key-in-progress": "#/components/schemas/IdempotencyKeyInProgressProblem",
                                             "invitation-already-open": "#/components/schemas/InvitationAlreadyOpenProblem",
                                             "invitee-already-member": "#/components/schemas/InviteeAlreadyMemberProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -2179,7 +2329,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -2351,7 +2522,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Request in progress, or Invitation closed, or Invitee already member, or Tenant provisioning.",
+                        "description": "Request in progress, or Invitation closed, or Invitee already member, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -2367,6 +2538,9 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
@@ -2375,7 +2549,8 @@
                                             "idempotency-key-in-progress": "#/components/schemas/IdempotencyKeyInProgressProblem",
                                             "invitation-closed": "#/components/schemas/InvitationClosedProblem",
                                             "invitee-already-member": "#/components/schemas/InviteeAlreadyMemberProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -2594,7 +2769,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Request in progress, or Invitation closed, or Tenant provisioning.",
+                        "description": "Request in progress, or Invitation closed, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -2607,6 +2782,9 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
@@ -2614,7 +2792,8 @@
                                         "mapping": {
                                             "idempotency-key-in-progress": "#/components/schemas/IdempotencyKeyInProgressProblem",
                                             "invitation-closed": "#/components/schemas/InvitationClosedProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -2898,7 +3077,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -3015,7 +3215,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Last owner of the tenant, or Tenant provisioning.",
+                        "description": "Last owner of the tenant, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -3025,13 +3225,17 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
                                         "propertyName": "type",
                                         "mapping": {
                                             "tenant-last-owner": "#/components/schemas/TenantLastOwnerProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -3186,7 +3390,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -3438,7 +3663,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -3990,7 +4236,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Tenant owners full, or Tenant provisioning.",
+                        "description": "Tenant owners full, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -4000,13 +4246,17 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
                                         "propertyName": "type",
                                         "mapping": {
                                             "tenant-owners-full": "#/components/schemas/TenantOwnersFullProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -4132,7 +4382,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Last owner of the tenant, or Tenant provisioning.",
+                        "description": "Last owner of the tenant, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -4142,13 +4392,17 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
                                         "propertyName": "type",
                                         "mapping": {
                                             "tenant-last-owner": "#/components/schemas/TenantLastOwnerProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -4316,7 +4570,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Already an owner, or Request in progress, or Tenant provisioning.",
+                        "description": "Already an owner, or Request in progress, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -4329,6 +4583,9 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
@@ -4336,7 +4593,8 @@
                                         "mapping": {
                                             "already-owner": "#/components/schemas/AlreadyOwnerProblem",
                                             "idempotency-key-in-progress": "#/components/schemas/IdempotencyKeyInProgressProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -4513,7 +4771,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -4623,7 +4902,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "description": "Invitation already accepted, or Invitation expired, or Invitation revoked, or Tenant being deleted.",
@@ -4782,7 +5082,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -4973,7 +5294,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Request in progress, or Role name taken, or Tenant provisioning.",
+                        "description": "Request in progress, or Role name taken, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -4986,6 +5307,9 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
@@ -4993,7 +5317,8 @@
                                         "mapping": {
                                             "idempotency-key-in-progress": "#/components/schemas/IdempotencyKeyInProgressProblem",
                                             "role-name-taken": "#/components/schemas/RoleNameTakenProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -5191,7 +5516,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -5304,7 +5650,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Role in use, or Default role, or Tenant provisioning.",
+                        "description": "Role in use, or Default role, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -5317,6 +5663,9 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
@@ -5324,7 +5673,8 @@
                                         "mapping": {
                                             "role-in-use": "#/components/schemas/RoleInUseProblem",
                                             "role-locked": "#/components/schemas/RoleLockedProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -5477,7 +5827,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Default role, or Role name taken, or Tenant provisioning.",
+                        "description": "Default role, or Role name taken, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -5490,6 +5840,9 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
@@ -5497,7 +5850,8 @@
                                         "mapping": {
                                             "role-locked": "#/components/schemas/RoleLockedProblem",
                                             "role-name-taken": "#/components/schemas/RoleNameTakenProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -5688,7 +6042,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -5820,7 +6195,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Role full, or Tenant provisioning.",
+                        "description": "Role full, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -5830,13 +6205,17 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
                                         "propertyName": "type",
                                         "mapping": {
                                             "role-full": "#/components/schemas/RoleFullProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -5970,7 +6349,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -6102,7 +6502,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Role full, or Tenant provisioning.",
+                        "description": "Role full, or Tenant provisioning, or Tenant provisioning failed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -6112,13 +6512,17 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
                                         "propertyName": "type",
                                         "mapping": {
                                             "role-full": "#/components/schemas/RoleFullProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     }
                                 }
@@ -6252,7 +6656,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -6617,7 +7042,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -6733,7 +7179,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -6868,7 +7335,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -7606,6 +8094,7 @@
                                     "type": "string",
                                     "enum": [
                                         "provisioning",
+                                        "failed",
                                         "active",
                                         "suspended",
                                         "deleting"
@@ -7990,6 +8479,12 @@
                     },
                     "name": {
                         "type": "string"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "provisioning"
+                        ]
                     }
                 }
             },
@@ -9284,6 +9779,31 @@
                     "status"
                 ]
             },
+            "TenantProvisioningFailedProblem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "tenant-provisioning-failed"
+                    },
+                    "title": {
+                        "type": "string",
+                        "const": "Tenant provisioning failed"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "const": 409
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
+                    "status"
+                ]
+            },
             "TenantProvisioningProblem": {
                 "type": "object",
                 "properties": {
@@ -9620,16 +10140,6 @@
                     "application/problem+json": {
                         "schema": {
                             "$ref": "#/components/schemas/TenantDeletingProblem"
-                        }
-                    }
-                }
-            },
-            "TenantProvisioningProblem": {
-                "description": "Tenant provisioning.",
-                "content": {
-                    "application/problem+json": {
-                        "schema": {
-                            "$ref": "#/components/schemas/TenantProvisioningProblem"
                         }
                     }
                 }

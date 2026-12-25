@@ -1,0 +1,13 @@
+# The services of make test-tenant-provisioning next to those of the stack. Paths are relative to the repository root.
+services:
+  # Private to the check, so it can run next to the development stack.
+  postgres:
+    ports: !reset []
+
+  # Runs the commands of identity and tests/tenant-provisioning/check.php for check.sh, whatever the other services do.
+  identity-probe:
+    extends: {file: apps/identity/compose.yaml, service: identity-starter}
+    depends_on: !reset {}
+    entrypoint: ["dev-entrypoint", "sleep", "infinity"]
+    volumes:
+      - ./tests/tenant-provisioning:/srv/gm/tests/tenant-provisioning:ro

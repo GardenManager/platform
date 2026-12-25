@@ -2,7 +2,7 @@
 {%- props
     ## string|null The name of the tenant of the page, or null outside a tenant.
     current = null,
-    ## list<{label: string, url: string, current: 'page'|'true'|'false', administered?: boolean}> The tenants to switch to; current is the aria-current of the link: page on the home page of the tenant of the page, true on its other pages; administered marks a tenant that the user reaches only as an admin of its organization.
+    ## list<{label: string, url: string, current: 'page'|'true'|'false', administered?: boolean, status?: string}> The tenants to switch to, where one whose status is not active is no link; current is the aria-current of the link: page on the home page of the tenant of the page, true on its other pages; administered marks a tenant that the user reaches only as an admin of its organization.
     items = [],
     ## boolean Whether the user has more tenants than the items.
     more = false,
@@ -27,11 +27,27 @@
         <twig:ui:DropdownMenu:Label>{{ 'tenant_switcher.label'|trans }}</twig:ui:DropdownMenu:Label>
         <twig:ui:DropdownMenu:Group class="max-h-72 overflow-y-auto" data-test="tenant-switcher-items">
             {%- for item in items %}
+                {%- set status = item.status ?? 'active' %}
+                {%- if status != 'active' %}
+                    <twig:ui:DropdownMenu:Item as="div" disabled data-test="tenant-switcher-unavailable" data-status="{{ status }}">
+                        <span class="flex-1 truncate">{{ item.label }}</span>
+                        <twig:ui:Badge variant="outline">
+                            {%- if status == 'provisioning' -%}
+                                {{ 'tenant_switcher.status.provisioning'|trans }}
+                            {%- elseif status == 'failed' -%}
+                                {{ 'tenant_switcher.status.failed'|trans }}
+                            {%- else -%}
+                                {{ 'tenant_switcher.status.unavailable'|trans }}
+                            {%- endif -%}
+                        </twig:ui:Badge>
+                    </twig:ui:DropdownMenu:Item>
+                {%- else %}
                 <twig:ui:DropdownMenu:Item as="a" href="{{ item.url }}" aria-current="{{ item.current }}" data-turbo-prefetch="false" data-test="tenant-switcher-item">
                     <span class="flex-1 truncate">{{ item.label }}</span>
                     {% if item.administered ?? false %}<twig:ui:Badge variant="secondary" data-test="tenant-switcher-administered">{{ 'tenant_switcher.organization_admin'|trans }}</twig:ui:Badge>{% endif -%}
                     {%- if item.current != 'false' %}<twig:ux:icon name="lucide:check" aria-hidden="true" />{% endif -%}
                 </twig:ui:DropdownMenu:Item>
+                {%- endif %}
             {%- endfor %}
         </twig:ui:DropdownMenu:Group>
         <twig:ui:DropdownMenu:Separator />

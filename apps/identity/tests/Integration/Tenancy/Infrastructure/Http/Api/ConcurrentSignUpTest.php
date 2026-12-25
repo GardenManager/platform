@@ -26,7 +26,7 @@ final class ConcurrentSignUpTest extends KernelTestCase
     use ConcurrentCallers;
     use SelfSignUp;
 
-    public function testTenConcurrentFirstSignUpsLeaveOneOrganizationWithOneTenantAndItsOwner(): void
+    public function testTenConcurrentFirstSignUpsLeaveOneOrganizationWithOneTenantAndOneStartOfItsProvisioning(): void
     {
         $subject = Uuid::v4()->toRfc4122();
         $principalId = self::principalIdOf($subject);
@@ -48,7 +48,8 @@ final class ConcurrentSignUpTest extends KernelTestCase
         self::assertSame(['create identity.organization'], TenancyRows::cellChangesOf($principalId), 'Only the sign-up that stored it records it.');
         $tenants = TenancyRows::tenantsOf($organizations[0]['id']);
         self::assertCount(1, $tenants);
-        self::assertSame([['user_id' => $principalId->toRfc4122(), 'role' => 'owner']], TenancyRows::membershipsOf($tenants[0]['tenant_id']));
+        self::assertSame('provisioning', $tenants[0]['status']);
+        self::assertSame(1, TenancyRows::startsOf($tenants[0]['tenant_id']));
         foreach ($answers as $answer) {
             self::assertSame(200, $answer['status'], $answer['output']);
             self::assertSame(Ulid::fromString($organizations[0]['id'])->toBase32(), $answer['body']['id'] ?? null, $answer['output']);

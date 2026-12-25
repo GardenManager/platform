@@ -9,6 +9,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Membership;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\MembershipRole;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Uuid;
@@ -19,7 +20,7 @@ final class MembershipTest extends TestCase
     public function testTheVersionGrowsWithEachChangeOfTheRoleAndNotWithARoleItHasAlready(): void
     {
         $now = new DateTimeImmutable('2026-12-23 22:00:00+00:00');
-        $tenant = Tenant::provisionActive(Tenant::newId(), Organization::create(Organization::newId(), 'Parks', $now), 'North plots', $now);
+        $tenant = Tenants::active(Tenant::newId(), Organization::create(Organization::newId(), 'Parks', $now), 'North plots', $now);
         $membership = Membership::member($tenant, Membership::newId(), Uuid::v4(), $now);
         $seen = [];
 

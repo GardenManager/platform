@@ -15,6 +15,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Group;
 use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryGroupRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -103,6 +104,6 @@ final class ListGroupsQueryHandlerTest extends TestCase
     {
         $now = new DateTimeImmutable('2026-12-22 09:00:00+00:00');
 
-        return Tenant::provisionActive(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $now), 'North plots', $now);
+        return Tenants::active(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $now), 'North plots', $now);
     }
 }

@@ -88,6 +88,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
 ## Settings
 
 - **Permissions.** OpenFGA answers the permission checks of `identity` and `audit`. The chart runs no OpenFGA yet, so every request that requires a permission answers 503 until a later story of GM-7 adds it.
+- **New tenants.** A Temporal workflow of `identity` provisions them. The chart runs neither Temporal nor the starter and the worker of `identity` before GM-108, so a tenant that a sign-up creates stays `provisioning`, and its founder on the page that waits for it. Its start waits in `workflow_start` and goes through once they run.
 - **Service clients.** `oidc.serviceClients` maps the clients of the services at the provider to their names, such as `{service-audit: audit}`, so that `identity` and `audit` take their tokens for those of a service. It is empty by default, and a cell leaves it so: no service of the chart calls another one yet. Such a client is confidential, takes the client credentials grant only and gets signed JWT access tokens, also where those of the users are opaque. Nobody but the holder of its secret may get a token of it: Authentik also issues one for the app password of any user whom the policies of the application admit, so there the application needs a policy as in [services.yaml](../../docker/authentik/blueprints/services.yaml). [Service identities](../conventions/service-identities.md) describes the rest.
 - **Interim switch.**
   - `interim.allTenantsActive` turns on `INTERIM_ALL_TENANTS_ACTIVE` of `audit`.

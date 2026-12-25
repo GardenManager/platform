@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Fixture\Http;
 
+use GardenManager\Identity\Tests\Fixture\Tenancy\Provisioning;
+use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Api\Idempotency\IdempotencyKeys;
 use GardenManager\Platform\Authz\Testing\RecordingHttpClient;
 use PHPUnit\Framework\Assert;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
@@ -75,8 +78,8 @@ trait ApiRequests
     }
 
     /**
-     * POST /v1/organizations/{organizationId}/tenants, which makes the principal of the token the owner of the new
-     * tenant.
+     * POST /v1/organizations/{organizationId}/tenants, and the provisioning of the new tenant, which makes the principal of
+     * the token its owner.
      *
      * @param array<string, mixed>       $json
      * @param array<string, string|null> $headers
@@ -85,7 +88,32 @@ trait ApiRequests
      */
     private static function createTenant(KernelBrowser $client, string $accessToken, string $organizationId, array $json = ['name' => 'North plots'], array $headers = []): array
     {
-        return self::call($client, 'POST', sprintf('/v1/organizations/%s/tenants', $organizationId), $accessToken, $json, $headers);
+        $tenant = self::call($client, 'POST', sprintf('/v1/organizations/%s/tenants', $organizationId), $accessToken, $json, $headers);
+        Assert::assertSame(201, $client->getResponse()->getStatusCode());
+        Assert::assertIsString($tenant['id'] ?? null);
+        Provisioning::complete(static::getContainer(), Ulid::fromString($tenant['id']));
+
+        return $tenant;
+    }
+
+    /**
+     * POST /v1/me/sign-up, and the provisioning of the new tenant of the personal organization, unless the principal had
+     * one.
+     *
+     * @return array<array-key, mixed> the personal organization
+     */
+    private static function signUp(KernelBrowser $client, string $accessToken): array
+    {
+        $organization = self::call($client, 'POST', '/v1/me/sign-up', $accessToken);
+        Assert::assertSame(200, $client->getResponse()->getStatusCode());
+        Assert::assertIsString($organization['id'] ?? null);
+        $tenants = TenancyRows::tenantsOf(Ulid::fromString($organization['id'])->toRfc4122());
+        Assert::assertCount(1, $tenants);
+        if ('provisioning' === $tenants[0]['status']) {
+            Provisioning::complete(static::getContainer(), Ulid::fromString($tenants[0]['tenant_id']));
+        }
+
+        return $organization;
     }
 
     /**

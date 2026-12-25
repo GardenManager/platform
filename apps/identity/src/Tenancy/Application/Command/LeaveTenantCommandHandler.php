@@ -37,6 +37,7 @@ final readonly class LeaveTenantCommandHandler
         match ($tenant->status()) {
             TenantStatus::Active, TenantStatus::Suspended => null,
             TenantStatus::Provisioning => throw TenantProvisioning::tenant($command->tenantId),
+            TenantStatus::Failed => throw MembershipNotFound::ofUser($command->tenantId, $userId),
             TenantStatus::Deleting => throw TenantDeleting::tenant($command->tenantId),
         };
 

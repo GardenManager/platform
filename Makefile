@@ -82,13 +82,14 @@ certs: .env ## Create the certificate of *.gm.localtest.me and restart the runni
 	if [ -n "$$running" ]; then $(COMPOSE) $(ALL_PROFILES) restart $$running; fi
 
 .PHONY: doctor
-doctor: .env ## Check Docker, name resolution, ports 80 and 443, certificate trust and that COMPOSE_PROFILES starts authz with identity and audit
+doctor: .env ## Check Docker, name resolution, ports 80 and 443, certificate trust and that COMPOSE_PROFILES starts authz with identity and audit, and temporal with identity
 	@sh docker/doctor.sh $(DEV_DOMAIN) $(DEV_HOSTS)
 
 .PHONY: up
-up: .env $(ROOT_CA) ## Start the stack, with authz the OpenFGA store and model first, and apply the migrations of its services; refuses profiles that start identity or audit without authz; profiles="core events authz" overrides COMPOSE_PROFILES from .env
+up: .env $(ROOT_CA) ## Start the stack, with authz the OpenFGA store and model first, and apply the migrations of its services; refuses profiles that start identity or audit without authz and warns of identity without temporal; profiles="core events authz temporal" overrides COMPOSE_PROFILES from .env
 	$(if $(filter-out $(KNOWN_PROFILES),$(profiles)),$(error Unknown profile "$(filter-out $(KNOWN_PROFILES),$(profiles))". Known profiles: $(KNOWN_PROFILES)))
 	@sh docker/require-authz.sh $(profiles) >/dev/null
+	@sh docker/require-temporal.sh $(profiles) >/dev/null || [ $$? -eq 1 ]
 	@$(QA_RUN) tools/qa install
 	@if $(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | grep -qx openfga; then \
 		$(FGA_APPLY) || exit 1; \
@@ -271,6 +272,11 @@ test-temporal: .env $(ROOT_CA) ## Check Temporal in a private stack: the tempora
 test-workflow-start: .env $(ROOT_CA) ## Check in a private stack, after the unit tests of its alerts, how identity-starter starts the workflows that commands ask for: none for a handler that throws, one execution for repeated starts and after a kill between the start and the removal, the activity in the trace of the command, the events published while Temporal is away, and a refused start that waits alone
 	@$(QA_RUN) tools/qa install apps/identity packages/platform-temporal
 	@sh tests/workflow-start/check.sh
+
+.PHONY: test-tenant-provisioning
+test-tenant-provisioning: .env $(ROOT_CA) ## Check in a private stack how the workflow of identity provisions the tenant of a sign-up: active with its owner, its default roles and their access and its events only then, undone to a failed tenant with nothing left when the default roles fail for good, started again by an operator, waiting for an OpenFGA that is away, and undone when it is cancelled
+	@$(QA_RUN) tools/qa install apps/identity
+	@sh tests/tenant-provisioning/check.sh
 
 .PHONY: test-relay
 test-relay: .env ## Check the outbox relay in a private stack after the unit tests of its alerts: one leader of two and the takeover after a kill, the order of each aggregate, a late commit, an event as long as the emitter's limit, a stopped broker, the lag, its alert and the error line of librdkafka meanwhile, the alert clearing after a replaced relay, a kill between produce and mark, SIGTERM with deliveries outstanding, PostgreSQL stopped for 30 s, logged once at its loss and once at its return, the leader alert with every relay killed, and only JSON lines, those of librdkafka included

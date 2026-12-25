@@ -16,11 +16,10 @@ use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Http\Event\LoginSuccessEvent;
-use Symfony\Component\Uid\Ulid;
 
 /**
  * Picks the tenant a login enters when it would land on the landing page: in a self sign-up cell, a user without a
- * tenant signs up and enters the new tenant; any other user enters the last-used tenant while it is one of theirs and
+ * tenant signs up and waits for the new tenant; any other user enters the last-used tenant while it is one of theirs and
  * active, and else stays on the landing page, which lists their tenants. A login that returns to the landing page
  * because it was asked for, as the target of /login or after a restart of the login on it, stays there. A failed call
  * of identity leaves the login on the landing page.
@@ -55,26 +54,30 @@ final readonly class EnterTenantOnLogin
         }
 
         try {
-            $tenantId = $this->tenantToEnter($event->getUser()->getUserIdentifier(), $requested);
+            $url = $this->next($event->getUser()->getUserIdentifier(), $requested);
         } catch (ApiException $exception) {
             $this->logger->notice('The login stays on the landing page: {message}', ['message' => $exception->getMessage()]);
 
             return;
         }
-        if (null !== $tenantId) {
-            $event->setResponse(new RedirectResponse($this->urls->generate('home_tenant', ['tenant' => (string) $tenantId])));
+        if (null !== $url) {
+            $event->setResponse(new RedirectResponse($url));
         }
     }
 
     /**
+     * The page to go to instead of the landing page.
+     *
      * @throws ApiException
      */
-    private function tenantToEnter(string $principalId, bool $requested): ?Ulid
+    private function next(string $principalId, bool $requested): ?string
     {
         if ($this->selfSignUp && [] === $this->api->myTenants()->items) {
             $this->api->signUp();
 
-            return ($this->api->myTenants()->items[0] ?? null)?->id;
+            $new = $this->api->myTenants()->items[0] ?? null;
+
+            return null === $new ? null : $this->urls->generate('tenancy_tenant_pending', ['id' => (string) $new->id]);
         }
 
         $last = $requested ? null : $this->lastUsed->of($principalId);
@@ -88,7 +91,7 @@ final readonly class EnterTenantOnLogin
             return null;
         }
 
-        return $tenant->id;
+        return $this->urls->generate('home_tenant', ['tenant' => (string) $tenant->id]);
     }
 
     private function isLanding(string $url): bool

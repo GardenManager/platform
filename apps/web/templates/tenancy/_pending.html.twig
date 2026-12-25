@@ -1,0 +1,16 @@
+{% trans_default_domain 'tenancy' for _self %}
+<div {{ attributes.defaults({class: 'flex max-w-xl flex-col gap-6 p-6', 'data-test': 'pending-tenant', 'data-state': failed ? 'failed' : 'pending'}) }}{% if not failed %} data-poll="delay(2000)|check"{% endif %}>
+    <header class="flex flex-col gap-2" role="status">
+        {%- if failed %}
+            <h1 class="cn-font-heading text-2xl font-semibold">{{ 'pending.failed.title'|trans({tenant: name}) }}</h1>
+            <p class="text-muted-foreground">{{ 'pending.failed.message'|trans }}</p>
+        {%- else %}
+            <h1 class="cn-font-heading flex items-center gap-2 text-2xl font-semibold">
+                <twig:ux:icon name="lucide:loader-2" class="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                {{ 'pending.title'|trans({tenant: name}) }}
+            </h1>
+            <p class="text-muted-foreground">{{ 'pending.message'|trans }}</p>
+        {%- endif %}
+    </header>
+    <twig:ui:Button as="a" href="{{ path('home_landing') }}" variant="outline" class="self-start" data-test="pending-home">{{ 'pending.home'|trans }}</twig:ui:Button>
+</div>

@@ -67,6 +67,7 @@ printf '== the recording rules of the checks and the query of the deltas\n'
 compose --profile obs run --rm --no-deps -T vmalert-tool unittest --files tests/authz.yaml --files tests/deltas.yaml || status=1
 # A running Collector keeps the configuration it started with: recreate it, and the services that export to it.
 if ! compose --profile core --profile obs up --detach --wait --force-recreate otel-collector web identity grafana vmalert \
+    || ! compose --profile core --profile authz --profile temporal up --detach --wait identity-starter identity-worker \
     || ! compose --profile core run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then
     sh docker/init-logs.sh postgres-init authentik-init otel-collector
     exit 1

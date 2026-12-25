@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tenancy\Domain\Enum;
 
 /**
- * The lifecycle of a tenant: provisioning until it is ready, then active, suspended for a while or being deleted,
- * which is final.
+ * The lifecycle of a tenant: provisioning until it is ready, or failed when that ended without a tenant to use, which an
+ * operator may start again; then active, suspended for a while or being deleted, which is final.
  */
 enum TenantStatus: string
 {
     case Provisioning = 'provisioning';
+    case Failed = 'failed';
     case Active = 'active';
     case Suspended = 'suspended';
     case Deleting = 'deleting';
@@ -18,7 +19,8 @@ enum TenantStatus: string
     public function canTransitionTo(self $target): bool
     {
         return in_array($target, match ($this) {
-            self::Provisioning => [self::Active, self::Deleting],
+            self::Provisioning => [self::Active, self::Failed, self::Deleting],
+            self::Failed => [self::Provisioning, self::Deleting],
             self::Active => [self::Suspended, self::Deleting],
             self::Suspended => [self::Active, self::Deleting],
             self::Deleting => [],

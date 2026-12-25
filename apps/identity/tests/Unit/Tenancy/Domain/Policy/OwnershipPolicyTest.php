@@ -14,6 +14,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\OwnershipChangeNotAllowed;
 use GardenManager\Identity\Tenancy\Domain\Policy\OwnershipPolicy;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryMembershipRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationAdminRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Uuid;
@@ -25,8 +26,8 @@ final class OwnershipPolicyTest extends TestCase
     {
         $now = new DateTimeImmutable('2026-12-23 09:00:00+00:00');
         [$parks, $other] = [Organization::create(Organization::newId(), 'Parks', $now), Organization::create(Organization::newId(), 'Hillside', $now)];
-        $tenant = Tenant::provisionActive(Tenant::newId(), $parks, 'North plots', $now);
-        $otherTenant = Tenant::provisionActive(Tenant::newId(), $other, 'Hill plots', $now);
+        $tenant = Tenants::active(Tenant::newId(), $parks, 'North plots', $now);
+        $otherTenant = Tenants::active(Tenant::newId(), $other, 'Hill plots', $now);
         [$owner, $coOwner, $member, $admin, $otherAdmin, $otherOwner] = [Uuid::v4(), Uuid::v4(), Uuid::v4(), Uuid::v4(), Uuid::v4(), Uuid::v4()];
         $memberships = new InMemoryMembershipRepository();
         foreach ([Membership::owner($tenant, Membership::newId(), $owner, $now), Membership::owner($tenant, Membership::newId(), $coOwner, $now), Membership::member($tenant, Membership::newId(), $member, $now), Membership::owner($otherTenant, Membership::newId(), $otherOwner, $now)] as $membership) {

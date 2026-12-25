@@ -17,7 +17,7 @@ use Playwright\Page\PageInterface;
 final class AuditLogTest extends TenancyTestCase
 {
     /** The entries that the creation of a tenant writes. */
-    private const int OF_A_NEW_TENANT = 10;
+    private const int OF_A_NEW_TENANT = 11;
 
     public function testTheAuditLogOfANewTenantShowsItsCreationThatOfItsOwnerMembershipAndDefaultRolesAndWhatTheyGrant(): void
     {
@@ -28,14 +28,15 @@ final class AuditLogTest extends TenancyTestCase
         $this->entries($page, self::OF_A_NEW_TENANT);
 
         self::assertSame(
-            ['identity.membership create' => 1, 'identity.role create' => 2, 'identity.tenant create' => 1, 'identity.tenant grant' => 6],
+            ['identity.membership create' => 1, 'identity.role create' => 2, 'identity.tenant create' => 1, 'identity.tenant grant' => 6, 'identity.tenant update' => 1],
             self::counts($page),
-            'The owner and the five permissions of the default roles are granted on the tenant.',
+            'The owner and the five permissions of the default roles are granted on the tenant, which is then activated.',
         );
         self::assertSame(
-            [['You', 'Created', 'Membership'], ['You', 'Created', 'Tenant'], ['You', 'Created', 'Role'], ['You', 'Granted', 'Tenant']],
-            self::rows($page, ['membership', 'create'], ['tenant', 'create'], ['role', 'create'], ['tenant', 'grant']),
+            [['service:identity', 'Created', 'Membership'], ['You', 'Created', 'Tenant'], ['service:identity', 'Created', 'Role'], ['service:identity', 'Granted', 'Tenant'], ['service:identity', 'Changed', 'Tenant']],
+            self::rows($page, ['membership', 'create'], ['tenant', 'create'], ['role', 'create'], ['tenant', 'grant'], ['tenant', 'update']),
         );
+        $this->expect(self::row($page, 'membership', 'create')->locator('[data-test="entry-on-behalf-of"]'))->toHaveText('for You');
         $created = self::row($page, 'tenant', 'create');
         $this->expect($created->locator('[data-test="entry-resource-id"]'))->toHaveExactText($tenant);
         self::assertSame(array_fill(0, 6, $tenant), self::row($page, 'tenant', 'grant')->locator('[data-test="entry-resource-id"]')->evaluateAll('ids => ids.map(id => id.textContent.trim())'));
@@ -43,7 +44,7 @@ final class AuditLogTest extends TenancyTestCase
         $changes->locator('summary')->click();
         $this->expect($changes->locator('[data-test="entry-changes-table"]'))->toBeVisible();
         $value = static fn(string $field): string => trim((string) $changes->locator(sprintf('[data-test="entry-changes-table"] tr[data-field="%s"] td[data-side="after"]', $field))->textContent());
-        self::assertSame(['Masked', 'active'], [$value('name'), $value('status')]);
+        self::assertSame(['Masked', 'provisioning'], [$value('name'), $value('status')]);
         self::assertSame([], Accessibility::violations($page));
     }
 
@@ -65,7 +66,7 @@ final class AuditLogTest extends TenancyTestCase
         self::assertSame($filtered, self::ids($page));
 
         $this->testId($page, 'entry-actor')->click();
-        $page->waitForURL('**/audit-log?actor=user*resourceType=identity.membership');
+        $page->waitForURL('**/audit-log?actor=service*resourceType=identity.membership');
         self::assertSame($filtered, self::ids($page));
         $this->testId($page, 'audit-log-clear')->click();
         $page->waitForURL(Environment::app('/t/' . $tenant . '/audit-log'));
@@ -105,7 +106,7 @@ final class AuditLogTest extends TenancyTestCase
             $this->expect($this->testId($page, 'current-tenant'))->toHaveExactText('Quinn ' . $rename);
         }
         $log = Environment::app('/t/' . $tenant . '/audit-log');
-        $expected = ['create' => 4, 'grant' => 6, 'update' => $renames];
+        $expected = ['create' => 4, 'grant' => 6, 'update' => $renames + 1];
         foreach ($expected as $action => $count) {
             $page->goto($log . '?action=' . $action);
             $this->entries($page, $count);

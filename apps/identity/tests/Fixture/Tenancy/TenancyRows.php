@@ -190,13 +190,30 @@ final class TenancyRows
         return self::count('membership');
     }
 
+    /**
+     * @return int how many workflows wait for their start for the tenant, by its id in RFC 4122 form
+     */
+    public static function startsOf(string $tenantId): int
+    {
+        return count(self::read('SELECT id FROM workflow_start WHERE tenant_id = ?', [$tenantId]));
+    }
+
+    /**
+     * @return list<string> the ids of the workflows that commands asked for in the tenant, in order
+     */
+    public static function workflowsOf(Ulid $tenantId): array
+    {
+        /** @var list<string> */
+        return array_column(self::read('SELECT workflow_id FROM workflow_start WHERE tenant_id = ? ORDER BY position', [$tenantId->toRfc4122()]), 'workflow_id');
+    }
+
     public static function organizations(): int
     {
         return self::count('organization');
     }
 
     /**
-     * The outbox events whose actor is the user $principalId, of the topic $topic or of every topic and of the tenant
+     * The outbox events whose actor is the user $principalId or a service for that user, of the topic $topic or of every topic and of the tenant
      * $tenantId or of every one and none, in the order they were written.
      *
      * @return list<array{tenant_id: ?string, aggregatetype: string, aggregateid: string, aggregate_version: int, type: string, topic: string, traceparent: string, payload: string}>
@@ -205,7 +222,7 @@ final class TenancyRows
     {
         /** @var list<array{tenant_id: ?string, aggregatetype: string, aggregateid: string, aggregate_version: int, type: string, topic: string, traceparent: string, payload: string}> */
         return self::read(
-            "SELECT tenant_id, aggregatetype, aggregateid, aggregate_version, type, topic, traceparent, payload FROM outbox WHERE payload->>'actor' = ? AND topic = coalesce(?, topic) AND (?::uuid IS NULL OR tenant_id = ?::uuid) ORDER BY position",
+            "SELECT tenant_id, aggregatetype, aggregateid, aggregate_version, type, topic, traceparent, payload FROM outbox WHERE ? IN (payload->>'actor', payload->>'onbehalfof') AND topic = coalesce(?, topic) AND (?::uuid IS NULL OR tenant_id = ?::uuid) ORDER BY position",
             ['user:' . $principalId->toRfc4122(), $topic, $tenantId?->toRfc4122(), $tenantId?->toRfc4122()],
         );
     }

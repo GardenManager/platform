@@ -72,7 +72,7 @@ final class OnboardingControllerTest extends WebTestCase
         self::assertNotContains(['POST', StubIdentityApi::SIGN_UP], self::calls());
     }
 
-    public function testInASelfSignUpCellTheButtonSignsUpAndEntersTheNewTenant(): void
+    public function testInASelfSignUpCellTheButtonSignsUpAndWaitsForTheNewTenant(): void
     {
         $page = $this->onboarding(selfSignUp: true);
         self::assertSame('Set up your own tenant to start: it keeps your gardens apart from everyone else\'s. You can add organizations and more tenants later.', $page->filter('main header p')->text());
@@ -80,8 +80,13 @@ final class OnboardingControllerTest extends WebTestCase
 
         $this->browser->submit($page->filter('form[data-test="sign-up-form"]')->form());
 
-        self::assertResponseRedirects('/t/' . StubIdentityApi::SIGNED_UP_TENANT_ID, Response::HTTP_SEE_OTHER);
+        $pending = '/tenants/' . StubIdentityApi::SIGNED_UP_TENANT_ID . '/pending';
+        self::assertResponseRedirects($pending, Response::HTTP_SEE_OTHER);
         self::assertContains(['POST', StubIdentityApi::SIGN_UP], self::calls());
+        self::assertSame('Setting up Alice Example', trim($this->browser->followRedirect()->filter('main h1')->text()));
+        StubIdentityApi::settle(StubIdentityApi::SIGNED_UP_TENANT_ID);
+        $this->browser->request('GET', self::APP . $pending);
+        self::assertResponseRedirects('/t/' . StubIdentityApi::SIGNED_UP_TENANT_ID, Response::HTTP_SEE_OTHER);
         $tenant = $this->browser->followRedirect();
         self::assertSame(StubIdentityApi::SIGNED_UP_TENANT_ID, Valkey::connect()->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
         self::assertSame([StubIdentityApi::enteredTenant(StubIdentityApi::SIGNED_UP_TENANT_ID)], StubIdentityApi::reportedSwitches());

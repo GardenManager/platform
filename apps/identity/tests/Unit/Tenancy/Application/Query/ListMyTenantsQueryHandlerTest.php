@@ -16,6 +16,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryMembershipRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryOrganizationAdminRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryTenantRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use GardenManager\Platform\Cqrs\Attribute\NoPermissionRequired;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Exception\NotAUser;
@@ -198,7 +199,7 @@ final class ListMyTenantsQueryHandlerTest extends TestCase
     private function tenantOf(Uuid $userId, string $name): Ulid
     {
         $now = new DateTimeImmutable();
-        $tenant = Tenant::provisionActive(Tenant::newId(), $this->organization, $name, $now);
+        $tenant = Tenants::active(Tenant::newId(), $this->organization, $name, $now);
         $this->tenants->add($tenant);
         $this->memberships->add(Membership::owner($tenant, Membership::newId(), $userId, $now));
 
@@ -216,7 +217,7 @@ final class ListMyTenantsQueryHandlerTest extends TestCase
 
     private function tenantIn(Organization $organization, string $name): Ulid
     {
-        $tenant = Tenant::provisionActive(Tenant::newId(), $organization, $name, new DateTimeImmutable());
+        $tenant = Tenants::active(Tenant::newId(), $organization, $name, new DateTimeImmutable());
         $this->tenants->add($tenant);
 
         return $tenant->tenantId();

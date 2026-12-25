@@ -12,6 +12,7 @@ use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleLocked;
 use GardenManager\Identity\Tenancy\Domain\ValueObject\RoleChange;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -29,7 +30,7 @@ final class RoleTest extends TestCase
     {
         $this->created = new DateTimeImmutable('2026-12-22 09:00:00+00:00');
         $this->later = $this->created->modify('+1 hour');
-        $this->tenant = Tenant::provisionActive(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $this->created), 'North plots', $this->created);
+        $this->tenant = Tenants::active(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $this->created), 'North plots', $this->created);
     }
 
     public function testTheDefaultRolesHoldTheirPermissionsAndHaveNoName(): void

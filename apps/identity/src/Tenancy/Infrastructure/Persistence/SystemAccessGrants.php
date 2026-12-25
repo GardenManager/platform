@@ -7,6 +7,7 @@ namespace GardenManager\Identity\Tenancy\Infrastructure\Persistence;
 use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\MembershipRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
+use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
 use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Persistence\System\SystemConnection;
@@ -33,7 +34,8 @@ final readonly class SystemAccessGrants
         $add = static function (TupleKey $tuple) use (&$grants): void {
             $grants[$tuple->object][] = $tuple;
         };
-        foreach ($this->rows('tenant', 'tenant_id', 'organization_id') as $row) {
+        $tenants = $this->connection->createQueryBuilder()->select('tenant_id', 'organization_id')->from('tenant')->where('status <> :failed')->setParameter('failed', TenantStatus::Failed->value);
+        foreach ($tenants->executeQuery()->iterateAssociative() as $row) {
             $add(TenancyTuples::ofTenant(Ulid::fromString(self::text($row, 'tenant_id')), Ulid::fromString(self::text($row, 'organization_id'))));
         }
         foreach ($this->rows('membership', 'tenant_id', 'user_id', 'role') as $row) {
