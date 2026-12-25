@@ -76,7 +76,7 @@ final class AuditedTenancyTest extends WebTestCase
         self::assertSame(['create', 'identity.tenant', Ulid::fromString($tenantId)->toRfc4122()], [$tenant->action, $tenant->resourceType, $tenant->resourceId]);
         self::assertEquals(new stdClass(), $tenant->before);
         $created = self::object($tenant->after);
-        self::assertSame(['name', 'founderId', 'status', 'createdAt', 'organization'], array_keys((array) $created));
+        self::assertSame(['name', 'founderId', 'status', 'provisioningRun', 'createdAt', 'organization'], array_keys((array) $created));
         self::assertSame([AuditEmitter::MASKED, self::principalIdOf($this->subject)->toRfc4122(), 'provisioning', $organizationId], [$created->name, $created->founderId, $created->status, $created->organization]);
         $membership = $this->assertAudited($events[1], $tenantId, byService: true);
         $memberships = TenancyRows::membershipsOf(Ulid::fromString($tenantId)->toRfc4122());

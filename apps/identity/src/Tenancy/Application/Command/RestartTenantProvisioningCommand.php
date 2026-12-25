@@ -10,7 +10,7 @@ use GardenManager\Platform\Cqrs\Message\Command;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * Provisions a tenant again whose provisioning failed, inside the tenant; with $takeOver one that is still provisioning, in
+ * Provisions a tenant again whose provisioning failed, inside the tenant; with $takeOver also one that is still provisioning, in
  * place of its run.
  */
 #[NoPermissionRequired(reason: 'Only an operator with a console in the cell dispatches it.')]

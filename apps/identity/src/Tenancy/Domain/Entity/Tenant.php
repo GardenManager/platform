@@ -38,7 +38,6 @@ final class Tenant
         #[ORM\Column(type: Types::STRING, length: 16, enumType: TenantStatus::class)]
         private TenantStatus $status,
         #[ORM\Column(type: 'ulid')]
-        #[Audit\Exclude]
         private Ulid $provisioningRun,
         #[ORM\Column(type: Types::INTEGER, options: ['default' => 1])]
         #[Audit\Exclude]
