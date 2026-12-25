@@ -11,6 +11,7 @@ COMPOSE_PROJECT_NAME="gm-replay-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
 COMPOSE_FILE=compose.yaml:tests/workflow-replay/compose.yaml
 export COMPOSE_PROJECT_NAME COMPOSE_FILE
 work=$(mktemp -d)
+id=01JZ0000000000000000000000
 
 compose() { docker compose --progress quiet --profile temporal "$@"; }
 
@@ -41,14 +42,23 @@ worker() {
         --volume "$PWD/tests/workflow-replay:/srv/gm/tests/workflow-replay:ro" \
         "$@" "$service-worker" rr serve --silent > /dev/null
 }
-# fixture <code> <namespace>: the worker of identity with the code of the fixture and the history that the check recorded
-# of it. A namespace of its own keeps the runs of the recorded code from the other workers of the task queue.
+# fixture <code>: the worker of identity with the code of the fixture and the histories that the check recorded of it. A
+# namespace of its own keeps its runs from the other workers of the task queue.
 fixture() {
-    worker identity "$1" --env HELLO_CODE="$1" --env TEMPORAL_NAMESPACE="$2" --volume "$work/histories:/srv/gm/contracts/temporal" \
+    worker identity "$1" --env HELLO_CODE="$1" --env TEMPORAL_NAMESPACE="$1" --volume "$work/histories:/srv/gm/contracts/temporal" \
         --volume "$PWD/tests/workflow-replay/fixture/HelloWorkflow.php:/srv/gm/apps/identity/tests/Fixture/Workflow/HelloWorkflow.php:ro" \
         --volume "$PWD/tests/workflow-replay/fixture/HelloActivity.php:/srv/gm/apps/identity/tests/Fixture/Workflow/HelloActivity.php:ro"
 }
-temporal() { compose exec -T replay-temporal temporal "$@" --address 127.0.0.1:7233 --namespace recorded; }
+# run <code> <file>: runs the fixture with that code and writes its history as the CLI shows it.
+run() {
+    temporal "$1" execute --type hello --task-queue identity --input "\"$id\"" > /dev/null
+    temporal "$1" show --output json > "$2"
+}
+temporal() {
+    namespace=$1
+    shift
+    compose exec -T replay-temporal temporal workflow "$@" --workflow-id "hello/$id" --address 127.0.0.1:7233 --namespace "$namespace"
+}
 histories() {
     container=$COMPOSE_PROJECT_NAME-$1
     shift
@@ -72,8 +82,7 @@ compose build --quiet $(printf '%s-worker ' $services)
 compose up --detach --wait --wait-timeout 60 replay-temporal || fail 'the development server of Temporal does not start'
 for service in $services; do worker "$service" "$service" --volume "$PWD/contracts/temporal:/srv/gm/contracts/temporal:ro"; done
 mkdir "$work/histories"
-fixture recorded recorded
-for code in swapped versioned; do fixture "$code" garden-manager; done
+for code in recorded swapped versioned; do fixture "$code"; done
 for name in $services recorded swapped versioned; do await_worker "$name"; done
 for service in $services; do histories "$service" registered "$service"; done > "$work/registered"
 [ -s "$work/registered" ] || fail 'no worker registers a workflow or an activity'
@@ -95,25 +104,45 @@ fi
 [ -z "$failed" ] || fail 'see "Change a workflow" of docs/conventions/workflows.md'
 
 step 'A recorded run'
-id=01JZ0000000000000000000000
-temporal workflow execute --type hello --task-queue identity --workflow-id "hello/$id" --input "\"$id\"" > /dev/null
-temporal workflow show --workflow-id "hello/$id" --output json > "$work/run.json"
+run recorded "$work/run.json"
 record() { histories recorded write /srv/gm/contracts/temporal completed > "$work/output" 2>&1; }
 if sed 's/EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED/EVENT_TYPE_WORKFLOW_TASK_COMPLETED/' "$work/run.json" | record; then
     fail 'a run that did not end is recorded'
 fi
 grep -q '^FAIL  The input is of a run that did not end by itself' "$work/output" || fail "an open run fails with: $(cat "$work/output")"
-if sed "s/$(printf '"%s"' "$id" | base64)/$(printf '"Jo Example"' | base64)/" "$work/run.json" | record; then
-    fail 'a history with a name is recorded'
-fi
-grep -qxF 'FAIL  The input holds more than ids: "Jo Example"' "$work/output" || fail "a history with a name fails with: $(cat "$work/output")"
+# refused <what> <sed script> <the reported surplus>: a run changed by the script is not recorded.
+refused() {
+    if sed "$2" "$work/run.json" | record; then fail "a history with $1 is recorded"; fi
+    grep -qxF "FAIL  The input holds more than ids: $3" "$work/output" || fail "a history with $1 fails with: $(cat "$work/output")"
+}
+encoded=$(printf '"%s"' "$id" | base64)
+refused 'a name in a payload' "s/$encoded/$(printf '"Jo Example"' | base64)/" '"Jo Example"'
+refused 'a name as the key of a payload' "s/$encoded/$(printf '{"Jo Example":true}' | base64)/" '{"Jo Example":true}'
+refused 'a telephone number' "s/$encoded/$(printf '36301234567' | base64)/" '36301234567'
+refused 'a text in a known field' 's/"workflowTaskTimeout": "10s"/"cause": "Jo Example asked"/' 'cause: Jo Example asked'
+refused 'a text in another field' 's/"workflowTaskTimeout": "10s"/"cronSchedule": "Jo"/' 'cronSchedule: Jo'
+refused 'a message of its own' 's/"workflowTaskTimeout": "10s"/"message": "Jo Example"/' 'message: Jo Example'
 record < "$work/run.json" || fail "the run is not recorded: $(cat "$work/output")"
 recorded=$work/histories/identity/hello/completed.json
 if grep -qE '"identity":|"stackTrace"|TASK_QUEUE_KIND_STICKY' "$recorded" || ! grep -q '"identity":' "$work/run.json"; then
     fail 'the recorded history names the worker'
 fi
 histories recorded replay identity hello > /dev/null || fail 'the recorded history does not replay'
-ok 'a closed run is recorded without its worker and replays; an open one and one with a name are refused'
+ok 'a closed run is recorded without its worker and replays; an open one and one with anything but ids are refused'
+histories recorded registered identity --fixtures | grep ' hello' > "$work/hello"
+hello_is_complete() { histories recorded complete /srv/gm/contracts/temporal < "$work/hello" > "$work/output" 2>&1; }
+hello_is_complete || fail "the recorded history is not complete: $(cat "$work/output")"
+cp "$work/run.json" "$work/histories/identity/hello/raw.json"
+if hello_is_complete || ! grep -q '^FAIL  identity/hello/raw\.json names the machine it ran on' "$work/output"; then
+    fail "a history with the identities of its workers: $(cat "$work/output")"
+fi
+mv "$recorded" "$work/histories/identity/completed.json"
+rm "$work/histories/identity/hello/raw.json"
+if hello_is_complete || ! grep -q '^FAIL  identity/completed\.json is a history of the workflow hello of identity and belongs into identity/hello\.$' "$work/output"; then
+    fail "a history in another place: $(cat "$work/output")"
+fi
+mv "$work/histories/identity/completed.json" "$recorded"
+ok 'the check refuses a history that names its worker and one in another place'
 
 step 'Two swapped activities'
 if histories swapped replay identity hello > "$work/output" 2>&1; then
@@ -123,7 +152,11 @@ grep -qxF 'FAIL  The workflow hello of identity does not replay contracts/tempor
     || fail "the swapped activities fail with: $(cat "$work/output")"
 ok 'the replay fails and names the workflow and the history'
 histories versioned replay identity hello > /dev/null || fail 'the same change behind a version does not replay'
-ok 'the same change behind a version replays'
+run versioned "$work/versioned.json"
+histories versioned write /srv/gm/contracts/temporal completed-second-first < "$work/versioned.json" > /dev/null || fail 'a run with a version is not recorded'
+histories versioned replay identity hello > "$work/output" 2>&1 || fail "a run with a version does not replay: $(cat "$work/output")"
+grep -qF completed-second-first.json "$work/output" || fail 'the history of the run with a version was not replayed'
+ok 'the same change behind a version replays, and so does a recorded run of the new branch'
 
 step 'A workflow without a history'
 histories identity registered identity --fixtures > "$work/fixtures"

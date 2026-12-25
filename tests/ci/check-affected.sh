@@ -193,6 +193,9 @@ docker/openfga/mutants.jq' \
     expect 'a recorded history runs the replay check and no app' \
         'contracts/temporal/identity/tenant-provisioning/completed.json' \
         '' 'cross-cutting test-isolation test-workflow-replay'
+    expect 'a service whose worker is removed runs the replay check, whose histories it may leave behind' \
+        'apps/notification/.rr.yaml' \
+        'apps/notification' 'cross-cutting test-isolation test-notification test-identity-events test-e2e test-workflow-replay'
     expect 'the replay check runs itself' \
         'tests/workflow-replay/check.sh' \
         '' 'cross-cutting test-isolation test-workflow-replay'

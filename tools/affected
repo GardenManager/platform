@@ -155,7 +155,7 @@ classify() {
     esac
     # The replay check runs the worker of every service that has one against the recorded histories.
     case $1 in
-        contracts/temporal/* | tests/workflow-replay/* | docker/frankenphp/*) turn_on test-workflow-replay ;;
+        contracts/temporal/* | tests/workflow-replay/* | docker/frankenphp/* | apps/*/.rr.yaml) turn_on test-workflow-replay ;;
         apps/*/*)
             app=${1#apps/}
             if [ -f "apps/${app%%/*}/.rr.yaml" ]; then turn_on test-workflow-replay; fi

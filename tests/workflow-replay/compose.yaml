@@ -5,7 +5,8 @@ services:
     extends: {file: compose.yaml, service: temporal-cli}
     scale: 1
     init: true
-    command: ["server", "start-dev", "--headless", "--ip", "0.0.0.0", "--namespace", "garden-manager", "--namespace", "recorded"]
+    command: ["server", "start-dev", "--headless", "--ip", "0.0.0.0", "--namespace", "garden-manager",
+              "--namespace", "recorded", "--namespace", "swapped", "--namespace", "versioned"]
     healthcheck:
       test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
       interval: 5s

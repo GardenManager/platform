@@ -21,9 +21,24 @@ use Temporal\Testing\Replay\WorkflowReplayer;
 const HISTORIES = '/srv/gm/contracts/temporal';
 const ID = '(?:[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})';
 const TIME = '\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})';
+const NAME = '[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*';
+const CODE = '[A-Za-z][A-Za-z0-9_]*(?:[\\\\.-][A-Za-z0-9_]+)*';
 // What Temporal writes as the details of an activity that was cancelled while it waited for its next attempt.
 const NOT_STARTED = 'ACTIVITY_ID_NOT_STARTED';
-const NAME = '[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*';
+// The form of every string outside a payload, by the name of its field. The check refuses a field that is not here.
+const FIELDS = [
+    '/^(?:eventId|taskId|activityId|timerId|historySizeBytes|\w+EventId)$/D' => '\d+',
+    '/^\w+RunId$/D' => ID,
+    '/^workflowId$/D' => NAME . '(?:/(?:' . ID . '|\d{1,6}))+',
+    '/^\w+Time$/D' => TIME,
+    '/^\w+(?:Timeout|Interval|Backoff)$/D' => '\d+(?:\.\d+)?s',
+    '/^(?:eventType|kind|cause|\w+State|\w+Policy|\w+Initiator|initiator)$/D' => '[A-Z]+(?:_[A-Z]+)+',
+    '/^(?:name|type|markerName|sdkName|nonRetryableErrorTypes)$/D' => CODE,
+    '/^sdkVersion$/D' => '\d+(?:\.\d+)+',
+    '/^source$/D' => 'PHP_SDK|GoSDK|Server',
+    '/^message$/D' => '(?:' . CODE . ' (?:failed with|could not reach what it needs:) ' . CODE . '\.'
+        . '|activity error|activity (?:StartToClose|ScheduleToClose|ScheduleToStart|Heartbeat) timeout|canceled|child workflow execution error)',
+];
 const ENDS = [
     'EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED',
     'EVENT_TYPE_WORKFLOW_EXECUTION_FAILED',
@@ -74,38 +89,37 @@ function strip(mixed $node): void
 }
 
 /**
- * What a history holds besides ids and the names of the code, or null.
+ * What a history holds besides ids, times, sizes and names of the code, or null.
  *
- * @param bool $named whether a payload here may hold a name of the code, such as the case of an enum or a version
+ * @param string $field the name of the field that holds the node
+ * @param bool   $named whether a payload here may hold a name of the code, such as the case of an enum or a version
  */
-function surplus(mixed $node, bool $named = false): ?string
+function surplus(mixed $node, string $field = '', bool $named = false): ?string
 {
+    if (is_string($node)) {
+        $form = array_find(FIELDS, static fn(string $form, string $fields): bool => 1 === preg_match($fields, $field));
+
+        return null !== $form && 1 === preg_match('~^(?:' . $form . ')$~D', $node) ? null : sprintf('%s: %s', $field, $node);
+    }
     if (is_array($node)) {
-        return array_find(array_map(static fn(mixed $value): ?string => surplus($value, $named), $node), static fn(?string $found): bool => null !== $found);
+        foreach ($node as $value) {
+            $found = surplus($value, $field, $named);
+            if (null !== $found) {
+                return $found;
+            }
+        }
     }
     if (!$node instanceof stdClass) {
         return null;
     }
-    if (isset($node->metadata, $node->data) && is_string($node->data)) {
-        $data = (string) base64_decode($node->data, true);
-        $value = json_decode($data, true);
-        $named = $named || isset($node->metadata->{'symfony.serializer.type'});
-
-        return JSON_ERROR_NONE === json_last_error() && (is_array($value) && ['traceparent'] === array_keys($value) || holdsIds($value, $named)) ? null : $data;
-    }
-    if (is_string($node->message ?? null)) {
-        $message = 'PHP_SDK' === ($node->source ?? null)
-            ? '/^[a-z0-9.-]+ (?:failed with|could not reach what it needs:) [A-Za-z0-9_\\\\]+\.$/D'
-            : '/^[A-Za-z ]*$/D';
-        if (1 !== preg_match($message, $node->message)) {
-            return $node->message;
-        }
-    }
-    if (is_string($node->workflowId ?? null) && 1 !== preg_match('~^' . NAME . '(?:/(?:' . ID . '|\d+))+$~D', $node->workflowId)) {
-        return $node->workflowId;
+    if (isset($node->metadata)) {
+        return payloadSurplus($node, $named);
     }
     foreach (get_object_vars($node) as $key => $value) {
-        $found = surplus($value, $named || in_array($key, ['markerRecordedEventAttributes', 'upsertWorkflowSearchAttributesEventAttributes'], true));
+        if (1 !== preg_match('/^_?' . CODE . '$/D', (string) $key)) {
+            return sprintf('the field %s', $key);
+        }
+        $found = surplus($value, (string) $key, $named || in_array($key, ['markerRecordedEventAttributes', 'upsertWorkflowSearchAttributesEventAttributes'], true));
         if (null !== $found) {
             return $found;
         }
@@ -114,11 +128,37 @@ function surplus(mixed $node, bool $named = false): ?string
     return null;
 }
 
+function payloadSurplus(stdClass $payload, bool $named): ?string
+{
+    if ([] !== array_diff(array_keys(get_object_vars($payload)), ['metadata', 'data'])) {
+        return 'a payload with ' . implode(', ', array_keys(get_object_vars($payload)));
+    }
+    foreach (get_object_vars($payload->metadata) as $key => $value) {
+        $value = (string) base64_decode((string) $value, true);
+        if (1 !== preg_match('/^' . CODE . '$/D', (string) $key) || 1 !== preg_match('~^(?:' . CODE . '|[a-z]+/[a-z]+)$~D', $value)) {
+            return sprintf('the metadata %s: %s', $key, $value);
+        }
+    }
+    if (!isset($payload->data)) {
+        return null;
+    }
+    $data = (string) base64_decode((string) $payload->data, true);
+    $value = json_decode($data, true);
+    if (is_array($value) && ['traceparent'] === array_keys($value)) {
+        return 1 === preg_match('/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/D', (string) $value['traceparent']) ? null : $data;
+    }
+
+    return JSON_ERROR_NONE === json_last_error() && holdsIds($value, $named || isset($payload->metadata->{'symfony.serializer.type'})) ? null : $data;
+}
+
 function holdsIds(mixed $value, bool $named): bool
 {
     return match (true) {
-        is_array($value) => array_all($value, static fn(mixed $item): bool => holdsIds($item, $named)),
+        is_array($value) => array_all($value, static fn(mixed $item, int|string $key): bool => (is_int($key) || 1 === preg_match('/^[a-z][A-Za-z0-9]*$/D', $key)) && holdsIds($item, $named)),
         is_string($value) => 1 === preg_match('/^(?:' . ID . '|' . TIME . '|' . NOT_STARTED . ($named ? '|' . NAME : '') . ')$/D', $value),
+        // A larger number may be a telephone number.
+        is_int($value) => abs($value) < 1_000_000,
+        is_float($value) => false,
         default => true,
     };
 }
@@ -209,36 +249,45 @@ switch (null === $argument ? null : $command) {
         exit($failed ? 1 : 0);
 
     case 'complete':
-        $missing = [];
+        $missing = ['workflow' => [], 'activity' => []];
         foreach (explode("\n", trim((string) stream_get_contents(\STDIN))) as $line) {
             if ('' !== $line) {
                 [$kind, $service, $type] = explode(' ', $line);
-                $missing[$kind][$type] = $service;
+                $missing[$kind][$service . ' ' . $type] = [$type, $service];
             }
         }
-        $workflows = $missing['workflow'] ?? [];
+        $workflows = $missing['workflow'];
         $errors = [];
-        foreach (glob($argument . '/*/*/*.json') ?: [] as $file) {
-            [$service, $type] = array_slice(explode('/', $file), -3);
-            $name = substr($file, strlen($argument) + 1);
-            $history = history((string) file_get_contents($file), $name);
-            assertRecordable($history, $name);
-            $recorded = $history->events[0]->workflowExecutionStartedEventAttributes->workflowType->name;
-            if ($recorded !== $type) {
-                $errors[] = sprintf('%s is a history of the workflow %s.', $name, $recorded);
+        $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($argument, FilesystemIterator::SKIP_DOTS));
+        foreach (iterator_to_array($files) as $file) {
+            $name = substr($file->getPathname(), strlen($argument) + 1);
+            $history = history((string) file_get_contents($file->getPathname()), $name);
+            $recorded = json_encode($history, JSON_THROW_ON_ERROR);
+            strip($history);
+            if ($recorded !== json_encode($history, JSON_THROW_ON_ERROR)) {
+                $errors[] = sprintf('%s names the machine it ran on; record it with make record-history.', $name);
             }
-            if ($service !== ($workflows[$type] ?? null)) {
+            assertRecordable($history, $name);
+            $started = $history->events[0]->workflowExecutionStartedEventAttributes;
+            [$service, $type] = [$started->taskQueue->name, $started->workflowType->name];
+            if (1 !== preg_match(sprintf('~^%s/%s/%s\.json$~D', preg_quote($service), preg_quote($type), NAME), $name)) {
+                $errors[] = sprintf('%s is a history of the workflow %s of %s and belongs into %3$s/%2$s.', $name, $type, $service);
+            }
+            if (!isset($workflows[$service . ' ' . $type])) {
                 $errors[] = sprintf('%s is of a workflow that %s does not register.', $name, $service);
             }
-            unset($missing['workflow'][$type]);
+            unset($missing['workflow'][$service . ' ' . $type]);
             foreach ($history->events as $event) {
-                unset($missing['activity'][$event->activityTaskScheduledEventAttributes->activityType->name ?? '']);
+                $scheduled = $event->activityTaskScheduledEventAttributes ?? null;
+                if (null !== $scheduled) {
+                    unset($missing['activity'][$scheduled->taskQueue->name . ' ' . $scheduled->activityType->name]);
+                }
             }
         }
-        foreach ($missing['workflow'] ?? [] as $type => $service) {
+        foreach ($missing['workflow'] as [$type, $service]) {
             $errors[] = sprintf('The workflow %s of %s has no history in contracts/temporal/%2$s/%1$s.', $type, $service);
         }
-        foreach ($missing['activity'] ?? [] as $type => $service) {
+        foreach ($missing['activity'] as [$type, $service]) {
             $errors[] = sprintf('No history schedules the activity %s of %s.', $type, $service);
         }
         if ([] !== $errors) {
