@@ -112,7 +112,8 @@ names its result as the fourth type of its generator, `Generator<mixed, mixed, m
 
 A workflow takes no service, so it knows only what these types let in, and what it hands on is ids too. The rule does not
 see what code writes past them: the details of a heartbeat, a memo, a search attribute, the result of
-`Workflow::sideEffect()`. Put ids only there as well.
+`Workflow::sideEffect()`, and a handler registered through a callable such as `Workflow::registerSignal(...)`. Put ids only
+there as well.
 
 The history keeps the name of the class with each payload that is an object, and the reader instantiates that class. So a
 `#[WorkflowPayload]` or an enum is not renamed or moved while a history names it, and an activity on the worker of another
