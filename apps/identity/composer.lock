@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "06205e493f110fb02b4e745e4d1c065e",
+    "content-hash": "17bc87f3770ed3b2e9bdc4430ba1f2d3",
     "packages": [
         {
             "name": "api-platform/documentation",
@@ -2983,6 +2983,59 @@
                 "AGPL-3.0-only"
             ],
             "description": "Authentication building blocks shared by the web application and the service APIs",
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
+            "name": "garden-manager/platform-temporal",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "../../packages/platform-temporal"
+            },
+            "require": {
+                "doctrine/dbal": "^4.6",
+                "ext-pcntl": "*",
+                "garden-manager/platform-api": "dev-main",
+                "garden-manager/platform-cqrs": "dev-main",
+                "garden-manager/platform-messaging": "dev-main",
+                "garden-manager/platform-observability": "dev-main",
+                "garden-manager/platform-persistence": "dev-main",
+                "garden-manager/platform-tenancy": "dev-main",
+                "open-telemetry/api": "^1.13",
+                "open-telemetry/context": "^1.7",
+                "php": ">=8.6",
+                "psr/log": "^3.0.2",
+                "symfony/clock": "^8.2",
+                "symfony/config": "^8.2.1",
+                "symfony/console": "^8.2.1",
+                "symfony/dependency-injection": "^8.2.1",
+                "symfony/service-contracts": "^3.8.1",
+                "symfony/uid": "^8.2.1",
+                "temporal/sdk": "^2.22"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^13.5"
+            },
+            "suggest": {
+                "ext-grpc": "For the starter, the only process that calls Temporal"
+            },
+            "type": "symfony-bundle",
+            "autoload": {
+                "psr-4": {
+                    "GardenManager\\Platform\\Temporal\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "GardenManager\\Platform\\Temporal\\Tests\\": "tests/"
+                }
+            },
+            "license": [
+                "AGPL-3.0-only"
+            ],
+            "description": "Starts Temporal workflows from the transaction of a command and carries its trace into their activities",
             "transport-options": {
                 "relative": true
             }
@@ -14886,6 +14939,7 @@
         "garden-manager/platform-persistence": 20,
         "garden-manager/platform-rate-limit": 20,
         "garden-manager/platform-security": 20,
+        "garden-manager/platform-temporal": 20,
         "garden-manager/platform-tenancy": 20
     },
     "prefer-stable": false,

@@ -14,6 +14,7 @@ use GardenManager\Platform\Observability\PlatformObservabilityBundle;
 use GardenManager\Platform\Persistence\PlatformPersistenceBundle;
 use GardenManager\Platform\RateLimit\PlatformRateLimitBundle;
 use GardenManager\Platform\Security\PlatformSecurityBundle;
+use GardenManager\Platform\Temporal\PlatformTemporalBundle;
 use GardenManager\Platform\Tenancy\PlatformTenancyBundle;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\MonologBundle\MonologBundle;
@@ -37,5 +38,6 @@ return [
     PlatformMessagingBundle::class => ['all' => true],
     PlatformAuditBundle::class => ['all' => true],
     PlatformAuthzBundle::class => ['all' => true],
+    PlatformTemporalBundle::class => ['all' => true],
     TemporalBundle::class => ['all' => true],
 ];

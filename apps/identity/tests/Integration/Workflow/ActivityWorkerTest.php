@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Integration\Workflow;
 
+use Doctrine\DBAL\Connection;
 use GardenManager\Identity\Tests\Fixture\Workflow\ActivityTasks;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
+use GardenManager\Platform\Persistence\TenantTransaction;
+use GardenManager\Platform\Tenancy\TenantContext;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Uid\Ulid;
@@ -18,6 +21,7 @@ final class ActivityWorkerTest extends KernelTestCase
 {
     private const string LEFT_OPEN = 'A transaction was left open on the tenant connection; it was rolled back.';
     private const array NOTHING = ['tenant' => null, 'open' => false];
+    private const string TRACEPARENT = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
 
     protected function setUp(): void
     {
@@ -71,6 +75,29 @@ final class ActivityWorkerTest extends KernelTestCase
         self::assertSame($tenant->toRfc4122(), self::field($results, 1, 'tenant'));
     }
 
+    public function testTheCommandsOfAnActivityWriteTheirEventsInTheTraceItsWorkflowWasStartedIn(): void
+    {
+        $probes = [new Ulid(), new Ulid()];
+        $tenant = new Ulid();
+        $tasks = new ActivityTasks('identity');
+        $tasks->addInTrace(self::TRACEPARENT, 'start-probe.record', (string) $tenant, (string) $probes[0]);
+        $tasks->add('start-probe.record', (string) $tenant, (string) $probes[1]);
+
+        self::assertSame([(string) $probes[0], 'The outbox requires a valid trace context.'], self::process($tasks));
+
+        $context = self::getContainer()->get(TenantContext::class);
+        $transaction = self::getContainer()->get(TenantTransaction::class);
+        $connection = self::getContainer()->get('doctrine.dbal.default_connection');
+        self::assertInstanceOf(TenantContext::class, $context);
+        self::assertInstanceOf(TenantTransaction::class, $transaction);
+        self::assertInstanceOf(Connection::class, $connection);
+        $context->enter($tenant);
+        self::assertSame(
+            [$probes[0]->toRfc4122() => self::TRACEPARENT],
+            $transaction->run(static fn(): array => $connection->fetchAllKeyValue('SELECT aggregateid, traceparent FROM outbox WHERE aggregate_version = 2')),
+        );
+    }
+
     /**
      * @param list<mixed> $results
      */
@@ -97,6 +124,15 @@ final class ActivityWorkerTest extends KernelTestCase
         foreach ($activities as $activity) {
             $tasks->add(...$activity);
         }
+
+        return self::process($tasks);
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private static function process(ActivityTasks $tasks): array
+    {
         $container = self::getContainer();
         $container->get('temporal.runtime');
         $factory = $container->get('temporal.worker_factory');

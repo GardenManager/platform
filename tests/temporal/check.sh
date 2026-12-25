@@ -1,11 +1,12 @@
 #!/bin/sh
 # make test-temporal: checks the temporal profile and the worker of identity in a private Compose project:
-# `docker compose --profile temporal up` starts Temporal, its PostgreSQL, its UI and identity-worker without core; the
-# hello workflow runs its activity end to end, started through ext-grpc, in worker processes that keep their kernel and
-# reset its services between activities; a failed activity is tried again; a completed workflow id does not start again;
-# an exported history replays, and one of another activity does not; a stopped worker finishes its activity; a changed
-# file starts the worker again; the workflows outlive a restart; and the prod image of the worker, built from the
-# Dockerfile of the service, polls the task queue. Removes the project, its volumes and images on exit.
+# `docker compose --profile temporal up` starts Temporal, its PostgreSQL, its UI, identity-worker and identity-starter,
+# which waits for a database, without core; the hello workflow runs its activity end to end, started through ext-grpc,
+# in worker processes that keep their kernel and reset its services between activities; a failed activity is tried
+# again; a completed workflow id does not start again; an exported history replays, and one of another activity does
+# not; a stopped worker finishes its activity; a changed file starts the worker again; the workflows outlive a restart;
+# and the prod image of the worker, built from the Dockerfile of the service, polls the task queue. Removes the
+# project, its volumes and images on exit.
 # tests/temporal/check.sh [--cache=gha]
 set -eu
 
@@ -43,10 +44,10 @@ start() { compose up -d --wait --wait-timeout 180 || fail 'the temporal profile 
 step 'docker compose --profile temporal up'
 start
 running=$(compose ps --services --status running | sort | tr '\n' ' ')
-[ "$running" = 'identity-worker temporal temporal-postgres temporal-ui ' ] || fail "the temporal profile runs: $running"
+[ "$running" = 'identity-starter identity-worker temporal temporal-postgres temporal-ui ' ] || fail "the temporal profile runs: $running"
 compose exec -T temporal-ui wget -qO- http://127.0.0.1:8080/api/v1/namespaces/garden-manager | grep -q '"garden-manager"' \
     || fail 'the UI does not show the namespace garden-manager'
-ok 'the profile runs Temporal, its PostgreSQL, its UI, which shows the namespace, and one worker, without core'
+ok 'the profile runs Temporal, its PostgreSQL, its UI, which shows the namespace, one worker and the starter, without core'
 
 step 'The hello workflow'
 client hello 6 > /dev/null
