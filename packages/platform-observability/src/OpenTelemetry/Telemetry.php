@@ -20,6 +20,8 @@ use OpenTelemetry\Contrib\Otlp\SpanExporterFactory;
 use OpenTelemetry\SDK\Common\Configuration\Configuration;
 use OpenTelemetry\SDK\Common\Configuration\Variables;
 use OpenTelemetry\SDK\Common\Export\Http\PsrTransportFactory;
+use OpenTelemetry\SDK\Common\Export\TransportFactoryInterface;
+use OpenTelemetry\SDK\Common\InstrumentationScope\Configurator;
 use OpenTelemetry\SDK\Logs\Exporter\NoopExporter;
 use OpenTelemetry\SDK\Logs\LoggerProvider;
 use OpenTelemetry\SDK\Logs\LoggerProviderInterface;
@@ -36,7 +38,7 @@ use OpenTelemetry\SDK\Sdk;
 use OpenTelemetry\SDK\Trace\SamplerFactory;
 use OpenTelemetry\SDK\Trace\SpanExporterInterface;
 use OpenTelemetry\SDK\Trace\SpanProcessorFactory;
-use OpenTelemetry\SDK\Trace\TracerProviderBuilder;
+use OpenTelemetry\SDK\Trace\TracerProvider;
 use OpenTelemetry\SDK\Trace\TracerProviderInterface;
 use Symfony\Component\HttpKernel\Kernel;
 use Throwable;
@@ -52,9 +54,12 @@ use function OpenTelemetry\Instrumentation\hook;
  * nothing reaches the next request of the worker. A long-running command exports with flush(). The SDK's own lines,
  * such as a failed export, go to SdkLog.
  */
-#[WorkerState(reason: 'Kernel hooks track nesting and detach request scopes at termination or failure.')]
+#[WorkerState(reason: 'Kernel hooks track nesting and detach request scopes at termination or failure; the time of a failed export outlives a task on purpose.')]
 final class Telemetry
 {
+    /** Seconds without an export of flushUnlessFailing() after one that failed. */
+    public const int PAUSE = 30;
+
     /** The SAPI of a worker that serves requests; its console commands run on cli. */
     private const string REQUEST_SAPI = 'frankenphp';
 
@@ -62,6 +67,8 @@ final class Telemetry
     private static int $handling = 0;
     private static bool $inRequest = false;
     private static ?ContextStorageScopeInterface $outerScope = null;
+    /** microtime(true) of the last export that failed */
+    private static ?float $failedAt = null;
 
     public static function register(): void
     {
@@ -106,12 +113,13 @@ final class Telemetry
      */
     public static function tracerProvider(SpanExporterInterface $exporter): TracerProviderInterface
     {
-        return new TracerProviderBuilder()
-            ->addSpanProcessor(new DropUrlQuery())
-            ->addSpanProcessor(new SpanProcessorFactory()->create(new ExceptionTypesOnly($exporter)))
-            ->setResource(ResourceInfoFactory::defaultResource())
-            ->setSampler(new SkipHealthChecks(new SamplerFactory()->create()))
-            ->build();
+        return new TracerProvider(
+            [new DropUrlQuery(), new SpanProcessorFactory()->create(new ExceptionTypesOnly($exporter))],
+            new SkipHealthChecks(new SamplerFactory()->create()),
+            ResourceInfoFactory::defaultResource(),
+            idGenerator: new PresetSpanId(),
+            configurator: Configurator::tracer(),
+        );
     }
 
     /**
@@ -206,6 +214,42 @@ final class Telemetry
         }
     }
 
+    /**
+     * Exports like flush(), but nothing within PAUSE seconds after an export that failed: a process that flushes after
+     * each task would otherwise wait for an unreachable Collector after each. What is recorded meanwhile waits in the
+     * queues of the SDK, which drop what exceeds them.
+     */
+    public static function flushUnlessFailing(?float $now = null): void
+    {
+        $now ??= microtime(true);
+        if (null !== self::$failedAt && $now - self::$failedAt < self::PAUSE) {
+            return;
+        }
+        self::$failedAt = null;
+        foreach ([Globals::tracerProvider(), Globals::loggerProvider(), Globals::meterProvider()] as $provider) {
+            if ($provider instanceof TracerProviderInterface || $provider instanceof LoggerProviderInterface || $provider instanceof MeterProviderInterface) {
+                $provider->forceFlush();
+            }
+            if (self::exportHasFailed()) {
+                return;
+            }
+        }
+    }
+
+    /**
+     * Notes that an export failed, for flushUnlessFailing().
+     */
+    public static function exportFailed(?float $now = null): void
+    {
+        self::$failedAt = $now ?? microtime(true);
+    }
+
+    /** @phpstan-impure */
+    private static function exportHasFailed(): bool
+    {
+        return null !== self::$failedAt;
+    }
+
     private static function spanExporter(): SpanExporterInterface
     {
         return new SpanExporterFactory(self::transportFactory())->create();
@@ -252,7 +296,7 @@ final class Telemetry
     /**
      * OTLP to the endpoint of the environment, through a cURL client that no instrumentation records.
      */
-    private static function transportFactory(): PsrTransportFactory
+    private static function transportFactory(): TransportFactoryInterface
     {
         $timeout = Configuration::getInt(Variables::OTEL_EXPORTER_OTLP_TIMEOUT);
         $factory = new Psr17Factory();
@@ -261,6 +305,8 @@ final class Telemetry
             \CURLOPT_TIMEOUT_MS => $timeout,
         ]);
 
-        return new PsrTransportFactory($client, $factory, $factory);
+        return new WatchedTransports(new PsrTransportFactory($client, $factory, $factory), static function (): void {
+            self::exportFailed();
+        });
     }
 }
