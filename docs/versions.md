@@ -677,7 +677,7 @@ The owner decided on 2026-12-15: the relay publishes in the order of a `position
 | `message.max.bytes` | `platform_messaging.max_event_bytes` + 1024 | The producer takes every event the emitter stores. librdkafka 2.8.0 counts 197 bytes beside the event for the aggregate key, the two headers and the framing, and checks the size when a record is queued, before it reaches a broker. It accepts a `message.max.bytes` below the default `batch.size` of 1000000 (GM-122) |
 | `platform_messaging.max_event_bytes` | 262144 by default, 1024 to 983040 | The largest event, and a dead-letter copy of it with its `dlq-` headers, stay within the default `message.max.bytes` of librdkafka, 1000000, which the consumer's producer of dead letters keeps; the broker's default `message.max.bytes`, 1048588, which every topic of the catalog takes, is larger still (GM-122) |
 | `queue.buffering.max.kbytes` | at least the record of the largest event | A record larger than the whole queue of librdkafka is refused with `Local: Queue full` on every attempt, which the relay would take for a full queue and retry for ever (GM-122) |
-| Reminder of a database outage | once a minute | `DatabaseOutage::REMINDER_INTERVAL`; the retry delay stays 1 s (GM-134) |
+| Reminder of a database outage | once a minute | `Outage::REMINDER_INTERVAL`; the retry delay stays 1 s (GM-134) |
 
 Verified on 2026-12-18 by `GM-134` with the stack above. Before the change, `docker compose stop` of PostgreSQL for 35 s under the two relays of `make test-relay` made each of them log `The outbox relay lost its database connection.` 36 times, once per retry, and nothing when it was back, and VictoriaMetrics kept answering `outbox.leader` 1 for the leader throughout, since a relay exported no gauge until it read the database again.
 
@@ -891,7 +891,7 @@ On 2026-12-25 on the machine above, which other stacks kept busy, with a load of
 - A worker with ZTS PHP is a process, not a thread: RoadRunner starts `php public/index.php` once for the workflows and `num_workers` times for the activities and talks to each through its standard input and output. The JSON lines of the service go to the standard error on the CLI, so they do not disturb that, and RoadRunner passes them on unchanged with the log channel `worker` in the mode `raw`; without it they end up as text inside its own lines.
 - The bundle resets the services after activities only, not after workflow tasks.
 - After PostgreSQL closed the connection, the next activity fails and closes it, and the one after it connects again.
-- A command that writes to the outbox fails in an activity, with `The outbox requires a valid trace context.`: a worker has no span, whether the SDK is on or off. GM-97 brings the spans but depends on GM-86, whose activities emit events: relevant for the order of both.
+- A command that writes to the outbox failed in an activity, with `The outbox requires a valid trace context.`: a worker has no span of its own, whether the SDK is on or off. Since GM-82 every activity runs in one, see [Workflow starts](#workflow-starts).
 - An activity that calls `exit` fails with a network error of RoadRunner, which starts another process.
 - The converter of the bundle writes the class of an object into the metadata of its payload (`symfony.serializer.type`) and reads the payload as that class, whatever type the reader declares. A renamed class breaks the histories that name it, and so does a class that the worker of another service lacks: relevant for GM-88 and GM-94.
 - A change of a running workflow that does not fit its history fails its workflow task again and again (`WorkflowTaskFailed`, `Workflow panic` in the log of the worker) and leaves the workflow open; it completed once the code fitted again.
@@ -911,6 +911,41 @@ On 2026-12-25 on the machine above, which other stacks kept busy, with a load of
 | The memory of a workflow worker grows; not seen here, but not looked for either | [temporalio/sdk-php#635](https://github.com/temporalio/sdk-php/issues/635), open |
 | The SDK has `Workflow::getVersion()`, but neither `patched()` nor `deprecatePatch()` | [temporalio/sdk-php#558](https://github.com/temporalio/sdk-php/issues/558), open |
 | The CLI of RoadRunner, which downloads binaries, is a runtime dependency of the SDK | [temporalio/sdk-php#869](https://github.com/temporalio/sdk-php/issues/869), open |
+
+## Workflow starts
+
+Verified on 2026-12-25 by `GM-82` with temporal/sdk 2.22, ext-grpc 1.86.1, ext-protobuf 5.37.0 and the Temporal server 1.33.0 on PHP 8.6.0 ZTS, linux/amd64. `make test-workflow-start` and the tests of `platform-temporal` pin the behaviour; [Workflows](conventions/workflows.md#start-a-workflow) is the guide.
+
+Decided by the owner on 2026-12-25 for `GM-82`:
+
+- the starts are in a table of their own, `workflow_start`, although the story asks for a new row type of the outbox: `topic`, `payload` and the unique aggregate version of the outbox belong to events, and starts that wait would fill the batches of the relay. Only a service that starts workflows has the table;
+- a process of its own starts them, `identity-starter` in the image of the worker and in the profile `temporal`, not the outbox relay, so that neither Temporal nor ext-grpc reaches the events, and neither the image of `identity-relay`, its checks nor the chart changes;
+- one reuse policy for every type, `REJECT_DUPLICATE`; an id names one run, so a process that repeats names the occasion in its id. The state of the aggregate guards against a start after the retention of 7 days;
+- a refused start is tried for as long as it takes, with a pause of its own that doubles from 1 s to 60 s, and two alerts show it, rather than being set aside after a few attempts;
+- the trace context of an activity comes with this story, moved from GM-97, with code of our own rather than `temporal/open-telemetry-interceptors` 1.1.1, whose source records every header and the exceptions in its spans;
+- the code is a package of its own, `platform-temporal`, so that `platform-messaging` and the services without workflows need no Temporal SDK;
+- the profile `temporal` still starts without `core`: the database is an optional dependency of the starter;
+- a check target and a CI job of their own, `make test-workflow-start`.
+
+The implementing session chose: the advisory lock key next to that of the relay; a start is deleted once it is confirmed, without a mark first; polls every 250 ms, batches of 100, 2 s for a call, one attempt a second while Temporal is away; `workflows:start-pending` as the command; ULIDs and principal ids as the only types of the input; the ids of a workflow begin with its type; `DatabaseOutage` of `platform-messaging` became `Outage`, which the starter uses for Temporal too.
+
+### Measured for the starter
+
+| What | Result |
+|---|---|
+| 120 events of commands whose workflows wait for a stopped Temporal, until the relay published them | 1 s after the first command |
+| Temporal back after 20 s, until the last of 3 waiting workflows started | 1.7 s after `docker compose start` returned |
+| `make test-workflow-start` with every image cached, beside `make test-relay` and `make test-consumer` | 122 s |
+
+### Surprises of the starter
+
+- The SDK passes the header of a workflow on to its activities, child workflows and continued runs by itself, so no interceptor in the workflow is needed.
+- Without the OpenTelemetry SDK (`OTEL_SDK_DISABLED`) a span built with a remote parent is that parent: the tracer of the API answers a span with its context. So the commands of an activity find the trace although the worker records nothing.
+- A PHP process that ends with several exceptions of the Temporal client alive, each with a protobuf message in it, may die with status 139 in ext-protobuf 5.37.0: 47 of 80 processes with three of them, none of 80 that released them, and none of 40 without the extension. The starter keeps none. `TemporalWorkflowServiceTest` collects the cycles after each test; without that up to 23 of 30 runs of PHPUnit crashed after their last line.
+- The first start after the container of Temporal stopped ends with `DEADLINE_EXCEEDED`, which the SDK turns into a `TimeoutException`, no `ServiceClientException`; both mean that Temporal is away.
+- The SDK generates the request id of a start itself, a new one for each call, so a repeated start is recognised by its workflow id only.
+- PHPStan refuses the `yield` of a stub call whose activity returns `void` (`method.void`): relevant for GM-86.
+- Compose refuses a dependency on a service of a profile that is not enabled, unless the dependency has `required: false`.
 
 ## platform-cqrs
 

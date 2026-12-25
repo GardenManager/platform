@@ -1,7 +1,7 @@
 # Workflows
 
 A process of several steps that spans services, such as provisioning a tenant, is a Temporal workflow. `identity` runs
-them since GM-80, so far only the hello workflow of `make test-temporal`. [Temporal workers](../versions.md#temporal-workers)
+them since GM-80, so far only the hello workflow of `make test-temporal` and the probe of `make test-workflow-start`. [Temporal workers](../versions.md#temporal-workers)
 lists the versions, the measurements and the known incompatibilities.
 
 ## The parts
@@ -16,18 +16,62 @@ lists the versions, the measurements and the known incompatibilities.
 - Its image is the target `worker` of the Dockerfile of the service, `prod` with the files of the base image
   `frankenphp-worker`: RoadRunner and ext-grpc. No other image has ext-grpc, so code that uses the client of the SDK
   (`WorkflowClient`) runs in a container of a worker image only.
+- The starter, `<name>-starter`, starts the workflows that the commands of the service ask for. It is the console command
+  `workflows:start-pending` of `platform-temporal` in the image of the worker, the only process that calls Temporal.
+  Without `core` it logs once that it has no database and waits.
+
+## Start a workflow
+
+A command handler asks for a workflow, and nothing else starts one:
+
+```php
+use GardenManager\Platform\Temporal\Start\WorkflowStarts;
+
+$this->workflows->enqueue($tenantId, 'tenant-provisioning', 'tenant-provisioning/' . $tenantId, $tenantId, $principalId);
+```
+
+The arguments are the tenant, the workflow type, the workflow id and the arguments of the workflow method. The call writes
+a row of `workflow_start` in the transaction of the command, so a command that fails leaves no workflow. The starter reads
+the row once it is committed and removes it once Temporal confirmed the start. A service that runs workflows and starts
+none by command does not need the table.
+
+- **The id names one run.** It is the type, a slash and the ids that say which run it is, the same for the same run. A
+  workflow id runs once: the starter starts it with the reuse policy `REJECT_DUPLICATE`, and the answer that the id
+  runs or has run counts as started. So a repeated start, or one that comes again because its starter died, does
+  nothing. A process that may happen again for one aggregate names the occasion too, such as
+  `tenant-suspension/{tenantId}/{number of the suspension}`; without it the second occasion would silently not run.
+- **After the retention.** The namespace forgets a closed workflow after 7 days, and its id could then start again. A
+  row lives that long only when Temporal or the starter is away for days, or when a backup of the database is restored.
+  So the first activity of a workflow reads the state of its aggregate and does nothing when the work is done.
+- **Ids only.** The input takes ULIDs and principal ids and nothing else, and the workflow method gets each as a string,
+  in order. The id takes letters, digits, hyphens and slashes. Temporal keeps both in clear text.
+- **The tenant.** Inside a tenant only a workflow of that tenant starts. A command outside every tenant, such as one that
+  creates the tenant, names it. The table has the row-level security of a tenant table and the policy
+  `workflow_start_creation`, `FOR INSERT` outside every tenant; the `app` role may insert and read, and only the
+  `system` role of the starter changes or deletes a row.
+- **No order.** Two starts have no order between them, and none towards the events of the same command, which another
+  process publishes.
+- **Temporal away.** Every start waits, and the starter tries the first one again every second. The events of the service
+  go on, because the relay is another process and reads another table.
+- **Temporal refuses a start.** That start waits alone, 1 s after the first refusal and twice as long after each further
+  one, up to 60 s, for as long as it takes; the row keeps the number of refusals and the last gRPC status. The others
+  start meanwhile.
+- **Alerts.** `WorkflowStartLagHigh` and `WorkflowStarterMissing`, which [Workflow starts](../runbooks/workflow-starts.md)
+  handles.
+
+`make stan` fails for code outside `platform-temporal` that uses the client of the SDK (`Temporal\Client`) or the starter,
+in a controller, a command handler or anywhere else but tests (`phpat.testOnlyTheStarterCallsTemporal`).
+`make test-workflow-start` checks the starter of `identity` against PostgreSQL, Kafka and Temporal.
 
 ## Add a workflow or an activity
 
 Workflows and activities belong to `Infrastructure` of their module, as the handlers of events do. An activity
 translates its input into a command or a query on the bus, with the principal of its service, and does nothing else.
 
-- **An activity cannot write to the outbox yet.** `OutboxEmitter`, and with it every command that emits an event or
-  changes an audited entity, needs a trace context, which nothing gives an activity until GM-97. Such a command throws
-  `The outbox requires a valid trace context.` at every attempt.
 - A workflow is a class with `#[WorkflowInterface]` and one method with `#[WorkflowMethod(name: '…')]`; an activity a
   class with `#[ActivityInterface(prefix: '…')]` and methods with `#[ActivityMethod(name: '…')]`. Service discovery
   registers both on the worker of the service; no configuration names them.
+- An activity returns a value, such as the id it worked on: PHPStan refuses the `yield` of a `void` one.
 - An activity is a service with constructor injection. A workflow is not: Temporal creates it, and the bundle removes it
   from the container. It takes no service, reads no clock, no random value and no database, and calls activities
   through `Workflow::newActivityStub()`, whose results it takes with `yield`.
@@ -44,6 +88,18 @@ translates its input into a command or a query on the bus, with the principal of
   activity** in clear text. So none of them holds a name, an address or a token.
 
 [tests/Fixture/Workflow](../../apps/identity/tests/Fixture/Workflow) of `identity` is a working example.
+
+## The trace of a workflow
+
+The row of a start holds the `traceparent` of its command. The starter puts it into the header of the workflow
+(`_tracer-data`, as the OpenTelemetry interceptors of the Temporal SDKs do), and the SDK passes the header on to the
+activities, the child workflows and the run that continues the workflow. `ActivityTraceInterceptor`, which
+`PlatformTemporalBundle` adds to the worker, runs each activity in a span of that trace. So a command that an activity
+dispatches can write to the outbox and to the audit log, in the trace of the request that asked for the workflow.
+
+The worker exports no spans until GM-97 (`OTEL_SDK_DISABLED`), so the events of an activity name the span of the first
+command as their parent. A workflow that was started by hand, such as with the CLI, has no trace, and its commands that
+emit fail with `The outbox requires a valid trace context.`
 
 ## Between two activities
 
@@ -70,6 +126,11 @@ RoadRunner or Temporal: `ActivityTasks` hands the worker its tasks.
    `config/packages/temporal.yaml` and `.rr.yaml` as in `identity`, with the name of the service as the task queue.
 2. The targets `worker-dev` and `worker` in the Dockerfile, as in `apps/identity/Dockerfile`.
 3. `<name>-worker` in the `compose.yaml` of the service, as `identity-worker`.
+4. `composer require garden-manager/platform-temporal`, `PlatformTemporalBundle` in `config/bundles.php` after
+   `PlatformMessagingBundle`, `config/packages/platform_temporal.yaml` with the task queue and the starter, and
+   `TEMPORAL_ADDRESS` and `TEMPORAL_NAMESPACE` in `.env`, as in `identity`.
+5. When its commands start workflows, the migration of `workflow_start` and `<name>-starter` in the `compose.yaml`, as in
+   `identity`, and the table in the `schema_filter` of `doctrine.yaml`.
 
 ## Reload the code
 
@@ -98,4 +159,4 @@ docker compose --profile temporal run --rm temporal-cli workflow list
 ```
 
 The UI shows the same with the history of each. The worker writes the JSON lines of the service and those of
-RoadRunner to its standard output (`make logs service=identity-worker`). It exports no telemetry yet.
+RoadRunner to its standard output (`make logs service=identity-worker`). It exports no telemetry yet; the starter does.

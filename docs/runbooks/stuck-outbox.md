@@ -5,7 +5,9 @@ of an aggregate must not overtake an earlier one. When the producer or the broke
 about once a second, and no later row of the service is published, in any tenant. This runbook finds the cause, and
 the row when one is at fault, and lists the ways out with what each means for the order of the aggregate.
 
-[Event contracts](../conventions/events.md#publish-the-outbox) describes the relay.
+[Event contracts](../conventions/events.md#publish-the-outbox) describes the relay. The workflows that commands ask for are
+in another table with a process of its own, so a Temporal that is away never stops the outbox:
+[Workflow starts](workflow-starts.md) handles them.
 
 ## Recognise it
 
