@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Fixture\Workflow;
 
+use GardenManager\Platform\Temporal\Trace\TenantHeader;
 use GardenManager\Platform\Temporal\Trace\TraceHeader;
 use LogicException;
 use PHPUnit\Framework\Assert;
@@ -32,7 +33,7 @@ final class ActivityTasks implements HostConnectionInterface
     private ?array $last = null;
     private int $number = 0;
     private int $attempt = 0;
-    private readonly string $run;
+    public readonly string $run;
 
     public function __construct(
         private readonly string $taskQueue,
@@ -71,8 +72,26 @@ final class ActivityTasks implements HostConnectionInterface
      */
     public function addInTrace(string $traceparent, string $activity, mixed ...$arguments): void
     {
-        $payload = new Payload(['metadata' => ['encoding' => 'json/plain'], 'data' => json_encode(['traceparent' => $traceparent], \JSON_THROW_ON_ERROR)]);
-        $this->addWithHeader(new Header(['fields' => [TraceHeader::NAME => $payload]]), $activity, ...$arguments);
+        $this->addWithHeader(self::header([TraceHeader::NAME => ['traceparent' => $traceparent]]), $activity, ...$arguments);
+    }
+
+    /**
+     * Adds a task of a workflow that was started for a tenant in the trace of $traceparent.
+     */
+    public function addForTenant(string $tenantId, string $traceparent, string $activity, mixed ...$arguments): void
+    {
+        $this->addWithHeader(self::header([TraceHeader::NAME => ['traceparent' => $traceparent], TenantHeader::NAME => $tenantId]), $activity, ...$arguments);
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     */
+    private static function header(array $fields): Header
+    {
+        return new Header(['fields' => array_map(
+            static fn(mixed $value): Payload => new Payload(['metadata' => ['encoding' => 'json/plain'], 'data' => json_encode($value, \JSON_THROW_ON_ERROR)]),
+            $fields,
+        )]);
     }
 
     private function addWithHeader(?Header $header, string $activity, mixed ...$arguments): void

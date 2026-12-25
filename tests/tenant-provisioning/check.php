@@ -10,6 +10,11 @@ declare(strict_types=1);
  *   check.php history <tenant>   reads the JSON history of a workflow of the tenant from the standard input, fails when it
  *                                holds anything but ids and the names of the code, and prints the activities in the order
  *                                they were scheduled
+ *   check.php trace <tenant> <trace>  one workflow span of the tenant in the trace, each attempt of its activities a span
+ *                                below it with its attributes, the writes to OpenFGA below those, and no value of a row in
+ *                                any span; prints the outcome of the run, then "<activity> <activity id> <attempt> <ok or
+ *                                error>" of each attempt in the order they began
+ *   check.php metric <query>     the value of a query of VictoriaMetrics, or none
  */
 
 use Doctrine\DBAL\DriverManager;
@@ -67,7 +72,24 @@ function contents(mixed $node): Generator
     }
 }
 
-$tenant = $argv[2] ?? fail('Name a tenant.');
+/**
+ * The JSON that a URL answers.
+ *
+ * @return array<mixed>
+ */
+function answer(string $url): array
+{
+    $curl = curl_init($url);
+    curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5]);
+    $answer = curl_exec($curl);
+    if (!is_string($answer) || 200 !== curl_getinfo($curl, CURLINFO_RESPONSE_CODE)) {
+        fail(sprintf('%s did not answer: %s %s', $url, curl_error($curl), (string) $answer));
+    }
+
+    return json_decode($answer, true, flags: JSON_THROW_ON_ERROR);
+}
+
+$tenant = $argv[2] ?? fail('Name a tenant or a query.');
 switch ($argv[1] ?? null) {
     case 'state':
         $database = DriverManager::getConnection(new DsnParser(['postgresql' => 'pdo_pgsql'])->parse((string) getenv('DATABASE_SYSTEM_URL')));
@@ -115,6 +137,65 @@ switch ($argv[1] ?? null) {
         }
         break;
 
+    case 'trace':
+        $trace = answer('http://victoria-traces:10428/select/jaeger/api/traces/' . ($argv[3] ?? fail('Name a trace.')))['data'][0] ?? fail('VictoriaTraces does not hold the trace.');
+        $spans = [];
+        foreach ($trace['spans'] as $span) {
+            $span['tags'] = array_column($span['tags'], 'value', 'key');
+            $span['parent'] = $span['references'][0]['spanID'] ?? '';
+            $spans[$span['spanID']] = $span;
+        }
+        $below = static function (array $span, string $ancestor) use ($spans): bool {
+            for ($id = $span['parent']; isset($spans[$id]); $id = $spans[$id]['parent']) {
+                if ($id === $ancestor) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+        $runs = array_values(array_filter($spans, static fn(array $span): bool => 'workflow tenant-provisioning' === $span['operationName']));
+        if (1 !== count($runs)) {
+            fail(count($runs) . ' spans of the workflow');
+        }
+        [$run] = $runs;
+        if (!isset($spans[$run['parent']])) {
+            fail('The span that asked for the workflow is not in its trace.');
+        }
+        $activities = array_values(array_filter($spans, static fn(array $span): bool => str_starts_with($span['operationName'], 'run tenant-provisioning.')));
+        usort($activities, static fn(array $a, array $b): int => $a['startTime'] <=> $b['startTime']);
+        foreach ([$run, ...$activities] as $span) {
+            $tags = $span['tags'];
+            if ($tenant !== ($tags['tenant_id'] ?? null) || 'tenant-provisioning' !== ($tags['temporal.workflow.type'] ?? null)
+                || !str_starts_with($tags['temporal.workflow.id'] ?? '', 'tenant-provisioning/' . $tenant) || $run['tags']['temporal.workflow.run_id'] !== ($tags['temporal.workflow.run_id'] ?? null)) {
+                fail(sprintf('The span "%s" has the attributes %s.', $span['operationName'], json_encode($tags)));
+            }
+        }
+        echo $run['tags']['outcome'], "\n";
+        foreach ($activities as $span) {
+            if ($run['spanID'] !== $span['parent']) {
+                fail(sprintf('The span "%s" is no child of that of the workflow.', $span['operationName']));
+            }
+            $failed = 'true' === ($span['tags']['error'] ?? null);
+            $writes = array_filter($spans, static fn(array $call): bool => str_ends_with((string) ($call['tags']['url.full'] ?? ''), '/write') && $below($call, $span['spanID']));
+            if ('run tenant-provisioning.grant-access' === $span['operationName'] && [] === $writes) {
+                fail('An attempt of grant-access has no write to OpenFGA below it.');
+            }
+            printf("%s %s %d %s\n", substr($span['operationName'], strlen('run tenant-provisioning.')), $span['tags']['temporal.activity.id'], $span['tags']['temporal.activity.attempt'], $failed ? 'error' : 'ok');
+        }
+        $json = json_encode($trace, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        foreach (['Orchard', 'example.com', 'SQLSTATE', 'DETAIL', 'exception.message', 'exception.stacktrace'] as $text) {
+            if (str_contains($json, $text)) {
+                fail(sprintf('The trace holds "%s": %s', $text, substr($json, max(0, strpos($json, $text) - 300), 500)));
+            }
+        }
+        break;
+
+    case 'metric':
+        $result = answer('http://victoria-metrics:8428/api/v1/query?' . http_build_query(['query' => $tenant]))['data']['result'];
+        echo $result[0]['value'][1] ?? 'none', "\n";
+        break;
+
     default:
-        fail('Usage: check.php state|owner|uuid|history <tenant>');
+        fail('Usage: check.php state|owner|uuid|history|trace|metric <tenant or query>');
 }

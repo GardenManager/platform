@@ -274,7 +274,7 @@ test-workflow-start: .env $(ROOT_CA) ## Check in a private stack, after the unit
 	@sh tests/workflow-start/check.sh
 
 .PHONY: test-tenant-provisioning
-test-tenant-provisioning: .env $(ROOT_CA) ## Check in a private stack how the workflow of identity provisions the tenant of a sign-up: active with its owner, its default roles and their access and its events only then, undone to a failed tenant with nothing left when the default roles fail for good, started again by an operator, waiting for an OpenFGA that is away, and undone when it is cancelled
+test-tenant-provisioning: .env $(ROOT_CA) ## Check in a private stack how the workflow of identity provisions the tenant of a sign-up: active with its owner, its default roles and their access and its events only then, undone to a failed tenant with nothing left when the default roles fail for good, started again by an operator, waiting for an OpenFGA that is away, and undone when it is cancelled; and the trace, the metrics and the log lines of each run, also without the Collector
 	@$(QA_RUN) tools/qa install apps/identity
 	@sh tests/tenant-provisioning/check.sh
 

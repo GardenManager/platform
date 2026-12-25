@@ -359,7 +359,7 @@ tests/conformance/profiles/hydra.env' \
         '' 'cross-cutting test-isolation test-obs'
     expect 'the Collector runs the telemetry check, the relay, consumer and audit partitions checks, whose metrics pass it, the browser suite and the chart check, which compares the Collector of a cell with it' \
         'docker/otel-collector/config.yaml' \
-        '' 'cross-cutting test-isolation test-obs test-relay test-consumer test-identity-events test-audit-consumer test-notification test-audit-partitions test-e2e test-chart test-edge test-workflow-start'
+        '' 'cross-cutting test-isolation test-obs test-relay test-consumer test-identity-events test-audit-consumer test-notification test-audit-partitions test-e2e test-chart test-edge test-workflow-start test-tenant-provisioning'
     expect 'Grafana runs the telemetry check and the browser suite, which opens a trace in it' \
         'docker/grafana/provisioning/datasources/datasources.yaml' \
         '' 'cross-cutting test-isolation test-obs test-e2e'

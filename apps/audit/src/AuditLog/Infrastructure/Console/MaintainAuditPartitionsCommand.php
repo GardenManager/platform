@@ -75,7 +75,7 @@ final readonly class MaintainAuditPartitionsCommand
             return $succeeded ? Command::SUCCESS : Command::FAILURE;
         } catch (Throwable $exception) {
             $span->recordException($exception);
-            $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+            $span->setStatus(StatusCode::STATUS_ERROR, $exception::class);
 
             throw $exception;
         } finally {

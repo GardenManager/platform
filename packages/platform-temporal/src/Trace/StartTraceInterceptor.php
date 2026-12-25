@@ -10,16 +10,19 @@ use Temporal\Interceptor\WorkflowClientCallsInterceptor;
 use Temporal\Workflow\WorkflowExecution;
 
 /**
- * Starts a workflow in the trace of the command that asked for it.
+ * Starts a workflow in the trace of the command that asked for it, and names its tenant in its header.
  */
 final readonly class StartTraceInterceptor implements WorkflowClientCallsInterceptor
 {
     use WorkflowClientCallsInterceptorTrait;
 
-    public function __construct(private string $traceparent) {}
+    public function __construct(
+        private string $traceparent,
+        private string $tenantId,
+    ) {}
 
     public function start(StartInput $input, callable $next): WorkflowExecution
     {
-        return $next($input->with(header: TraceHeader::write($input->header, $this->traceparent)));
+        return $next($input->with(header: TenantHeader::write(TraceHeader::write($input->header, $this->traceparent), $this->tenantId)));
     }
 }

@@ -9,6 +9,7 @@ use Doctrine\DBAL\Types\Types;
 use GardenManager\Platform\Messaging\Relay\Backlog;
 use GardenManager\Platform\Persistence\System\SystemConnection;
 use LogicException;
+use Symfony\Component\Uid\Ulid;
 
 /**
  * The workflow_start table on the system connection, which row-level security lets see the rows of every tenant.
@@ -20,7 +21,7 @@ final readonly class DbalStartRepository implements StartRepository
     public function due(DateTimeImmutable $now, int $limit): array
     {
         $rows = $this->connection->createQueryBuilder()
-            ->select('position', 'id', 'workflow_type', 'workflow_id', 'task_queue', 'input', 'traceparent', 'refusals')
+            ->select('position', 'id', 'tenant_id', 'workflow_type', 'workflow_id', 'task_queue', 'input', 'traceparent', 'refusals')
             ->from('workflow_start')
             ->where('next_attempt_at <= :now')
             ->orderBy('position')
@@ -32,6 +33,7 @@ final readonly class DbalStartRepository implements StartRepository
         return array_map(fn(array $row): PendingStart => new PendingStart(
             self::integer($row['position'] ?? null),
             self::text($row['id'] ?? null),
+            Ulid::fromString(self::text($row['tenant_id'] ?? null))->toBase32(),
             self::text($row['workflow_type'] ?? null),
             self::text($row['workflow_id'] ?? null),
             self::text($row['task_queue'] ?? null),

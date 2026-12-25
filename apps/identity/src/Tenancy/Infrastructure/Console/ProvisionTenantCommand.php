@@ -49,12 +49,12 @@ final readonly class ProvisionTenantCommand
         try {
             $this->transaction->run(fn() => $this->commands->dispatch(new RestartTenantProvisioningCommand(Principal::service('identity'), $tenantId, $takeOver)));
         } catch (ProblemException $refusal) {
-            $span->setStatus(StatusCode::STATUS_ERROR, $refusal->getMessage());
+            $span->setStatus(StatusCode::STATUS_ERROR, $refusal::class);
             $output->writeln($refusal->getMessage());
 
             return Command::FAILURE;
         } catch (Throwable $failure) {
-            $span->setStatus(StatusCode::STATUS_ERROR, $failure->getMessage());
+            $span->setStatus(StatusCode::STATUS_ERROR, $failure::class);
 
             throw $failure;
         } finally {

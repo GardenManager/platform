@@ -17,6 +17,7 @@ final class ScriptedStarts implements StartRepository
 {
     public const string TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
     public const string PARENT_ID = '00f067aa0ba902b7';
+    public const string TENANT_ID = '01MAP3JAMFH5BFRS1CY3KEY89T';
 
     /** @var array<int, PendingStart> */
     public array $pending = [];
@@ -31,7 +32,7 @@ final class ScriptedStarts implements StartRepository
 
     public function add(int $position, string $workflowId): void
     {
-        $this->pending[$position] = new PendingStart($position, sprintf('01a2ac39-2ac8-6cba-dbc6-%012d', $position), 'provisioning', $workflowId, 'identity', [], sprintf('00-%s-%s-01', self::TRACE_ID, self::PARENT_ID));
+        $this->pending[$position] = new PendingStart($position, sprintf('01a2ac39-2ac8-6cba-dbc6-%012d', $position), self::TENANT_ID, 'provisioning', $workflowId, 'identity', [], sprintf('00-%s-%s-01', self::TRACE_ID, self::PARENT_ID));
         $this->next[$position] = $this->createdAt;
     }
 
@@ -54,7 +55,7 @@ final class ScriptedStarts implements StartRepository
     {
         $this->reasons[] = $reason;
         $this->next[$start->position] = $nextAttempt;
-        $this->pending[$start->position] = new PendingStart($start->position, $start->id, $start->workflowType, $start->workflowId, $start->taskQueue, $start->input, $start->traceparent, $start->refusals + 1);
+        $this->pending[$start->position] = new PendingStart($start->position, $start->id, $start->tenantId, $start->workflowType, $start->workflowId, $start->taskQueue, $start->input, $start->traceparent, $start->refusals + 1);
     }
 
     public function backlog(): Backlog

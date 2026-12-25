@@ -10,6 +10,7 @@ use GardenManager\Platform\Temporal\Starter\ServiceUnavailable;
 use GardenManager\Platform\Temporal\Starter\StartRefused;
 use GardenManager\Platform\Temporal\Starter\TemporalWorkflowService;
 use GardenManager\Platform\Temporal\Trace\StartTraceInterceptor;
+use GardenManager\Platform\Temporal\Trace\TenantHeader;
 use GardenManager\Platform\Temporal\Trace\TraceHeader;
 use Google\Protobuf\Any;
 use Google\Rpc\Status;
@@ -77,6 +78,9 @@ final class TemporalWorkflowServiceTest extends TestCase
         $header = $request->getHeader()?->getFields()[TraceHeader::NAME] ?? null;
         self::assertInstanceOf(Payload::class, $header);
         self::assertSame(json_encode(['traceparent' => self::TRACEPARENT]), $header->getData());
+        $tenant = $request->getHeader()?->getFields()[TenantHeader::NAME] ?? null;
+        self::assertInstanceOf(Payload::class, $tenant);
+        self::assertSame('"01MAP3JAMFH5BFRS1CY3KEY89T"', $tenant->getData());
     }
 
     public function testAnIdThatRunsOrHasRunCountsAsStarted(): void
@@ -136,7 +140,7 @@ final class TemporalWorkflowServiceTest extends TestCase
 
     private static function pending(): PendingStart
     {
-        return new PendingStart(1, '01a2ac39-2ac8-6cba-dbc6-d4f582637031', 'tenant-provisioning', 'tenant-provisioning/01MAP3JAMFH5BFRS1CY3KEY89T', 'identity', ['01MAP3JAMFH5BFRS1CY3KEY89T', '0c275d7d-a690-5c05-880a-e5cb7243c36e'], self::TRACEPARENT);
+        return new PendingStart(1, '01a2ac39-2ac8-6cba-dbc6-d4f582637031', '01MAP3JAMFH5BFRS1CY3KEY89T', 'tenant-provisioning', 'tenant-provisioning/01MAP3JAMFH5BFRS1CY3KEY89T', 'identity', ['01MAP3JAMFH5BFRS1CY3KEY89T', '0c275d7d-a690-5c05-880a-e5cb7243c36e'], self::TRACEPARENT);
     }
 
     private static function failure(int $code, ?Status $status = null): ServiceClientException

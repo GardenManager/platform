@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Exception\InvalidArgumentException as DatabaseFailure;
 use GardenManager\Platform\Observability\Testing\RecordedMetrics;
 use GardenManager\Platform\Observability\Testing\RecordedSpans;
+use GardenManager\Platform\Temporal\Metrics\ReportedMetrics;
 use GardenManager\Platform\Temporal\Starter\PendingStart;
 use GardenManager\Platform\Temporal\Starter\ServiceUnavailable;
 use GardenManager\Platform\Temporal\Starter\StarterMetrics;
@@ -222,9 +223,37 @@ final class WorkflowStarterTest extends TestCase
             self::assertSame(SpanKind::KIND_PRODUCER, $span->getKind());
             self::assertSame(ScriptedStarts::TRACE_ID, $span->getTraceId());
             self::assertSame(ScriptedStarts::PARENT_ID, $span->getParentSpanId());
-            self::assertSame(['temporal.workflow.type' => 'provisioning', 'temporal.workflow.id' => 'provisioning/a'], $span->getAttributes()->toArray());
+            self::assertSame(['temporal.workflow.type' => 'provisioning', 'temporal.workflow.id' => 'provisioning/a', 'tenant_id' => ScriptedStarts::TENANT_ID], $span->getAttributes()->toArray());
         }
         self::assertSame([StatusCode::STATUS_ERROR, StatusCode::STATUS_UNSET], array_map(static fn($span): string => $span->getStatus()->getCode(), $spans));
+    }
+
+    public function testItRecordsTheMetricsOfTheServiceUnlessTheDatabaseIsAway(): void
+    {
+        $reported = new class implements ReportedMetrics {
+            /** @var list<string> */
+            public array $times = [];
+
+            public function record(DateTimeImmutable $now): void
+            {
+                $this->times[] = $now->format('H:i:s');
+                if (2 === count($this->times)) {
+                    throw new DatabaseFailure('The database went away.');
+                }
+            }
+        };
+        $starter = new WorkflowStarter($this->lock, $this->starts, $this->workflows, new StarterMetrics(Globals::meterProvider()), $this->clock, $this->logger, new StarterOptions(metricsInterval: 1000), [$reported]);
+
+        $this->runFor(3, $starter);
+
+        self::assertSame(['10:00:00', '10:00:01', '10:00:01', '10:00:02'], array_slice($reported->times, 0, 4));
+        self::assertSame([
+            'info: The workflow starter took the leader lock.',
+            'error: The workflow starter lost its connection to its database.',
+            'info: The workflow starter reached its database again after 0.3 s.',
+            'info: The workflow starter took the leader lock.',
+            'info: The workflow starter stopped and released the leader lock.',
+        ], $this->logger->lines);
     }
 
     /**

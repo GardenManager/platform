@@ -10,6 +10,8 @@ use GardenManager\Platform\Messaging\Outage\Outage;
 use GardenManager\Platform\Messaging\Relay\Backlog;
 use GardenManager\Platform\Messaging\Relay\LeaderLock;
 use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
+use GardenManager\Platform\Temporal\Metrics\ReportedMetrics;
+use GardenManager\Platform\Temporal\Trace\SpanAttribute;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
 use OpenTelemetry\API\Trace\SpanKind;
@@ -45,6 +47,9 @@ final class WorkflowStarter implements ResetInterface
     private readonly Outage $database;
     private readonly Outage $temporal;
 
+    /**
+     * @param iterable<ReportedMetrics> $reported
+     */
     public function __construct(
         private readonly LeaderLock $lock,
         private readonly StartRepository $starts,
@@ -53,6 +58,7 @@ final class WorkflowStarter implements ResetInterface
         private readonly ClockInterface $clock,
         private readonly LoggerInterface $logger,
         private readonly StarterOptions $options = new StarterOptions(),
+        private readonly iterable $reported = [],
     ) {
         $this->database = new Outage($clock);
         $this->temporal = new Outage($clock);
@@ -182,14 +188,15 @@ final class WorkflowStarter implements ResetInterface
             ->spanBuilder('start ' . $start->workflowType)
             ->setSpanKind(SpanKind::KIND_PRODUCER)
             ->setParent(TraceContextPropagator::getInstance()->extract(['traceparent' => $start->traceparent]))
-            ->setAttribute('temporal.workflow.type', $start->workflowType)
-            ->setAttribute('temporal.workflow.id', $start->workflowId)
+            ->setAttribute(SpanAttribute::WORKFLOW_TYPE, $start->workflowType)
+            ->setAttribute(SpanAttribute::WORKFLOW_ID, $start->workflowId)
+            ->setAttribute(SpanAttribute::TENANT_ID, $start->tenantId)
             ->startSpan();
         try {
             return $this->workflows->start($start);
         } catch (Throwable $exception) {
             $span->recordException($exception);
-            $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+            $span->setStatus(StatusCode::STATUS_ERROR, $exception::class);
 
             throw $exception;
         } finally {
@@ -230,6 +237,9 @@ final class WorkflowStarter implements ResetInterface
                     $this->leading = false;
                 }
                 $this->backlog = $this->starts->backlog();
+                foreach ($this->reported as $metrics) {
+                    $metrics->record($now);
+                }
             } catch (DbalException $exception) {
                 $this->lost($this->database, 'its database', $exception);
                 $this->resign();

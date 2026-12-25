@@ -65,7 +65,7 @@ final class TemporalWorkflowService implements WorkflowService, ResetInterface
         $client = WorkflowClient::create(
             $this->service,
             new ClientOptions()->withNamespace($this->namespace),
-            interceptorProvider: new SimplePipelineProvider([new StartTraceInterceptor($start->traceparent)]),
+            interceptorProvider: new SimplePipelineProvider([new StartTraceInterceptor($start->traceparent, $start->tenantId)]),
             logger: $this->logger,
         )->withTimeout($this->timeout / 1000)->withRetryOptions(RpcRetryOptions::new()->withMaximumAttempts(1));
         $options = WorkflowOptions::new()

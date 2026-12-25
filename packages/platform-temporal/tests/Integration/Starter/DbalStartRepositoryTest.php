@@ -11,6 +11,7 @@ use GardenManager\Platform\Temporal\Starter\PendingStart;
 use GardenManager\Platform\Temporal\Tests\Fixture\StartTable;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Uid\Ulid;
 
 #[CoversClass(DbalStartRepository::class)]
 final class DbalStartRepositoryTest extends TestCase
@@ -45,6 +46,8 @@ final class DbalStartRepositoryTest extends TestCase
         $first = $due[0] ?? null;
         self::assertNotNull($first);
         self::assertSame(['provisioning', 'identity', StartTable::TRACEPARENT, 0], [$first->workflowType, $first->taskQueue, $first->traceparent, $first->refusals]);
+        self::assertTrue(Ulid::isValid($first->tenantId, \Symfony\Component\Uid\Ulid::FORMAT_BASE_32));
+        self::assertSame(strtoupper($first->tenantId), $first->tenantId);
         self::assertSame(['01MAP3JAMFH5BFRS1CY3KEY89T', '0c275d7d-a690-5c05-880a-e5cb7243c36e'], $first->input);
     }
 
