@@ -10,6 +10,7 @@ use Doctrine\DBAL\Schema\Index;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\DBAL\Schema\TableEditor;
 use Doctrine\Migrations\AbstractMigration;
+use Symfony\Bridge\Doctrine\Types\UlidType;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 
 final class Version20261225200000 extends AbstractMigration
@@ -24,6 +25,7 @@ final class Version20261225200000 extends AbstractMigration
         $this->changeTenant($schema, static function (TableEditor $tenant): void {
             $tenant
                 ->addColumn(Column::editor()->setUnquotedName('founder_id')->setTypeName(UuidType::NAME)->create())
+                ->addColumn(Column::editor()->setUnquotedName('provisioning_run')->setTypeName(UlidType::NAME)->create())
                 ->addIndex(Index::editor()->setUnquotedName('tenant_founder')->setUnquotedColumnNames('founder_id')->create())
                 ->addForeignKeyConstraint(
                     ForeignKeyConstraint::editor()
@@ -62,6 +64,7 @@ final class Version20261225200000 extends AbstractMigration
             $tenant
                 ->dropForeignKeyConstraintByUnquotedName('tenant_founder_id')
                 ->dropIndexByUnquotedName('tenant_founder')
+                ->dropColumnByUnquotedName('provisioning_run')
                 ->dropColumnByUnquotedName('founder_id');
         });
     }

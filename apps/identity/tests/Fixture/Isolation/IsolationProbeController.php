@@ -206,6 +206,7 @@ final readonly class IsolationProbeController
                 'organization_id' => $organizationId->toRfc4122(),
                 'name' => 'inserted by another tenant',
                 'founder_id' => Uuid::v4()->toRfc4122(),
+                'provisioning_run' => new Ulid()->toRfc4122(),
                 'status' => 'active',
                 'created_at' => $now,
                 'updated_at' => $now,

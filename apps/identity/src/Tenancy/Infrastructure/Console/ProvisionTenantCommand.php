@@ -15,13 +15,15 @@ use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\StatusCode;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Uid\Ulid;
 use Throwable;
 
 /**
- * Starts the provisioning of a tenant again that failed, for an operator who removed the cause.
+ * Starts the provisioning of a tenant again that failed, for an operator who removed the cause; with --take-over one that
+ * no run provisions any more. A run that goes on all the same changes nothing from then on.
  */
 #[AsCommand(name: 'identity:tenant:provision', description: 'Provision a tenant again whose provisioning failed.')]
 final readonly class ProvisionTenantCommand
@@ -32,7 +34,7 @@ final readonly class ProvisionTenantCommand
         private CommandBus $commands,
     ) {}
 
-    public function __invoke(OutputInterface $output, #[Argument('The id of the tenant, a ULID.')] string $tenant): int
+    public function __invoke(OutputInterface $output, #[Argument('The id of the tenant, a ULID.')] string $tenant, #[Option('Provision a tenant that is still provisioning, whose run was terminated or lost.')] bool $takeOver = false): int
     {
         if (!Ulid::isValid($tenant, Ulid::FORMAT_BASE_32)) {
             $output->writeln('The id of a tenant is a ULID.');
@@ -45,7 +47,7 @@ final readonly class ProvisionTenantCommand
         $scope = $span->activate();
         $this->context->enter($tenantId);
         try {
-            $this->transaction->run(fn() => $this->commands->dispatch(new RestartTenantProvisioningCommand(Principal::service('identity'), $tenantId)));
+            $this->transaction->run(fn() => $this->commands->dispatch(new RestartTenantProvisioningCommand(Principal::service('identity'), $tenantId, $takeOver)));
         } catch (ProblemException $refusal) {
             $span->setStatus(StatusCode::STATUS_ERROR, $refusal->getMessage());
             $output->writeln($refusal->getMessage());

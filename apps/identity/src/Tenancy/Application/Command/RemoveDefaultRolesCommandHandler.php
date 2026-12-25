@@ -18,7 +18,7 @@ final readonly class RemoveDefaultRolesCommandHandler
 
     public function __invoke(RemoveDefaultRolesCommand $command): void
     {
-        $tenant = $this->tenants->find($command->tenantId);
+        $tenant = $this->tenants->find($command->tenantId, $command->run);
         if (null !== $tenant) {
             $this->defaultRoles->removeFrom($tenant, $command->principal);
         }

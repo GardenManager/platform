@@ -37,16 +37,16 @@ final readonly class TenantProvisioningSteps
     ) {}
 
     /**
-     * @return bool false when the tenant is not being provisioned, as for a run that came again after Temporal forgot it
+     * @return bool false when this run does not provision the tenant, as one that came again after Temporal forgot it
      */
     #[ActivityMethod(name: 'create-owner')]
-    public function createOwner(string $tenantId, string $founderId): bool
+    public function createOwner(string $tenantId, string $founderId, string $run): bool
     {
         $tenant = Ulid::fromString($tenantId);
 
-        return $this->step->run($tenant, new UuidV5($founderId), function () use ($tenant): bool {
+        return $this->step->run($tenant, new UuidV5($founderId), function () use ($tenant, $run): bool {
             try {
-                $this->commands->dispatch(new CreateTenantOwnerCommand(Principal::service(self::SERVICE), $tenant));
+                $this->commands->dispatch(new CreateTenantOwnerCommand(Principal::service(self::SERVICE), $tenant, Ulid::fromString($run)));
             } catch (TenantNotProvisioning) {
                 return false;
             }
@@ -61,50 +61,50 @@ final readonly class TenantProvisioningSteps
      * @return string the id of the tenant, as every activity below answers
      */
     #[ActivityMethod(name: 'grant-access')]
-    public function grantAccess(string $tenantId, string $founderId): string
+    public function grantAccess(string $tenantId, string $founderId, string $run): string
     {
-        return $this->run($tenantId, $founderId, GrantTenantAccessCommand::class);
+        return $this->run($tenantId, $founderId, $run, GrantTenantAccessCommand::class);
     }
 
     #[ActivityMethod(name: 'create-default-roles')]
-    public function createDefaultRoles(string $tenantId, string $founderId): string
+    public function createDefaultRoles(string $tenantId, string $founderId, string $run): string
     {
-        return $this->run($tenantId, $founderId, CreateDefaultRolesCommand::class);
+        return $this->run($tenantId, $founderId, $run, CreateDefaultRolesCommand::class);
     }
 
     #[ActivityMethod(name: 'activate')]
-    public function activate(string $tenantId, string $founderId): string
+    public function activate(string $tenantId, string $founderId, string $run): string
     {
-        return $this->run($tenantId, $founderId, ActivateTenantCommand::class);
+        return $this->run($tenantId, $founderId, $run, ActivateTenantCommand::class);
     }
 
     #[ActivityMethod(name: 'remove-default-roles')]
-    public function removeDefaultRoles(string $tenantId, string $founderId): string
+    public function removeDefaultRoles(string $tenantId, string $founderId, string $run): string
     {
-        return $this->run($tenantId, $founderId, RemoveDefaultRolesCommand::class);
+        return $this->run($tenantId, $founderId, $run, RemoveDefaultRolesCommand::class);
     }
 
     #[ActivityMethod(name: 'revoke-access')]
-    public function revokeAccess(string $tenantId, string $founderId): string
+    public function revokeAccess(string $tenantId, string $founderId, string $run): string
     {
-        return $this->run($tenantId, $founderId, RevokeTenantAccessCommand::class);
+        return $this->run($tenantId, $founderId, $run, RevokeTenantAccessCommand::class);
     }
 
     #[ActivityMethod(name: 'fail')]
-    public function fail(string $tenantId, string $founderId): string
+    public function fail(string $tenantId, string $founderId, string $run): string
     {
-        return $this->run($tenantId, $founderId, FailTenantProvisioningCommand::class);
+        return $this->run($tenantId, $founderId, $run, FailTenantProvisioningCommand::class);
     }
 
     /**
      * @param class-string<GrantTenantAccessCommand|CreateDefaultRolesCommand|ActivateTenantCommand|RemoveDefaultRolesCommand|RevokeTenantAccessCommand|FailTenantProvisioningCommand> $command
      */
-    private function run(string $tenantId, string $founderId, string $command): string
+    private function run(string $tenantId, string $founderId, string $run, string $command): string
     {
         $tenant = Ulid::fromString($tenantId);
-        $this->step->run($tenant, new UuidV5($founderId), function () use ($command, $tenant): void {
+        $this->step->run($tenant, new UuidV5($founderId), function () use ($command, $tenant, $run): void {
             try {
-                $this->commands->dispatch(new $command(Principal::service(self::SERVICE), $tenant));
+                $this->commands->dispatch(new $command(Principal::service(self::SERVICE), $tenant, Ulid::fromString($run)));
             } catch (OpenFgaUnavailable $unavailable) {
                 throw new AuthorizationStoreUnavailable($unavailable);
             }

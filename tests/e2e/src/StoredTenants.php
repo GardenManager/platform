@@ -21,8 +21,8 @@ final class StoredTenants
         $id = IdentityStore::newId();
         IdentityStore::run(
             $database,
-            "INSERT INTO tenant (tenant_id, organization_id, name, founder_id, status, created_at, updated_at) SELECT ?, id, ?, ?, 'provisioning', now(), now() FROM organization WHERE personal_principal_id = ?",
-            [$id, $name, $principalId, $principalId],
+            "INSERT INTO tenant (tenant_id, organization_id, name, founder_id, provisioning_run, status, created_at, updated_at) SELECT ?, id, ?, ?, ?, 'provisioning', now(), now() FROM organization WHERE personal_principal_id = ?",
+            [$id, $name, $principalId, IdentityStore::newId(), $principalId],
         );
 
         return $id;

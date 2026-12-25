@@ -961,9 +961,9 @@ Decided by the owner on 2026-12-25 for `GM-86`:
 - the steps are the work of `service:identity` with the founder in `onbehalfof`, as for the consumers of `GM-75`;
 - a check target and a CI job of their own.
 
-The implementing session chose: `grant-access` as an activity of its own that runs twice, since the roles need tuples as well and a write to OpenFGA belongs to no other step; the count of the attempts in the workflow, because the attempt number of Temporal counts those of an outage too; the founder as a column rather than an argument of the console command; the removal of the policies `membership_creation` and `role_creation`, which no command needs any more; `platform-temporal` as the place of `TenantStep` and `Steps`, for GM-94; and the marks of `web` for every tenant that is not active, suspended ones included, which linked to a page that refused them before.
+The implementing session chose: `grant-access` as an activity of its own that runs twice, since the roles need tuples as well and a write to OpenFGA belongs to no other step; the count of the attempts in the workflow, because the attempt number of Temporal counts those of an outage too; the founder as a column rather than an argument of the console command; the id of the run on the tenant and in the input of every step, after the review found that a repeated `fail` of a run could undo the next one, and with it `--take-over` for a tenant whose run was terminated or lost; the removal of the policies `membership_creation` and `role_creation`, which no command needs any more; `platform-temporal` as the place of `TenantStep` and `Steps`, for GM-94; and the marks of `web` for every tenant that is not active, suspended ones included, which linked to a page that refused them before.
 
-`founder_id` is `NOT NULL` without a default and without a data migration: the migration fails on a database that holds a tenant, and `make reset` is the way out.
+`founder_id` and `provisioning_run` are `NOT NULL` without a default and without a data migration: the migration fails on a database that holds a tenant, and `make reset` is the way out.
 
 ### Measured for the provisioning
 

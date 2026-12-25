@@ -26,7 +26,7 @@ final readonly class CreateTenantOwnerCommandHandler
      */
     public function __invoke(CreateTenantOwnerCommand $command): void
     {
-        $tenant = $this->tenants->lock($command->tenantId);
+        $tenant = $this->tenants->lock($command->tenantId, $command->run);
         if (null !== $this->memberships->ofUser($command->tenantId, $tenant->founderId())) {
             return;
         }

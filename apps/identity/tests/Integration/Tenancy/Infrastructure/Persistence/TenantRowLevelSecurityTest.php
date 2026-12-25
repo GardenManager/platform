@@ -223,6 +223,7 @@ final class TenantRowLevelSecurityTest extends KernelTestCase
             'organization_id' => $organization,
             'name' => 'Smuggled plots',
             'founder_id' => Uuid::v4()->toRfc4122(),
+            'provisioning_run' => new Ulid()->toRfc4122(),
             'status' => 'active',
             'created_at' => '2026-12-13 09:00:00+00',
             'updated_at' => '2026-12-13 09:00:00+00',

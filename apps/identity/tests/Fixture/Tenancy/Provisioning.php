@@ -25,13 +25,13 @@ final class Provisioning
     {
         $steps = $container->get(TenantProvisioningSteps::class);
         Assert::assertInstanceOf(TenantProvisioningSteps::class, $steps);
-        [$tenant, $founder, $traceparent] = self::start($container, $tenantId);
+        [$input, $traceparent] = self::start($container, $tenantId);
 
-        self::step($container, $traceparent, static fn(): bool => $steps->createOwner($tenant, $founder));
-        self::step($container, $traceparent, static fn(): string => $steps->grantAccess($tenant, $founder));
-        self::step($container, $traceparent, static fn(): string => $steps->createDefaultRoles($tenant, $founder));
-        self::step($container, $traceparent, static fn(): string => $steps->grantAccess($tenant, $founder));
-        self::step($container, $traceparent, static fn(): string => $steps->activate($tenant, $founder));
+        self::step($container, $traceparent, static fn(): bool => $steps->createOwner(...$input));
+        self::step($container, $traceparent, static fn(): string => $steps->grantAccess(...$input));
+        self::step($container, $traceparent, static fn(): string => $steps->createDefaultRoles(...$input));
+        self::step($container, $traceparent, static fn(): string => $steps->grantAccess(...$input));
+        self::step($container, $traceparent, static fn(): string => $steps->activate(...$input));
     }
 
     /**
@@ -60,7 +60,7 @@ final class Provisioning
     /**
      * The arguments and the trace of the last start that a command stored for the tenant.
      *
-     * @return array{string, string, string} the tenant, the founder and the traceparent
+     * @return array{array{string, string, string}, string} the tenant, the founder and the run, and the traceparent
      */
     public static function start(ContainerInterface $container, Ulid $tenantId): array
     {
@@ -89,10 +89,11 @@ final class Provisioning
         Assert::assertIsString($row['traceparent'] ?? null);
         $input = json_decode($row['input'], true, flags: JSON_THROW_ON_ERROR);
         Assert::assertIsArray($input);
-        Assert::assertCount(2, $input);
+        Assert::assertCount(3, $input);
         Assert::assertIsString($input[0] ?? null);
         Assert::assertIsString($input[1] ?? null);
+        Assert::assertIsString($input[2] ?? null);
 
-        return [$input[0], $input[1], $row['traceparent']];
+        return [[$input[0], $input[1], $input[2]], $row['traceparent']];
     }
 }

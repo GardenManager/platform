@@ -20,6 +20,6 @@ final readonly class CreateDefaultRolesCommandHandler
 
     public function __invoke(CreateDefaultRolesCommand $command): void
     {
-        $this->defaultRoles->createIn($this->tenants->lock($command->tenantId), $this->clock->now());
+        $this->defaultRoles->createIn($this->tenants->lock($command->tenantId, $command->run), $this->clock->now());
     }
 }

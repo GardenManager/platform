@@ -12,7 +12,7 @@ use Symfony\Component\Uid\Ulid;
 
 /**
  * The tenant of a step of the provisioning, its row locked until the transaction ends, so that its steps, late attempts
- * of them included, run one at a time and only while it is being provisioned.
+ * of them included, run one at a time and only while the tenant is being provisioned by their own run.
  */
 final readonly class ProvisionedTenant
 {
@@ -23,18 +23,19 @@ final readonly class ProvisionedTenant
     /**
      * @throws TenantNotProvisioning
      */
-    public function lock(Ulid $tenantId): Tenant
+    public function lock(Ulid $tenantId, Ulid $run): Tenant
     {
-        return $this->find($tenantId) ?? throw TenantNotProvisioning::withId($tenantId);
+        return $this->find($tenantId, $run) ?? throw TenantNotProvisioning::withId($tenantId);
     }
 
     /**
-     * The tenant to undo a step of, or null when it is not being provisioned: an active tenant loses nothing.
+     * The tenant to undo a step of, or null when it is not being provisioned, or by another run: an active tenant and
+     * the work of another run lose nothing.
      */
-    public function find(Ulid $tenantId): ?Tenant
+    public function find(Ulid $tenantId, Ulid $run): ?Tenant
     {
         $tenant = $this->tenants->findForUpdate($tenantId);
 
-        return TenantStatus::Provisioning === $tenant?->status() ? $tenant : null;
+        return TenantStatus::Provisioning === $tenant?->status() && $tenant->isProvisionedBy($run) ? $tenant : null;
     }
 }

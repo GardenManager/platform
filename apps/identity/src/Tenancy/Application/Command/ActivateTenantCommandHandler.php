@@ -33,9 +33,12 @@ final readonly class ActivateTenantCommandHandler
      */
     public function __invoke(ActivateTenantCommand $command): void
     {
-        $tenant = $this->tenants->findForUpdate($command->tenantId) ?? throw TenantNotProvisioning::withId($command->tenantId);
-        if (TenantStatus::Active === $tenant->status()) {
+        $tenant = $this->tenants->findForUpdate($command->tenantId);
+        if (TenantStatus::Active === $tenant?->status() && $tenant->isProvisionedBy($command->run)) {
             return;
+        }
+        if (TenantStatus::Provisioning !== $tenant?->status() || !$tenant->isProvisionedBy($command->run)) {
+            throw TenantNotProvisioning::withId($command->tenantId);
         }
         $memberships = $this->memberships->ofTenantForShare($command->tenantId);
         $roles = $this->roles->ofTenantForShare($command->tenantId);

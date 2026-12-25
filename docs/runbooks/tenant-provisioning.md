@@ -10,7 +10,8 @@ describes the pieces. Its workflow id is `tenant-provisioning/<tenant id>`; a fu
 | `failed` | A step failed five times for another reason, or the run was cancelled, and the steps before were undone | [A provisioning failed](#a-provisioning-failed) |
 
 Nobody enters such a tenant: its founder sees it marked in `web`, and the API of a tenant answers 403
-`tenant-access-revoked` before its access is written and 409 `tenant-provisioning` or `tenant-provisioning-failed` after.
+`tenant-access-revoked` before its access is written, 409 `tenant-provisioning` after, and 403 again once the provisioning
+failed. A check that OpenFGA still caches gets the 409 `tenant-provisioning-failed` for a few seconds.
 No alert watches the tenants yet: the worker exports no metrics before GM-97.
 
 ## Find the tenants
@@ -44,7 +45,15 @@ Cancel a run that is not to wait any longer. It undoes its steps first, so OpenF
 docker compose --profile temporal run --rm temporal-cli workflow cancel --workflow-id tenant-provisioning/<tenant id>
 ```
 
-Never terminate a run: nothing undoes its steps, and the tenant stays `provisioning` for good.
+Do not terminate a run: nothing undoes its steps, and the tenant stays `provisioning`. The same happens when Temporal lost
+its data. Once no run provisions the tenant, let another one take it over, which continues with what is there:
+
+```bash
+docker compose exec identity php bin/console identity:tenant:provision <tenant id> --take-over
+```
+
+A run that goes on all the same changes nothing any more: the tenant holds the id of its run (`provisioning_run`) and
+refuses the steps of any other.
 
 ## A provisioning failed
 
@@ -56,11 +65,12 @@ the worker has the rest:
 docker compose --profile temporal logs identity-worker | grep <tenant id>
 ```
 
-Remove the cause, then provision the tenant again. The founder keeps the page that waits for it and need not sign up again:
+Remove the cause, then provision the tenant again. The founder need not sign up again; the page that said
+that the setup failed does not look again by itself, so they load it or the list of their tenants again:
 
 ```bash
 docker compose exec identity php bin/console identity:tenant:provision <tenant id>
 ```
 
-The command refuses a tenant in any other status. A user whose sign-up failed gets no second personal tenant by signing in
+Without `--take-over` the command refuses a tenant in any other status. A user whose sign-up failed gets no second personal tenant by signing in
 again, so this is their only way to one.

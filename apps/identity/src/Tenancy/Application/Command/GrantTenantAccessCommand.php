@@ -18,5 +18,6 @@ final readonly class GrantTenantAccessCommand implements Command
     public function __construct(
         public Principal $principal,
         public Ulid $tenantId,
+        public Ulid $run,
     ) {}
 }

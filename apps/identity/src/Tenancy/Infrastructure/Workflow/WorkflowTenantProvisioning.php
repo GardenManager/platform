@@ -7,7 +7,6 @@ namespace GardenManager\Identity\Tenancy\Infrastructure\Workflow;
 use GardenManager\Identity\Tenancy\Application\TenantProvisioning;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Platform\Temporal\Start\WorkflowStarts;
-use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\UuidV5;
 
 /**
@@ -27,7 +26,7 @@ final readonly class WorkflowTenantProvisioning implements TenantProvisioning
 
     public function restart(Tenant $tenant): void
     {
-        $this->enqueue($tenant, $tenant->tenantId() . '/' . new Ulid());
+        $this->enqueue($tenant, $tenant->tenantId() . '/' . $tenant->provisioningRun());
     }
 
     private function enqueue(Tenant $tenant, string $run): void
@@ -38,6 +37,7 @@ final readonly class WorkflowTenantProvisioning implements TenantProvisioning
             TenantProvisioningWorkflow::NAME . '/' . $run,
             $tenant->tenantId(),
             new UuidV5($tenant->founderId()->toRfc4122()),
+            $tenant->provisioningRun(),
         );
     }
 }

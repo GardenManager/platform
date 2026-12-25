@@ -28,11 +28,11 @@ final readonly class FailTenantProvisioningCommandHandler
 
     /**
      * Also removes the roles and the access that a late attempt of an earlier step wrote after they were removed; no
-     * attempt after this one finds the tenant provisioning.
+     * attempt of this run after this one finds the tenant provisioning.
      */
     public function __invoke(FailTenantProvisioningCommand $command): void
     {
-        $tenant = $this->tenants->find($command->tenantId);
+        $tenant = $this->tenants->find($command->tenantId, $command->run);
         if (null === $tenant) {
             return;
         }

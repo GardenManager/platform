@@ -80,6 +80,8 @@ final class ProvisioningCommandHandlersTest extends TestCase
     private RecordedTenantProvisioning $provisioning;
     private Uuid $founder;
     private Tenant $tenant;
+    /** The run of the steps, by default the one of the tenant. */
+    private ?Ulid $run = null;
 
     protected function setUp(): void
     {
@@ -129,7 +131,7 @@ final class ProvisioningCommandHandlersTest extends TestCase
 
     public function testTheAccessOfTheTenantIsWritten(): void
     {
-        new GrantTenantAccessCommandHandler($this->provisioned(), $this->access)(new GrantTenantAccessCommand(self::service(), $this->tenant->tenantId()));
+        new GrantTenantAccessCommandHandler($this->provisioned(), $this->access)(new GrantTenantAccessCommand(self::service(), $this->tenant->tenantId(), $this->run ?? $this->tenant->provisioningRun()));
 
         self::assertSame(['tenant:' . $this->tenant->tenantId()], $this->access->granted());
     }
@@ -225,6 +227,49 @@ final class ProvisioningCommandHandlersTest extends TestCase
         self::assertSame([[], [], []], [$this->access->revoked(), $this->roleAccess->recorded(), $this->audit->recorded()]);
     }
 
+    #[TestWith([TenantStatus::Suspended])]
+    #[TestWith([TenantStatus::Deleting])]
+    #[TestWith([TenantStatus::Failed])]
+    public function testATenantInAnotherStatusIsNotActivated(TenantStatus $status): void
+    {
+        $this->tenant = $this->tenant($status);
+        $this->memberships->add(Membership::owner($this->tenant, Membership::newId(), $this->founder, new DateTimeImmutable(self::NOW)));
+        foreach (DefaultRole::cases() as $role) {
+            $this->roles->add(Role::default($this->tenant, Role::newId(), $role, new DateTimeImmutable(self::NOW)));
+        }
+
+        try {
+            $this->activate();
+            self::fail('The tenant was activated.');
+        } catch (TenantNotProvisioning) {
+            self::assertSame($status, $this->tenant->status());
+            self::assertSame([], $this->events->recorded());
+        }
+    }
+
+    public function testNoStepOfAnotherRunChangesTheTenant(): void
+    {
+        $this->createOwner();
+        $this->createRoles();
+        $recorded = $this->audit->recorded();
+        $this->run = new Ulid();
+
+        foreach ([$this->createOwner(...), $this->createRoles(...), $this->activate(...)] as $step) {
+            try {
+                $step();
+                self::fail('The step ran.');
+            } catch (TenantNotProvisioning) {
+                self::assertSame(TenantStatus::Provisioning, $this->tenant->status());
+            }
+        }
+        $this->removeRoles();
+        $this->revokeAccess();
+        $this->failProvisioning();
+
+        self::assertSame(TenantStatus::Provisioning, $this->tenant->status());
+        self::assertSame([1, 2, $recorded, [], []], [count($this->memberships->all()), count($this->roles->all()), $this->audit->recorded(), $this->access->revoked(), $this->events->recorded()]);
+    }
+
     #[TestWith([TenantStatus::Failed])]
     #[TestWith([TenantStatus::Active])]
     #[TestWith([TenantStatus::Deleting])]
@@ -277,32 +322,32 @@ final class ProvisioningCommandHandlersTest extends TestCase
 
     private function createOwner(): void
     {
-        new CreateTenantOwnerCommandHandler($this->provisioned(), $this->memberships, $this->audit, new MockClock(self::NOW))(new CreateTenantOwnerCommand(self::service(), $this->tenant->tenantId()));
+        new CreateTenantOwnerCommandHandler($this->provisioned(), $this->memberships, $this->audit, new MockClock(self::NOW))(new CreateTenantOwnerCommand(self::service(), $this->tenant->tenantId(), $this->run ?? $this->tenant->provisioningRun()));
     }
 
     private function createRoles(): void
     {
-        new CreateDefaultRolesCommandHandler($this->provisioned(), $this->defaultRoles(), new MockClock(self::NOW))(new CreateDefaultRolesCommand(self::service(), $this->tenant->tenantId()));
+        new CreateDefaultRolesCommandHandler($this->provisioned(), $this->defaultRoles(), new MockClock(self::NOW))(new CreateDefaultRolesCommand(self::service(), $this->tenant->tenantId(), $this->run ?? $this->tenant->provisioningRun()));
     }
 
     private function activate(): void
     {
-        new ActivateTenantCommandHandler($this->tenants, $this->memberships, $this->roles, $this->events, new MockClock(self::NOW))(new ActivateTenantCommand(self::service(), $this->tenant->tenantId()));
+        new ActivateTenantCommandHandler($this->tenants, $this->memberships, $this->roles, $this->events, new MockClock(self::NOW))(new ActivateTenantCommand(self::service(), $this->tenant->tenantId(), $this->run ?? $this->tenant->provisioningRun()));
     }
 
     private function removeRoles(): void
     {
-        new RemoveDefaultRolesCommandHandler($this->provisioned(), $this->defaultRoles())(new RemoveDefaultRolesCommand(self::service(), $this->tenant->tenantId()));
+        new RemoveDefaultRolesCommandHandler($this->provisioned(), $this->defaultRoles())(new RemoveDefaultRolesCommand(self::service(), $this->tenant->tenantId(), $this->run ?? $this->tenant->provisioningRun()));
     }
 
     private function revokeAccess(): void
     {
-        new RevokeTenantAccessCommandHandler($this->provisioned(), $this->access)(new RevokeTenantAccessCommand(self::service(), $this->tenant->tenantId()));
+        new RevokeTenantAccessCommandHandler($this->provisioned(), $this->access)(new RevokeTenantAccessCommand(self::service(), $this->tenant->tenantId(), $this->run ?? $this->tenant->provisioningRun()));
     }
 
     private function failProvisioning(): void
     {
-        new FailTenantProvisioningCommandHandler($this->provisioned(), $this->memberships, $this->defaultRoles(), $this->access, $this->audit, new MockClock(self::NOW), new NullLogger())(new FailTenantProvisioningCommand(self::service(), $this->tenant->tenantId()));
+        new FailTenantProvisioningCommandHandler($this->provisioned(), $this->memberships, $this->defaultRoles(), $this->access, $this->audit, new MockClock(self::NOW), new NullLogger())(new FailTenantProvisioningCommand(self::service(), $this->tenant->tenantId(), $this->run ?? $this->tenant->provisioningRun()));
     }
 
     private function restart(Ulid $tenantId): void

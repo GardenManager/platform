@@ -117,24 +117,26 @@ A run that cannot finish undoes its steps in reverse order and leaves a state th
 keeps the compensations:
 
 ```php
-$saga->addCompensation(static fn() => $undo->revokeAccess($tenantId, $founderId));
-yield from Steps::attempt(static fn() => $steps->grantAccess($tenantId, $founderId));
+$saga->addCompensation(static fn() => $undo->revokeAccess($tenantId, $founderId, $run));
+yield from Steps::attempt(static fn() => $steps->grantAccess($tenantId, $founderId, $run));
 ```
 
 - Register the compensation before its step: a step may do its work and fail all the same.
 - A compensation gets `Steps::compensationOptions()`: it is tried until it succeeds, whatever its failure.
 - Catch `TemporalFailure`, which a cancelled run throws too, yield `$saga->compensate()`, which a cancellation does not
   stop, and throw the failure again, so that the run shows as failed.
-- A compensation does nothing for an aggregate that the workflow finished, such as an active tenant.
+- A compensation does nothing for an aggregate that the workflow finished, such as an active tenant, or that another run
+  works on by now: an attempt whose answer was lost comes again after its timeout, and an operator may have started the
+  next run meanwhile. So the aggregate keeps the id of its run, an input of every activity, and refuses any other run.
 - The last compensation sets the final state under the lock of the aggregate and also removes what an attempt that timed
-  out wrote after its own compensation ran. From then on such an attempt finds the state and refuses.
+  out wrote after its own compensation ran. From then on such an attempt finds the state or another run and refuses.
 - Another process that writes the same data, such as a projector or a reconcile, leaves the aggregate alone while the
   workflow works on it, and takes the final state into account.
 - Facts for other services go out with the step that makes them true for good. A failed `tenant-provisioning` emits none.
 
 The steps of `tenant-provisioning`: `create-owner`, `grant-access`, `create-default-roles`, `grant-access` again for the
 roles, and `activate`, which emits the events of the tenant, its membership and its roles. The first one answers `false`
-for a tenant that is not being provisioned, and the run ends. [Tenant provisioning](../runbooks/tenant-provisioning.md) is
+when the run does not provision the tenant, and the run ends. [Tenant provisioning](../runbooks/tenant-provisioning.md) is
 its runbook and `make test-tenant-provisioning` its check.
 
 ## The trace of a workflow

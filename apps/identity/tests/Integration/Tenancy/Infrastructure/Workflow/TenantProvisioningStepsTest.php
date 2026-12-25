@@ -219,7 +219,7 @@ final class TenantProvisioningStepsTest extends KernelTestCase
     public function testAnOperatorProvisionsAFailedTenantAgainUnderAnotherWorkflowId(): void
     {
         $this->work('create-owner', ...self::COMPENSATION);
-        [, , $first] = Provisioning::start(self::getContainer(), $this->tenant);
+        [$first] = Provisioning::start(self::getContainer(), $this->tenant);
 
         self::assertSame([Command::SUCCESS, sprintf("Tenant %s is being provisioned again.\n", $this->tenant)], $this->provision((string) $this->tenant));
 
@@ -228,12 +228,44 @@ final class TenantProvisioningStepsTest extends KernelTestCase
         self::assertCount(2, $ids);
         self::assertSame('tenant-provisioning/' . $this->tenant, $ids[0]);
         self::assertMatchesRegularExpression(sprintf('#^tenant-provisioning/%s/[0-9A-HJKMNP-TV-Z]{26}$#', $this->tenant), $ids[1]);
-        [$tenant, $founder, $second] = Provisioning::start(self::getContainer(), $this->tenant);
-        self::assertSame([(string) $this->tenant, $this->founder->toRfc4122()], [$tenant, $founder]);
-        self::assertNotSame($first, $second);
+        [$second] = Provisioning::start(self::getContainer(), $this->tenant);
+        self::assertSame([(string) $this->tenant, $this->founder->toRfc4122()], array_slice($second, 0, 2));
+        self::assertNotSame($first[2], $second[2]);
+        self::assertSame(sprintf('tenant-provisioning/%s/%s', $this->tenant, $second[2]), $ids[1]);
         $this->work(...self::FORWARD);
         self::assertSame('active', $this->tenantStatus());
         self::assertCount(4, $this->eventsOfIdentity());
+    }
+
+    public function testARepeatedStepOfAnEarlierRunTakesNothingFromTheNextOne(): void
+    {
+        $first = Provisioning::start(self::getContainer(), $this->tenant);
+        $this->work('create-owner', ...self::COMPENSATION);
+        $this->provision((string) $this->tenant);
+        $this->work('create-owner', 'grant-access');
+        $granted = TupleReads::of(self::getContainer(), 'tenant:' . $this->tenant);
+
+        self::assertSame(array_fill(0, 3, null), $this->workOf($first, ...self::COMPENSATION)->failures());
+        self::assertSame([false], $this->workOf($first, 'create-owner')->results());
+        self::assertSame(array_fill(0, 3, StepFailed::class), array_column(array_filter($this->workOf($first, 'grant-access', 'create-default-roles', 'activate')->failures()), 'type'));
+
+        self::assertSame('provisioning', $this->tenantStatus());
+        self::assertSame($granted, TupleReads::of(self::getContainer(), 'tenant:' . $this->tenant));
+        self::assertSame(array_fill(0, 3, null), $this->work('create-default-roles', 'grant-access', 'activate')->failures());
+        self::assertSame('active', $this->tenantStatus());
+    }
+
+    public function testAnOperatorTakesOverATenantWhoseRunIsGone(): void
+    {
+        $lost = Provisioning::start(self::getContainer(), $this->tenant);
+        $this->work('create-owner', 'grant-access');
+
+        self::assertSame([Command::SUCCESS, sprintf("Tenant %s is being provisioned again.\n", $this->tenant)], $this->provision((string) $this->tenant, takeOver: true));
+
+        self::assertSame(array_fill(0, 3, null), $this->workOf($lost, ...self::COMPENSATION)->failures());
+        self::assertSame(array_fill(0, 5, null), $this->work(...self::FORWARD)->failures());
+        self::assertSame('active', $this->tenantStatus());
+        self::assertSame([Command::FAILURE, sprintf("Tenant %s cannot go from active to provisioning.\n", $this->tenant)], $this->provision((string) $this->tenant, takeOver: true));
     }
 
     public function testAnOperatorProvisionsNothingButAFailedTenantAgain(): void
@@ -272,10 +304,20 @@ final class TenantProvisioningStepsTest extends KernelTestCase
      */
     private function work(string ...$steps): ActivityTasks
     {
-        [$tenant, $founder, $traceparent] = Provisioning::start(self::getContainer(), $this->tenant);
+        return $this->workOf(Provisioning::start(self::getContainer(), $this->tenant), ...$steps);
+    }
+
+    /**
+     * Runs the activities of the run that was started so.
+     *
+     * @param array{array{string, string, string}, string} $start
+     */
+    private function workOf(array $start, string ...$steps): ActivityTasks
+    {
+        [$input, $traceparent] = $start;
         $tasks = new ActivityTasks('identity');
         foreach ($steps as $step) {
-            $tasks->addInTrace($traceparent, 'tenant-provisioning.' . $step, $tenant, $founder);
+            $tasks->addInTrace($traceparent, 'tenant-provisioning.' . $step, ...$input);
         }
         $container = self::getContainer();
         $container->get('temporal.runtime');
@@ -313,13 +355,13 @@ final class TenantProvisioningStepsTest extends KernelTestCase
     /**
      * @return array{int, string}
      */
-    private function provision(string $tenant): array
+    private function provision(string $tenant, bool $takeOver = false): array
     {
-        return $this->console('identity:tenant:provision', ['tenant' => $tenant]);
+        return $this->console('identity:tenant:provision', ['tenant' => $tenant] + ($takeOver ? ['--take-over' => true] : []));
     }
 
     /**
-     * @param array<string, string> $arguments
+     * @param array<string, string|true> $arguments
      *
      * @return array{int, string} the exit code and the output
      */

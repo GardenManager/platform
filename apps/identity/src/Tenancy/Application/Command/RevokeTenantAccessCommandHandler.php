@@ -18,7 +18,7 @@ final readonly class RevokeTenantAccessCommandHandler
 
     public function __invoke(RevokeTenantAccessCommand $command): void
     {
-        $tenant = $this->tenants->find($command->tenantId);
+        $tenant = $this->tenants->find($command->tenantId, $command->run);
         if (null !== $tenant) {
             $this->access->removeTenantNow($tenant);
         }

@@ -37,6 +37,9 @@ final class Tenant
         private Uuid $founderId,
         #[ORM\Column(type: Types::STRING, length: 16, enumType: TenantStatus::class)]
         private TenantStatus $status,
+        #[ORM\Column(type: 'ulid')]
+        #[Audit\Exclude]
+        private Ulid $provisioningRun,
         #[ORM\Column(type: Types::INTEGER, options: ['default' => 1])]
         #[Audit\Exclude]
         private int $version,
@@ -57,7 +60,7 @@ final class Tenant
      */
     public static function provision(Ulid $tenantId, Organization $organization, string $name, Uuid $founderId, DateTimeImmutable $now): self
     {
-        return new self($tenantId, $organization, $name, $founderId, TenantStatus::Provisioning, 1, $now, $now);
+        return new self($tenantId, $organization, $name, $founderId, TenantStatus::Provisioning, new Ulid(), 1, $now, $now);
     }
 
     /**
@@ -69,11 +72,44 @@ final class Tenant
     }
 
     /**
+     * Provisions the tenant in another run.
+     *
      * @throws TenantStatusTransitionNotAllowed unless the provisioning failed
      */
     public function restartProvisioning(DateTimeImmutable $now): void
     {
         $this->transitionTo(TenantStatus::Provisioning, $now);
+        $this->provisioningRun = new Ulid();
+    }
+
+    /**
+     * Provisions the tenant in another run in place of the one it is in, whose steps are refused from then on.
+     *
+     * @throws TenantStatusTransitionNotAllowed unless the tenant is provisioning
+     */
+    public function takeOverProvisioning(DateTimeImmutable $now): void
+    {
+        if (TenantStatus::Provisioning !== $this->status) {
+            throw TenantStatusTransitionNotAllowed::of($this->tenantId, $this->status, TenantStatus::Provisioning);
+        }
+        $this->provisioningRun = new Ulid();
+        $this->updatedAt = $now;
+    }
+
+    /**
+     * Whether $run is the run that provisions the tenant or was the last to.
+     */
+    public function isProvisionedBy(Ulid $run): bool
+    {
+        return $this->provisioningRun->equals($run);
+    }
+
+    /**
+     * The id of the current run of the provisioning, or of the last one.
+     */
+    public function provisioningRun(): Ulid
+    {
+        return $this->provisioningRun;
     }
 
     /**

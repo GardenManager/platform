@@ -3540,7 +3540,7 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "description": "Last owner of the tenant, or Tenant provisioning, or Tenant provisioning failed.",
+                        "description": "Last owner of the tenant, or Tenant provisioning.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -3550,17 +3550,13 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/TenantProvisioningProblem"
-                                        },
-                                        {
-                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
                                         }
                                     ],
                                     "discriminator": {
                                         "propertyName": "type",
                                         "mapping": {
                                             "tenant-last-owner": "#/components/schemas/TenantLastOwnerProblem",
-                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
-                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem"
                                         }
                                     }
                                 }

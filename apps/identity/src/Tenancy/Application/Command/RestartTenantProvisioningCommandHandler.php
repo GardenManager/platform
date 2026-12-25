@@ -22,7 +22,11 @@ final readonly class RestartTenantProvisioningCommandHandler
     public function __invoke(RestartTenantProvisioningCommand $command): void
     {
         $tenant = $this->tenants->findForUpdate($command->tenantId) ?? throw TenantNotFound::tenant($command->tenantId);
-        $tenant->restartProvisioning($this->clock->now());
+        if ($command->takeOver) {
+            $tenant->takeOverProvisioning($this->clock->now());
+        } else {
+            $tenant->restartProvisioning($this->clock->now());
+        }
         $this->provisioning->restart($tenant);
     }
 }
