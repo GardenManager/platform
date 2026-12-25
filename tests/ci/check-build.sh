@@ -103,6 +103,20 @@ expect_list() {
     fi
 }
 
+# expect_value <description> <target> <key> <expected>: a text of a target, such as its target in the Dockerfile
+expect_value() {
+    actual=$(printf '%s\n' "$output" | awk -v target="$2" -v key="$3" '
+        $0 == "    \"" target "\": {" { in_target = 1; next }
+        in_target && /^    }/ { exit }
+        in_target && index($0, "      \"" key "\": \"") == 1 { gsub(/^[^:]*: "|",?$/, ""); print; exit }
+    ')
+    if [ "$actual" = "$4" ]; then
+        ok "$1"
+    else
+        fail "$1 ($3 of $2 is '$actual', expected '$4')"
+    fi
+}
+
 # expect_outputs <description> <target> <types>: one exporter per type, such as `registry`; the attributes of an
 # output differ between versions of Compose and Buildx.
 expect_outputs() {
@@ -267,6 +281,25 @@ main() {
             expect_contexts "the prod image of $app takes the base images from the local image store" \
                 "$app" "base-dev=$dev,base-prod=$prod"
         done
+    fi
+
+    run sh tools/build --target=prod --cache=gha identity-worker
+    if expect_run 'a prod build of a Temporal worker hands BuildKit two definitions'; then
+        expect_calls 'the files of the worker are built with the base images by the first bake call' 1 \
+            frankenphp-dev frankenphp-prod frankenphp-worker
+        expect_value 'the prod image of a worker is the target worker of its service' identity-worker target worker
+        expect_contexts 'the prod image of a worker takes its base images from the local image store' identity-worker \
+            "base-dev=$dev,base-prod=$prod,base-worker=docker-image://$project-frankenphp-worker"
+        expect_list 'the prod image of a worker is tagged <project>-<service>-worker-prod' \
+            identity-worker tags "\"$project-identity-worker-prod\""
+        expect_caches 'the prod image of a worker reads its own scope' identity-worker cache-from gha:identity-worker-prod
+    fi
+
+    run sh tools/build --target=prod qa
+    if [ "$status" -eq 2 ] && [ -z "$output" ]; then
+        ok 'tools/build --target=prod refuses a service outside apps/'
+    else
+        fail "tools/build --target=prod accepts qa (exit $status)"
     fi
 
     rm -rf "$work"
