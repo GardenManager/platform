@@ -12,6 +12,7 @@ use GardenManager\Audit\AuditLog\Application\Dto\AuditPage;
 use GardenManager\Audit\AuditLog\Application\View\AuditEntriesView;
 use GardenManager\Audit\AuditLog\Domain\Enum\AuditAction;
 use GardenManager\Audit\AuditLog\Domain\Enum\AuditKind;
+use GardenManager\Audit\AuditLog\Domain\Exception\DeletedTenantNotFound;
 use GardenManager\Platform\Api\Audit\AuditClassification;
 use GardenManager\Platform\Api\Audit\ReportsRead;
 use GardenManager\Platform\Api\Audit\RouteAudit;
@@ -20,7 +21,7 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /**
- * A page of the audit log of the tenant of the URL, or of that of the cell, newest first by the time of the change, with
+ * A page of the audit log of the tenant of the URL, of that of the cell or of that of a deleted tenant, newest first by the time of the change, with
  * the opaque cursors of the next, older, and the previous, newer, page, null at the ends.
  */
 #[ApiResource(
@@ -49,6 +50,19 @@ use Symfony\Component\Validator\Constraints as Assert;
                 'audit' => new RouteAudit(AuditClassification::SensitiveRead, 'audit.cell-entry', filters: self::FILTERS),
             ],
             name: 'cell_audit_entries',
+        ),
+        new Get(
+            uriTemplate: '/cell/deleted-tenants/{id}/audit-entries',
+            uriVariables: ['id'],
+            requirements: ['id' => Requirement::ULID],
+            description: 'A page of the audit log of a tenant that was deleted, which stays until its retention ends, that matches every filter given, newest first by the time of the change. Only the operator of the cell reads it.',
+            provider: DeletedTenantAuditEntriesProvider::class,
+            strictQueryParameterValidation: true,
+            extraProperties: [
+                'problems' => [400, DeletedTenantNotFound::class],
+                'audit' => new RouteAudit(AuditClassification::SensitiveRead, 'audit.entry', filters: self::FILTERS),
+            ],
+            name: 'deleted_tenant_audit_entries',
         ),
     ],
     normalizationContext: ['skip_null_values' => false],

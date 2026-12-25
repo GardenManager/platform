@@ -1,0 +1,3 @@
+# No starter: the workflow that calls the activities of audit is in identity.
+platform_temporal:
+    task_queue: audit

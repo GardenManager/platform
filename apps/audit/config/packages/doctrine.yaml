@@ -13,4 +13,4 @@ doctrine:
 when@dev:
     doctrine:
         dbal:
-            schema_filter: '~^(?!(outbox|inbox|audit_entry|cell_audit_entry)$)~'
+            schema_filter: '~^(?!(outbox|inbox|activity_execution|audit_entry|cell_audit_entry)$)~'

@@ -1,3 +1,4 @@
 platform_tenancy:
     tenant_less_routes:
         cell_audit_entries: 'The audit log of the cell holds what belongs to no tenant.'
+        deleted_tenant_audit_entries: 'The operator of the cell reads it, and nobody is a member of a tenant that is gone.'

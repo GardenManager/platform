@@ -216,6 +216,246 @@
                 ]
             }
         },
+        "/v1/cell/deleted-tenants/{id}/audit-entries": {
+            "get": {
+                "operationId": "deleted_tenant_audit_entries",
+                "tags": [
+                    "AuditEntries"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "AuditEntries resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AuditEntries"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request, or Invalid cursor.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/BadRequestProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/CursorInvalidProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "bad-request": "#/components/schemas/BadRequestProblem",
+                                            "cursor-invalid": "#/components/schemas/CursorInvalidProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/PermissionDeniedProblem"
+                    },
+                    "404": {
+                        "description": "Deleted tenant not found, or Not Found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/DeletedTenantNotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "deleted-tenant-not-found": "#/components/schemas/DeletedTenantNotFoundProblem",
+                                            "not-found": "#/components/schemas/NotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailedProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Retrieves a AuditEntries resource.",
+                "description": "Retrieves a AuditEntries resource.",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "AuditEntries identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "actor",
+                        "in": "query",
+                        "description": "Only the changes of this principal: user:<principal id> or service:<name>.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^(user:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|service:[a-z][a-z0-9-]*)$",
+                            "maxLength": 255
+                        },
+                        "style": "form",
+                        "explode": true
+                    },
+                    {
+                        "name": "action",
+                        "in": "query",
+                        "description": "Only the entries of this action: a change, a denied request, a grant or revocation of a relation, a read, sensitive-read for one that is recorded for certain and read for one that may be lost, tenant-switch for a user who entered the tenant, or the login or logout of a user, which only the log of the cell holds.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "create",
+                                "update",
+                                "delete",
+                                "access-denied",
+                                "grant",
+                                "revoke",
+                                "sensitive-read",
+                                "read",
+                                "login",
+                                "logout",
+                                "tenant-switch"
+                            ]
+                        },
+                        "style": "form",
+                        "explode": true
+                    },
+                    {
+                        "name": "kind",
+                        "in": "query",
+                        "description": "read for the reads only, authentication for the users who entered the tenant and, in the log of the cell, the logins and logouts, change for every other entry; all of them without it.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "change",
+                                "read",
+                                "authentication"
+                            ]
+                        },
+                        "style": "form",
+                        "explode": true
+                    },
+                    {
+                        "name": "resourceType",
+                        "in": "query",
+                        "description": "Only the changes of resources of this type, <service>.<resource>, such as identity.tenant.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]*[.][a-z][a-z0-9-]*$",
+                            "maxLength": 255
+                        },
+                        "style": "form",
+                        "explode": true
+                    },
+                    {
+                        "name": "resourceId",
+                        "in": "query",
+                        "description": "Only the changes of the resource with this id, a ULID or a UUID.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^([0-7][0-9A-HJKMNP-TV-Z]{25}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
+                        },
+                        "style": "form",
+                        "explode": true
+                    },
+                    {
+                        "name": "from",
+                        "in": "query",
+                        "description": "Only the changes from this instant on, RFC 3339 to the second, in the years 1 to 9999 in UTC.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+                        },
+                        "style": "form",
+                        "explode": true
+                    },
+                    {
+                        "name": "to",
+                        "in": "query",
+                        "description": "Only the changes before this instant, RFC 3339 to the second, in the years 1 to 9999 in UTC; after from.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+                        },
+                        "style": "form",
+                        "explode": true
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "description": "The most entries of a page.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100,
+                            "default": 50
+                        },
+                        "style": "form",
+                        "explode": true
+                    },
+                    {
+                        "name": "cursor",
+                        "in": "query",
+                        "description": "The next or previous cursor of a page, with the same filters; the first page without it.",
+                        "required": false,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "form",
+                        "explode": true
+                    }
+                ]
+            }
+        },
         "/v1/tenants/{tenantId}/audit-entries": {
             "get": {
                 "operationId": "audit_entries",
@@ -655,6 +895,31 @@
                     "status": {
                         "type": "integer",
                         "const": 400
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
+                    "status"
+                ]
+            },
+            "DeletedTenantNotFoundProblem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "deleted-tenant-not-found"
+                    },
+                    "title": {
+                        "type": "string",
+                        "const": "Deleted tenant not found"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "const": 404
                     },
                     "detail": {
                         "type": "string"

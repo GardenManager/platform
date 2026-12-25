@@ -17,6 +17,7 @@
                     "garden-manager/platform-messaging": "dev-main",
                     "garden-manager/platform-observability": "dev-main",
                     "garden-manager/platform-persistence": "dev-main",
+                    "garden-manager/platform-temporal": "dev-main",
                     "garden-manager/platform-tenancy": "dev-main"
                 }
             }
@@ -37,6 +38,7 @@
         "garden-manager/platform-observability": "dev-main",
         "garden-manager/platform-persistence": "dev-main",
         "garden-manager/platform-security": "dev-main",
+        "garden-manager/platform-temporal": "dev-main",
         "garden-manager/platform-tenancy": "dev-main",
         "open-telemetry/opentelemetry-auto-doctrine": "^0.5.1",
         "symfony/cache": "^8.2.1",
@@ -55,7 +57,9 @@
         "symfony/serializer": "^8.2.1",
         "symfony/uid": "^8.2.1",
         "symfony/validator": "^8.2.1",
-        "symfony/yaml": "^8.2.1"
+        "symfony/yaml": "^8.2.1",
+        "temporal/sdk": "^2.22",
+        "vanta/temporal-bundle": "^0.5"
     },
     "require-dev": {
         "opis/json-schema": "^2.6.3",
