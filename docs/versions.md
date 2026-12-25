@@ -1039,6 +1039,46 @@ On 2026-12-25 on the machine of [Temporal workers](#measured-for-the-worker), wi
 - The SDK of Temporal numbers its commands from the time in microseconds, which its JSON codec refuses to read back. RoadRunner speaks protobuf; a test that speaks JSON resets the counter first.
 - No interceptor surrounds the resumed code of a workflow, so no span can be current there. The log processors look the run up instead, and `OtlpHandler` takes the trace from the record where no span is current.
 
+## Recorded histories
+
+Verified on 2026-12-25 by `GM-91` with the versions of [Temporal workers](#temporal-workers). `make test-workflow-replay` and `make test-tenant-provisioning` pin the behaviour; [Workflows](conventions/workflows.md#recorded-histories) is the guide.
+
+Decided by the owner on 2026-12-25 for `GM-91`:
+
+- the replay runs beside a throwaway development server of Temporal, although the story asks for none, because the replayer of the SDK runs in RoadRunner, which exits without a server. Not chosen: the server of the `temporal` profile with its PostgreSQL, which reads the same file, or a replayer of our own in PHPUnit, which was not tried;
+- a check target and a CI job of their own;
+- until the first deployment a history that a change breaks is recorded again; from then on it stays, and the change needs a version or a new workflow type;
+- the check requires a history of each workflow type and one in which each registered activity was scheduled, of any service. Not chosen: the type alone, which lets the compensation go unrecorded, or fixed paths for each type, which need a list of exceptions;
+- the histories are in `contracts/temporal/<service>/<workflow type>`;
+- an old branch goes once no run is open on it and the retention of 7 days has passed;
+- `make test-tenant-provisioning histories=write` records every path again, besides `make record-history` for one run.
+
+The implementing session chose: the server from the image of `temporal-cli`, so that no image is new; the names of the paths; the workflows and activities of `tests/` exempt, since no run of theirs outlives a deployment; the refusal of a history that holds more than ids, in the recorder and in the check; and a workflow of its own, `tests/workflow-replay/fixture`, with which the check tests itself, since a mutant of `tenant-provisioning` would stop to apply with the first real change of it.
+
+### Measured for the replay
+
+On 2026-12-25 on the machine of [Temporal workers](#measured-for-the-worker).
+
+| What | Result |
+|---|---|
+| RoadRunner without a Temporal server, until it exits with 1 | 1.1 s |
+| `temporal server start-dev --headless`, until it is healthy | 0.8 s, 76 MB of memory |
+| `identity-worker` until RoadRunner is ready | 3.3 s |
+| The replay of one history, the start of the console included | 0.3 s |
+| `make test-workflow-replay` with every image cached | 31 s |
+
+### Surprises of the replay
+
+- `temporal:workflow:replay --workflow-id` of the bundle needs `--run-id` too, although it calls it optional: the replayer of the SDK throws without one. Read from the code, not run.
+- The replayer compares the kind, the order and the names of the commands. It does not notice another length of a timer, another timeout or retry policy, other inputs of an activity or another result of the workflow.
+- The history of a run that is still open replays, so nothing but the recorder tells that it covers half a path.
+- `debug:temporal:activities` of the bundle lists only the first activity of each class. The check reads the others from the class.
+- `getVersion()` sets the search attribute `TemporalChangeVersion`. `TemporalChangeVersion != 'x-1'` lists the runs without any version on the development server, but not on PostgreSQL, where only `IS NULL` finds them.
+- A run that is reset keeps its commands up to the reset, and so its branch, but has a new `StartTime`. With `getVersion()` in the first line of the workflow a missing marker is exact: the run started before the change, or was reset from one.
+- After the lowest version was raised, a history without the marker fails with `Workflow code removed support of version -1`. A history with the marker replays also once the call is gone.
+- An activity that is cancelled while it waits for its next attempt leaves the payload `ACTIVITY_ID_NOT_STARTED`, a text of the server and no id.
+- A history names the container of each worker (`identity` and the name of the sticky queue) and holds the stack trace of each failure. It replays without them.
+
 ## platform-cqrs
 
 Verified on 2026-12-10 by `GM-33` with the lockfile of `packages/platform-cqrs`: Symfony 8.2.1, DoctrineBundle 3.4.2, ORM 3.8.0, DBAL 4.6.0, PHPUnit 13.5.2 and PHPStan 2.4.0, on PHP 8.6.0.

@@ -9,7 +9,14 @@
 # once OpenFGA is back. The histories hold ids only. Each run is one span in the trace of its sign-up, with a span below it
 # for each attempt of an activity and no value of a row in any; the metrics of the provisioning and of the runs reach
 # VictoriaMetrics; and a recorded history replays without another span. Without the Collector a tenant is provisioned as fast.
+# tests/tenant-provisioning/check.sh [--histories=write]: writes the histories of its runs to contracts/temporal once it passed
 set -eu
+
+histories=${1-}
+case $histories in
+    '' | --histories=write) ;;
+    *) echo 'usage: tests/tenant-provisioning/check.sh [--histories=write]' >&2; exit 2 ;;
+esac
 
 COMPOSE_PROJECT_NAME="gm-provision-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')"
 COMPOSE_FILE=compose.yaml:tests/tenant-provisioning/compose.yaml
@@ -49,6 +56,8 @@ state_is() { [ "$(state "$1")" = "$2" ]; }
 workflow_is() { temporal workflow describe --workflow-id "$1" --output json | grep -q "\"status\": *\"WORKFLOW_EXECUTION_STATUS_$2\""; }
 # The activities of a run in order, without the repeated attempts of a failed one, after a look for anything but ids.
 history() { temporal workflow show --workflow-id "$1" --output json | check history "$2" | tr -d '\r' | uniq | tr '\n' ' ' | sed 's/ $//'; }
+# Records the closed run of a tenant as a path of the workflow.
+record() { tools/record-history "tenant-provisioning/$1" "$2" "$replay" > /dev/null || fail "the run of the tenant $1 is not recorded"; }
 outbox_is_empty() { [ "$(sql 'SELECT count(*) FROM outbox')" = 0 ]; }
 # Reads identity.events.v1 into the file $topic once the relay published everything: as many records as it holds.
 read_topic() {
@@ -122,13 +131,12 @@ spans=$(trace "$tenant" "$trace")
 [ "$(printf '%s\n' "$spans" | awk 'NR == 1 { print; next } { print $1, $3, $4 }' | tr '\n' ';')" \
     = 'completed;create-owner 1 ok;grant-access 1 ok;create-default-roles 1 ok;grant-access 1 ok;activate 1 ok;' ] || fail "the trace of the sign-up shows: $spans"
 ok 'the run is one span in the trace of the sign-up, with its activities and their writes to OpenFGA below it'
-mkdir -p "$replay"
-temporal workflow show --workflow-id "tenant-provisioning/$tenant" --output json > "$replay/history.json"
-compose exec -T identity-worker php bin/console temporal:workflow:replay tenant-provisioning --history-file="var/$COMPOSE_PROJECT_NAME/history.json" > /dev/null \
+record "$tenant" completed
+compose exec -T identity-worker php bin/console temporal:workflow:replay tenant-provisioning --history-file="var/$COMPOSE_PROJECT_NAME/identity/tenant-provisioning/completed.json" > /dev/null \
     || fail 'the history does not replay'
 sleep 3
 [ "$(trace "$tenant" "$trace")" = "$spans" ] || fail "after a replay the trace shows: $(trace "$tenant" "$trace")"
-ok 'the history replays and adds no span'
+ok 'the recorded history replays and adds no span'
 
 step 'Default roles that fail for good'
 sql 'ALTER TABLE role ADD CONSTRAINT no_default_roles CHECK (default_role IS NULL) NOT VALID' > /dev/null
@@ -145,6 +153,7 @@ ran=$(history "tenant-provisioning/$tenant" "$tenant")
 [ "$ran" = 'create-owner grant-access create-default-roles remove-default-roles revoke-access fail' ] || fail "the workflow ran: $ran"
 attempts=$(temporal workflow show --workflow-id "tenant-provisioning/$tenant" --output json | check history "$tenant" | tr -d '\r' | grep -c '^create-default-roles$')
 [ "$attempts" = 5 ] || fail "create-default-roles was scheduled $attempts times, not 5"
+record "$tenant" failed
 compose logs --no-color --no-log-prefix identity-worker | grep -qF "The provisioning of tenant $tenant failed" || fail 'the worker does not log the failure'
 ok 'after five attempts the steps before were undone in reverse order, the last of them once it could be, and the workflow failed'
 read_topic
@@ -213,10 +222,14 @@ temporal workflow cancel --workflow-id "tenant-provisioning/$cancelled" > /dev/n
 [ "$(sql "SELECT string_agg(DISTINCT status, ' ') FROM tenant WHERE status <> 'active'")" = provisioning ] || fail 'a tenant without OpenFGA does not wait'
 compose start openfga
 wait_for 90 'the tenant is active without manual action' state_is "$tenant" "$ACTIVE"
+wait_for 10 'the workflow completes' workflow_is "tenant-provisioning/$tenant" COMPLETED
+record "$tenant" retried
 ok 'the workflow waited for OpenFGA and completed by itself'
 wait_for 90 'the cancelled run is undone' state_is "$cancelled" "$FAILED"
 read_topic
 [ "$(events "$cancelled" '[a-z.-]*')" = 0 ] || fail 'other services learned of the cancelled tenant'
+wait_for 10 'the cancelled workflow ends' workflow_is "tenant-provisioning/$cancelled" CANCELED
+record "$cancelled" cancelled
 ok 'a run cancelled meanwhile left a failed tenant with nothing'
 
 step 'The Collector away'
@@ -236,3 +249,10 @@ if [ "$failures" -lt 1 ] || [ "$failures" -gt "$allowed" ]; then
     fail "the worker logged $failures failed exports, not 1 to $allowed"
 fi
 ok "three tenants are active after $(($(date +%s) - since)) s, and the worker logged $failures failed exports"
+
+if [ -n "$histories" ]; then
+    step 'Histories'
+    mkdir -p contracts/temporal/identity/tenant-provisioning
+    cp "$replay"/identity/tenant-provisioning/*.json contracts/temporal/identity/tenant-provisioning/
+    ok "contracts/temporal/identity/tenant-provisioning: $(cd "$replay/identity/tenant-provisioning" && echo *.json)"
+fi

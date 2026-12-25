@@ -65,6 +65,8 @@ provider ?=
 grep ?=
 catalog ?=
 model ?=
+histories ?=
+workflow ?=
 
 ##@ Environment
 
@@ -185,6 +187,12 @@ fga-model: .env ## Write contracts/authz/model.json, or the model.json of model=
 openapi: .env ## Export the OpenAPI document of every app with API Platform, or of service=<name>, to contracts/openapi/<name>.json
 	@$(QA_RUN) tools/openapi $(addprefix apps/,$(service))
 
+.PHONY: record-history
+record-history: .env ## Record the history of a closed run of the running Temporal for make test-workflow-replay as contracts/temporal/<service>/<workflow type>/<name>.json; workflow=<workflow id> name=<path of the workflow, such as completed or failed>
+	$(if $(workflow),,$(error Name the run: make record-history workflow=<workflow id> name=<path>))
+	$(if $(name),,$(error Name the path of the workflow: make record-history workflow=<workflow id> name=<path>, such as completed or failed))
+	@tools/record-history "$(workflow)" "$(name)"
+
 ##@ Quality
 
 .PHONY: lint
@@ -274,9 +282,15 @@ test-workflow-start: .env $(ROOT_CA) ## Check in a private stack, after the unit
 	@sh tests/workflow-start/check.sh
 
 .PHONY: test-tenant-provisioning
-test-tenant-provisioning: .env $(ROOT_CA) ## Check in a private stack how the workflow of identity provisions the tenant of a sign-up: active with its owner, its default roles and their access and its events only then, undone to a failed tenant with nothing left when the default roles fail for good, started again by an operator, waiting for an OpenFGA that is away, and undone when it is cancelled; and the trace, the metrics and the log lines of each run, also without the Collector
+test-tenant-provisioning: .env $(ROOT_CA) ## Check in a private stack how the workflow of identity provisions the tenant of a sign-up: active with its owner, its default roles and their access and its events only then, undone to a failed tenant with nothing left when the default roles fail for good, started again by an operator, waiting for an OpenFGA that is away, and undone when it is cancelled; and the trace, the metrics and the log lines of each run, also without the Collector; histories=write records its runs in contracts/temporal
+	$(if $(filter-out write,$(histories)),$(error Unknown histories "$(histories)". Values: write))
 	@$(QA_RUN) tools/qa install apps/identity
-	@sh tests/tenant-provisioning/check.sh
+	@sh tests/tenant-provisioning/check.sh $(if $(histories),--histories=$(histories))
+
+.PHONY: test-workflow-replay
+test-workflow-replay: .env $(ROOT_CA) ## Replay the recorded histories of contracts/temporal against the workflows of every service with a worker, against a throwaway development server of Temporal, require a history of each workflow and of each activity, and check with a workflow of its own that two swapped activities, but not the same change behind a version, and a workflow without a history fail
+	@$(QA_RUN) tools/qa install $(patsubst %/.rr.yaml,%,$(wildcard apps/*/.rr.yaml))
+	@sh tests/workflow-replay/check.sh
 
 .PHONY: test-relay
 test-relay: .env ## Check the outbox relay in a private stack after the unit tests of its alerts: one leader of two and the takeover after a kill, the order of each aggregate, a late commit, an event as long as the emitter's limit, a stopped broker, the lag, its alert and the error line of librdkafka meanwhile, the alert clearing after a replaced relay, a kill between produce and mark, SIGTERM with deliveries outstanding, PostgreSQL stopped for 30 s, logged once at its loss and once at its return, the leader alert with every relay killed, and only JSON lines, those of librdkafka included

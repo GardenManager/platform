@@ -1,0 +1,16 @@
+# The Temporal of make test-workflow-replay: the development server of the CLI, which keeps nothing. RoadRunner starts
+# only when it reaches a server, and a replay asks it nothing more. Paths are relative to the repository root.
+services:
+  replay-temporal:
+    extends: {file: compose.yaml, service: temporal-cli}
+    scale: 1
+    init: true
+    command: ["server", "start-dev", "--headless", "--ip", "0.0.0.0", "--namespace", "garden-manager",
+              "--namespace", "recorded", "--namespace", "swapped", "--namespace", "versioned"]
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+      start_interval: 500ms

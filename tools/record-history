@@ -1,0 +1,22 @@
+#!/bin/sh
+# Adds the history of a closed run in the Temporal of the Compose project to the recorded ones, which make
+# test-workflow-replay replays: tools/record-history <workflow id> <path> [<directory>]
+# It writes contracts/temporal/<service>/<workflow type>/<path>.json, or the same below another directory of the
+# repository, and prints the file.
+
+set -eu
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+if [ $# -lt 2 ] || [ -z "$1" ] || [ -z "$2" ]; then
+    echo 'usage: tools/record-history <workflow id> <path> [<directory>]' >&2
+    exit 2
+fi
+cd "$root"
+
+compose() { docker compose --progress quiet --profile '*' run --rm --no-deps -T "$@"; }
+
+history=$(mktemp)
+trap 'rm -f "$history"' EXIT
+compose temporal-cli workflow show --workflow-id "$1" --output json > "$history"
+compose --build --quiet-build --user "$(id -u):$(id -g)" --volume "$root:$root" --workdir "$root" \
+    qa php tests/workflow-replay/histories.php write "${3:-contracts/temporal}" "$2" < "$history"

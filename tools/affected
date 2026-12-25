@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-build-cache test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-notification test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz test-temporal test-workflow-start test-tenant-provisioning'
+CHECKS='cross-cutting test-images test-build-cache test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-notification test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz test-temporal test-workflow-start test-tenant-provisioning test-workflow-replay'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -150,7 +150,16 @@ classify() {
     # PostgreSQL, OpenFGA and Temporal, and reads their telemetry behind the Collector.
     case $1 in
         apps/identity/* | contracts/events/* | contracts/authz/* | tests/tenant-provisioning/* | docker/temporal/* | \
-        docker/openfga/* | docker/kafka/* | docker/postgres/* | docker/frankenphp/* | docker/otel-collector/*) turn_on test-tenant-provisioning ;;
+        docker/openfga/* | docker/kafka/* | docker/postgres/* | docker/frankenphp/* | docker/otel-collector/* | \
+        tools/record-history | tests/workflow-replay/histories.php) turn_on test-tenant-provisioning ;;
+    esac
+    # The replay check runs the worker of every service that has one against the recorded histories.
+    case $1 in
+        contracts/temporal/* | tests/workflow-replay/* | docker/frankenphp/* | apps/*/.rr.yaml) turn_on test-workflow-replay ;;
+        apps/*/*)
+            app=${1#apps/}
+            if [ -f "apps/${app%%/*}/.rr.yaml" ]; then turn_on test-workflow-replay; fi
+            ;;
     esac
     # The checks that create a tenant wait until the workflow of identity provisioned it.
     case $1 in
@@ -209,11 +218,12 @@ classify() {
             turn_on fga-test test-authz
             ;;
         docker/openfga/*) turn_on fga-test test-authz ;;
+        contracts/temporal/*) ;;
         contracts/*) select_every_app ;;
         tests/kafka/* | docker/kafka/*) turn_on test-kafka ;;
         tests/relay/* | tests/consumer/* | tests/identity-events/* | tests/audit-consumer/* | tests/audit-partitions/* | \
         tests/notification/* | tests/temporal/* | tests/workflow-start/* | \
-        tests/tenant-provisioning/* | docker/temporal/*) ;;
+        tests/tenant-provisioning/* | tests/workflow-replay/* | docker/temporal/*) ;;
         templates/* | tests/template/*) turn_on test-new-service ;;
         tests/rls/*) turn_on test-rls ;;
         tests/qa/*) turn_on test-qa ;;
@@ -259,7 +269,9 @@ classify() {
             select_project tools
             turn_on test-new-service
             ;;
-        tools/affected | tools/check-conventions | tools/check-neutrality | tools/publish-images) select_project tools ;;
+        tools/affected | tools/check-conventions | tools/check-neutrality | tools/publish-images | tools/record-history) \
+            select_project tools
+            ;;
         # The exported documents are checked by the tests of their apps.
         tools/openapi)
             select_project tools
@@ -387,6 +399,11 @@ EOF
             fi
             if [ -n "$changed_packages" ] && requires_changed_package apps/identity; then
                 turn_on test-temporal test-workflow-start test-tenant-provisioning
+            fi
+            if [ -n "$changed_packages" ]; then
+                for file in apps/*/.rr.yaml; do
+                    if requires_changed_package "${file%/.rr.yaml}"; then turn_on test-workflow-replay; fi
+                done
             fi
             if [ -n "$changed_packages" ] && requires_changed_package apps/audit; then
                 turn_on test-audit-consumer test-audit-partitions test-conformance test-e2e
