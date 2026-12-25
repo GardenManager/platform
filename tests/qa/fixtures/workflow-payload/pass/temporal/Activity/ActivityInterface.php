@@ -7,7 +7,7 @@ namespace Temporal\Activity;
 use Attribute;
 
 #[Attribute(Attribute::TARGET_CLASS)]
-final readonly class ActivityInterface
+class ActivityInterface
 {
-    public function __construct(public string $name = '') {}
+    public function __construct(public readonly string $name = '') {}
 }

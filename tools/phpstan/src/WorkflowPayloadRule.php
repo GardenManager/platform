@@ -9,6 +9,7 @@ use PhpParser\Node;
 use PHPStan\Analyser\Scope;
 use PHPStan\Node\InClassMethodNode;
 use PHPStan\Reflection\AttributeReflection;
+use PHPStan\Reflection\ClassReflection;
 use PHPStan\Rules\Rule;
 use PHPStan\Rules\RuleErrorBuilder;
 use PHPStan\Type\ObjectType;
@@ -41,11 +42,7 @@ final class WorkflowPayloadRule implements Rule
     {
         $class = $node->getClassReflection();
         $method = $node->getMethodReflection();
-        $named = static fn(array $names): callable => static fn(AttributeReflection $attribute): bool => in_array($attribute->getName(), $names, true);
-        // The SDK takes every public method of an activity class for an activity, but the magic ones.
-        $isActivity = $method->isPublic() && !$method->isStatic() && !str_starts_with($method->getName(), '__')
-            && array_any($class->getAttributes(), $named([self::ACTIVITIES]));
-        if (str_contains($class->getName(), '\Tests\\') || (!$isActivity && !array_any($method->getAttributes(), $named(self::METHODS)))) {
+        if (str_contains($class->getName(), '\Tests\\') || !array_any($class->getAncestors(), static fn(ClassReflection $declaring): bool => self::declares($declaring, $method->getName()))) {
             return [];
         }
 
@@ -73,5 +70,34 @@ final class WorkflowPayloadRule implements Rule
         }
 
         return $errors;
+    }
+
+    /**
+     * Whether the class or interface makes its method one that Temporal calls.
+     */
+    private static function declares(ClassReflection $class, string $name): bool
+    {
+        if (!$class->hasNativeMethod($name)) {
+            return false;
+        }
+        $method = $class->getNativeMethod($name);
+        // The SDK takes every public method of an activity class for an activity, but the magic ones.
+        $isActivity = $method->isPublic() && !$method->isStatic() && !str_starts_with($name, '__');
+
+        return ($isActivity && self::hasOneOf($class->getAttributes(), [self::ACTIVITIES])) || self::hasOneOf($method->getAttributes(), self::METHODS);
+    }
+
+    /**
+     * The SDK also takes an attribute that extends its own, as LocalActivityInterface does.
+     *
+     * @param list<AttributeReflection> $attributes
+     * @param list<string>              $names
+     */
+    private static function hasOneOf(array $attributes, array $names): bool
+    {
+        return array_any($attributes, static fn(AttributeReflection $attribute): bool => array_any(
+            $names,
+            static fn(string $name): bool => new ObjectType($name)->isSuperTypeOf(new ObjectType($attribute->getName()))->yes(),
+        ));
     }
 }

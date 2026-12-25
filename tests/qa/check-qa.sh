@@ -152,7 +152,8 @@ check_stan() {
         'EmailInput.php' '$email' 'OpenInput.php' 'LeakingContract.php' '$contracted' \
         'LeakingSteps.php' '$address' '$plantIds' '$input' 'LeakingSteps::nameOf()' \
         'LeakingWorkflow.php' 'LeakingWorkflow::run()' '$signalled' 'LeakingWorkflow::weight()' '$updated' \
-        'workflowPayload.type' 'workflowPayload.class'
+        'LocalSteps.php' 'WiderSteps.php' 'RegisteredHandlers.php' 'registerSignal()' 'registerDynamicUpdate()' \
+        'workflowPayload.type' 'workflowPayload.class' 'workflowPayload.handler'
     expect_fail stan "$fixtures/phpat-violation/apps/demo" \
         'src/Garden/Domain/Entity/Plant.php' \
         'phpat.testDomainClassesAreFinal'

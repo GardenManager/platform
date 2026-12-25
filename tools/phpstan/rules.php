@@ -12,6 +12,7 @@ use GardenManager\PHPStan\LocalStaticRule;
 use GardenManager\PHPStan\WorkerExitCallableRule;
 use GardenManager\PHPStan\WorkerExitRule;
 use GardenManager\PHPStan\WorkerStateRule;
+use GardenManager\PHPStan\WorkflowHandlerRule;
 use GardenManager\PHPStan\WorkflowPayloadClassRule;
 use GardenManager\PHPStan\WorkflowPayloadRule;
 use GardenManager\PHPStan\WorkflowStartTest;
@@ -31,6 +32,7 @@ require_once __DIR__ . '/src/AuthorizationWriteArrayRule.php';
 require_once __DIR__ . '/src/PayloadType.php';
 require_once __DIR__ . '/src/WorkflowPayloadRule.php';
 require_once __DIR__ . '/src/WorkflowPayloadClassRule.php';
+require_once __DIR__ . '/src/WorkflowHandlerRule.php';
 require_once __DIR__ . '/src/WorkflowStartTest.php';
 
 return [
@@ -47,6 +49,7 @@ return [
         AuthorizationWriteArrayRule::class,
         WorkflowPayloadRule::class,
         WorkflowPayloadClassRule::class,
+        WorkflowHandlerRule::class,
     ],
     'services' => [
         ['class' => WorkflowStartTest::class, 'tags' => ['phpat.test']],
