@@ -53,6 +53,7 @@ jobs:
       test-temporal: ${{ steps.affected.outputs.test-temporal }}
       test-workflow-start: ${{ steps.affected.outputs.test-workflow-start }}
       test-tenant-provisioning: ${{ steps.affected.outputs.test-tenant-provisioning }}
+      test-tenant-lifecycle: ${{ steps.affected.outputs.test-tenant-lifecycle }}
       test-workflow-replay: ${{ steps.affected.outputs.test-workflow-replay }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -535,6 +536,21 @@ jobs:
       - run: make test-tenant-provisioning
 
   # Without the cache of main it compiles ext-grpc, as test-temporal does.
+  test-tenant-lifecycle:
+    name: test-tenant-lifecycle
+    needs: plan
+    if: needs.plan.outputs.test-tenant-lifecycle == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: make build service="qa identity identity-worker fga" cache=gha
+      - run: make test-tenant-lifecycle
+
+  # Without the cache of main it compiles ext-grpc, as test-temporal does.
   test-workflow-replay:
     name: test-workflow-replay
     needs: plan
@@ -626,7 +642,7 @@ jobs:
   # The required check. A skipped job counts as passed; a failed or cancelled one fails it.
   ci:
     name: ci
-    needs: [plan, cross-cutting, project, test-images, test-build-cache, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-notification, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, fga-test, test-authz, test-temporal, test-workflow-start, test-tenant-provisioning, test-workflow-replay, publish-images, cache, test-ci, conventions]
+    needs: [plan, cross-cutting, project, test-images, test-build-cache, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-notification, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, fga-test, test-authz, test-temporal, test-workflow-start, test-tenant-provisioning, test-tenant-lifecycle, test-workflow-replay, publish-images, cache, test-ci, conventions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

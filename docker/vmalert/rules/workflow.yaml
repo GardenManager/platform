@@ -1,5 +1,5 @@
-# The alerts of the workflow starters and of the provisioning of tenants, which a starter reports, in the rule format of
-# Prometheus. docs/runbooks/workflow-starts.md and docs/runbooks/tenant-provisioning.md handle them. They read the samples
+# The alerts of the workflow starters and of the workflows of tenants, which a starter reports, in the rule format of
+# Prometheus. docs/runbooks/workflow-starts.md, tenant-provisioning.md and tenant-lifecycle.md handle them. They read the samples
 # of the last 30 s only, as those of the outbox relays do.
 groups:
   - name: workflow
@@ -68,3 +68,18 @@ groups:
             {{ $value }} tenant(s) of {{ index $labels "service.name" }} are failed until an operator provisions them
             again.
           runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/tenant-provisioning.md
+      - alert: TenantRunSlow
+        expr: >-
+          max by (deployment.environment.name, service.namespace, service.name, temporal.workflow.type) (
+            last_over_time({__name__="tenant.run.age"}[30s])
+          ) > 300
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: A {{ index $labels "temporal.workflow.type" }} has been at work for more than five minutes.
+          description: >-
+            The {{ index $labels "temporal.workflow.type" }} of {{ index $labels "service.name" }} that began first has not ended for
+            {{ $value | humanizeDuration }}. Its steps are tried until they succeed, so a worker that is down, a store that is
+            away, a step that fails each time and a run that was lost all show so.
+          runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/tenant-lifecycle.md

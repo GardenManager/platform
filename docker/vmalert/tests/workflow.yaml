@@ -84,3 +84,26 @@ tests:
               description: 1 tenant(s) of identity are failed until an operator provisions them again.
               runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/tenant-provisioning.md
       - {eval_time: 9m, groupname: workflow, alertname: TenantProvisioningFailed, exp_alerts: []}
+
+  - name: a suspension that is at work for seven minutes while a resumption ends in time
+    interval: 5s
+    input_series:
+      - series: 'tenant.run.age{service.name="identity",temporal.workflow.type="tenant-suspension",host.name="starter-1"}'
+        values: '0+5x84 0x40'
+      - series: 'tenant.run.age{service.name="identity",temporal.workflow.type="tenant-resumption",host.name="starter-1"}'
+        values: '0+5x40 0x84'
+    alert_rule_test:
+      - {eval_time: 5m45s, groupname: workflow, alertname: TenantRunSlow, exp_alerts: []}
+      - eval_time: 6m30s
+        groupname: workflow
+        alertname: TenantRunSlow
+        exp_alerts:
+          - exp_labels: {severity: critical, service.name: identity, temporal.workflow.type: tenant-suspension}
+            exp_annotations:
+              summary: A tenant-suspension has been at work for more than five minutes.
+              description: >-
+                The tenant-suspension of identity that began first has not ended for 6m 30s. Its steps are tried until they
+                succeed, so a worker that is down, a store that is away, a step that fails each time and a run that was lost
+                all show so.
+              runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/tenant-lifecycle.md
+      - {eval_time: 8m30s, groupname: workflow, alertname: TenantRunSlow, exp_alerts: []}
