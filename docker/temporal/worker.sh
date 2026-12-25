@@ -5,13 +5,8 @@
 # Every restart lets the activities in progress finish.
 set -u
 
-rr=''
 stopping=''
-stop() {
-    stopping=1
-    [ -z "$rr" ] || kill -TERM "$rr" 2>/dev/null
-}
-trap stop TERM INT
+trap 'stopping=1' TERM INT
 
 state() {
     find "$@" \( -name vendor -o -name var \) -prune -o -type f \( -name '*.php' -o -name '*.yaml' \) -printf '%T@ %p\n' | sort | cksum
@@ -26,15 +21,17 @@ while [ -z "$stopping" ]; do
     seen=$(state "$@")
     rr serve --silent &
     rr=$!
+    # The new process loses a signal that arrives before it runs rr.
+    sleep 0.2
     changed=''
-    while runs && [ -z "$stopping" ] && [ -z "$changed" ]; do
+    while runs && [ -z "$stopping$changed" ]; do
         pause
         if [ "$(state "$@")" != "$seen" ]; then
             changed=1
             echo 'The code changed; RoadRunner starts again.' >&2
-            kill -TERM "$rr"
         fi
     done
+    kill -TERM "$rr" 2>/dev/null
     while runs; do
         wait "$rr"
     done
