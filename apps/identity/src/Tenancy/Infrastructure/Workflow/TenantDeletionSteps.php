@@ -56,7 +56,7 @@ final readonly class TenantDeletionSteps
     #[ActivityMethod(name: 'cancel')]
     public function cancel(Ulid $tenantId, UuidV5 $userId, Ulid $run): bool
     {
-        return $this->runStep->run($tenantId, $userId, new CancelTenantDeletionCommand(Principal::service(self::SERVICE), $tenantId, $run));
+        return $this->runStep->run($tenantId, $userId, new CancelTenantDeletionCommand(Principal::service(self::SERVICE), $tenantId, $userId, $run));
     }
 
     /**
@@ -77,6 +77,9 @@ final readonly class TenantDeletionSteps
         });
     }
 
+    /**
+     * @return bool true also when the tenant is gone already
+     */
     #[ActivityMethod(name: 'remove-tenant')]
     public function removeTenant(Ulid $tenantId, UuidV5 $userId, Ulid $run): bool
     {

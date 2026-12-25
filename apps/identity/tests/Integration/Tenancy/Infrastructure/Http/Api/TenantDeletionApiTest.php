@@ -268,6 +268,65 @@ final class TenantDeletionApiTest extends WebTestCase
         self::assertSame([], array_merge(...$this->tuples()));
     }
 
+    public function testUndoingADeletionFinishesTheSuspensionThatItReplaced(): void
+    {
+        self::call($this->client, 'PUT', sprintf('/v1/cell/tenants/%s/suspension', $this->tenant), $this->operator);
+        $this->delete($this->owner);
+
+        self::assertSame([true], Deletion::step(self::getContainer(), Deletion::start(self::getContainer(), $this->tenant), 'cancel'));
+
+        self::assertNotSame([], array_merge(...$this->tuples()), 'The suspension that was replaced did not run.');
+        self::assertSame([true, true], Suspension::complete(self::getContainer(), $this->tenant, Suspension::SUSPENSION));
+        self::assertSame([], array_merge(...$this->tuples()));
+        self::assertSame('tenant-suspended', $this->probe($this->member)['type'] ?? null);
+        self::assertContains(OutboxTenancyEvents::TENANT_SUSPENDED, $this->facts());
+    }
+
+    public function testUndoingADeletionFinishesTheResumptionThatItReplaced(): void
+    {
+        $before = $this->tuples();
+        self::call($this->client, 'PUT', sprintf('/v1/cell/tenants/%s/suspension', $this->tenant), $this->operator);
+        Suspension::complete(self::getContainer(), $this->tenant, Suspension::SUSPENSION);
+        self::call($this->client, 'DELETE', sprintf('/v1/cell/tenants/%s/suspension', $this->tenant), $this->operator);
+        $this->delete($this->owner);
+
+        self::assertSame([true], Deletion::step(self::getContainer(), Deletion::start(self::getContainer(), $this->tenant), 'cancel'));
+
+        self::assertSame([true, true], Suspension::complete(self::getContainer(), $this->tenant, Suspension::RESUMPTION));
+        self::assertSame($before, $this->tuples());
+        self::assertContains(OutboxTenancyEvents::TENANT_RESUMED, $this->facts());
+    }
+
+    public function testAnAttemptThatComesAfterThePurgeStillRemovesThePersonalOrganization(): void
+    {
+        $this->delete($this->owner);
+        $start = Deletion::start(self::getContainer(), $this->tenant);
+        foreach (['delete-access', 'remove-data', 'remove-tenant'] as $step) {
+            Deletion::step(self::getContainer(), $start, $step);
+        }
+        $purge = new CommandTester(new Application(self::$kernel ?? self::bootKernel())->find('identity:tenants:purge'));
+        self::assertSame(0, $purge->execute([]), $purge->getDisplay());
+
+        self::assertSame([true], Deletion::step(self::getContainer(), $start, 'remove-tenant'), 'The record of the first attempt is gone.');
+        Deletion::step(self::getContainer(), $start, 'remove-organization');
+
+        self::assertSame([], TenancyRows::personalOrganizationsOf(AuthorizationTuples::principalOf($this->owner)));
+    }
+
+    public function testOtherServicesNeverLearnOfATenantThatWasNeverActive(): void
+    {
+        $created = self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', $this->organization), $this->owner, ['name' => 'South plots']);
+        self::assertIsString($created['id'] ?? null);
+        $this->tenant = Ulid::fromString($created['id']);
+
+        $this->delete($this->owner, name: 'South plots');
+        self::assertResponseStatusCodeSame(202);
+        Deletion::complete(self::getContainer(), $this->tenant);
+
+        self::assertSame([], $this->facts());
+        self::assertSame([], array_values(array_diff($this->tablesNaming($this->tenant), self::INFRASTRUCTURE)));
+    }
+
     public function testTheNameHasToConfirmTheDeletion(): void
     {
         foreach (['Jo Exampel' => 'tenant-name-not-confirmed', ' ' => 'validation-failed'] as $name => $type) {
@@ -324,6 +383,14 @@ final class TenantDeletionApiTest extends WebTestCase
     private function delete(string $token, ?string $uri = null, string $name = self::NAME): array
     {
         return self::call($this->client, 'PUT', $uri ?? sprintf('/v1/organizations/%s/tenants/%s/deletion', $this->organization, $this->tenant), $token, ['name' => $name]);
+    }
+
+    /**
+     * @return list<string> the types of the events about the tenant that other services got
+     */
+    private function facts(): array
+    {
+        return array_values(array_filter(array_column(TenancyRows::eventsOfService('identity', $this->tenant), 'type'), static fn(string $type): bool => str_starts_with($type, 'identity.')));
     }
 
     /**

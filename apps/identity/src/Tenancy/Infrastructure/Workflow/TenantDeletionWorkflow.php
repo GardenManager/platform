@@ -44,26 +44,29 @@ final class TenantDeletionWorkflow
         $attempted = Workflow::newActivityStub(TenantDeletionSteps::class, Steps::options(self::TIMEOUT));
         $steps = Workflow::newActivityStub(TenantDeletionSteps::class, Steps::persistentOptions(self::TIMEOUT));
         $audit = Workflow::newActivityStub(AuditLogClosing::class, Steps::persistentOptions()->withTaskQueue(AuditLogClosing::TASK_QUEUE));
-        $accessIsGone = true;
+        $progress = null;
         try {
             if (true !== yield from Steps::attempt(static fn() => $attempted->deleteAccess($tenantId, $userId, $run))) {
                 return false;
             }
+            $progress = yield from Steps::attempt(static fn() => $attempted->removeData($tenantId, $userId, $run));
         } catch (TemporalFailure $failure) {
             if (true === yield Workflow::asyncDetached(static fn() => yield $steps->cancel($tenantId, $userId, $run))) {
                 throw $failure;
             }
-            // An earlier run passed the point of no return, so this one goes on, unless another one took its place.
-            $accessIsGone = false;
+            // The first data is gone, so this run goes on, unless another one took its place.
         }
 
-        return true === yield Workflow::asyncDetached(static function () use ($steps, $audit, $accessIsGone, $tenantId, $organizationId, $userId, $run): Generator {
-            if (!$accessIsGone && true !== yield $steps->deleteAccess($tenantId, $userId, $run)) {
-                return false;
+        return true === yield Workflow::asyncDetached(static function () use ($steps, $audit, $progress, $tenantId, $organizationId, $userId, $run): Generator {
+            if (null === $progress) {
+                if (true !== yield $steps->deleteAccess($tenantId, $userId, $run)) {
+                    return false;
+                }
+                $progress = DeletionProgress::More;
             }
-            do {
+            while (DeletionProgress::More === $progress) {
                 $progress = yield $steps->removeData($tenantId, $userId, $run);
-            } while (DeletionProgress::More === $progress);
+            }
             if (DeletionProgress::Done !== $progress) {
                 return false;
             }

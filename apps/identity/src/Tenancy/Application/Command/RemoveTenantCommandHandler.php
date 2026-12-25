@@ -25,16 +25,23 @@ final readonly class RemoveTenantCommandHandler
     ) {}
 
     /**
-     * Also removes what a command wrote after the last batch, which began before the tenant was being deleted.
+     * Also removes what a command wrote after the last batch, which began before the tenant was being deleted. A tenant that
+     * is gone was removed by an earlier attempt or another run, which leaves nothing to do. Other services learn of the
+     * deletion only when they learned of the tenant by its activation.
      *
      * @throws TenantNotInRun
      */
     public function __invoke(RemoveTenantCommand $command): void
     {
+        if (null === $this->tenants->findForUpdate($command->tenantId)) {
+            return;
+        }
         $tenant = $this->inRun->lock($command->tenantId, $command->run, TenantStatus::Deleting);
         $this->data->remove($tenant, RemoveTenantDataCommand::BATCH);
         $this->answers->forgetOf($command->tenantId);
-        $this->events->tenantDeleted($tenant);
+        if ($tenant->wasEverActive()) {
+            $this->events->tenantDeleted($tenant);
+        }
         $this->tenants->remove($tenant);
     }
 }

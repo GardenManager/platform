@@ -99,6 +99,9 @@ final class TenantTest extends TestCase
     {
         $now = new DateTimeImmutable(self::CHANGED);
         $tenant = self::tenant($before);
+        if (TenantStatus::Suspended === $before) {
+            $tenant->endRun($now);
+        }
         self::assertFalse($tenant->cancelDeletion($now), 'A tenant that is not being deleted stays as it is.');
         $version = $tenant->version();
 
@@ -118,6 +121,28 @@ final class TenantTest extends TestCase
         self::assertFalse($tenant->cancelDeletion($now));
         self::assertSame(TenantStatus::Deleting, $tenant->status());
         self::assertNull($tenant->runEndedAt());
+    }
+
+    #[TestWith(['suspend', TenantStatus::Suspended])]
+    #[TestWith(['resume', TenantStatus::Active])]
+    public function testUndoingADeletionStartsTheRunAgainThatItReplacedAtWork(string $change, TenantStatus $status): void
+    {
+        $now = new DateTimeImmutable(self::CHANGED);
+        $tenant = self::tenant('suspend' === $change ? TenantStatus::Active : TenantStatus::Suspended);
+        'suspend' === $change ? $tenant->suspend($now) : $tenant->resume($now);
+        $tenant->delete($now);
+        $tenant->delete($now);
+        $deletion = $tenant->workflowRun();
+
+        self::assertTrue($tenant->cancelDeletion($now->modify('+1 minute')));
+
+        self::assertSame([$status, null], [$tenant->status(), $tenant->runEndedAt()]);
+        self::assertFalse($tenant->isInRun($deletion));
+        self::assertEquals($now->modify('+1 minute'), $tenant->runStartedAt());
+        $tenant->endRun($now);
+        $tenant->delete($now);
+        self::assertTrue($tenant->cancelDeletion($now));
+        self::assertNotNull($tenant->runEndedAt(), 'A settled tenant needs no other run.');
     }
 
     #[TestWith([TenantStatus::Provisioning])]

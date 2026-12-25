@@ -48,6 +48,12 @@ final class Tenant
         #[ORM\Column(type: Types::STRING, length: 16, nullable: true, enumType: TenantStatus::class)]
         #[Audit\Exclude]
         private ?TenantStatus $deletingFrom,
+        #[ORM\Column(type: Types::BOOLEAN, options: ['default' => false])]
+        #[Audit\Exclude]
+        private bool $replacedRunAtWork,
+        #[ORM\Column(type: Types::BOOLEAN, options: ['default' => false])]
+        #[Audit\Exclude]
+        private bool $everActive,
         #[ORM\Column(type: Types::INTEGER, options: ['default' => 1])]
         #[Audit\Exclude]
         private int $version,
@@ -71,7 +77,7 @@ final class Tenant
      */
     public static function provision(Ulid $tenantId, Organization $organization, string $name, Uuid $founderId, DateTimeImmutable $now): self
     {
-        return new self($tenantId, $organization, $name, $founderId, TenantStatus::Provisioning, new Ulid(), $now, null, null, 1, 1, $now, $now);
+        return new self($tenantId, $organization, $name, $founderId, TenantStatus::Provisioning, new Ulid(), $now, null, null, false, false, 1, 1, $now, $now);
     }
 
     /**
@@ -119,6 +125,7 @@ final class Tenant
             throw TenantStatusTransitionNotAllowed::of($this->tenantId, $this->status, TenantStatus::Active);
         }
         $this->transitionTo(TenantStatus::Active, $now);
+        $this->everActive = true;
         $this->runEndedAt = $now;
     }
 
@@ -188,6 +195,7 @@ final class Tenant
         }
         // Its provisioning ends here, so it could only be started again.
         $this->deletingFrom = TenantStatus::Provisioning === $this->status ? TenantStatus::Failed : $this->status;
+        $this->replacedRunAtWork = null === $this->runEndedAt;
         $this->transitionTo(TenantStatus::Deleting, $now);
         ++$this->version;
         $this->startRun($now);
@@ -202,7 +210,8 @@ final class Tenant
     }
 
     /**
-     * Gives the tenant the status back that it had before its deletion, and ends the run.
+     * Gives the tenant the status back that it had before its deletion. It ends the run, or starts another one when the
+     * deletion replaced a run that was still suspending or resuming the tenant, whose work is left to do.
      *
      * @return bool false once the deletion passed the point of no return, which changes nothing
      */
@@ -214,9 +223,21 @@ final class Tenant
         $this->status = $this->deletingFrom;
         $this->deletingFrom = null;
         $this->updatedAt = $now;
-        $this->runEndedAt = $now;
+        if ($this->replacedRunAtWork && TenantStatus::Failed !== $this->status) {
+            $this->startRun($now);
+        } else {
+            $this->runEndedAt = $now;
+        }
 
         return true;
+    }
+
+    /**
+     * Whether the tenant was active once, so that other services know of it.
+     */
+    public function wasEverActive(): bool
+    {
+        return $this->everActive;
     }
 
     /**
