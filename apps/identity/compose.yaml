@@ -256,12 +256,21 @@ services:
       openfga:
         condition: service_healthy
         required: false
+      otel-collector:
+        condition: service_started
+        required: false
     entrypoint: ["dev-entrypoint", "sh", "/docker/temporal/worker.sh"]
     command: [".rr.yaml", "src", "config", "tests/Fixture", "../../packages"]
     environment:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: garden-manager
-      OTEL_SDK_DISABLED: "true"
+      # The processes of the worker send deltas of one series, without the host and process attributes, which the
+      # Collector adds up, as for a request worker.
+      OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE: delta
+      OTEL_PHP_DETECTORS: none
+      # Milliseconds: the queues of the SDK export at the end of a task only, not within one.
+      OTEL_BSP_SCHEDULE_DELAY: "600000"
+      OTEL_BLRP_SCHEDULE_DELAY: "600000"
     volumes:
       - ../../docker/temporal:/docker/temporal:ro
     labels:
