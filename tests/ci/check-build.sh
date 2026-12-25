@@ -292,7 +292,8 @@ main() {
             "base-dev=$dev,base-prod=$prod,base-worker=docker-image://$project-frankenphp-worker"
         expect_list 'the prod image of a worker is tagged <project>-<service>-worker-prod' \
             identity-worker tags "\"$project-identity-worker-prod\""
-        expect_caches 'the prod image of a worker reads its own scope' identity-worker cache-from gha:identity-worker-prod
+        expect_caches 'the prod image of a worker reads the scope of the prod image of its service' \
+            identity-worker cache-from gha:identity-prod
     fi
 
     run sh tools/build --target=prod qa

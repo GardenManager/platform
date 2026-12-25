@@ -167,7 +167,10 @@ build_others() {
 $links
 EOF
         scope=$service${target:+-$target}
-        from=$(cache_from "$scope")
+        # The layers of a prod worker are those of its service and one of files.
+        read_scope=$scope
+        if [ "$target" = prod ]; then read_scope=${service%-worker}-prod; fi
+        from=$(cache_from "$read_scope")
         if [ -n "$from" ]; then set -- "$@" --set "*.cache-from+=$from"; fi
         to=$(cache_to "$scope")
         if [ -n "$to" ]; then set -- "$@" --set "$service.cache-to=$to"; fi
