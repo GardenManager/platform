@@ -340,7 +340,8 @@ make record-history workflow=<workflow id> name=<path>
 
 It takes a closed run from the running local stack and writes the file; the service and the type are in the history. It
 removes the identities of the workers, the stack traces and the other traces of the machine, and refuses an open or
-terminated run and one that holds more than ids and names of the code, because the repository is public.
+terminated run and any text, number or field that it does not know, because the repository is public. The check refuses
+such a file too.
 `make test-tenant-provisioning histories=write` records all four paths of `tenant-provisioning` again, once the check
 passed. The check of another workflow does the same with `tools/record-history <workflow id> <path> [<directory>]`.
 
@@ -383,16 +384,19 @@ way.
 Put a change that does not replay behind a version:
 
 ```php
-if (Workflow::DEFAULT_VERSION === yield Workflow::getVersion('roles-first', Workflow::DEFAULT_VERSION, 1)) {
+$version = yield Workflow::getVersion('roles-first', Workflow::DEFAULT_VERSION, 1);
+// the steps before the change
+if (Workflow::DEFAULT_VERSION === $version) {
     // the steps as they were
 } else {
     // the steps from now on
 }
 ```
 
-A run that passed this point before the change takes the old branch, every other one the new branch, and its history
-keeps the version as a marker. The id of the change, `roles-first`, is unique in the workflow and never used again. Leave
-the recorded histories as they are, and record the new branch under names of its own, such as
+Read the version in the first line of the workflow, however late the change comes. Then every run that starts from now on
+has the version in its history as a marker from its first task on, and every run without the marker takes the old branch,
+also one that an operator resets later. The id of the change, `roles-first`, is unique in the workflow and never used again.
+Leave the recorded histories as they are, and record the new branch under names of its own, such as
 `completed-roles-first.json`. The SDK for PHP has no `patched()`.
 
 Take a new workflow type, such as `tenant-provisioning-v2`, instead when
@@ -415,23 +419,24 @@ An old branch, or an old type, stays until in every cell
   reset or replay it.
 
 One query of the Temporal of the cell answers both, because the server forgets a closed run after the retention. The
-branch may go when it lists no run any more:
+old branch may go when it lists nothing:
 
 ```bash
-docker compose --profile temporal run --rm temporal-cli workflow list --query "WorkflowType='<type>' AND StartTime < '<time of the deployment>' AND TemporalChangeVersion IS NULL"
+docker compose --profile temporal run --rm temporal-cli workflow list --query "WorkflowType='<type>' AND (TemporalChangeVersion IS NULL OR TemporalChangeVersion != 'roles-first-1')"
 ```
 
-`TemporalChangeVersion` holds the versions that a run took, such as `roles-first-1`. For a workflow with more than one
-version, and for an old type, leave the last condition out: then no run from before the deployment is left at all.
+Do not ask for the time of the start instead: a run that was reset starts anew and may still be on the old branch.
+
+An old type may go when no run of it is listed (`WorkflowType='<type>'`) and no row of `workflow_start` asks for it, since
+a start that waited is made after the deployment too.
 
 ### Retire an old branch
 
-1. Remove the old branch and raise the lowest version: `yield Workflow::getVersion('roles-first', 1, 1)`, followed by the steps of
-   the new branch. A run of the old branch that was overlooked then fails its workflow task with
-   `Workflow code removed support of version`, stays open and goes on once the branch is back, instead of taking wrong steps.
+1. Remove the old branch and raise the lowest version: `yield Workflow::getVersion('roles-first', 1, 1)`. A run of the
+   old branch that was overlooked then fails its workflow task with `Workflow code removed support of version`, stays open
+   and goes on once the branch is back, instead of taking wrong steps.
 2. In the same pull request delete the histories of the old branch, which cannot replay any more.
-3. The call of `getVersion()` may go as well once `TemporalChangeVersion = 'roles-first-1'` lists no run. Record the
-   histories that hold the marker again then.
+3. A later change may remove the call of `getVersion()` too: a history with the marker replays without it.
 
 For an old type delete the class, its histories and the activities that only it used.
 

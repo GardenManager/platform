@@ -1073,7 +1073,9 @@ On 2026-12-25 on the machine of [Temporal workers](#measured-for-the-worker).
 - The replayer compares the kind, the order and the names of the commands. It does not notice another length of a timer, another timeout or retry policy, other inputs of an activity or another result of the workflow.
 - The history of a run that is still open replays, so nothing but the recorder tells that it covers half a path.
 - `debug:temporal:activities` of the bundle lists only the first activity of each class. The check reads the others from the class.
-- The development server and PostgreSQL alike know `TemporalChangeVersion`: `getVersion()` sets it, so a query tells the runs with a version from those without. After the lowest version was raised, a history without the marker fails with `Workflow code removed support of version -1`. A history with the marker replays also once the call is gone.
+- `getVersion()` sets the search attribute `TemporalChangeVersion`. `TemporalChangeVersion != 'x-1'` lists the runs without any version on the development server, but not on PostgreSQL, where only `IS NULL` finds them.
+- A run that is reset keeps its commands up to the reset, and so its branch, but has a new `StartTime`. With `getVersion()` in the first line of the workflow a missing marker is exact: the run started before the change, or was reset from one.
+- After the lowest version was raised, a history without the marker fails with `Workflow code removed support of version -1`. A history with the marker replays also once the call is gone.
 - An activity that is cancelled while it waits for its next attempt leaves the payload `ACTIVITY_ID_NOT_STARTED`, a text of the server and no id.
 - A history names the container of each worker (`identity` and the name of the sticky queue) and holds the stack trace of each failure. It replays without them.
 
