@@ -37,3 +37,6 @@ var/
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# The memory image of a crashed PHP process.
+core.[0-9]*
