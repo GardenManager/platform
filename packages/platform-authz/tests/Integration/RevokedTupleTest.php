@@ -17,11 +17,17 @@ use PHPUnit\Framework\TestCase;
  * and a cache controller of 1 s. A check of the default consistency keeps the earlier answer until a Check of the
  * store, once the last look for writes is a second old, started a look that found the write and dropped the answer;
  * one of higher consistency gives the new answer at once and replaces the cached one.
+ *
+ * The first Check of the default consistency in a store starts a look too, in the background: a test that expects a
+ * stale answer waits until that look is over before it writes, or the look may find the write.
  */
 #[CoversClass(OpenFgaClient::class)]
 final class RevokedTupleTest extends TestCase
 {
     private const float CONTROLLER_TTL = 1.0;
+
+    /** The timeout of OpenFGA for one look. */
+    private const float LOOK_TIMEOUT = 1.0;
 
     private OpenFgaSettings $settings;
     private OpenFgaClient $client;
@@ -45,6 +51,7 @@ final class RevokedTupleTest extends TestCase
     {
         $this->client->write([$this->member]);
         self::assertTrue($this->client->check($this->question));
+        self::waitForTheFirstLook();
 
         $this->client->write(deletes: [$this->member]);
 
@@ -56,6 +63,7 @@ final class RevokedTupleTest extends TestCase
     public function testAGrantedTupleStillDeniesADefaultCheckButNotOneOfHigherConsistency(): void
     {
         self::assertFalse($this->client->check($this->question));
+        self::waitForTheFirstLook();
 
         $this->client->write([$this->member]);
 
@@ -80,6 +88,7 @@ final class RevokedTupleTest extends TestCase
     {
         $this->client->write([$this->member]);
         self::assertTrue($this->client->check($this->question));
+        self::waitForTheFirstLook();
         $this->client->write(deletes: [$this->member]);
         usleep((int) (1.5 * self::CONTROLLER_TTL * 1e6));
 
@@ -87,6 +96,11 @@ final class RevokedTupleTest extends TestCase
         self::assertTrue($this->client->check($this->question), 'The first check after an idle second answers from the cache of OpenFGA.');
 
         self::assertLessThan(self::CONTROLLER_TTL, $this->secondsUntilDenied($first, 5.0));
+    }
+
+    private static function waitForTheFirstLook(): void
+    {
+        usleep((int) (1.2 * self::LOOK_TIMEOUT * 1e6));
     }
 
     private static function now(): float

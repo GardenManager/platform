@@ -289,6 +289,7 @@ The implementing session chose: the names of the classes, `OpenFgaClient`, `Open
 ### Surprises of the client
 
 - The cache controller does not look for writes by itself. A Check of the store starts its look, at most once per TTL, and answers from the cache meanwhile, so a store without checks keeps a stale answer for its first check.
+- The first Check of the default consistency in a store starts a look as well, and it runs in the background, for 1 s at most. When it reads the changes only after a write that followed the Check, it finds that write, and the first Check after the look ended no longer gets the cached answer, however soon after the write that is. Right after a start of OpenFGA 1.23.1 a check 1.5 s after a revoke that directly followed the first Check got the new answer in 11 of 54 runs, and in none of 38 with 1.2 s between the first Check and the revoke. `RevokedTupleTest` therefore waits for that look before it writes; a stale answer is possible after a write, never certain.
 - A check of higher consistency replaces the cached answer for every later default check, not only its own.
 - The cache keeps a denial as long as an allowance: a tuple granted right after a denied check stays denied for the TTL.
 - An unknown store is reported as an unknown model, `authorization_model_not_found`, when the request names a model.
