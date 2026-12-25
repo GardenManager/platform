@@ -102,13 +102,13 @@ final class Telemetry
 
     /**
      * The tracer provider of the environment: it records no request to a health endpoint, leaves the query out of
-     * URLs and passes the spans to the exporter in batches.
+     * URLs and everything but the class out of exceptions, and passes the spans to the exporter in batches.
      */
     public static function tracerProvider(SpanExporterInterface $exporter): TracerProviderInterface
     {
         return new TracerProviderBuilder()
             ->addSpanProcessor(new DropUrlQuery())
-            ->addSpanProcessor(new SpanProcessorFactory()->create($exporter))
+            ->addSpanProcessor(new SpanProcessorFactory()->create(new ExceptionTypesOnly($exporter)))
             ->setResource(ResourceInfoFactory::defaultResource())
             ->setSampler(new SkipHealthChecks(new SamplerFactory()->create()))
             ->build();

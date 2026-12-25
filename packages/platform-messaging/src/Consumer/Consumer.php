@@ -308,7 +308,7 @@ final class Consumer
             $work($span);
         } catch (Throwable $exception) {
             $span->recordException($exception);
-            $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+            $span->setStatus(StatusCode::STATUS_ERROR, $exception::class);
 
             throw $exception;
         } finally {

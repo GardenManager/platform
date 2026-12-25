@@ -7,6 +7,7 @@ namespace GardenManager\Platform\Messaging\Tests\Unit\Relay;
 use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Exception as DbalException;
+use GardenManager\Platform\Messaging\Relay\PublishFailed;
 use GardenManager\Platform\Messaging\Relay\Relay;
 use GardenManager\Platform\Messaging\Relay\RelayMetrics;
 use GardenManager\Platform\Messaging\Relay\RelayOptions;
@@ -131,7 +132,7 @@ final class RelayTest extends TestCase
             [$events[1], StatusCode::STATUS_UNSET, ''],
             [$events[2], StatusCode::STATUS_ERROR, 'Broker: Message size too large'],
             [$events[2], StatusCode::STATUS_UNSET, ''],
-            [$events[3], StatusCode::STATUS_ERROR, 'Refused 3.'],
+            [$events[3], StatusCode::STATUS_ERROR, PublishFailed::class],
             [$events[3], StatusCode::STATUS_UNSET, ''],
         ], self::outcomes($this->spans->spans()));
         $refusal = $this->spans->spans()[3] ?? null;

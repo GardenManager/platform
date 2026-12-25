@@ -140,7 +140,7 @@ final class Relay implements ResetInterface
                 } catch (PublishFailed $exception) {
                     unset($spans[$event->position]);
                     $span->recordException($exception);
-                    $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+                    $span->setStatus(StatusCode::STATUS_ERROR, $exception::class);
                     $span->end();
                     $this->logger->error('The Kafka producer refused an outbox event.', ['exception' => $exception, 'position' => $event->position, 'event_id' => $event->id, 'topic' => $event->topic]);
                     $refused = true;

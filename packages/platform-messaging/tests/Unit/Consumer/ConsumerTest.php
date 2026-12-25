@@ -254,7 +254,7 @@ final class ConsumerTest extends TestCase
         $span = $this->spans->spans()[0] ?? self::fail('No span was recorded.');
         self::assertSame([1, 2, 3, 4, 5], self::attempts($span));
         $last = $span->getEvents()[4] ?? self::fail('The span holds fewer than five events.');
-        self::assertSame('Attempt 5 of audit.sample.recorded.v1 fails.', $last->getAttributes()->get('exception.message'));
+        self::assertSame(RuntimeException::class, $last->getAttributes()->get('exception.type'));
         self::assertSame(5, $span->getAttributes()->get(Consumer::FAILED_ATTEMPTS));
     }
 
@@ -272,7 +272,6 @@ final class ConsumerTest extends TestCase
         $span = $spans[0];
         self::assertSame([...range(1, Consumer::RECORDED_FAILURES), 150], self::attempts($span));
         $last = $span->getEvents()[Consumer::RECORDED_FAILURES] ?? self::fail('The span holds no event of the last attempt.');
-        self::assertSame('Attempt 150 meets an outage.', $last->getAttributes()->get('exception.message'));
         self::assertSame(SampleOutage::class, $last->getAttributes()->get('exception.type'));
         self::assertSame(150, $span->getAttributes()->get(Consumer::FAILED_ATTEMPTS));
         self::assertSame(0, $span->getTotalDroppedEvents());
@@ -291,7 +290,7 @@ final class ConsumerTest extends TestCase
         $span = $this->spans->spans()[0] ?? self::fail('No span was recorded.');
         self::assertSame([...range(1, Consumer::RECORDED_FAILURES), 15], self::attempts($span));
         $last = $span->getEvents()[Consumer::RECORDED_FAILURES] ?? self::fail('The span holds no event of the last attempt.');
-        self::assertSame('Attempt 15 of audit.sample.recorded.v1 fails.', $last->getAttributes()->get('exception.message'));
+        self::assertSame(RuntimeException::class, $last->getAttributes()->get('exception.type'));
         self::assertSame(15, $span->getAttributes()->get(Consumer::FAILED_ATTEMPTS));
         self::assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
     }

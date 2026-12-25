@@ -65,7 +65,7 @@ final readonly class ReconcileAccessCommand
             $this->logger->error('The reconcile of the authorization tuples failed: {reason}', ['reason' => $exception->getMessage(), 'exception' => $exception]);
             self::errors($output)->writeln(sprintf('The reconcile failed: %s', $exception->getMessage()));
             $span->recordException($exception);
-            $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+            $span->setStatus(StatusCode::STATUS_ERROR, $exception::class);
 
             return Command::FAILURE;
         } finally {

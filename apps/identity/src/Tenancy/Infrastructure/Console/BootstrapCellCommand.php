@@ -56,7 +56,7 @@ final readonly class BootstrapCellCommand
         try {
             $this->transaction->run(fn() => $this->commands->dispatch($command));
         } catch (DomainException $failure) {
-            $span->setStatus(StatusCode::STATUS_ERROR, $failure->getMessage());
+            $span->setStatus(StatusCode::STATUS_ERROR, $failure::class);
             $output->writeln($failure->getMessage());
 
             return Command::FAILURE;
@@ -66,7 +66,7 @@ final readonly class BootstrapCellCommand
 
             return Command::FAILURE;
         } catch (Throwable $failure) {
-            $span->setStatus(StatusCode::STATUS_ERROR, $failure->getMessage());
+            $span->setStatus(StatusCode::STATUS_ERROR, $failure::class);
 
             throw $failure;
         } finally {
