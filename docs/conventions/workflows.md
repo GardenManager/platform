@@ -224,9 +224,10 @@ adds the rest to the worker, so a workflow and an activity need no code for it:
 
 - **The run** is one span, `workflow <type>`, from its first task to its end. The code of a workflow runs again from the
   start when another process takes the run up, so `WorkflowTraceInterceptor` makes the span when the run ends, and never
-  in a replay. Its id is computed from the run id, so the activities name it as their parent before it exists. Until the
-  run ends, the trace shows its activities without their parent, and a run that is terminated or times out never gets
-  its span, because its code does not run then.
+  in a replay. A run whose end Temporal did not take, as when a signal arrived with it, ends again and may leave a second
+  span with the same id, and count twice. The id is computed from the run id, so the activities name it as their parent
+  before it exists. Until the run ends, the trace shows its activities without their parent, and a run that is terminated
+  or times out never gets its span, because its code does not run then.
 - **An attempt of an activity** is a span `run <activity type>`. Its statements, its calls of OpenFGA and its commands are
   below it, so the commands can write to the outbox and to the audit log in the trace of the request. The attempts that
   Temporal repeats have the same `temporal.activity.id` and a growing `temporal.activity.attempt`; `Steps::attempt()`
@@ -249,14 +250,14 @@ Changing a span, an attribute or the header changes no command of a workflow, so
 ### Metrics and the export
 
 The worker counts `workflow.runs` by `temporal.workflow.type` and `outcome`, and `workflow.activity.attempts` by
-`temporal.workflow.type`, `temporal.activity.type` and `outcome`: `completed`, `unavailable` for a `StepUnavailable`, else
-`failed`. Its processes send deltas of one series (`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` and
+`temporal.workflow.type`, `temporal.activity.type` and `outcome`: `completed`, `unavailable` for a `StepUnavailable`,
+`cancelled` for an attempt that its heartbeat ended, else `failed`. Its processes send deltas of one series (`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` and
 `OTEL_PHP_DETECTORS=none`), which the Collector adds up; [Observability](../versions.md#metrics-of-request-workers) has
 the query of such a counter.
 
-`FlushAfterTask` exports the telemetry of a process at the end of each task, before RoadRunner gets the answer, and the
-`OTEL_BSP_*` and `OTEL_BLRP_*` settings of the worker keep the SDK from exporting within one. After an export that failed the process exports
-nothing for 30 s, so that a Collector that is away costs one attempt of about half a second in that time, not one for
+`TracedWorkerFactory` exports the telemetry of a process at the end of each task, once RoadRunner has the answer, and the
+`OTEL_BSP_*` and `OTEL_BLRP_*` settings of the worker keep the SDK from exporting within one. After an export that failed
+the process exports nothing for 30 s, so that a Collector that is away costs one attempt of about half a second in that time, not one for
 each task; what it records meanwhile waits in the queues of the SDK.
 
 A service whose aggregates wait for a workflow reports that from its rows, not from the worker, which may be down: a

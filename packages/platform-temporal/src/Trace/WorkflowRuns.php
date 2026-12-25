@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Temporal\Trace;
 
+use Error;
 use Temporal\Exception\OutOfContextException;
 use Temporal\Workflow;
 use WeakMap;
@@ -30,7 +31,8 @@ final readonly class WorkflowRuns
     }
 
     /**
-     * The run of the workflow whose code is running, or null outside the code of a workflow.
+     * The run of the workflow whose code is running, or null outside the code of a workflow, whose object may be gone
+     * already.
      */
     public function current(): ?WorkflowRun
     {
@@ -39,7 +41,7 @@ final readonly class WorkflowRuns
         }
         try {
             return $this->runs[Workflow::getInstance()] ?? null;
-        } catch (OutOfContextException) {
+        } catch (OutOfContextException|Error) {
             return null;
         }
     }

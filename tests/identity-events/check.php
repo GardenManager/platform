@@ -17,7 +17,8 @@ declare(strict_types=1);
 //                          one row of each event in consumer_sample and the inbox and none on identity.events.v1.dlq
 //   events                 prints the ids of the events of the run, one per line
 //   trace                  checks each consumer span of each event of the run in VictoriaTraces: a child of the
-//                          server span of identity that wrote the event
+//                          server span of identity, or below the span of the activity of its workflow, that wrote the
+//                          event
 //   invite <seconds>       alice invites a new address to the tenant of the run through the API, waits for the email in
 //                          Mailpit and checks its link: identity stored the hash of its token only, and the token is
 //                          neither in the answer nor in the command on notification.send-email.v1; writes the token to
@@ -61,6 +62,8 @@ const CONTRACTS = '/srv/gm/contracts/events';
 const CLIENT = 'web';
 const REDIRECT_URI = 'https://app.gm.localtest.me/oidc/callback';
 const ORGANIZATION = 'identity.organization.created.v1';
+/** The span of the activity that writes the events of a new tenant. */
+const ACTIVATION = 'run tenant-provisioning.activate';
 const TENANT = 'identity.tenant.created.v1';
 const MEMBERSHIP = 'identity.membership.created.v1';
 const ROLE = 'identity.role.created.v1';
@@ -582,7 +585,7 @@ switch ($action) {
             $spans = [];
             $processes = [];
             $consumers = [];
-            wait_until(30, static function () use ($traceId, $eventId, $tag, &$spans, &$processes, &$consumers): bool {
+            wait_until(30, static function () use ($traceId, $eventId, $type, $tag, &$spans, &$processes, &$consumers): bool {
                 $answer = @file_get_contents(env('TRACES_URL') . '/select/jaeger/api/traces/' . $traceId);
                 $body = false === $answer ? null : json_decode($answer, true);
                 $trace = is_array($body) ? $body['data'][0] ?? null : null;
@@ -590,19 +593,28 @@ switch ($action) {
                 $processes = is_array($trace) ? $trace['processes'] ?? [] : [];
                 $consumers = array_values(array_filter($spans, static fn(array $span): bool => 'process ' . TOPIC === $span['operationName'] && $eventId === $tag($span, 'cloudevents.event_id')));
 
-                return count($consumers) >= 2;
-            }, "VictoriaTraces holds no consumer span of each copy of the event $eventId in the trace $traceId.");
+                return count($consumers) >= 2 && (ORGANIZATION === $type || in_array('workflow tenant-provisioning', array_column($spans, 'operationName'), true));
+            }, "VictoriaTraces holds no consumer span of each copy of the event $eventId, or no run of the workflow, in the trace $traceId.");
             $servers = array_values(array_filter($spans, static fn(array $span): bool => 'identity' === ($processes[$span['processID']]['serviceName'] ?? null) && [$parentId] === $parents($span)));
             if (1 !== count($servers)) {
                 fail(sprintf('The trace %s has %d server spans of identity under the request of the check.', $traceId, count($servers)));
             }
+            $byId = array_column($spans, null, 'spanID');
             foreach ($consumers as $span) {
-                if ([$servers[0]['spanID']] !== $parents($span)) {
-                    fail(sprintf('The consumer span %s of the event %s is a child of %s, not of the server span %s of identity.', $span['spanID'], $eventId, json_encode($parents($span)), $servers[0]['spanID']));
+                // The request wrote the event of the organization, the last activity of the workflow those of the tenant.
+                $writer = $byId[$parents($span)[0] ?? ''] ?? null;
+                while (ORGANIZATION !== $type && null !== $writer && ACTIVATION !== $writer['operationName']) {
+                    $writer = $byId[$parents($writer)[0] ?? ''] ?? null;
+                }
+                for ($request = $writer; null !== $request && $servers[0]['spanID'] !== $request['spanID'];) {
+                    $request = $byId[$parents($request)[0] ?? ''] ?? null;
+                }
+                if (null === $request || (ORGANIZATION === $type && $writer !== $request)) {
+                    fail(sprintf('The consumer span %s of the %s event %s is a child of %s, not of what wrote the event below the server span %s of identity.', $span['spanID'], $type, $eventId, json_encode($parents($span)), $servers[0]['spanID']));
                 }
             }
         }
-        echo "Each copy of each event of the run was consumed in a span whose parent is the server span of identity that wrote the event.\n";
+        echo "Each copy of each event of the run was consumed in a span below the request of identity or the activity that wrote the event.\n";
         break;
 
     case 'invite':

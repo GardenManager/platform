@@ -1016,7 +1016,7 @@ Decided by the owner on 2026-12-25 for `GM-97`:
 - an exception leaves its class in a span, in every service. Not chosen: the first line of its message, which some errors of PostgreSQL fill with a value, or a rule for the spans of workflows only;
 - the trace is checked by the checks there are, `VerticalSliceTest` and `make test-tenant-provisioning`, not by a target of its own.
 
-The implementing session chose: the tenant in a header of its own (`tenant-id`), so that no activity has to name it; the export at the end of the loop of the SDK rather than in a finalizer of the bundle, which runs after activities only; the pause of 30 s after a failed export; `for: 1m` and the severities of the alerts; and no index for the query of the gauges, which reads the `tenant` table every 5 s.
+The implementing session chose: the tenant in a header of its own (`tenant-id`), so that no activity has to name it; the export in the connection to RoadRunner, after the answer, rather than in a finalizer of the bundle, which runs after activities only; the pause of 30 s after a failed export; `for: 1m` and the severities of the alerts; and no index for the query of the gauges, which reads the `tenant` table every 5 s.
 
 ### Measured for the telemetry
 
@@ -1029,10 +1029,11 @@ On 2026-12-25 on the machine of [Temporal workers](#measured-for-the-worker), wi
 
 ### Surprises of the telemetry
 
-- `temporal.pool.globalFinalizers` of the bundle, which GM-80 named for the flush, runs after activities only, and a listener of the loop runs once and must not add itself again to the event that is running, or the loop never ends. `FlushAfterTask` therefore goes from the first event of a task to its last.
-- The batch processor of the OpenTelemetry SDK exports by itself once 512 spans wait. An activity of `tenant-provisioning` has 85 to 174, most of them statements, so without the Collector three new tenants met that limit four times within the pause of 30 s, half a second each inside an activity. The worker therefore queues 8192 spans and exports them in one batch.
+- `temporal.pool.globalFinalizers` of the bundle, which GM-80 named for the flush, runs after activities only. A listener of the loop is no end of a task either: when an answer arrives, the SDK runs the whole loop once more inside the first, in the middle of the workflow. `TracedWorkerFactory`, the `temporal.pool.workerFactory`, therefore wraps the connection to RoadRunner.
+- The batch processor of the OpenTelemetry SDK exports by itself once 512 spans wait. An activity of `tenant-provisioning` has 85 to 174, most of them statements, so without the Collector three new tenants met that limit four times within the pause of 30 s, half a second each inside an activity. The worker therefore queues 8192 spans and as many log lines and exports them in one batch.
+- The SDK sets the workflow of an answer as the current one and leaves it so after the task, also once the workflow is destroyed, when its object cannot be read any more. `FlushingConnection` clears it, so that a line logged between two tasks names no run.
 - The answer of an activity reaches a workflow without passing the plugin hook `runWorker()` of the SDK, which sees requests only, so the end of a run cannot be seen there.
-- A replay with `temporal:workflow:replay` runs the interceptors with `isReplaying()` true up to the completion. A worker that takes a run up replays the past and completes it live, so exactly one process makes the span.
+- A replay with `temporal:workflow:replay` runs the interceptors with `isReplaying()` true up to the completion. A worker that takes a run up replays the past and completes it live, so the span is made at least once: a second time when Temporal refuses the end because something new arrived for the run.
 - The time of a workflow task has whole seconds, so the span of a run that another process took up begins up to a second early.
 - `TracerProviderBuilder` of the OpenTelemetry SDK takes no id generator; the constructor of `TracerProvider` does.
 - The SDK of Temporal numbers its commands from the time in microseconds, which its JSON codec refuses to read back. RoadRunner speaks protobuf; a test that speaks JSON resets the counter first.

@@ -28,7 +28,7 @@ use GardenManager\Platform\Temporal\Starter\WorkflowService;
 use GardenManager\Platform\Temporal\Starter\WorkflowStarter;
 use GardenManager\Platform\Temporal\Starter\WorkflowStarterCommand;
 use GardenManager\Platform\Temporal\Trace\ActivityTraceInterceptor;
-use GardenManager\Platform\Temporal\Trace\FlushAfterTask;
+use GardenManager\Platform\Temporal\Trace\TracedWorkerFactory;
 use GardenManager\Platform\Temporal\Trace\WorkflowMetrics;
 use GardenManager\Platform\Temporal\Trace\WorkflowRuns;
 use GardenManager\Platform\Temporal\Trace\WorkflowTenantId;
@@ -93,7 +93,10 @@ final class PlatformTemporalBundle extends AbstractBundle
     public function prependExtension(ContainerConfigurator $container, ContainerBuilder $builder): void
     {
         if ($builder->hasExtension('temporal')) {
-            $builder->prependExtensionConfig('temporal', ['pool' => ['globalInterceptors' => [ActivityTraceInterceptor::class, ActivityFailureInterceptor::class, WorkflowTraceInterceptor::class]]]);
+            $builder->prependExtensionConfig('temporal', ['pool' => [
+                'workerFactory' => TracedWorkerFactory::class,
+                'globalInterceptors' => [ActivityTraceInterceptor::class, ActivityFailureInterceptor::class, WorkflowTraceInterceptor::class],
+            ]]);
         }
     }
 
@@ -112,7 +115,6 @@ final class PlatformTemporalBundle extends AbstractBundle
         $services->set(WorkflowTenantId::class)
             ->decorate(TenantIdSource::class, invalidBehavior: ContainerInterface::IGNORE_ON_INVALID_REFERENCE)
             ->args([service('.inner'), service(WorkflowRuns::class)]);
-        $services->set(FlushAfterTask::class)->tag('temporal.plugin', ['workers' => true]);
         $services->set(ActivityFailureInterceptor::class)->args([service('logger')]);
         $services->set(ExecutionRecords::class)->args([
             service('platform_persistence.tenant_connection'),

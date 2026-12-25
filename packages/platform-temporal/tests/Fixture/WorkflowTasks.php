@@ -32,6 +32,10 @@ final class WorkflowTasks implements HostConnectionInterface
 
     /** @var list<Closure(): CommandBatch> */
     private array $tasks = [];
+    /** @var Closure(): void|null called between two tasks and after the last */
+    public ?Closure $between = null;
+    /** @var Closure(): void|null called with each answer of the worker */
+    public ?Closure $answered = null;
     /** @var list<array<array-key, mixed>> every command of the worker */
     public array $commands = [];
 
@@ -71,11 +75,11 @@ final class WorkflowTasks implements HostConnectionInterface
     }
 
     /**
-     * Completes the activity that the run waits for.
+     * Completes the activity that the run waits for, and has the worker forget the run in the same task if asked to.
      */
-    public function complete(string $time, bool $replay = false): self
+    public function complete(string $time, bool $replay = false, bool $destroy = false): self
     {
-        return $this->answer($time, $replay, ['payloads' => base64_encode(new Payloads(['payloads' => [self::payload('done')]])->serializeToString())]);
+        return $this->answer($time, $replay, $destroy, ['payloads' => base64_encode(new Payloads(['payloads' => [self::payload('done')]])->serializeToString())]);
     }
 
     /**
@@ -87,7 +91,7 @@ final class WorkflowTasks implements HostConnectionInterface
             ? new Failure(['message' => 'canceled', 'canceled_failure_info' => new CanceledFailureInfo()])
             : new Failure(['message' => 'No tenant of Jo Example.', 'application_failure_info' => new ApplicationFailureInfo(['type' => 'NoTenant', 'non_retryable' => true])]);
 
-        return $this->answer($time, false, ['failure' => base64_encode($failure->serializeToString())]);
+        return $this->answer($time, false, false, ['failure' => base64_encode($failure->serializeToString())]);
     }
 
     /**
@@ -126,6 +130,9 @@ final class WorkflowTasks implements HostConnectionInterface
 
     public function waitBatch(): ?CommandBatch
     {
+        if (null !== $this->between && [] !== $this->commands) {
+            ($this->between)();
+        }
         $task = array_shift($this->tasks);
 
         return null === $task ? null : $task();
@@ -133,6 +140,9 @@ final class WorkflowTasks implements HostConnectionInterface
 
     public function send(string $frame): void
     {
+        if (null !== $this->answered) {
+            ($this->answered)();
+        }
         $commands = json_decode($frame, true, flags: \JSON_THROW_ON_ERROR);
         foreach (is_array($commands) ? $commands : [] as $command) {
             if (is_array($command)) {
@@ -149,19 +159,24 @@ final class WorkflowTasks implements HostConnectionInterface
     /**
      * @param array<string, string> $answer
      */
-    private function answer(string $time, bool $replay, array $answer): self
+    private function answer(string $time, bool $replay, bool $destroy, array $answer): self
     {
-        $this->tasks[] = fn(): CommandBatch => self::batch($time, $replay, ['id' => array_last($this->commands('ExecuteActivity'))['id'] ?? throw new LogicException('The run waits for no activity.')] + $answer);
+        $this->tasks[] = fn(): CommandBatch => self::batch(
+            $time,
+            $replay,
+            ['id' => array_last($this->commands('ExecuteActivity'))['id'] ?? throw new LogicException('The run waits for no activity.')] + $answer,
+            ...($destroy ? [['id' => 1, 'command' => 'DestroyWorkflow', 'runId' => self::RUN_ID]] : []),
+        );
 
         return $this;
     }
 
     /**
-     * @param array<string, mixed> $command
+     * @param array<string, mixed> ...$commands
      */
-    private static function batch(string $time, bool $replay, array $command): CommandBatch
+    private static function batch(string $time, bool $replay, array ...$commands): CommandBatch
     {
-        return new CommandBatch(json_encode([$command], \JSON_THROW_ON_ERROR), [
+        return new CommandBatch(json_encode($commands, \JSON_THROW_ON_ERROR), [
             'taskQueue' => self::TASK_QUEUE,
             'tickTime' => new DateTimeImmutable($time)->format(\DATE_RFC3339),
             'replay' => $replay,

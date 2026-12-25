@@ -16,8 +16,9 @@ use GardenManager\Platform\Temporal\Tests\Fixture\ContinuedWorkflow;
 use GardenManager\Platform\Temporal\Tests\Fixture\TracedActivity;
 use GardenManager\Platform\Temporal\Tests\Fixture\TracedWorkflow;
 use GardenManager\Platform\Temporal\Tests\Fixture\WorkflowTasks;
-use GardenManager\Platform\Temporal\Trace\FlushAfterTask;
+use GardenManager\Platform\Temporal\Trace\FlushingConnection;
 use GardenManager\Platform\Temporal\Trace\TenantHeader;
+use GardenManager\Platform\Temporal\Trace\TracedWorkerFactory;
 use GardenManager\Platform\Temporal\Trace\TraceHeader;
 use GardenManager\Platform\Temporal\Trace\WorkflowMetrics;
 use GardenManager\Platform\Temporal\Trace\WorkflowRun;
@@ -34,9 +35,8 @@ use PHPUnit\Framework\TestCase;
 use Temporal\Exception\Failure\ApplicationFailure;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Interceptor\SimplePipelineProvider;
-use Temporal\Plugin\PluginRegistry;
+use Temporal\Internal\Support\Facade;
 use Temporal\Worker\Transport\RPCConnectionInterface;
-use Temporal\WorkerFactory;
 
 #[CoversClass(WorkflowTraceInterceptor::class)]
 #[CoversClass(WorkflowRuns::class)]
@@ -45,7 +45,8 @@ use Temporal\WorkerFactory;
 #[CoversClass(WorkflowTraceContext::class)]
 #[CoversClass(WorkflowTenantId::class)]
 #[CoversClass(TenantHeader::class)]
-#[CoversClass(FlushAfterTask::class)]
+#[CoversClass(TracedWorkerFactory::class)]
+#[CoversClass(FlushingConnection::class)]
 final class WorkflowTraceInterceptorTest extends TestCase
 {
     private const string TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
@@ -170,6 +171,39 @@ final class WorkflowTraceInterceptorTest extends TestCase
         self::assertSame([self::TENANT], self::field($this->logs, 'tenant_id'));
     }
 
+    public function testEachTaskEndsWithTheExportOfItsTelemetryAndWithoutACurrentRun(): void
+    {
+        $runs = new WorkflowRuns();
+        $between = [];
+        $tasks = new WorkflowTasks()->start('traced', self::TRACEPARENT, self::TENANT, self::STARTED)->complete(self::ENDED);
+        $tasks->between = function () use ($runs, &$between): void {
+            $between[] = [
+                count($this->logs->records()),
+                count($this->spans->spans()),
+                new WorkflowTraceContext(new CurrentSpanTraceContext(), $runs)->traceParent(),
+                new WorkflowTenantId(new NoTenant(), $runs)->tenantId(),
+            ];
+        };
+
+        self::work($tasks, $runs);
+
+        self::assertSame([[1, 0, null, null], [1, 1, null, null]], $between);
+    }
+
+    public function testADestroyedWorkflowThatTheSdkLeavesCurrentIsNoRun(): void
+    {
+        $runs = new WorkflowRuns();
+        $left = [];
+        $tasks = new WorkflowTasks()->start('traced', self::TRACEPARENT, self::TENANT, self::STARTED)->complete(self::ENDED, destroy: true);
+        $tasks->answered = static function () use ($runs, &$left): void {
+            $left[] = [Facade::getCurrentContext() !== null, $runs->current()?->tenantId];
+        };
+
+        self::work($tasks, $runs);
+
+        self::assertSame([[false, null], [true, null]], $left);
+    }
+
     /**
      * @return list<mixed>
      */
@@ -179,9 +213,9 @@ final class WorkflowTraceInterceptorTest extends TestCase
     }
 
     /**
-     * Runs the tasks in a worker with the interceptor and the plugin of the bundle, which exports after each.
+     * Runs the tasks in a worker with the interceptor and the worker factory of the bundle, which exports after each.
      */
-    private static function work(WorkflowTasks $tasks): WorkflowTasks
+    private static function work(WorkflowTasks $tasks, WorkflowRuns $runs = new WorkflowRuns()): WorkflowTasks
     {
         $rpc = new class implements RPCConnectionInterface {
             public function call(string $method, mixed $payload): null
@@ -189,14 +223,12 @@ final class WorkflowTraceInterceptorTest extends TestCase
                 return null;
             }
         };
-        $runs = new WorkflowRuns();
         $correlation = new CorrelationProcessor(
             new WorkflowTraceContext(new CurrentSpanTraceContext(), $runs),
             new SecurityTokenPrincipalId(),
             new WorkflowTenantId(new NoTenant(), $runs),
         );
-        // @phpstan-ignore new.internalClass, method.internalClass
-        $factory = WorkerFactory::create(rpc: $rpc, pluginRegistry: new PluginRegistry([new FlushAfterTask()]));
+        $factory = TracedWorkerFactory::create(rpc: $rpc);
         $factory->newWorker(
             WorkflowTasks::TASK_QUEUE,
             interceptorProvider: new SimplePipelineProvider([new WorkflowTraceInterceptor($runs, new WorkflowMetrics(Globals::meterProvider()))]),
