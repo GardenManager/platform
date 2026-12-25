@@ -12,6 +12,7 @@ use GardenManager\Identity\Tenancy\Domain\Persistence\MembershipRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\TenantRepository;
 use GardenManager\Platform\Tenancy\Exception\TenantDeleting;
 use GardenManager\Platform\Tenancy\Exception\TenantProvisioning;
+use GardenManager\Platform\Tenancy\Exception\TenantProvisioningFailed;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 
 #[AsMessageHandler(bus: 'command.bus')]
@@ -37,6 +38,7 @@ final readonly class LeaveTenantCommandHandler
         match ($tenant->status()) {
             TenantStatus::Active, TenantStatus::Suspended => null,
             TenantStatus::Provisioning => throw TenantProvisioning::tenant($command->tenantId),
+            TenantStatus::Failed => throw TenantProvisioningFailed::tenant($command->tenantId),
             TenantStatus::Deleting => throw TenantDeleting::tenant($command->tenantId),
         };
 

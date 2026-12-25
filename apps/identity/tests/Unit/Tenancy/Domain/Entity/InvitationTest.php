@@ -12,6 +12,7 @@ use GardenManager\Identity\Tenancy\Domain\Enum\InvitationStatus;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationClosed;
 use GardenManager\Identity\Tenancy\Domain\Exception\InvitationExpired;
 use GardenManager\Identity\Tenancy\Domain\ValueObject\InvitationToken;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use GardenManager\Platform\Api\Exception\ProblemException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -111,7 +112,7 @@ final class InvitationTest extends TestCase
 
     private function invitation(): Invitation
     {
-        $tenant = Tenant::provisionActive(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $this->now), 'North plots', $this->now);
+        $tenant = Tenants::active(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $this->now), 'North plots', $this->now);
 
         return Invitation::create($tenant, Invitation::newId(), Uuid::v7(), ' Jo@Example.com ', $this->token, $this->now);
     }

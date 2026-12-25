@@ -9,6 +9,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\Organization;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Domain\Exception\TenantStatusTransitionNotAllowed;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -26,7 +27,7 @@ final class TenantTest extends TestCase
     {
         $organization = Organization::create(Organization::newId(), 'Riverside Allotments', new DateTimeImmutable(self::PROVISIONED));
 
-        $tenant = Tenant::provision(Tenant::newId(), $organization, 'North plots', new DateTimeImmutable(self::PROVISIONED));
+        $tenant = Tenant::provision(Tenant::newId(), $organization, 'North plots', Uuid::v4(), new DateTimeImmutable(self::PROVISIONED));
 
         self::assertSame(TenantStatus::Provisioning, $tenant->status());
         self::assertTrue($organization->id()->equals($tenant->organizationId()));
@@ -36,20 +37,10 @@ final class TenantTest extends TestCase
         self::assertFalse($tenant->tenantId()->equals(Tenant::newId()));
     }
 
-    public function testATenantWithoutProvisioningStepsIsActiveAtOnce(): void
-    {
-        $organization = Organization::create(Organization::newId(), 'Riverside Allotments', new DateTimeImmutable(self::PROVISIONED));
-
-        $tenant = Tenant::provisionActive(Tenant::newId(), $organization, 'North plots', new DateTimeImmutable(self::PROVISIONED));
-
-        self::assertSame(TenantStatus::Active, $tenant->status());
-        self::assertEquals(new DateTimeImmutable(self::PROVISIONED), $tenant->updatedAt());
-    }
-
     public function testRenamingChangesTheNameAndWhenTheTenantChanged(): void
     {
         $organization = Organization::create(Organization::newId(), 'Riverside Allotments', new DateTimeImmutable(self::PROVISIONED));
-        $tenant = Tenant::provisionActive(Tenant::newId(), $organization, 'North plots', new DateTimeImmutable(self::PROVISIONED));
+        $tenant = Tenants::active(Tenant::newId(), $organization, 'North plots', new DateTimeImmutable(self::PROVISIONED));
 
         $tenant->rename('North plots', new DateTimeImmutable(self::CHANGED));
         self::assertEquals(new DateTimeImmutable(self::PROVISIONED), $tenant->updatedAt());
@@ -63,7 +54,7 @@ final class TenantTest extends TestCase
     public function testTheVersionGrowsWithTheNameAndNotWithTheStatus(): void
     {
         $now = new DateTimeImmutable(self::CHANGED);
-        $tenant = Tenant::provision(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $now), 'North plots', $now);
+        $tenant = Tenant::provision(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $now), 'North plots', Uuid::v4(), $now);
         $tenant->activate($now);
         $tenant->suspend($now);
         $tenant->activate($now);
@@ -91,6 +82,9 @@ final class TenantTest extends TestCase
     public static function allowedChanges(): iterable
     {
         yield 'provisioning is activated' => [TenantStatus::Provisioning, 'activate', TenantStatus::Active];
+        yield 'provisioning fails' => [TenantStatus::Provisioning, 'failProvisioning', TenantStatus::Failed];
+        yield 'failed is provisioned again' => [TenantStatus::Failed, 'restartProvisioning', TenantStatus::Provisioning];
+        yield 'failed starts its deletion' => [TenantStatus::Failed, 'startDeletion', TenantStatus::Deleting];
         yield 'provisioning starts its deletion' => [TenantStatus::Provisioning, 'startDeletion', TenantStatus::Deleting];
         yield 'active is suspended' => [TenantStatus::Active, 'suspend', TenantStatus::Suspended];
         yield 'active starts its deletion' => [TenantStatus::Active, 'startDeletion', TenantStatus::Deleting];
@@ -116,6 +110,10 @@ final class TenantTest extends TestCase
     public static function forbiddenChanges(): iterable
     {
         yield 'provisioning is suspended' => [TenantStatus::Provisioning, 'suspend', TenantStatus::Suspended];
+        yield 'provisioning is provisioned again' => [TenantStatus::Provisioning, 'restartProvisioning', TenantStatus::Provisioning];
+        yield 'failed is activated' => [TenantStatus::Failed, 'activate', TenantStatus::Active];
+        yield 'active fails' => [TenantStatus::Active, 'failProvisioning', TenantStatus::Failed];
+        yield 'active is provisioned again' => [TenantStatus::Active, 'restartProvisioning', TenantStatus::Provisioning];
         yield 'active is activated' => [TenantStatus::Active, 'activate', TenantStatus::Active];
         yield 'suspended is suspended' => [TenantStatus::Suspended, 'suspend', TenantStatus::Suspended];
         yield 'deleting is activated' => [TenantStatus::Deleting, 'activate', TenantStatus::Active];
@@ -144,18 +142,7 @@ final class TenantTest extends TestCase
     private static function tenant(TenantStatus $status): Tenant
     {
         $at = new DateTimeImmutable(self::PROVISIONED);
-        $tenant = Tenant::provision(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $at), 'North plots', $at);
-        if (TenantStatus::Active === $status || TenantStatus::Suspended === $status) {
-            $tenant->activate($at);
-        }
-        if (TenantStatus::Suspended === $status) {
-            $tenant->suspend($at);
-        }
-        if (TenantStatus::Deleting === $status) {
-            $tenant->startDeletion($at);
-        }
-
-        return $tenant;
+        return Tenants::in($status, Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $at), 'North plots', Uuid::v4(), $at);
     }
 
     private static function change(Tenant $tenant, string $change): void
@@ -163,6 +150,8 @@ final class TenantTest extends TestCase
         $at = new DateTimeImmutable(self::CHANGED);
         match ($change) {
             'activate' => $tenant->activate($at),
+            'failProvisioning' => $tenant->failProvisioning($at),
+            'restartProvisioning' => $tenant->restartProvisioning($at),
             'suspend' => $tenant->suspend($at),
             'startDeletion' => $tenant->startDeletion($at),
             default => self::fail(sprintf('There is no change %s.', $change)),

@@ -57,6 +57,7 @@ final readonly class MyTenantsResource
                     'name' => ['type' => 'string'],
                     'status' => ['type' => 'string', 'enum' => [
                         TenantStatus::Provisioning->value,
+                        TenantStatus::Failed->value,
                         TenantStatus::Active->value,
                         TenantStatus::Suspended->value,
                         TenantStatus::Deleting->value,

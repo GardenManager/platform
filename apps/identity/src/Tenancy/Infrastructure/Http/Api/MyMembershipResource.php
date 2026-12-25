@@ -16,6 +16,7 @@ use GardenManager\Platform\Cqrs\Exception\NotAUser;
 use GardenManager\Platform\Tenancy\Attribute\TenantLess;
 use GardenManager\Platform\Tenancy\Exception\TenantDeleting;
 use GardenManager\Platform\Tenancy\Exception\TenantProvisioning;
+use GardenManager\Platform\Tenancy\Exception\TenantProvisioningFailed;
 use Symfony\Component\Routing\Requirement\Requirement;
 
 /**
@@ -41,7 +42,7 @@ use Symfony\Component\Routing\Requirement\Requirement;
             output: false,
             read: false,
             processor: LeaveTenantProcessor::class,
-            extraProperties: ['problems' => [NotAUser::class, MembershipNotFound::class, TenantLastOwner::class, TenantProvisioning::class, TenantDeleting::class, 503], 'audit' => AuditClassification::Write],
+            extraProperties: ['problems' => [NotAUser::class, MembershipNotFound::class, TenantLastOwner::class, TenantProvisioning::class, TenantProvisioningFailed::class, TenantDeleting::class, 503], 'audit' => AuditClassification::Write],
             name: 'leave_tenant',
         ),
     ],

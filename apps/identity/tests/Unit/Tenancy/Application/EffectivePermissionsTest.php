@@ -16,6 +16,7 @@ use GardenManager\Identity\Tenancy\Domain\Entity\RoleAssignment;
 use GardenManager\Identity\Tenancy\Domain\Entity\Tenant;
 use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Uuid;
@@ -29,7 +30,7 @@ final class EffectivePermissionsTest extends TestCase
     protected function setUp(): void
     {
         $this->now = new DateTimeImmutable('2026-12-23 16:00:00+00:00');
-        $this->tenant = Tenant::provisionActive(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $this->now), 'North plots', $this->now);
+        $this->tenant = Tenants::active(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $this->now), 'North plots', $this->now);
     }
 
     public function testAMemberWithoutARoleOnlyEntersTheTenant(): void

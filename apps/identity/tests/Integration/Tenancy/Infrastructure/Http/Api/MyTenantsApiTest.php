@@ -63,11 +63,11 @@ final class MyTenantsApiTest extends WebTestCase
         self::assertIsString($organization['id'] ?? null);
         $this->organization = $organization['id'];
         foreach (['North plots', 'South plots'] as $name) {
-            $tenant = self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', $organization['id']), $this->alice, ['name' => $name]);
+            $tenant = self::createTenant($this->client, $this->alice, $organization['id'], ['name' => $name]);
             self::assertIsString($tenant['id'] ?? null);
             $this->ofAlice[] = ['id' => $tenant['id'], 'name' => $name, 'status' => 'active', 'access' => 'member'];
         }
-        $personal = self::call($this->client, 'POST', '/v1/me/sign-up', $this->bob);
+        $personal = self::signUp($this->client, $this->bob);
         self::assertSame('Bob Example', $personal['name'] ?? null);
         $ofBob = self::page($this->client, $this->bob)['items'];
         self::assertCount(1, $ofBob);
@@ -90,6 +90,14 @@ final class MyTenantsApiTest extends WebTestCase
         usort($expected, static fn(array $a, array $b): int => $a['id'] <=> $b['id']);
         self::assertSame(['items' => $expected, 'next' => null, 'previous' => null], self::page($this->client, $this->bob));
         self::assertSame($this->ofAlice, self::page($this->client, $this->alice)['items']);
+    }
+
+    public function testTheFounderGetsAPendingTenantAsAnAdminOfItsOrganization(): void
+    {
+        $pending = self::call($this->client, 'POST', sprintf('/v1/organizations/%s/tenants', $this->organization), $this->alice, ['name' => 'Hill plots']);
+        self::assertResponseStatusCodeSame(201);
+
+        self::assertSame([...$this->ofAlice, ['id' => $pending['id'] ?? null, 'name' => 'Hill plots', 'status' => 'provisioning', 'access' => 'organization-admin']], self::page($this->client, $this->alice)['items']);
     }
 
     public function testARevokedAdminOfAnOrganizationGetsItsTenantsNoMore(): void

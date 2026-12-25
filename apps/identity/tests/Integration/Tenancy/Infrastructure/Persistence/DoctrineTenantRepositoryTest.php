@@ -19,6 +19,7 @@ use GardenManager\Platform\Tenancy\TenantContext;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * Each test runs in a transaction of a new tenant that it rolls back.
@@ -30,10 +31,13 @@ final class DoctrineTenantRepositoryTest extends KernelTestCase
     private const string NOW = '2026-12-13 09:00:00+00:00';
 
     private Ulid $tenantId;
+    private Uuid $founder;
 
     protected function setUp(): void
     {
         $this->tenantId = Tenant::newId();
+        $this->founder = Uuid::v4();
+        StoredTenants::storeUser(self::getContainer(), $this->founder);
         $this->context()->enter($this->tenantId);
         $this->transaction()->begin();
     }
@@ -48,7 +52,7 @@ final class DoctrineTenantRepositoryTest extends KernelTestCase
     public function testATenantAndItsOrganizationAreStoredAndFoundAgain(): void
     {
         $organization = $this->organization();
-        $this->tenants()->add(Tenant::provision($this->tenantId, $organization, 'North plots', new DateTimeImmutable(self::NOW)));
+        $this->tenants()->add(Tenant::provision($this->tenantId, $organization, 'North plots', $this->founder, new DateTimeImmutable(self::NOW)));
         $this->flushAndClear();
 
         $tenant = $this->tenants()->find($this->tenantId);
@@ -58,6 +62,7 @@ final class DoctrineTenantRepositoryTest extends KernelTestCase
         self::assertTrue($this->tenantId->equals($tenant->tenantId()));
         self::assertTrue($organization->id()->equals($tenant->organizationId()));
         self::assertSame(['North plots', TenantStatus::Provisioning], [$tenant->name(), $tenant->status()]);
+        self::assertTrue($this->founder->equals($tenant->founderId()));
         self::assertEquals(new DateTimeImmutable(self::NOW), $tenant->createdAt());
         self::assertNotNull($found);
         self::assertSame('Riverside Allotments', $found->name());
@@ -67,7 +72,7 @@ final class DoctrineTenantRepositoryTest extends KernelTestCase
     public function testAChangedStatusIsStored(): void
     {
         $organization = $this->organization();
-        $tenant = Tenant::provision($this->tenantId, $organization, 'North plots', new DateTimeImmutable(self::NOW));
+        $tenant = Tenant::provision($this->tenantId, $organization, 'North plots', $this->founder, new DateTimeImmutable(self::NOW));
         $this->tenants()->add($tenant);
         $tenant->activate(new DateTimeImmutable(self::NOW));
         $this->flushAndClear();

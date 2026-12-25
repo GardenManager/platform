@@ -316,7 +316,28 @@
                         "$ref": "#/components/responses/NotAcceptableProblem"
                     },
                     "409": {
-                        "$ref": "#/components/responses/TenantProvisioningProblem"
+                        "description": "Tenant provisioning, or Tenant provisioning failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-provisioning": "#/components/schemas/TenantProvisioningProblem",
+                                            "tenant-provisioning-failed": "#/components/schemas/TenantProvisioningFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     "410": {
                         "$ref": "#/components/responses/TenantDeletingProblem"
@@ -846,6 +867,31 @@
                     "status"
                 ]
             },
+            "TenantProvisioningFailedProblem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "tenant-provisioning-failed"
+                    },
+                    "title": {
+                        "type": "string",
+                        "const": "Tenant provisioning failed"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "const": 409
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
+                    "status"
+                ]
+            },
             "TenantProvisioningProblem": {
                 "type": "object",
                 "properties": {
@@ -1012,16 +1058,6 @@
                     "application/problem+json": {
                         "schema": {
                             "$ref": "#/components/schemas/TenantDeletingProblem"
-                        }
-                    }
-                }
-            },
-            "TenantProvisioningProblem": {
-                "description": "Tenant provisioning.",
-                "content": {
-                    "application/problem+json": {
-                        "schema": {
-                            "$ref": "#/components/schemas/TenantProvisioningProblem"
                         }
                     }
                 }

@@ -19,6 +19,7 @@ use GardenManager\Identity\Tenancy\Domain\Enum\GroupMemberOrigin;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
 use GardenManager\Identity\Tenancy\Domain\Exception\RoleOfAnotherTenant;
 use GardenManager\Identity\Tenancy\Infrastructure\Authorization\TenancyTuples;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use GardenManager\Platform\Authz\TupleKey;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -41,7 +42,7 @@ final class TenancyTuplesTest extends TestCase
     {
         $now = new DateTimeImmutable('2026-12-21 09:00:00+00:00');
         $organization = Organization::create(Ulid::fromString(self::ORGANIZATION), 'Riverside Allotments', $now);
-        $tenant = Tenant::provisionActive(Ulid::fromString(self::TENANT), $organization, 'North plots', $now);
+        $tenant = Tenants::active(Ulid::fromString(self::TENANT), $organization, 'North plots', $now);
         $user = Uuid::fromString(self::USER);
         $group = Group::create($tenant, Ulid::fromString(self::ROLE), 'Pruners', '', $now);
 
@@ -85,7 +86,7 @@ final class TenancyTuplesTest extends TestCase
     public function testTheTuplesOfTheOtherRolesOfAMembershipAreThoseItsRowDoesNotGrant(): void
     {
         $now = new DateTimeImmutable('2026-12-23 22:00:00+00:00');
-        $tenant = Tenant::provisionActive(Ulid::fromString(self::TENANT), Organization::create(Ulid::fromString(self::ORGANIZATION), 'Riverside Allotments', $now), 'North plots', $now);
+        $tenant = Tenants::active(Ulid::fromString(self::TENANT), Organization::create(Ulid::fromString(self::ORGANIZATION), 'Riverside Allotments', $now), 'North plots', $now);
         $user = Uuid::fromString(self::USER);
         $relations = static fn(Membership $membership): array => array_map(static fn(TupleKey $tuple): string => $tuple->toString(), TenancyTuples::ofOtherRoles($membership));
 
@@ -96,7 +97,7 @@ final class TenancyTuplesTest extends TestCase
     public function testAnAssignmentGrantsTheRoleToItsMemberOrToTheMembersOfItsGroup(): void
     {
         $now = new DateTimeImmutable('2026-12-23 16:00:00+00:00');
-        $tenant = Tenant::provisionActive(Ulid::fromString(self::TENANT), Organization::create(Ulid::fromString(self::ORGANIZATION), 'Riverside Allotments', $now), 'North plots', $now);
+        $tenant = Tenants::active(Ulid::fromString(self::TENANT), Organization::create(Ulid::fromString(self::ORGANIZATION), 'Riverside Allotments', $now), 'North plots', $now);
         $role = Role::custom($tenant, Ulid::fromString(self::ROLE), 'Volunteers', [], $now);
         $group = Group::create($tenant, Ulid::fromString('01KCF8Y6K2V4N9R7T5W3X1Z0AF'), 'Pruners', '', $now);
 
@@ -134,7 +135,7 @@ final class TenancyTuplesTest extends TestCase
     public function testARoleGrantsItsTenantAndItsPermissionsToItsAssignees(): void
     {
         $now = new DateTimeImmutable('2026-12-21 09:00:00+00:00');
-        $tenant = Tenant::provisionActive(Ulid::fromString(self::TENANT), Organization::create(Ulid::fromString(self::ORGANIZATION), 'Riverside Allotments', $now), 'North plots', $now);
+        $tenant = Tenants::active(Ulid::fromString(self::TENANT), Organization::create(Ulid::fromString(self::ORGANIZATION), 'Riverside Allotments', $now), 'North plots', $now);
         $tuples = static fn(Role $role): array => array_map(static fn(TupleKey $tuple): string => $tuple->toString(), TenancyTuples::ofRole($role));
         $role = 'role:01KCF8Y6K2V4N9R7T5W3X1Z0AB/01KCF8Y6K2V4N9R7T5W3X1Z0AD';
 

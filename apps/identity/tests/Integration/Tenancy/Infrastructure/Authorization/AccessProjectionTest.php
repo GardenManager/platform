@@ -100,7 +100,7 @@ final class AccessProjectionTest extends WebTestCase
         parent::tearDown();
     }
 
-    public function testTheCreatorOfATenantOwnsItRightAfterTheRequest(): void
+    public function testTheFounderOfATenantOwnsItOnceItIsProvisioned(): void
     {
         $client = self::createClient();
         [$token, $user] = self::user();
@@ -138,7 +138,7 @@ final class AccessProjectionTest extends WebTestCase
         [$token, $user] = self::user();
         self::startSession($client, $token);
 
-        [$organization, $tenant] = $this->signUp($client, $token);
+        [$organization, $tenant] = $this->personalTenant($client, $token);
 
         self::assertSame([sprintf('organization:%s#admin@%s', $organization, $user)], TupleReads::of(self::getContainer(), 'organization:' . $organization));
         self::assertSame(self::grantsOf($tenant, $organization, $user), TupleReads::of(self::getContainer(), 'tenant:' . $tenant));
@@ -154,8 +154,10 @@ final class AccessProjectionTest extends WebTestCase
         [$token, $user, $principalId] = self::user();
         self::startSession($client, $token);
 
-        [$organization, $tenant] = $this->signUp($client, $token);
+        $organization = self::createOrganization($client, $token);
 
+        self::assertResponseStatusCodeSame(201);
+        self::assertIsString($organization['id'] ?? null);
         self::assertSame(
             ['The access that a command granted was not fully written to OpenFGA; the projector of identity writes it from the outbox.'],
             CapturedLog::messages('warning'),
@@ -163,19 +165,37 @@ final class AccessProjectionTest extends WebTestCase
         $this->reachOpenFga();
         self::ensureKernelShutdown();
         self::bootKernel();
+        self::assertSame([], TupleReads::of(self::getContainer(), 'organization:' . $organization['id']));
+
+        self::assertSame([ProcessOutcome::Handled], array_map($this->consume(...), self::recordsOf($principalId)));
+
+        self::assertTrue(TupleReads::holds(self::getContainer(), $user, 'admin', 'organization:' . $organization['id']));
+    }
+
+    public function testTheEventsOfANewTenantWriteWhatWasLostInOpenFga(): void
+    {
+        $client = self::createClient();
+        [$token, $user, $principalId] = self::user();
+        self::startSession($client, $token);
+        [$organization, $tenant] = $this->personalTenant($client, $token);
+        $openFga = self::getContainer()->get(OpenFgaClient::class);
+        self::assertInstanceOf(OpenFgaClient::class, $openFga);
+        $tuples = [...TupleReads::of(self::getContainer(), 'tenant:' . $tenant), ...array_merge(...array_map(static fn(string $role): array => TupleReads::of(self::getContainer(), $role), self::roleObjectsOf($tenant)))];
+        $lost = array_map(static function (string $tuple): TupleKey {
+            [$object, $grant] = explode('#', $tuple, 2) + ['', ''];
+            [$relation, $subject] = explode('@', $grant, 2) + ['', ''];
+
+            return new TupleKey($subject, $relation, $object);
+        }, $tuples);
+        $openFga->write(deletes: $lost);
         self::assertSame([], TupleReads::of(self::getContainer(), 'tenant:' . $tenant));
-        self::assertFalse(TupleReads::holds(self::getContainer(), $user, 'owner', 'tenant:' . $tenant));
 
-        $outcomes = array_map($this->consume(...), self::recordsOf($principalId));
+        self::assertSame(array_fill(0, 5, ProcessOutcome::Handled), array_map($this->consume(...), self::recordsOf($principalId)));
 
-        self::assertSame(array_fill(0, 5, ProcessOutcome::Handled), $outcomes);
         self::assertSame(self::grantsOf($tenant, $organization, $user), TupleReads::of(self::getContainer(), 'tenant:' . $tenant));
         foreach (self::roleObjectsOf($tenant) as $role) {
             self::assertSame([sprintf('%s#tenant@tenant:%s', $role, $tenant)], TupleReads::of(self::getContainer(), $role));
         }
-        self::assertTrue(TupleReads::holds(self::getContainer(), $user, 'owner', 'tenant:' . $tenant));
-        self::assertTrue(TupleReads::holds(self::getContainer(), $user, 'admin', 'organization:' . $organization));
-        self::assertTrue(TupleReads::holds(self::getContainer(), 'organization:' . $organization, 'organization', 'tenant:' . $tenant));
     }
 
     public function testAnEventConsumedAgainLeavesEachTupleOnceAndNoError(): void
@@ -183,7 +203,7 @@ final class AccessProjectionTest extends WebTestCase
         $client = self::createClient();
         [$token, $user, $principalId] = self::user();
         self::startSession($client, $token);
-        [$organization, $tenant] = $this->signUp($client, $token);
+        [$organization, $tenant] = $this->personalTenant($client, $token);
         $records = self::recordsOf($principalId);
         $expected = self::grantsOf($tenant, $organization, $user);
 
@@ -203,7 +223,7 @@ final class AccessProjectionTest extends WebTestCase
         $client = self::createClient();
         [$token, $user, $principalId] = self::user();
         self::startSession($client, $token);
-        [$organization, $tenant] = $this->signUp($client, $token);
+        [$organization, $tenant] = $this->personalTenant($client, $token);
         TenancyRows::removeMembership(Ulid::fromString($tenant)->toRfc4122(), $principalId->toRfc4122());
         $membershipCreated = array_values(array_filter(self::recordsOf($principalId), static fn(Record $record): bool => str_contains((string) $record->value, OutboxTenancyEvents::MEMBERSHIP_CREATED)));
         self::assertCount(1, $membershipCreated);
@@ -223,9 +243,8 @@ final class AccessProjectionTest extends WebTestCase
         $client = self::createClient();
         [$token, , $principalId] = self::user();
         self::startSession($client, $token);
-        $this->signUp($client, $token);
-        [, $tenantCreated] = self::recordsOf($principalId) + [null, null];
-        self::assertInstanceOf(Record::class, $tenantCreated);
+        $this->personalTenant($client, $token);
+        $tenantCreated = self::lastRecordOf($principalId, OutboxTenancyEvents::TENANT_CREATED);
         $this->unreachOpenFga();
         self::ensureKernelShutdown();
         self::bootKernel();
@@ -275,7 +294,7 @@ final class AccessProjectionTest extends WebTestCase
         $client = self::createClient();
         [$token, , $principalId] = self::user();
         self::startSession($client, $token);
-        [, $tenant] = $this->signUp($client, $token);
+        [, $tenant] = $this->personalTenant($client, $token);
         $roles = sprintf('/v1/tenants/%s/roles', $tenant);
         $openFga = self::getContainer()->get(OpenFgaClient::class);
         self::assertInstanceOf(OpenFgaClient::class, $openFga);
@@ -309,7 +328,7 @@ final class AccessProjectionTest extends WebTestCase
         $client = self::createClient();
         [$token, $user, $principalId] = self::user();
         self::startSession($client, $token);
-        [, $tenant] = $this->signUp($client, $token);
+        [, $tenant] = $this->personalTenant($client, $token);
         $groups = sprintf('/v1/tenants/%s/groups', $tenant);
         $openFga = self::getContainer()->get(OpenFgaClient::class);
         self::assertInstanceOf(OpenFgaClient::class, $openFga);
@@ -349,7 +368,7 @@ final class AccessProjectionTest extends WebTestCase
         [$token, , $principalId] = self::user();
         [, $member, $memberId] = self::user();
         self::startSession($client, $token);
-        [, $tenant] = $this->signUp($client, $token);
+        [, $tenant] = $this->personalTenant($client, $token);
         StoredTenants::addMember(self::getContainer(), Ulid::fromString($tenant), $memberId);
         $openFga = self::getContainer()->get(OpenFgaClient::class);
         self::assertInstanceOf(OpenFgaClient::class, $openFga);
@@ -372,7 +391,7 @@ final class AccessProjectionTest extends WebTestCase
         [$token, , $principalId] = self::user();
         [, $member, $memberId] = self::user();
         self::startSession($client, $token);
-        [, $tenant] = $this->signUp($client, $token);
+        [, $tenant] = $this->personalTenant($client, $token);
         StoredTenants::addMember(self::getContainer(), Ulid::fromString($tenant), $memberId);
         $openFga = self::getContainer()->get(OpenFgaClient::class);
         self::assertInstanceOf(OpenFgaClient::class, $openFga);
@@ -396,7 +415,7 @@ final class AccessProjectionTest extends WebTestCase
         $client = self::createClient();
         [$token, $user, $principalId] = self::user();
         self::startSession($client, $token);
-        [, $tenant] = $this->signUp($client, $token);
+        [, $tenant] = $this->personalTenant($client, $token);
         $openFga = self::getContainer()->get(OpenFgaClient::class);
         self::assertInstanceOf(OpenFgaClient::class, $openFga);
         $role = self::call($client, 'POST', sprintf('/v1/tenants/%s/roles', $tenant), $token, ['name' => 'Volunteers']);
@@ -430,7 +449,7 @@ final class AccessProjectionTest extends WebTestCase
         [$otherToken, $other] = self::user();
         self::startSession($client, $token);
         self::startSession($client, $otherToken);
-        [$organization] = $this->signUp($client, $token);
+        [$organization] = $this->personalTenant($client, $token);
         $admin = sprintf('/v1/organizations/%s/admins/%s', $organization, substr($other, strlen('user:')));
         $tuple = new TupleKey($other, 'admin', 'organization:' . $organization);
         $openFga = self::getContainer()->get(OpenFgaClient::class);
@@ -488,10 +507,9 @@ final class AccessProjectionTest extends WebTestCase
     /**
      * @return array{string, string} the ids of the personal organization and its tenant
      */
-    private function signUp(KernelBrowser $client, string $token): array
+    private function personalTenant(KernelBrowser $client, string $token): array
     {
-        $organization = self::call($client, 'POST', '/v1/me/sign-up', $token);
-        self::assertResponseStatusCodeSame(200);
+        $organization = self::signUp($client, $token);
         self::assertIsString($organization['id'] ?? null);
         $tenants = TenancyRows::tenantsOf(Ulid::fromString($organization['id'])->toRfc4122());
         self::assertCount(1, $tenants);

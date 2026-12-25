@@ -20,7 +20,8 @@ use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * The access a handler granted after the commit or revoked, each as the tuple it stands for; a sync is refused.
+ * The access a handler granted after the commit or revoked, each as the tuple it stands for, and that of a whole tenant as its
+ * object; a sync is refused.
  */
 final class RecordedTenancyAccess implements TenancyAccess
 {
@@ -29,7 +30,7 @@ final class RecordedTenancyAccess implements TenancyAccess
     /** @var list<string> */
     private array $revoked = [];
 
-    public function grantAfterCommit(Tenant|Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember ...$rows): void
+    public function grantAfterCommit(Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember ...$rows): void
     {
         foreach ($rows as $row) {
             foreach ($row instanceof Role ? TenancyTuples::ofRole($row) : [TenancyTuples::of($row)] as $tuple) {
@@ -55,6 +56,16 @@ final class RecordedTenancyAccess implements TenancyAccess
         foreach (TenancyTuples::ofOtherRoles($member) as $tuple) {
             $this->revoked[] = $tuple->toString();
         }
+    }
+
+    public function provisionTenant(Tenant $tenant): void
+    {
+        $this->granted[] = 'tenant:' . $tenant->tenantId();
+    }
+
+    public function removeTenantNow(Tenant $tenant): void
+    {
+        $this->revoked[] = 'tenant:' . $tenant->tenantId();
     }
 
     public function syncTenant(Ulid $tenantId): AccessRepair

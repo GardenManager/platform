@@ -29,6 +29,7 @@ use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryTenantRepository;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedPermissionAudit;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyAccess;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyEvents;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use GardenManager\Platform\Cqrs\Attribute\RequiresPermission;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -61,7 +62,7 @@ final class OwnershipCommandHandlersTest extends TestCase
         $this->events = new RecordedTenancyEvents();
         $this->audit = new RecordedPermissionAudit();
         $this->access = new RecordedTenancyAccess();
-        $this->tenant = Tenant::provisionActive(Tenant::newId(), Organization::create(Organization::newId(), 'Parks', $this->now), 'North plots', $this->now);
+        $this->tenant = Tenants::active(Tenant::newId(), Organization::create(Organization::newId(), 'Parks', $this->now), 'North plots', $this->now);
         $this->tenants->add($this->tenant);
         $this->owner = $this->addOwner();
         $this->member = Membership::member($this->tenant, Membership::newId(), Uuid::v4(), $this->now);

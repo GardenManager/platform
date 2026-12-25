@@ -11,6 +11,7 @@ use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Domain\Exception\TenantStatusTransitionNotAllowed;
 use GardenManager\Platform\Audit\Attribute as Audit;
 use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * The isolation boundary of tenant data, owned by an organization. Its row is tenant data itself: row-level security
@@ -18,6 +19,7 @@ use Symfony\Component\Uid\Ulid;
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'tenant')]
+#[ORM\Index(name: 'tenant_founder', columns: ['founder_id'])]
 #[Audit\Audited('identity.tenant')]
 final class Tenant
 {
@@ -31,6 +33,8 @@ final class Tenant
         #[ORM\Column(type: Types::STRING, length: 255)]
         #[Audit\Mask]
         private string $name,
+        #[ORM\Column(type: 'uuid')]
+        private Uuid $founderId,
         #[ORM\Column(type: Types::STRING, length: 16, enumType: TenantStatus::class)]
         private TenantStatus $status,
         #[ORM\Column(type: Types::INTEGER, options: ['default' => 1])]
@@ -48,20 +52,28 @@ final class Tenant
         return new Ulid();
     }
 
-    public static function provision(Ulid $tenantId, Organization $organization, string $name, DateTimeImmutable $now): self
+    /**
+     * A tenant that its provisioning still has to give an owner, the founder, and the default roles.
+     */
+    public static function provision(Ulid $tenantId, Organization $organization, string $name, Uuid $founderId, DateTimeImmutable $now): self
     {
-        return new self($tenantId, $organization, $name, TenantStatus::Provisioning, 1, $now, $now);
+        return new self($tenantId, $organization, $name, $founderId, TenantStatus::Provisioning, 1, $now, $now);
     }
 
     /**
-     * A tenant whose provisioning has no step of its own: provisioned and active at once.
+     * @throws TenantStatusTransitionNotAllowed unless the tenant is provisioning
      */
-    public static function provisionActive(Ulid $tenantId, Organization $organization, string $name, DateTimeImmutable $now): self
+    public function failProvisioning(DateTimeImmutable $now): void
     {
-        $tenant = self::provision($tenantId, $organization, $name, $now);
-        $tenant->activate($now);
+        $this->transitionTo(TenantStatus::Failed, $now);
+    }
 
-        return $tenant;
+    /**
+     * @throws TenantStatusTransitionNotAllowed unless the provisioning failed
+     */
+    public function restartProvisioning(DateTimeImmutable $now): void
+    {
+        $this->transitionTo(TenantStatus::Provisioning, $now);
     }
 
     /**
@@ -111,6 +123,14 @@ final class Tenant
     public function name(): string
     {
         return $this->name;
+    }
+
+    /**
+     * The principal id of the user who asked for the tenant and becomes its first owner.
+     */
+    public function founderId(): Uuid
+    {
+        return $this->founderId;
     }
 
     public function status(): TenantStatus

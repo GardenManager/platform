@@ -31,6 +31,7 @@ use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedPermissionAudit;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedRoleAccess;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyAccess;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyEvents;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use GardenManager\Platform\Cqrs\Attribute\RequiresPermission;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Tenancy\Exception\TenantNotFound;
@@ -249,7 +250,7 @@ final class RoleCommandHandlersTest extends TestCase
     private function addTenant(): Tenant
     {
         $now = new DateTimeImmutable(self::NOW);
-        $tenant = Tenant::provisionActive(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $now), 'North plots', $now);
+        $tenant = Tenants::active(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $now), 'North plots', $now);
         $this->tenants->add($tenant);
 
         return $tenant;

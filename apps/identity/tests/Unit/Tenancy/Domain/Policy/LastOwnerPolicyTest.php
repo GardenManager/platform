@@ -12,6 +12,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\MembershipNotFound;
 use GardenManager\Identity\Tenancy\Domain\Exception\TenantLastOwner;
 use GardenManager\Identity\Tenancy\Domain\Policy\LastOwnerPolicy;
 use GardenManager\Identity\Tests\Fixture\Tenancy\InMemoryMembershipRepository;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Uuid;
@@ -27,10 +28,10 @@ final class LastOwnerPolicyTest extends TestCase
     {
         $now = new DateTimeImmutable('2026-12-21 09:00:00+00:00');
         $this->memberships = new InMemoryMembershipRepository();
-        $this->tenant = Tenant::provisionActive(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $now), 'North plots', $now);
+        $this->tenant = Tenants::active(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $now), 'North plots', $now);
         $this->owner = Membership::owner($this->tenant, Membership::newId(), Uuid::v4(), $now);
         $this->memberships->add($this->owner);
-        $this->memberships->add(Membership::owner(Tenant::provisionActive(Tenant::newId(), Organization::create(Organization::newId(), 'Hillside', $now), 'Hill plots', $now), Membership::newId(), Uuid::v4(), $now));
+        $this->memberships->add(Membership::owner(Tenants::active(Tenant::newId(), Organization::create(Organization::newId(), 'Hillside', $now), 'Hill plots', $now), Membership::newId(), Uuid::v4(), $now));
     }
 
     public function testAnOwnerMayLeaveWhileAnotherOwnerOfTheTenantRemains(): void

@@ -20,6 +20,7 @@ use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedInvitationAnswers;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedPermissionAudit;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyAccess;
 use GardenManager\Identity\Tests\Fixture\Tenancy\RecordedTenancyEvents;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use GardenManager\Identity\Tests\Fixture\User\InMemoryUserRepository;
 use GardenManager\Identity\Tests\Fixture\User\UserQueries;
 use GardenManager\Platform\Api\Exception\ProblemException;
@@ -58,7 +59,7 @@ final class AcceptInvitationCommandHandlerTest extends TestCase
         $this->access = new RecordedTenancyAccess();
         $this->audit = new RecordedPermissionAudit();
         $now = $this->clock->now();
-        $this->tenant = Tenant::provisionActive(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $now), 'North plots', $now);
+        $this->tenant = Tenants::active(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $now), 'North plots', $now);
         $this->tenants->add($this->tenant);
         $this->token = InvitationToken::generate();
         $this->invitation = Invitation::create($this->tenant, Invitation::newId(), Uuid::v7(), 'jo@example.com', $this->token, $now);

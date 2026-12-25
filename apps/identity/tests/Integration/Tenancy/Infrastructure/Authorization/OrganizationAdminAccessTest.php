@@ -18,6 +18,7 @@ use GardenManager\Identity\Tenancy\Infrastructure\Authorization\OpenFgaTenancyAc
 use GardenManager\Identity\Tests\Fixture\Authorization\TupleReads;
 use GardenManager\Identity\Tests\Fixture\Http\RecordsSpans;
 use GardenManager\Identity\Tests\Fixture\Tenancy\ActingPrincipal;
+use GardenManager\Identity\Tests\Fixture\Tenancy\Provisioning;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Platform\Authz\Testing\RecordingHttpClient;
@@ -96,7 +97,7 @@ final class OrganizationAdminAccessTest extends KernelTestCase
         self::assertContains($this->tuple($this->user), TupleReads::of(self::getContainer(), 'organization:' . $this->organization));
     }
 
-    public function testASignUpWhoseAdminWasRevokedMeanwhileStillGrantsTheTenant(): void
+    public function testTheTenantOfASignUpWhoseAdminWasRevokedMeanwhileIsProvisioned(): void
     {
         [$organization, $tenant] = [Organization::newId(), Tenant::newId()];
         ActingPrincipal::is(self::getContainer(), $this->user);
@@ -106,6 +107,7 @@ final class OrganizationAdminAccessTest extends KernelTestCase
         });
 
         self::assertSame([], TupleReads::of(self::getContainer(), 'organization:' . $organization));
+        Provisioning::complete(self::getContainer(), $tenant);
         $granted = TupleReads::of(self::getContainer(), 'tenant:' . $tenant);
         self::assertContains(sprintf('tenant:%s#organization@organization:%s', $tenant, $organization), $granted);
         self::assertContains(sprintf('tenant:%s#owner@user:%s', $tenant, $this->user->toRfc4122()), $granted);

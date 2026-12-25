@@ -17,6 +17,8 @@ use Psr\Container\ContainerInterface;
 final class TupleReads
 {
     /**
+     * @phpstan-impure
+     *
      * @return list<string> the tuples of the object, sorted, such as `tenant:<id>#owner@user:<id>`
      */
     public static function of(ContainerInterface $container, string $object): array
