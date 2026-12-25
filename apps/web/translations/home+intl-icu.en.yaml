@@ -9,6 +9,7 @@ tenants:
     status:
         active: Active
         provisioning: 'Being set up'
+        failed: 'Setup failed'
         suspended: Suspended
         deleting: 'Being deleted'
         unknown: Unknown

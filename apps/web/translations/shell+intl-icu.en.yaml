@@ -9,6 +9,10 @@ user_menu:
 tenant_switcher:
     current: 'Current tenant:'
     choose: 'Choose a tenant'
+    status:
+        provisioning: 'Being set up'
+        failed: 'Setup failed'
+        unavailable: 'Not available'
     label: 'Your tenants'
     all: 'All tenants'
     all_more: 'See all your tenants'

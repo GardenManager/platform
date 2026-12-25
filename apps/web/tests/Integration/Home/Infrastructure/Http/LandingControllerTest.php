@@ -87,7 +87,7 @@ final class LandingControllerTest extends WebTestCase
             ['id' => StubIdentityApi::TENANT_ID, 'name' => 'North plots', 'status' => 'active'],
             ['id' => StubIdentityApi::CREATED_TENANT_ID, 'name' => 'South plots', 'status' => 'suspended', 'access' => 'organization-admin'],
             ['id' => StubIdentityApi::SIGNED_UP_TENANT_ID, 'name' => 'East plots', 'status' => 'provisioning'],
-            ['id' => StubIdentityApi::ORGANIZATION_ID, 'name' => 'West plots', 'status' => 'archived'],
+            ['id' => StubIdentityApi::ORGANIZATION_ID, 'name' => 'West plots', 'status' => 'failed'],
         ]);
 
         $page = $this->landingPage();
@@ -98,11 +98,11 @@ final class LandingControllerTest extends WebTestCase
         self::assertSame(
             [
                 ['North plots', '/t/' . StubIdentityApi::TENANT_ID, 'Active', 'Member', 'member', 0],
-                ['South plots', '/t/' . StubIdentityApi::CREATED_TENANT_ID, 'Suspended', 'Organization admin', 'organization-admin', 1],
+                ['South plots', null, 'Suspended', 'Organization admin', 'organization-admin', 1],
             ],
             $table->filter('tbody tr')->each(static fn(Crawler $row): array => [
-                $row->filter('[data-test="tenant-link"]')->text(),
-                (string) $row->filter('[data-test="tenant-link"]')->attr('href'),
+                trim($row->filter('td')->eq(0)->text()),
+                $row->filter('[data-test="tenant-link"]')->count() > 0 ? $row->filter('[data-test="tenant-link"]')->attr('href') : null,
                 trim($row->filter('td')->eq(1)->text()),
                 trim($row->filter('td')->eq(2)->text()),
                 (string) $row->filter('[data-test="tenant-access"]')->attr('data-access'),
@@ -110,12 +110,13 @@ final class LandingControllerTest extends WebTestCase
             ]),
         );
         self::assertCount(1, $page->filter('[data-test="my-tenants"] a[href*="cursor=page-1"]'), 'a link to the next page');
-        self::assertSame(['false', 'false'], $table->filter('[data-test="tenant-link"]')->each(static fn(Crawler $link): string => (string) $link->attr('data-turbo-prefetch')));
+        self::assertSame(['false'], $table->filter('[data-test="tenant-link"]')->each(static fn(Crawler $link): string => (string) $link->attr('data-turbo-prefetch')));
         $this->browser->request('GET', self::APP . '/?cursor=page-1');
         self::assertSame(
-            [['East plots', 'Being set up'], ['West plots', 'Unknown']],
-            $this->browser->getCrawler()->filter('[data-test="my-tenants"] tbody tr')->each(static fn(Crawler $row): array => [$row->filter('[data-test="tenant-link"]')->text(), trim($row->filter('td')->eq(1)->text())]),
+            [['East plots', 'Being set up'], ['West plots', 'Setup failed']],
+            $this->browser->getCrawler()->filter('[data-test="my-tenants"] tbody tr')->each(static fn(Crawler $row): array => [$row->filter('[data-test="tenant-unavailable"]')->text(), trim($row->filter('td')->eq(1)->text())]),
         );
+        self::assertCount(0, $this->browser->getCrawler()->filter('[data-test="tenant-link"]'));
         self::assertSame('Choose a tenant', trim($page->filter('[data-test="tenant-switcher-trigger"]')->text()));
         self::assertCount(0, $page->filter('[data-test="create-organization"]'), 'the cell of the tests is invite-only');
     }

@@ -147,6 +147,8 @@ shell:
     sample_tenant: 'North plots'
     sample_tenant_other: 'Riverside allotments'
     sample_tenant_administered: 'Parks department'
+    sample_tenant_pending: 'Hill plots'
+    sample_tenant_failed: 'Orchard'
     breadcrumb:
         components: Components
         shell: 'App shell'

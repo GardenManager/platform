@@ -12,7 +12,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
  * the login hook, the renewal of the session and GET /v1/me with the user that start() sets, and a request without a bearer token with a 401
  * problem; answer() replaces the answer of one endpoint. It keeps the tenants of the user, one active tenant after
  * start(), which tenants() replaces: GET /v1/me/tenants lists them in pages of TENANTS_PER_PAGE, the sign-up adds a
- * personal tenant to a user without one, a new tenant is added, GET answers one of them with its ETag and
+ * personal tenant to a user without one, a new tenant is added, both provisioning until settle(), GET answers one of them with its ETag and
  * a rename with that ETag changes the name. In each of the tenants
  * the user holds the permissions that permissions() sets, every permission of the catalog after start(), and in any
  * other tenant the membership gate refuses, also the report that the user entered it. It knows the token of one invitation, which invitation() sets: accepting it
@@ -138,6 +138,14 @@ final class StubIdentityApi
     public static function tenants(array $tenants): void
     {
         self::$tenants = array_map(static fn(array $tenant): array => $tenant + ['access' => 'member'], $tenants);
+    }
+
+    /**
+     * Ends the provisioning of a tenant: active, with the user as its owner, or failed.
+     */
+    public static function settle(string $tenantId, string $status = 'active'): void
+    {
+        self::$tenants = array_map(static fn(array $tenant): array => $tenantId === $tenant['id'] ? array_replace($tenant, ['status' => $status, 'access' => 'active' === $status ? 'member' : $tenant['access']]) : $tenant, self::$tenants);
     }
 
     /**
@@ -268,7 +276,7 @@ final class StubIdentityApi
     {
         $name = self::$displayName ?? self::$email ?? 'Personal';
         if ([] === self::$tenants) {
-            self::$tenants[] = ['id' => self::SIGNED_UP_TENANT_ID, 'name' => $name, 'status' => 'active', 'access' => 'member'];
+            self::$tenants[] = ['id' => self::SIGNED_UP_TENANT_ID, 'name' => $name, 'status' => 'provisioning', 'access' => 'organization-admin'];
         }
 
         return self::json(['id' => self::ORGANIZATION_ID, 'name' => $name, 'personal' => true, 'createdAt' => '2026-12-13T10:00:00+00:00']);
@@ -311,7 +319,7 @@ final class StubIdentityApi
 
     private static function createTenant(string $organizationId, string $name): MockResponse
     {
-        self::$tenants[] = ['id' => self::CREATED_TENANT_ID, 'name' => $name, 'status' => 'active', 'access' => 'member'];
+        self::$tenants[] = ['id' => self::CREATED_TENANT_ID, 'name' => $name, 'status' => 'provisioning', 'access' => 'organization-admin'];
 
         return self::json(['id' => self::CREATED_TENANT_ID, 'organizationId' => $organizationId, 'name' => $name], 201);
     }

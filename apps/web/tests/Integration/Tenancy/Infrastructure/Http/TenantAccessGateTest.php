@@ -100,7 +100,7 @@ final class TenantAccessGateTest extends WebTestCase
         );
     }
 
-    public function testTheSwitcherShowsTheCurrentTenantAndLinksEveryTenantOfTheFirstPage(): void
+    public function testTheSwitcherShowsTheCurrentTenantAndLinksEveryActiveTenantOfTheFirstPage(): void
     {
         $page = $this->browser->request('GET', self::APP . '/t/' . self::EAST);
 
@@ -108,11 +108,11 @@ final class TenantAccessGateTest extends WebTestCase
         self::assertSame('Current tenant: East plots', trim($switcher->filter('[data-test="tenant-switcher-trigger"]')->text()));
         self::assertSame('East plots', $switcher->filter('[data-test="current-tenant"]')->text());
         self::assertSame(
-            [['/t/' . StubIdentityApi::TENANT_ID, 'North plots', 'false'], ['/t/' . self::SOUTH, 'South plots', 'false']],
+            [['/t/' . StubIdentityApi::TENANT_ID, 'North plots', 'false']],
             $switcher->filter('[role="menu"] a[data-test="tenant-switcher-item"]')->each(
                 static fn(Crawler $item): array => [(string) $item->attr('href'), trim($item->text()), (string) $item->attr('aria-current')],
             ),
-            'the first page of two tenants',
+            'the first page of two tenants, one of which is suspended',
         );
         self::assertSame('/', $switcher->filter('a[data-test="tenant-switcher-all"]')->attr('href'));
         self::assertSame('See all your tenants', trim($switcher->filter('a[data-test="tenant-switcher-all"]')->text()));
@@ -274,8 +274,8 @@ final class TenantAccessGateTest extends WebTestCase
         $page = $this->browser->request('GET', self::APP . '/t/' . StubIdentityApi::TENANT_ID . '/settings');
 
         $items = $page->filter('[data-test="tenant-switcher-item"]');
-        self::assertSame(['false', 'false'], $items->each(static fn(Crawler $item): string => (string) $item->attr('data-turbo-prefetch')));
-        self::assertSame(['true', 'false'], $items->each(static fn(Crawler $item): string => (string) $item->attr('aria-current')), 'only the home page of the tenant is the current page');
+        self::assertSame(['false'], $items->each(static fn(Crawler $item): string => (string) $item->attr('data-turbo-prefetch')));
+        self::assertSame(['true'], $items->each(static fn(Crawler $item): string => (string) $item->attr('aria-current')), 'only the home page of the tenant is the current page');
     }
 
     public function testATenantLessPageReadsNoTenant(): void

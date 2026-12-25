@@ -13,7 +13,6 @@ use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
@@ -24,7 +23,7 @@ use Symfony\Component\Uid\Uuid;
 use Twig\Environment;
 
 /**
- * Creates a tenant of an organization, owned by the user, and enters it.
+ * Creates a tenant of an organization, owned by the user, and waits until it can be entered.
  */
 #[AsController]
 #[Route('/organizations/{organizationId}/tenants/new', name: 'tenancy_tenant_create', requirements: ['organizationId' => Requirement::ULID], methods: ['GET', 'POST'])]
@@ -52,12 +51,7 @@ final readonly class CreateTenantController
             return $created = $this->api->createTenant($organization, Fields::name($data), Fields::idempotencyKey($data));
         };
         if ($this->submission->accepted($form, $request, $create) && $created instanceof Ulid) {
-            $session = $request->getSession();
-            if ($session instanceof FlashBagAwareSessionInterface) {
-                $session->getFlashBag()->add('success', new TranslatableMessage('tenant.create.success', domain: 'tenancy'));
-            }
-
-            return new RedirectResponse($this->urls->generate('home_tenant', ['tenant' => (string) $created]), Response::HTTP_SEE_OTHER);
+            return new RedirectResponse($this->urls->generate('tenancy_tenant_pending', ['id' => (string) $created]), Response::HTTP_SEE_OTHER);
         }
 
         return new Response($this->twig->render('tenancy/tenant_create.html.twig', [

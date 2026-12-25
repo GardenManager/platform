@@ -56,7 +56,7 @@ final class CreateOrganizationAndTenantTest extends WebTestCase
         self::assertNotContains('Translation not found.', CapturedLog::messages(), 'a translation of the page is missing');
     }
 
-    public function testAnOrganizationThenItsFirstTenantLeadIntoTheNewTenant(): void
+    public function testAnOrganizationThenItsFirstTenantLeadToThePageThatWaitsForTheTenant(): void
     {
         $page = $this->browser->request('GET', self::APP . '/organizations/new');
         self::assertResponseIsSuccessful();
@@ -82,14 +82,14 @@ final class CreateOrganizationAndTenantTest extends WebTestCase
 
         $this->browser->submit($form->form(), ['tenant[name]' => 'North plots']);
 
-        self::assertResponseRedirects('/t/' . StubIdentityApi::CREATED_TENANT_ID, Response::HTTP_SEE_OTHER);
+        self::assertResponseRedirects('/tenants/' . StubIdentityApi::CREATED_TENANT_ID . '/pending', Response::HTTP_SEE_OTHER);
         $created = StubIdentityApi::lastRequest();
         self::assertSame(['POST', StubIdentityApi::ORGANIZATIONS . '/' . StubIdentityApi::ORGANIZATION_ID . '/tenants'], [$created['method'], $created['url']]);
         self::assertSame(['name' => 'North plots'], json_decode($created['body'], true));
         self::assertSame([$tenantKey], $created['headers']['idempotency-key'] ?? null);
-        $tenant = $this->browser->followRedirect();
-        self::assertSame('North plots', $tenant->filter('[data-test="tenant-name"]')->text());
-        self::assertSame([['success', 'The tenant was created.']], FlashToasts::typesAndTitles($tenant));
+        $pending = $this->browser->followRedirect();
+        self::assertSame('Setting up North plots', trim($pending->filter('main h1')->text()));
+        self::assertSame([], FlashToasts::typesAndTitles($pending));
     }
 
     public function testAViolationOfIdentityShowsAtItsFieldAndTheFormKeepsItsKey(): void

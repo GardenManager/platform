@@ -21,7 +21,9 @@
             </div>
             <twig:DesignSystem:DataTable source="tenancy.my_tenants">
                 <twig:block name="cell">
-                    {%- if column.name == 'name' -%}
+                    {%- if column.name == 'name' and row.status != 'active' -%}
+                        <span class="font-medium" data-test="tenant-unavailable">{{ row.name }}</span>
+                    {%- elseif column.name == 'name' -%}
                         <a href="{{ path('home_tenant', {tenant: row.id}) }}" class="font-medium underline underline-offset-4" data-turbo-prefetch="false" data-test="tenant-link">{{ row.name }}</a>
                     {%- elseif column.name == 'access' -%}
                         {%- if row.access == 'organization-admin' -%}
@@ -33,6 +35,8 @@
                         {{ 'tenants.status.active'|trans }}
                     {%- elseif row.status == 'provisioning' -%}
                         {{ 'tenants.status.provisioning'|trans }}
+                    {%- elseif row.status == 'failed' -%}
+                        {{ 'tenants.status.failed'|trans }}
                     {%- elseif row.status == 'suspended' -%}
                         {{ 'tenants.status.suspended'|trans }}
                     {%- elseif row.status == 'deleting' -%}

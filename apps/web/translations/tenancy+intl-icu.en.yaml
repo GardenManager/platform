@@ -9,7 +9,14 @@ onboarding:
     invitation_required: 'This installation is open by invitation only. Ask an administrator of an organization to invite you.'
 sign_up:
     submit: 'Set up my tenant'
-    success: 'Your tenant is ready.'
+pending:
+    title: 'Setting up {tenant}'
+    message: 'This usually takes a few seconds. The tenant opens by itself as soon as it is ready.'
+    ready: 'Your tenant is ready.'
+    home: 'Go to your tenants'
+    failed:
+        title: '{tenant} could not be set up'
+        message: 'It was not your mistake. The people who run this installation can start the setup again; ask them if the tenant does not become available.'
 invitation:
     title: Invitation
     sign_in:
@@ -69,7 +76,6 @@ tenant:
         title: 'New tenant'
         intro: 'A tenant keeps its data apart from every other tenant. You become its owner.'
         submit: 'Create tenant'
-        success: 'The tenant was created.'
     rename:
         submit: Save
         success: 'The tenant was renamed.'
