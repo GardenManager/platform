@@ -1,14 +1,16 @@
 # Workflows
 
-A process of several steps that spans services, such as provisioning a tenant, is a Temporal workflow. `identity` runs
-them since GM-80, so far only the hello workflow of `make test-temporal` and the probe of `make test-workflow-start`. [Temporal workers](../versions.md#temporal-workers)
+A process of several steps that spans services or stores is a Temporal workflow. The first is `tenant-provisioning` of
+`identity`, which turns a created tenant into an active one: [Undo what a failed run did](#undo-what-a-failed-run-did)
+shows it. [Temporal workers](../versions.md#temporal-workers)
 lists the versions, the measurements and the known incompatibilities.
 
 ## The parts
 
 - The `temporal` profile runs the server (`temporal:7233`, inside the Docker network only) on a PostgreSQL of its own,
   the UI at `https://temporal.gm.localtest.me` through Traefik, and one worker per service that has workflows.
-  `docker compose --profile temporal up` starts it alone; `make up profiles="core authz temporal"` with the rest. The
+  It is a default profile, because without it no new tenant becomes active; `docker compose --profile temporal up` starts
+  it alone. The
   namespace is `garden-manager` and keeps a closed workflow for 7 days.
 - A worker is the code of its service on RoadRunner in place of FrankenPHP: `apps/<name>/.rr.yaml` starts
   `public/index.php` with the runtime of `vanta/temporal-bundle`. One process runs the workflows and `num_workers`
@@ -78,7 +80,11 @@ translates its input into a command or a query on the bus, with the principal of
 - A workflow that keeps state in properties, such as for a query, carries `#[WorkerState(reason: '…')]`: the rule of
   `make stan` takes it for a service.
 - Name both explicitly. The name is in the history of every running workflow, so renaming one breaks them.
-- Give every activity a start-to-close timeout and a retry policy: without a limit Temporal tries again for ever.
+- Run an activity through `TenantStep` and give it the options of `Steps`, both of `platform-temporal`, as
+  [Retries](#retries) describes. An activity without them needs a start-to-close timeout and a retry policy of its own.
+- An activity may run again after it did its work, when its answer was lost, and an attempt that timed out may still be
+  running beside the next one. Its command locks the aggregate, does only what is missing and refuses an aggregate that
+  has left the state the workflow works in.
 - Inputs and results are readonly classes that Symfony Serializer writes as JSON, with
   `#[ReturnType(<class>::class)]` on the workflow method.
 - The history keeps the name of the class with each such payload, and the reader instantiates that class. So a class of
@@ -87,7 +93,49 @@ translates its input into a command or a query on the bus, with the principal of
 - The history, the UI and the log of RoadRunner show inputs, results and the **message of every exception of an
   activity** in clear text. So none of them holds a name, an address or a token.
 
-[tests/Fixture/Workflow](../../apps/identity/tests/Fixture/Workflow) of `identity` is a working example.
+[Infrastructure/Workflow](../../apps/identity/src/Tenancy/Infrastructure/Workflow) of the module `Tenancy` of `identity`
+is the example.
+
+## Retries
+
+`TenantStep::run()` runs the work of an activity as one transaction inside a tenant, whose events name the user the
+workflow works for in `onbehalfof`. It sorts a failure as the consumers of events do:
+
+| Failure | In the history | What happens |
+|---|---|---|
+| Transient: a lost database connection, a deadlock, an exception marked with `TransientFailure`, such as an OpenFGA that does not answer | `StepUnavailable` | Temporal tries again for as long as it takes, 1 s to 60 s apart |
+| Any other | `StepFailed` | `Steps::attempt()` in the workflow tries it 5 times, waiting 1, 2, 4 and 8 s in between, and then throws |
+
+`Steps::options()` declares `StepFailed` as not retryable for Temporal, so that the workflow counts these failures alone:
+the attempt number of Temporal would count those of an outage too, and the first other failure after it would be the last.
+Neither exception has a cause or a message of its own beyond the names of the step and of the exception, because the
+message of a database holds the values of a row. The log line of the worker has everything.
+
+## Undo what a failed run did
+
+A run that cannot finish undoes its steps in reverse order and leaves a state that an operator sees. `Saga` of the SDK
+keeps the compensations:
+
+```php
+$saga->addCompensation(static fn() => $undo->revokeAccess($tenantId, $founderId));
+yield from Steps::attempt(static fn() => $steps->grantAccess($tenantId, $founderId));
+```
+
+- Register the compensation before its step: a step may do its work and fail all the same.
+- A compensation gets `Steps::compensationOptions()`: it is tried until it succeeds, whatever its failure.
+- Catch `TemporalFailure`, which a cancelled run throws too, yield `$saga->compensate()`, which a cancellation does not
+  stop, and throw the failure again, so that the run shows as failed.
+- A compensation does nothing for an aggregate that the workflow finished, such as an active tenant.
+- The last compensation sets the final state under the lock of the aggregate and also removes what an attempt that timed
+  out wrote after its own compensation ran. From then on such an attempt finds the state and refuses.
+- Another process that writes the same data, such as a projector or a reconcile, leaves the aggregate alone while the
+  workflow works on it, and takes the final state into account.
+- Facts for other services go out with the step that makes them true for good. A failed `tenant-provisioning` emits none.
+
+The steps of `tenant-provisioning`: `create-owner`, `grant-access`, `create-default-roles`, `grant-access` again for the
+roles, and `activate`, which emits the events of the tenant, its membership and its roles. The first one answers `false`
+for a tenant that is not being provisioned, and the run ends. [Tenant provisioning](../runbooks/tenant-provisioning.md) is
+its runbook and `make test-tenant-provisioning` its check.
 
 ## The trace of a workflow
 

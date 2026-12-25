@@ -1,6 +1,6 @@
 {
     "$schema": "http://json-schema.org/draft-07/schema#",
-    "description": "A tenant of an organization was created; the subject is the tenant itself. The owner membership of the actor follows as identity.membership.created.v1, keyed by the membership.",
+    "description": "A tenant of an organization was created and is active; the subject is the tenant itself. A tenant whose provisioning failed has no event. The membership of its owner and its default roles come with it as identity.membership.created.v1 and identity.role.created.v1, each keyed by its own aggregate.",
     "allOf": [{ "$ref": "../envelope.schema.json" }],
     "type": "object",
     "required": ["tenant"],
@@ -14,7 +14,7 @@
             "properties": {
                 "organizationId": { "$ref": "../envelope.schema.json#/definitions/ulid" },
                 "status": {
-                    "description": "The status the tenant was created in: active while its provisioning has no step of its own.",
+                    "description": "The status of the tenant: active, since the event waits for the end of its provisioning.",
                     "enum": ["provisioning", "active"]
                 }
             }

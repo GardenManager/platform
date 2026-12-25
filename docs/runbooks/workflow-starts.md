@@ -4,6 +4,8 @@ A command asks for a workflow by writing a row of `workflow_start` in its transa
 starts it at Temporal afterwards. This runbook finds out why a workflow has not started.
 [Workflows](../conventions/workflows.md#start-a-workflow) describes the row and the starter.
 
+In `identity` a tenant stays `provisioning` meanwhile: [Tenant provisioning](tenant-provisioning.md).
+
 The events of the service do not depend on it: the outbox relay is another process with a table of its own.
 [Stuck outbox](stuck-outbox.md) handles that one.
 
