@@ -20,5 +20,12 @@
             <p data-test="settings-not-permitted">{{ 'settings.not_permitted'|trans }}</p>
         {% endif %}
         {{ include('tenancy/_membership.html.twig', {tenant: tenant, exit: exit, form: leave_form}, with_context: false) }}
+        {% if holds_permission('can_delete_tenant') %}
+            <section id="deletion" class="flex flex-col items-start gap-3 border-t pt-6" aria-labelledby="tenancy-deletion-heading" data-test="deletion-section">
+                <h2 id="tenancy-deletion-heading" class="text-lg font-semibold">{{ 'delete.title'|trans }}</h2>
+                <p class="text-muted-foreground">{{ 'delete.text'|trans }}</p>
+                <twig:ui:Button as="a" href="{{ path('tenancy_delete', {tenant: tenant.id}) }}" variant="destructive" data-test="open-deletion">{{ 'delete.open'|trans }}</twig:ui:Button>
+            </section>
+        {% endif %}
     </div>
 {% endblock %}

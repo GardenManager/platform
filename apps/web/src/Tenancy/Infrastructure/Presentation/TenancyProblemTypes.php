@@ -22,6 +22,7 @@ final readonly class TenancyProblemTypes implements ProblemTypes
         yield new ProblemType('email-not-verified', new TranslatableMessage('problem.email_not_verified', domain: 'tenancy'), Presentation::FormErrors);
         yield new ProblemType('self-signup-disabled', new TranslatableMessage('problem.self_signup_disabled', domain: 'tenancy'), Presentation::FormErrors);
         yield new ProblemType('organization-creation-not-allowed', new TranslatableMessage('problem.organization_forbidden', domain: 'tenancy'), Presentation::FormErrors);
+        yield new ProblemType('tenant-name-not-confirmed', new TranslatableMessage('delete.name.mismatch', domain: 'tenancy'), Presentation::FormErrors);
         yield new ProblemType('tenant-deleting', MyTenant::refusalOf(MyTenant::DELETING), Presentation::ErrorPage);
         yield new ProblemType('organization-not-found', new TranslatableMessage('problem.organization_not_found', domain: 'tenancy'));
     }

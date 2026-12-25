@@ -81,4 +81,12 @@ interface TenancyApi
      * @throws ApiException
      */
     public function leaveTenant(Ulid $tenantId): void;
+
+    /**
+     * PUT /v1/organizations/{organizationId}/tenants/{id}/deletion: deletes the tenant, which its name confirms. The user
+     * holds can_delete_tenants of the organization.
+     *
+     * @throws ApiException
+     */
+    public function deleteTenant(Ulid $organizationId, Ulid $tenantId, string $name): void;
 }

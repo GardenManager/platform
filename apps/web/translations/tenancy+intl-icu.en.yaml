@@ -103,6 +103,20 @@ leave:
     cancel: Cancel
     success: 'You left {tenant}.'
     refused: 'This could not be done. Reload the page and try again.'
+delete:
+    title: 'Delete the tenant'
+    text: 'Only an admin of the organization can do this. It cannot be undone.'
+    open: 'Delete the tenant'
+    heading: 'Delete {tenant}?'
+    description: 'Every member loses access at once. Then the memberships, invitations, groups and roles of the tenant are removed, and the tenant with them. This cannot be undone.'
+    audit: 'The audit log stays with the people who run this installation until its retention ends.'
+    name:
+        label: 'Name of the tenant'
+        help: 'Type the name to confirm that you mean this tenant.'
+        mismatch: 'This is not the name of the tenant.'
+    submit: 'Delete tenant'
+    cancel: Cancel
+    success: '{tenant} is being deleted.'
 problem:
     email_not_verified: 'Your email address is not verified. Verify it with your sign-in provider, then try again.'
     self_signup_disabled: 'This installation is open by invitation only.'
