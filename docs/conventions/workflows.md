@@ -239,7 +239,7 @@ A workflow that destroys data can be undone only until the first of it goes. `te
 | Step | Task queue | What it does | When it fails for good, or the run is cancelled |
 |---|---|---|---|
 | `delete-access` | `identity` | Deletes every tuple of the tenant, its roles and its groups | `cancel` gives the tenant its earlier status and access back, and the run fails |
-| `remove-data`, repeated | `identity` | Passes the point of no return, then removes up to 200 rows in one transaction, until none is left | Tried until it succeeds, as every step below |
+| `remove-data`, repeated | `identity` | Passes the point of no return, then removes up to 200 rows in one transaction, until none is left | The same for the first one that did not commit; from then on tried until it succeeds, as every step below |
 | `audit-log.close` | `audit` | Records the tenant as deleted, so that the operator of the cell can read its log | |
 | `remove-tenant` | `identity` | Removes the row and emits `identity.tenant.deleted.v1` | |
 | `remove-organization` | `identity` | Removes a personal organization that has no other tenant, and emits `identity.organization.deleted.v1` | |
@@ -248,7 +248,9 @@ A workflow that destroys data can be undone only until the first of it goes. `te
   the transaction that removes the first rows clears it. So a compensation that comes late, or a second run that a repeated
   request started, asks the row and never gives back a tenant without its data. `cancel` answers `false` then, and the run
   goes on.
-- What follows the point of no return runs in `Workflow::asyncDetached()`, which a cancellation does not reach. Its
+- `cancel` also finishes what the deletion interrupted: when it replaced a run that was still suspending or resuming the
+  tenant, it starts another run of that kind, or the tenant would keep the status without its access or its event.
+- What follows the first `remove-data` runs in `Workflow::asyncDetached()`, which a cancellation does not reach. Its
   activities get `Steps::persistentOptions()`.
 - A step that removes much does it in batches, each an activity of its own, so that no transaction and no attempt grows with
   the tenant. The number of batches is in the history, and the workflow holds nothing of them but whether one was the last.
@@ -391,7 +393,7 @@ of `tenant-provisioning`:
 
 Those of `tenant-suspension` and `tenant-resumption` are `completed.json` and `replaced.json`, a run whose tenant another run
 took over, and `retried.json` of the suspension. Those of `tenant-deletion` are `completed.json`, `failed.json`, a run that was
-undone before the point of no return, `retried.json`, whose step in `audit` failed first and which was cancelled meanwhile,
+undone before the point of no return, `cancelled.json`, one that was cancelled right before it, `retried.json`, whose step in `audit` failed first and which was cancelled meanwhile,
 and `replaced.json`.
 
 The check requires a history of every workflow type that a worker registers, and every registered activity type in at

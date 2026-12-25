@@ -9,7 +9,7 @@ tenant is `suspended`, `active` or `deleting` as soon as the request is answered
 |---|---|---|
 | `suspended` | Every request of the tenant is refused: 403 `tenant-suspended` for a member and for an admin of its organization, 403 `tenant-access-revoked` for anybody else. `audit`, which knows no members, answers 403 `tenant-access-revoked` to everybody | Stay as they are |
 | `active` again | Have the access that the memberships, groups and roles grant | |
-| `deleting` | Every request of the tenant is refused as for a suspended one, with 410 `tenant-deleting` | Go within seconds, the audit log aside |
+| `deleting` | Every request of the tenant is refused as for a suspended one, with 410 `tenant-deleting`, and with 403 `tenant-access-revoked` once the membership of the user is gone | Go within seconds, the audit log aside |
 
 A member may leave a suspended tenant. Nobody can be invited to it, and nobody can accept an open
 invitation, whose 7 days go on: one that expired meanwhile is sent again after the resumption.
@@ -57,6 +57,9 @@ curl -fsS -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application
 The answer is 202. The settings of a suspended tenant cannot be opened, so an admin of the organization deletes one through
 the API. A tenant whose provisioning failed is deleted the same way.
 
+Other services learn of the deletion by `identity.tenant.deleted.v1`, but for a tenant that was never active, of which they
+never heard.
+
 ### What is left of a deleted tenant
 
 | Where | What | Until |
@@ -84,10 +87,11 @@ A tenant that is not deleted yet, or that was forgotten, is a 404 `deleted-tenan
 
 ### A deletion that failed
 
-A first step, `delete-access`, that fails five times for another reason than an OpenFGA or PostgreSQL that does not answer
-gives the tenant its earlier status and its access back, and the run fails. The same happens when the run is cancelled before
+Before the first data is gone, a step that fails five times for another reason than an OpenFGA or PostgreSQL that does not
+answer gives the tenant its earlier status and its access back, and the run fails. The same happens when the run is cancelled before
 the first data goes. The tenant works again; the log of the worker names the cause. Remove it and delete the tenant again. A
-tenant that was provisioning is `failed` then.
+tenant that was provisioning is `failed` then, and one that was just being suspended or resumed gets another run that
+finishes this.
 
 From the first removed data on nothing stops the deletion: a step that fails is tried again until it succeeds, and the tenant
 stays `deleting` meanwhile.
@@ -126,6 +130,8 @@ The workflow id is the type, the tenant and the run, each id as a ULID.
 
 4. No run works on the tenant any more, because it was cancelled or terminated or Temporal lost its data: send the same
    request again. It starts another run in the place of the one that did not end. The alert goes on until one ends. A deletion goes on where the lost run stopped.
+   Once the row of the tenant is gone the request is a 404, and only the last step may be missing, `remove-organization`: do
+   not terminate a run there, or the personal organization stays and its user gets no other tenant by signing up.
 
 Do not cancel a run to stop it: nothing undoes a suspension or a resumption but the other request, which takes the place of
 the run at once, and a cancelled deletion goes on once it removed the first data.

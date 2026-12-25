@@ -1023,8 +1023,8 @@ The implementing session chose: `PUT` on `…/deletion` with a 202, which repeat
 
 ### Surprises of the deletion
 
-- `Workflow::asyncDetached()` shields only what starts inside it. The steps after the point of no return start in one detached scope, or a cancellation between two of them would end the run with half of the data gone.
-- The last step cannot be recorded in `activity_execution`, whose rows belong to a tenant, and the record of `remove-tenant` is written into a tenant that this very transaction removes. No foreign key leads from that table to `tenant`, so it stays until the purge.
+- `Workflow::asyncDetached()` shields only what starts inside it. The steps after the first removed data start in one detached scope, or a cancellation between two of them would end the run with half of the data gone.
+- The last step cannot be recorded in `activity_execution`, whose rows belong to a tenant, and the record of `remove-tenant` is written into a tenant that this very transaction removes. No foreign key leads from that table to `tenant`, so it stays until the purge. The purge may come before another attempt, so the step takes a tenant that is gone for done.
 - Two tenants of one personal organization that are deleted at the same time each find the other still there or gone by the foreign key of `tenant`, not by a query, which row-level security would answer with nothing. The repository removes the organization in a savepoint and takes the violation for "still in use".
 - A run whose worker was killed cannot be recorded for the replay check: RoadRunner writes the exit of its process into the history as the failure of the attempt, which is no id.
 
