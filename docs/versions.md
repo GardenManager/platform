@@ -2493,7 +2493,7 @@ For GM-93 the owner chose a thin Helm chart of the vertical slice, `deploy/chart
 | Component | Version | Notes |
 |---|---|---|
 | Helm | 4.3.2 | Image `alpine/helm:4.3.2`, pinned by digest, for `make test-chart` only: the version that Argo CD 3.6.4 of the homelab renders with |
-| kubeconform | 0.7.0 | Image `ghcr.io/yannh/kubeconform:v0.7.0`, pinned by digest. The schemas of the custom resources come from the [datreeio CRDs catalog](https://github.com/datreeio/CRDs-catalog) at commit `c8d113b` |
+| kubeconform | 0.7.0 | Image `ghcr.io/yannh/kubeconform:v0.7.0`, pinned by digest. The schemas of the custom resources come from the [datreeio CRDs catalog](https://github.com/datreeio/CRDs-catalog) at commit `c8d113b`, those of Kubernetes from the `master` of its default location. See [Schema downloads](#schema-downloads) |
 | yq | 4.50.1 | Image `mikefarah/yq:4.50.1`, pinned by digest |
 | CloudNativePG PostgreSQL | 19.0 | Image `ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie`, pinned by digest. A cluster per service, with the role model of development |
 
@@ -2514,6 +2514,14 @@ Decisions of the owner:
 - The Application of a cell has two sources, so `.status.sync.revision` is empty; `.status.sync.revisions[0]` is the commit of the chart.
 - Strimzi copies the labels of the `Kafka` resource, the tracking label of Argo CD included, to the resources it creates; Argo CD leaves them alone, because they have owner references.
 - Without a health check of Applications in the parent Application, sync waves of child Applications only order their creation: the Application of a cell waits for the operators by retrying its sync.
+
+### Schema downloads
+
+`make test-chart` has kubeconform download the 16 schemas of the chart from `raw.githubusercontent.com`. On 2026-12-24 two CI runs failed there with `failed downloading schema at … giving up after 3 attempt(s)`, about 3 s after they began, while other schemas of the same run arrived.
+
+- GitHub answered those requests, with a 429 or a 5xx: kubeconform 0.7.0 does not print which. A failed connection adds its cause after `attempt(s):`, and any other status reads `error while downloading schema at … received HTTP status`. GitHub reported no incident for that time.
+- kubeconform tries a download three times within 3 s, or after the `Retry-After` of a 429 or 503, and has no setting for it. By the owner's decision for GM-11 the check runs it again after waits of 15, 30, 60 and 120 s, 225 s in all for the whole check, while a schema fails to download and no manifest is invalid. A longer outage fails the check: with no schema at all after about 10 minutes, since kubeconform then retries for each resource, about 48 s a run, so the job has 15 minutes. With a long `Retry-After` on every answer it would run out of them without a report. An invalid manifest and a kind without a schema (404) fail at once.
+- `-cache` keeps the schemas for the later tries of a run only. It never keeps a 404, and kubeconform looks for a custom resource at its default location first, so a full cache does not replace the network: without it, 41 of the 64 resources failed.
 
 ### Measured
 
