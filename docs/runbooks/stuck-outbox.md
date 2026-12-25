@@ -28,9 +28,9 @@ service:
 | `OutboxLeaderMissing` | for a minute no relay of the service reports `outbox.leader` 1, while its relays reported in the past day | No relay publishes: none runs, or none reaches PostgreSQL |
 
 Each relay process is a series of its own, labelled with its host and process: a container that restarts keeps its
-series, a new container or pod starts another. VictoriaMetrics answers the last sample of a series for 5 minutes after
-its relay stopped, so a query without a window still shows a killed leader as 1 and the last lag of a relay that was
-replaced. The rules read the samples of the last 30 seconds only, and so do these queries:
+series unless its process gets another id, a new container or pod starts another. VictoriaMetrics answers the last
+sample of a series for 5 minutes after its relay stopped, so a query without a window still shows a killed leader as 1
+and the last lag of a relay that was replaced. The rules read the samples of the last 30 seconds only, and so do these queries:
 
 - `max by (service.name) (last_over_time({__name__="outbox.lag"}[30s]))`
 - `sum by (service.name) (last_over_time({__name__="outbox.leader"}[30s]))`
