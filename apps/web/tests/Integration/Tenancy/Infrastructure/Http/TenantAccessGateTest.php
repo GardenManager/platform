@@ -50,6 +50,7 @@ final class TenantAccessGateTest extends WebTestCase
     private const string SUBJECT = '3f8e5d2c-7b1a-4c9e-a6d4-0b2e1f9c8a77';
     private const string PRINCIPAL_ID = 'cec7633c-828d-5577-8a4a-bbc0cc5aacfe';
     private const string SOUTH = '01JF3Q7X8Y9Z0A1B2C3D4E5FBN';
+    private const string WEST = '01JF3Q7X8Y9Z0A1B2C3D4E5FER';
     private const string EAST = '01JF3Q7X8Y9Z0A1B2C3D4E5FCP';
     private const string FOREIGN = '01JF3Q7X8Y9Z0A1B2C3D4E5FDQ';
 
@@ -65,6 +66,7 @@ final class TenantAccessGateTest extends WebTestCase
         StubIdentityApi::tenants([
             ['id' => StubIdentityApi::TENANT_ID, 'name' => 'North plots', 'status' => 'active'],
             ['id' => self::SOUTH, 'name' => 'South plots', 'status' => 'suspended'],
+            ['id' => self::WEST, 'name' => 'West plots', 'status' => 'deleting'],
             ['id' => self::EAST, 'name' => 'East plots', 'status' => 'active'],
         ]);
         CapturedLog::clear();
@@ -167,9 +169,10 @@ final class TenantAccessGateTest extends WebTestCase
         self::assertCount(1, $page->filter('[data-test="tenant-switcher-item"][aria-current="page"] svg'));
     }
 
-    #[TestWith([self::FOREIGN], 'not a tenant of the user')]
-    #[TestWith([self::SOUTH], 'suspended')]
-    public function testAnyOtherTenantRedirectsToTheLandingPageWithAWarningAndIsForgotten(string $tenant): void
+    #[TestWith([self::FOREIGN, 'That tenant is not available to you. Choose one of yours.'], 'not a tenant of the user')]
+    #[TestWith([self::SOUTH, 'That tenant is suspended. Ask the people who run this installation when it will be available again.'], 'suspended')]
+    #[TestWith([self::WEST, 'That tenant is being deleted.'], 'being deleted')]
+    public function testAnyOtherTenantRedirectsToTheLandingPageWithAWarningAndIsForgotten(string $tenant, string $warning): void
     {
         $this->redis->setex(LastUsedTenant::PREFIX . self::PRINCIPAL_ID, 600, $tenant);
 
@@ -180,7 +183,7 @@ final class TenantAccessGateTest extends WebTestCase
 
         self::assertFalse($this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
         $page = $this->browser->followRedirect();
-        self::assertSame([['warning', 'That tenant is not available to you. Choose one of yours.']], array_slice(FlashToasts::typesAndTitles($page), 0, 1));
+        self::assertSame([['warning', $warning]], array_slice(FlashToasts::typesAndTitles($page), 0, 1));
         self::assertNotContains(['PATCH', StubIdentityApi::BASE_URI . 'v1/tenants/' . $tenant], array_map(static fn(array $request): array => [$request['method'], $request['url']], StubIdentityApi::requests()));
     }
 

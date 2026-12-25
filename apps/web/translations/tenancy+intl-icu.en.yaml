@@ -80,6 +80,8 @@ tenant:
         submit: Save
         success: 'The tenant was renamed.'
     unavailable: 'That tenant is not available to you. Choose one of yours.'
+    suspended: 'That tenant is suspended. Ask the people who run this installation when it will be available again.'
+    deleting: 'That tenant is being deleted.'
 settings:
     title: Settings
     intro: 'The settings of {name}.'

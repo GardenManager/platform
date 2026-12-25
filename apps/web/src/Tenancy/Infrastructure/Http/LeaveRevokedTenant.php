@@ -6,6 +6,7 @@ namespace GardenManager\Web\Tenancy\Infrastructure\Http;
 
 use GardenManager\Platform\ApiClient\Exception\ApiProblemException;
 use GardenManager\Platform\Tenancy\TenantContext;
+use GardenManager\Web\Tenancy\Application\View\MyTenant;
 use GardenManager\Web\Tenancy\Infrastructure\Session\LastUsedTenant;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -15,12 +16,12 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
-use Symfony\Component\Translation\TranslatableMessage;
 use Symfony\Component\Uid\Ulid;
 use Throwable;
 
 /**
- * When a service API refuses the signed-in user a tenant with the problem tenant-access-revoked, forgets that tenant
+ * When a service API refuses the signed-in user a tenant with the problem tenant-access-revoked, or a member of it because it
+ * is suspended or being deleted, forgets that tenant
  * as the last-used one, reports no switch to it and redirects to the landing page, which lists the user's tenants, with
  * a warning, as TenantAccessGate does for a tenant that is not one of the user's. The tenant is that of the URL of the
  * call, else that of the page. A Live Component follows the redirect with a visit of the landing page. A prefetch
@@ -34,7 +35,8 @@ final readonly class LeaveRevokedTenant
 {
     /** After the login restarts on a refused token (16), before PresentApiFailures (8). */
     public const int PRIORITY = 12;
-    public const string PROBLEM_TYPE = 'tenant-access-revoked';
+    /** The statuses of the tenant that the problem types tell; null for a tenant that is none of the user's. */
+    private const array REFUSALS = ['tenant-access-revoked' => null, 'tenant-suspended' => MyTenant::SUSPENDED, 'tenant-deleting' => MyTenant::DELETING];
 
     public function __construct(
         private LastUsedTenant $lastUsed,
@@ -66,7 +68,7 @@ final readonly class LeaveRevokedTenant
             }
             $session = $request->hasSession() ? $request->getSession() : null;
             if ($session instanceof FlashBagAwareSessionInterface) {
-                $session->getFlashBag()->add('warning', new TranslatableMessage('tenant.unavailable', domain: 'tenancy'));
+                $session->getFlashBag()->add('warning', MyTenant::refusalOf(self::REFUSALS[$refusal->type()] ?? null));
             }
         }
         $event->setResponse(new RedirectResponse($this->urls->generate('home_landing'), Response::HTTP_SEE_OTHER));
@@ -75,7 +77,7 @@ final readonly class LeaveRevokedTenant
     private static function refusal(Throwable $exception): ?ApiProblemException
     {
         for ($current = $exception; null !== $current; $current = $current->getPrevious()) {
-            if ($current instanceof ApiProblemException && self::PROBLEM_TYPE === $current->type()) {
+            if ($current instanceof ApiProblemException && array_key_exists($current->type(), self::REFUSALS)) {
                 return $current;
             }
         }
