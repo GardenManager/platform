@@ -25,7 +25,8 @@ failed. A check that OpenFGA still caches gets the 409 `tenant-provisioning-fail
 | `TenantProvisioningSlow` | the age stays above 300 for a minute | [A tenant stays provisioning](#a-tenant-stays-provisioning) |
 | `TenantProvisioningFailed` | a tenant is failed for a minute, until it is provisioned again | [A provisioning failed](#a-provisioning-failed) |
 
-Without a starter neither gauge is reported; `WorkflowStarterMissing` of [Workflow starts](workflow-starts.md) fires then.
+Without a starter neither gauge is reported, and while the starter does not reach PostgreSQL both keep their last value;
+`WorkflowStarterMissing` of [Workflow starts](workflow-starts.md) fires then.
 
 The run is one trace with the request that created the tenant, with a span for each attempt of a step. Find it in Grafana by
 the `trace_id` of a log line of the tenant, or by the attribute `tenant_id`; the span of the run itself shows only once

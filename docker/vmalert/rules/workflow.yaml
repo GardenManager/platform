@@ -51,8 +51,8 @@ groups:
           summary: A new tenant has been provisioning for more than five minutes.
           description: >-
             The tenant of {{ index $labels "service.name" }} whose provisioning began first has waited for
-            {{ $value | humanizeDuration }}, and nobody can enter it. A worker that is down, an OpenFGA or a database that
-            is away and a run that was terminated all show so.
+            {{ $value | humanizeDuration }}, and nobody can enter it. A worker that is down, an OpenFGA that is away and a
+            run that was terminated all show so.
           runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/tenant-provisioning.md
       - alert: TenantProvisioningFailed
         expr: >-

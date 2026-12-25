@@ -64,7 +64,7 @@ $this->outbox->emit($type, $emailId, 1, [
 
 A mail server may quote the recipient and the content in its reply. `SymfonyEmailSender` therefore keeps only the codes
 of a reply, such as `550 5.7.1`, and never makes the exception of the mailer the cause of its own: whatever an exception
-says reaches the log, the span of the event and the `dlq-message` header. `InvitationEmailTest` and
+says reaches the log and the `dlq-message` header. `InvitationEmailTest` and
 `make test-notification` search all of them for the link and the address.
 
 ## Add an email

@@ -37,7 +37,7 @@ final class ApiTransportFailed extends ApiException
         $timedOut = $exception instanceof TimeoutExceptionInterface
             || 1 === preg_match('/\btime(d)? ?out\b|\bmax duration\b/i', $error);
 
-        // A span records the messages of the causes too.
+        // A log line holds the messages of the causes too.
         $message = self::withoutQueries($exception->getMessage());
         $cause = $message === $exception->getMessage() ? $exception : new TransportException($message, $exception->getCode());
 

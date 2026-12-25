@@ -70,7 +70,7 @@ tests:
               summary: A new tenant has been provisioning for more than five minutes.
               description: >-
                 The tenant of identity whose provisioning began first has waited for 6m 30s, and nobody can enter it. A
-                worker that is down, an OpenFGA or a database that is away and a run that was terminated all show so.
+                worker that is down, an OpenFGA that is away and a run that was terminated all show so.
               runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/tenant-provisioning.md
       - {eval_time: 10m30s, groupname: workflow, alertname: TenantProvisioningSlow, exp_alerts: []}
       - {eval_time: 2m, groupname: workflow, alertname: TenantProvisioningFailed, exp_alerts: []}
