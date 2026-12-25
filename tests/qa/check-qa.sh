@@ -143,6 +143,10 @@ check_stan() {
     expect_fail stan "$fixtures/authorization-write/fail" \
         'StoreWrite.php' 'ClientWrite.php' 'DynamicWrite.php' 'CallableWrite.php' 'CallableArrayWrite.php' 'EitherWrite.php' \
         'authz.write'
+    expect_pass stan "$fixtures/workflow-start/pass"
+    expect_fail stan "$fixtures/workflow-start/fail" \
+        'StartsInController.php' 'StartsInCommandHandler.php' 'StartsThroughTheStarter.php' \
+        'phpat.testOnlyTheStarterCallsTemporal'
     expect_fail stan "$fixtures/phpat-violation/apps/demo" \
         'src/Garden/Domain/Entity/Plant.php' \
         'phpat.testDomainClassesAreFinal'
