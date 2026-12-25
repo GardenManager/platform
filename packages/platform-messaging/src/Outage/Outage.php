@@ -9,10 +9,10 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Contracts\Service\ResetInterface;
 
 /**
- * The time a worker that keeps trying has been without its database: it tells when to log the loss, a reminder and
- * the return, so that the worker logs each once and not every attempt.
+ * The time a worker that keeps trying has been without a service it needs, such as its database: it tells when to log
+ * the loss, a reminder and the return, so that the worker logs each once and not every attempt.
  */
-final class DatabaseOutage implements ResetInterface
+final class Outage implements ResetInterface
 {
     /**
      * Milliseconds between two reminders of an outage that goes on.
@@ -58,7 +58,7 @@ final class DatabaseOutage implements ResetInterface
     }
 
     /**
-     * Ends the outage after an attempt that reached the database: the seconds it lasted, or null when there was none.
+     * Ends the outage after an attempt that reached the service: the seconds it lasted, or null when there was none.
      */
     public function ended(): ?float
     {

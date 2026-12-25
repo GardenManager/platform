@@ -11,14 +11,14 @@ use Symfony\Contracts\Service\ResetInterface;
 
 /**
  * A session-level advisory lock on the system connection, which must reach PostgreSQL directly: a pooler in
- * transaction mode would hand the session to another client. The relay works on the same connection, so a failure of
- * a statement tells it that the lock may be gone; TCP keepalives bound how long the server keeps the lock of a relay
+ * transaction mode would hand the session to another client. The leader works on the same connection, so a failure of
+ * a statement tells it that the lock may be gone; TCP keepalives bound how long the server keeps the lock of a leader
  * whose host vanished.
  */
 final class AdvisoryLeaderLock implements LeaderLock, ResetInterface
 {
     /**
-     * Advisory locks are per database, and each service has its own.
+     * The lock of the outbox relay. Advisory locks are per database, and each service has its own.
      */
     public const int KEY = 1_965_118_257;
 
@@ -26,7 +26,10 @@ final class AdvisoryLeaderLock implements LeaderLock, ResetInterface
 
     private bool $held = false;
 
-    public function __construct(private readonly SystemConnection $connection) {}
+    public function __construct(
+        private readonly SystemConnection $connection,
+        private readonly int $key = self::KEY,
+    ) {}
 
     public function acquire(): bool
     {
@@ -37,7 +40,7 @@ final class AdvisoryLeaderLock implements LeaderLock, ResetInterface
         foreach (self::KEEPALIVES as $setting => $value) {
             $query->addSelect(sprintf('set_config(%s, %s, false)', $query->createNamedParameter($setting), $query->createNamedParameter($value)));
         }
-        $query->addSelect(sprintf('pg_try_advisory_lock(%s) AS acquired', $query->createNamedParameter(self::KEY, ParameterType::INTEGER)));
+        $query->addSelect(sprintf('pg_try_advisory_lock(%s) AS acquired', $query->createNamedParameter($this->key, ParameterType::INTEGER)));
         $row = $query->executeQuery()->fetchAssociative();
         $this->held = is_array($row) && true === ($row['acquired'] ?? null);
 
@@ -59,7 +62,7 @@ final class AdvisoryLeaderLock implements LeaderLock, ResetInterface
                 ->andWhere('classid = 0')
                 ->andWhere('objid = :key')
                 ->andWhere('objsubid = 1')
-                ->setParameter('key', self::KEY, ParameterType::INTEGER)
+                ->setParameter('key', $this->key, ParameterType::INTEGER)
                 ->executeQuery()
                 ->fetchOne();
         } catch (DbalException $exception) {
@@ -83,7 +86,7 @@ final class AdvisoryLeaderLock implements LeaderLock, ResetInterface
         try {
             $this->connection->createQueryBuilder()
                 ->select('pg_advisory_unlock(:key)')
-                ->setParameter('key', self::KEY, ParameterType::INTEGER)
+                ->setParameter('key', $this->key, ParameterType::INTEGER)
                 ->executeQuery();
         } catch (DbalException) {
             $this->connection->close();

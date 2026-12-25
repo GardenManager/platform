@@ -10,7 +10,7 @@ use Doctrine\DBAL\Exception as DbalException;
 use Doctrine\DBAL\Exception\ConnectionException;
 use Doctrine\DBAL\Exception\RetryableException;
 use GardenManager\PHPStan\WorkerState;
-use GardenManager\Platform\Messaging\Outage\DatabaseOutage;
+use GardenManager\Platform\Messaging\Outage\Outage;
 use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
 use LogicException;
 use OpenTelemetry\API\Globals;
@@ -56,7 +56,7 @@ final class Consumer
     private array $later = [];
     private ?int $reportedAt = null;
     private ?int $pruneAt = null;
-    private readonly DatabaseOutage $outage;
+    private readonly Outage $outage;
 
     public function __construct(
         private readonly EventSource $source,
@@ -70,7 +70,7 @@ final class Consumer
         private readonly LoggerInterface $logger,
         private readonly ConsumerOptions $options = new ConsumerOptions(),
     ) {
-        $this->outage = new DatabaseOutage($clock);
+        $this->outage = new Outage($clock);
     }
 
     /**

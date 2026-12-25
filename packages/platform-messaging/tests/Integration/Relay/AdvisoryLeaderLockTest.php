@@ -47,6 +47,21 @@ final class AdvisoryLeaderLockTest extends TestCase
         self::assertFalse($leader->acquire());
     }
 
+    public function testTwoKeysAreTwoLocks(): void
+    {
+        $relay = new AdvisoryLeaderLock($this->first);
+        $starter = new AdvisoryLeaderLock($this->second, AdvisoryLeaderLock::KEY + 1);
+
+        self::assertTrue($relay->acquire());
+        self::assertTrue($starter->acquire());
+        self::assertTrue($starter->held());
+
+        $relay->release();
+
+        self::assertTrue($starter->held());
+        self::assertFalse(new AdvisoryLeaderLock($this->first, AdvisoryLeaderLock::KEY + 1)->acquire());
+    }
+
     public function testTheEndOfTheSessionOfTheLeaderLetsAFollowerTakeOverAndFailsTheCheckOfTheLeader(): void
     {
         $leader = new AdvisoryLeaderLock($this->first);
