@@ -117,6 +117,8 @@ refused() {
 }
 encoded=$(printf '"%s"' "$id" | base64)
 refused 'a name in a payload' "s/$encoded/$(printf '"Jo Example"' | base64)/" '"Jo Example"'
+refused 'a word in a payload without a class' "s/$encoded/$(printf '"jo"' | base64)/" '"jo"'
+refused 'a text in the metadata of a payload' "s/$(printf 'json/plain' | base64)/$(printf 'Jo Example' | base64)/" 'the metadata encoding: Jo Example'
 refused 'a name as the key of a payload' "s/$encoded/$(printf '{"Jo Example":true}' | base64)/" '{"Jo Example":true}'
 refused 'a telephone number' "s/$encoded/$(printf '36301234567' | base64)/" '36301234567'
 refused 'a text in a known field' 's/"workflowTaskTimeout": "10s"/"cause": "Jo Example asked"/' 'cause: Jo Example asked'
@@ -142,7 +144,19 @@ if hello_is_complete || ! grep -q '^FAIL  identity/completed\.json is a history 
     fail "a history in another place: $(cat "$work/output")"
 fi
 mv "$work/histories/identity/completed.json" "$recorded"
-ok 'the check refuses a history that names its worker and one in another place'
+sed 's/EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED/EVENT_TYPE_WORKFLOW_TASK_COMPLETED/' "$recorded" > "$work/histories/identity/hello/open.json"
+if hello_is_complete || ! grep -q '^FAIL  identity/hello/open\.json is of a run that did not end by itself' "$work/output"; then
+    fail "a history of an open run: $(cat "$work/output")"
+fi
+rm "$work/histories/identity/hello/open.json"
+# The same types of another service: the history is of a workflow that is not registered, and no activity is covered.
+sed -i 's/ identity / other /' "$work/hello"
+if hello_is_complete; then fail 'the history of a service counts for another one'; fi
+for line in 'identity/hello/completed.json is of a workflow that identity does not register.' 'The workflow hello of other has no history in contracts/temporal/other/hello.' \
+    'No history schedules the activity hello.first of other.'; do
+    grep -qxF "FAIL  $line" "$work/output" || fail "the types of another service fail with: $(cat "$work/output")"
+done
+ok 'the check refuses a history that names its worker, one in another place, one of an open run and one of another service'
 
 step 'Two swapped activities'
 if histories swapped replay identity hello > "$work/output" 2>&1; then
@@ -154,9 +168,10 @@ ok 'the replay fails and names the workflow and the history'
 histories versioned replay identity hello > /dev/null || fail 'the same change behind a version does not replay'
 run versioned "$work/versioned.json"
 histories versioned write /srv/gm/contracts/temporal completed-second-first < "$work/versioned.json" > /dev/null || fail 'a run with a version is not recorded'
+grep -q TIMEOUT_TYPE_START_TO_CLOSE "$work/versioned.json" || fail 'no activity of the run with a version timed out'
 histories versioned replay identity hello > "$work/output" 2>&1 || fail "a run with a version does not replay: $(cat "$work/output")"
 grep -qF completed-second-first.json "$work/output" || fail 'the history of the run with a version was not replayed'
-ok 'the same change behind a version replays, and so does a recorded run of the new branch'
+ok 'the same change behind a version replays, and so does a recorded run of the new branch, one of whose activities timed out'
 
 step 'A workflow without a history'
 histories identity registered identity --fixtures > "$work/fixtures"

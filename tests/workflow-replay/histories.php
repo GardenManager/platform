@@ -32,9 +32,10 @@ const FIELDS = [
     '/^workflowId$/D' => NAME . '(?:/(?:' . ID . '|\d{1,6}))+',
     '/^\w+Time$/D' => TIME,
     '/^\w+(?:Timeout|Interval|Backoff)$/D' => '\d+(?:\.\d+)?s',
-    '/^(?:eventType|kind|cause|\w+State|\w+Policy|\w+Initiator|initiator)$/D' => '[A-Z]+(?:_[A-Z]+)+',
+    '/^(?:eventType|timeoutType|kind|cause|\w+State|\w+Policy|\w+Initiator|initiator)$/D' => '[A-Z]+(?:_[A-Z]+)+',
     '/^(?:name|type|markerName|sdkName|nonRetryableErrorTypes)$/D' => CODE,
     '/^sdkVersion$/D' => '\d+(?:\.\d+)+',
+    '/^namespace$/D' => NAME,
     '/^source$/D' => 'PHP_SDK|GoSDK|Server',
     '/^message$/D' => '(?:' . CODE . ' (?:failed with|could not reach what it needs:) ' . CODE . '\.'
         . '|activity error|activity (?:StartToClose|ScheduleToClose|ScheduleToStart|Heartbeat) timeout|canceled|child workflow execution error)',
@@ -77,7 +78,7 @@ function strip(mixed $node): void
     if (!$node instanceof stdClass) {
         return;
     }
-    unset($node->identity, $node->requestId, $node->stackTrace, $node->workerVersion);
+    unset($node->identity, $node->requestId, $node->stackTrace, $node->workerVersion, $node->buildId);
     if ('TASK_QUEUE_KIND_STICKY' === ($node->kind ?? null)) {
         $node->name = $node->normalName;
         $node->kind = 'TASK_QUEUE_KIND_NORMAL';

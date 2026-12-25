@@ -12,7 +12,8 @@
 # tests/tenant-provisioning/check.sh [--histories=write]: writes the histories of its runs to contracts/temporal once it passed
 set -eu
 
-case ${1-} in
+histories=${1-}
+case $histories in
     '' | --histories=write) ;;
     *) echo 'usage: tests/tenant-provisioning/check.sh [--histories=write]' >&2; exit 2 ;;
 esac
@@ -249,7 +250,7 @@ if [ "$failures" -lt 1 ] || [ "$failures" -gt "$allowed" ]; then
 fi
 ok "three tenants are active after $(($(date +%s) - since)) s, and the worker logged $failures failed exports"
 
-if [ -n "${1-}" ]; then
+if [ -n "$histories" ]; then
     step 'Histories'
     mkdir -p contracts/temporal/identity/tenant-provisioning
     cp "$replay"/identity/tenant-provisioning/*.json contracts/temporal/identity/tenant-provisioning/

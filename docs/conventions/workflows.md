@@ -341,7 +341,9 @@ make record-history workflow=<workflow id> name=<path>
 It takes a closed run from the running local stack and writes the file; the service and the type are in the history. It
 removes the identities of the workers, the stack traces and the other traces of the machine, and refuses an open or
 terminated run and any text, number or field that it does not know, because the repository is public. The check refuses
-such a file too.
+such a file too. In a payload it takes an enum value in lowercase words with hyphens or underscores only, and a number below
+1,000,000, since a larger one may be a telephone number. A field of a new kind of event is added to `FIELDS` of
+`tests/workflow-replay/histories.php` with the form of its value.
 `make test-tenant-provisioning histories=write` records all four paths of `tenant-provisioning` again, once the check
 passed. The check of another workflow does the same with `tools/record-history <workflow id> <path> [<directory>]`.
 

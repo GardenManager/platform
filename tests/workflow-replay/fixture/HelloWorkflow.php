@@ -14,7 +14,8 @@ use Temporal\Workflow\WorkflowMethod;
 
 /**
  * The workflow with which make test-workflow-replay checks itself, mounted over that of the worker. HELLO_CODE says which
- * code it is: as recorded, with its two activities swapped, or with the same change behind a version.
+ * code it is: as recorded, with its two activities swapped, or with the same change behind a version, whose first attempt of an activity
+ * times out.
  */
 #[WorkflowInterface]
 final class HelloWorkflow
@@ -26,7 +27,7 @@ final class HelloWorkflow
     #[ReturnType(Ulid::class)]
     public function greet(Ulid $id): Generator
     {
-        $steps = Workflow::newActivityStub(HelloActivity::class, Steps::options());
+        $steps = Workflow::newActivityStub(HelloActivity::class, Steps::options(timeout: 2));
         $version = match (getenv('HELLO_CODE')) {
             'swapped' => 1,
             'versioned' => yield Workflow::getVersion('second-first', Workflow::DEFAULT_VERSION, 1),
