@@ -3,8 +3,8 @@
 # the workflows of identity-worker suspend and resume a tenant: refused at once and without a tuple soon after, also after
 # the projector and the reconcile ran, and with every tuple back after the resumption; once more for the same tenant; with a
 # step that fails more often than a step of a provisioning may, tried until it succeeds and shown in VictoriaMetrics; with a
-# worker that dies between the commit of a step and its answer, each event once; and with OpenFGA away, a resumption that
-# takes the place of the suspension that waits. The histories hold ids only; --histories=write records them again.
+# worker that dies between the commit of a step and its answer, each event once; with OpenFGA away, until it is back; and
+# of three runs of one tenant that wait for a worker, the last one only. The histories hold ids only; --histories=write records them again.
 set -eu
 
 histories=

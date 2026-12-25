@@ -22,15 +22,15 @@ registered it, else by the status.
 | nothing in time | an error page | 504 |
 | nothing, the API was not reached, or the expired access token could not be refreshed for now | an error page | 503 |
 | 401, or the provider refused to refresh the tokens (`LoginExpired`) | a new login, see below; when the login cannot start again, an error page | 500 |
-| 403 `tenant-access-revoked` | the landing page with a warning, see below | none |
+| 403 `tenant-access-revoked` or `tenant-suspended`, 410 `tenant-deleting` | the landing page with a warning, see below | none |
 
 `RestartLoginOnRefusedToken` handles a 401 before anything else: it ends the session and starts a new login, also
 from a Turbo Frame or a Live Component, as [Turbo](turbo.md#an-expired-session) describes. A 401 that reaches
 `ApiFailures` is one the restart left alone, a second refusal within a minute.
 
-`LeaveRevokedTenant` of the `Tenancy` module handles the 403 `tenant-access-revoked` of the membership gate of an API
-next: it forgets the tenant of the call, else that of the page, as the last-used tenant, adds the warning
-`tenant.unavailable` of `tenancy` and redirects to the landing page with a 303, as `TenantAccessGate` does for a
+`LeaveRevokedTenant` of the `Tenancy` module handles the refusals of a tenant by an API next, 403 `tenant-access-revoked`,
+403 `tenant-suspended` and 410 `tenant-deleting`: it forgets the tenant of the call, else that of the page, as the last-used
+tenant, adds the warning `tenant.unavailable`, `tenant.suspended` or `tenant.deleting` of `tenancy` and redirects to the landing page with a 303, as `TenantAccessGate` does for a
 tenant that is not one of the user's. A Live Component follows the redirect with a visit of the landing page; a
 prefetch forgets nothing and adds no warning, unless it comes from a page of the same tenant, which Turbo shows on the
 click. A Turbo Frame would get the landing page, which lacks the frame: no page

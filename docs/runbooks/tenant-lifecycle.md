@@ -10,7 +10,8 @@ answered, and a workflow of `identity-worker` then changes the access of its use
 | `suspended` | Every request of the tenant is refused: 403 `tenant-suspended` for a member and for an admin of its organization, 403 `tenant-access-revoked` for anybody else. `audit`, which knows no members, answers 403 `tenant-access-revoked` to everybody | Stay as they are |
 | `active` again | Have the access that the memberships, groups and roles grant | |
 
-A member may leave a suspended tenant. Nobody can be invited to it, and an open invitation waits for the resumption.
+A member may leave a suspended tenant. Nobody can be invited to it, and nobody can accept an open
+invitation, whose 7 days go on: one that expired meanwhile is sent again after the resumption.
 
 ## Suspend and resume
 
@@ -67,7 +68,7 @@ The workflow id is the type, the tenant and the run, each id as a ULID.
    ```
 
 4. No run works on the tenant any more, because it was cancelled or terminated or Temporal lost its data: send the same
-   request again. It starts another run in the place of the one that did not end.
+   request again. It starts another run in the place of the one that did not end. The alert goes on until one ends.
 
 Do not cancel a run to stop it: nothing undoes a suspension or a resumption but the other request, which takes the place of
 the run at once.
