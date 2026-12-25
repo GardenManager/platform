@@ -268,8 +268,11 @@ services:
       # Collector adds up, as for a request worker.
       OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE: delta
       OTEL_PHP_DETECTORS: none
-      # Milliseconds: the queues of the SDK export at the end of a task only, not within one.
+      # The queues of the SDK export at the end of a task only, not within one: neither after a delay in milliseconds nor
+      # once 512 spans wait, which a few activities reach.
       OTEL_BSP_SCHEDULE_DELAY: "600000"
+      OTEL_BSP_MAX_QUEUE_SIZE: "8192"
+      OTEL_BSP_MAX_EXPORT_BATCH_SIZE: "8192"
       OTEL_BLRP_SCHEDULE_DELAY: "600000"
     volumes:
       - ../../docker/temporal:/docker/temporal:ro

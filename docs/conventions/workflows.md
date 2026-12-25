@@ -255,7 +255,7 @@ The worker counts `workflow.runs` by `temporal.workflow.type` and `outcome`, and
 the query of such a counter.
 
 `FlushAfterTask` exports the telemetry of a process at the end of each task, before RoadRunner gets the answer, and the
-two `OTEL_*_SCHEDULE_DELAY` keep the SDK from exporting within one. After an export that failed the process exports
+`OTEL_BSP_*` and `OTEL_BLRP_*` settings of the worker keep the SDK from exporting within one. After an export that failed the process exports
 nothing for 30 s, so that a Collector that is away costs one attempt of about half a second in that time, not one for
 each task; what it records meanwhile waits in the queues of the SDK.
 

@@ -1030,6 +1030,7 @@ On 2026-12-25 on the machine of [Temporal workers](#measured-for-the-worker), wi
 ### Surprises of the telemetry
 
 - `temporal.pool.globalFinalizers` of the bundle, which GM-80 named for the flush, runs after activities only, and a listener of the loop runs once and must not add itself again to the event that is running, or the loop never ends. `FlushAfterTask` therefore goes from the first event of a task to its last.
+- The batch processor of the OpenTelemetry SDK exports by itself once 512 spans wait. An activity of `tenant-provisioning` has 85 to 174, most of them statements, so without the Collector three new tenants met that limit four times within the pause of 30 s, half a second each inside an activity. The worker therefore queues 8192 spans and exports them in one batch.
 - The answer of an activity reaches a workflow without passing the plugin hook `runWorker()` of the SDK, which sees requests only, so the end of a run cannot be seen there.
 - A replay with `temporal:workflow:replay` runs the interceptors with `isReplaying()` true up to the completion. A worker that takes a run up replays the past and completes it live, so exactly one process makes the span.
 - The time of a workflow task has whole seconds, so the span of a run that another process took up begins up to a second early.
