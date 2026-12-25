@@ -79,7 +79,9 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
     public function demoteNow(Membership $member): void
     {
         $this->entityManager->flush();
-        $this->tuples->write([TenancyTuples::of($member)]);
+        if ($this->granting->has($member->tenantId())) {
+            $this->tuples->write([TenancyTuples::of($member)]);
+        }
         $this->tuples->write([], TenancyTuples::ofOtherRoles($member));
     }
 

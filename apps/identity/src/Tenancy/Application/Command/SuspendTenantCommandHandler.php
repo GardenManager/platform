@@ -28,7 +28,7 @@ final readonly class SuspendTenantCommandHandler
         $now = $this->clock->now();
         if (TenantStatus::Suspended !== $tenant->status()) {
             $tenant->suspend($now);
-        } elseif (!$tenant->takeOverRun($now)) {
+        } elseif (!$tenant->takeOverRun()) {
             return;
         }
         $this->suspension->suspend($tenant, $userId);

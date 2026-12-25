@@ -181,6 +181,9 @@ final class TenantSuspensionApiTest extends WebTestCase
             self::assertNotNull($group);
             $access->grantAfterCommit($role, $group, ...$memberships->ofTenantForShare($this->tenant));
             $roleAccess->grantAfterCommit($operator, $role, $role->permissions());
+            $member = $memberships->ofUser($this->tenant, AuthorizationTuples::principalOf($this->member));
+            self::assertNotNull($member);
+            $access->demoteNow($member);
             foreach ($assignments->ofRoleForShare($this->tenant, $this->role) as $assignment) {
                 $roleAccess->assignAfterCommit($operator, $assignment);
             }

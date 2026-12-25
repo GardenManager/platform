@@ -220,7 +220,7 @@ final class RoleAssignmentAccessTest extends KernelTestCase
 
     /**
      * Every row whose access a command grants inside a tenant: while the tuples are on their way to OpenFGA, no other
-     * command can remove or change it.
+     * command can remove or change it, or suspend its tenant.
      */
     public function testARevocationWaitsUntilTheTuplesOfTheGrantAreWritten(): void
     {
@@ -246,38 +246,40 @@ final class RoleAssignmentAccessTest extends KernelTestCase
             'a new group' => [new CreateGroupCommand($this->owner, $this->tenant, $founded, 'Diggers', ''), 'tenant_group', ['id' => $founded->toRfc4122()]],
             'a membership' => [$membership, 'membership', ['user_id' => $this->member->toRfc4122(), 'tenant_id' => $this->tenant->toRfc4122()]],
         ] as $grant => [$work, $table, $row]) {
-            self::assertSame(['55P03'], $this->revocationsWhileWriting($work, $table, $row), $grant);
+            self::assertSame(['55P03', '55P03'], $this->revocationsWhileWriting($work, [$table => $row, 'tenant' => ['tenant_id' => $this->tenant->toRfc4122()]]), $grant);
         }
     }
 
     /**
-     * Grants, and at each write of tuples to OpenFGA tries to lock the row for its removal on another connection.
+     * Grants, and at each write of tuples to OpenFGA tries to lock each of the rows for a change on another connection.
      *
      * @param Command|(callable(): void) $grant
-     * @param array<string, string>      $row
+     * @param array<string, array<string, string>> $rows by their table
      *
      * @return list<string|null> the SQLSTATE of each try, null for one that got the lock
      */
-    private function revocationsWhileWriting(Command|callable $grant, string $table, array $row): array
+    private function revocationsWhileWriting(Command|callable $grant, array $rows): array
     {
         $client = self::getContainer()->get(RecordingHttpClient::class);
         self::assertInstanceOf(RecordingHttpClient::class, $client);
         $system = $this->system();
         $system->executeStatement("SET lock_timeout = '200ms'");
         $tries = [];
-        $client->before = static function (string $url, mixed $json) use ($system, $table, $row, &$tries): void {
+        $client->before = static function (string $url, mixed $json) use ($system, $rows, &$tries): void {
             if (!str_ends_with($url, '/write') || !is_array($json) || !isset($json['writes'])) {
                 return;
             }
-            try {
-                $locked = $system->createQueryBuilder()->select('1')->from($table)->forUpdate();
-                foreach ($row as $column => $value) {
-                    $locked->andWhere(sprintf('%s = %s', $column, $locked->createNamedParameter($value)));
+            foreach ($rows as $table => $row) {
+                try {
+                    $locked = $system->createQueryBuilder()->select('1')->from($table)->forUpdate();
+                    foreach ($row as $column => $value) {
+                        $locked->andWhere(sprintf('%s = %s', $column, $locked->createNamedParameter($value)));
+                    }
+                    self::assertNotSame([], $locked->fetchFirstColumn(), 'The row to lock is there.');
+                    $tries[] = null;
+                } catch (DriverException $refused) {
+                    $tries[] = $refused->getSQLState();
                 }
-                self::assertNotSame([], $locked->fetchFirstColumn(), 'The row to lock is there.');
-                $tries[] = null;
-            } catch (DriverException $refused) {
-                $tries[] = $refused->getSQLState();
             }
         };
         try {

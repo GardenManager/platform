@@ -28,7 +28,7 @@ final readonly class ResumeTenantCommandHandler
         $now = $this->clock->now();
         if (TenantStatus::Active !== $tenant->status()) {
             $tenant->resume($now);
-        } elseif (!$tenant->takeOverRun($now)) {
+        } elseif (!$tenant->takeOverRun()) {
             return;
         }
         $this->suspension->resume($tenant, $userId);

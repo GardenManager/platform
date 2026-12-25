@@ -75,16 +75,17 @@ final class TenantTest extends TestCase
         $tenant = self::tenant(TenantStatus::Active);
         $provisioning = $tenant->workflowRun();
         self::assertNotNull($tenant->runEndedAt(), 'The activation ended the run of the provisioning.');
-        self::assertFalse($tenant->takeOverRun($now));
+        self::assertFalse($tenant->takeOverRun());
 
         $tenant->suspend($now);
         $suspension = $tenant->workflowRun();
         self::assertSame([false, true, null], [$tenant->isInRun($provisioning), $tenant->isInRun($suspension), $tenant->runEndedAt()]);
-        self::assertTrue($tenant->takeOverRun($now));
+        self::assertTrue($tenant->takeOverRun());
         self::assertFalse($tenant->isInRun($suspension));
+        self::assertEquals($now, $tenant->runStartedAt(), 'The tenant waits since the first run began.');
 
         $tenant->endRun($now);
-        self::assertFalse($tenant->takeOverRun($now));
+        self::assertFalse($tenant->takeOverRun());
         $tenant->resume($now);
         self::assertNull($tenant->runEndedAt());
         self::assertSame(3, $tenant->version(), 'Another run of the same suspension is no change of the tenant.');
@@ -95,7 +96,7 @@ final class TenantTest extends TestCase
     #[TestWith([TenantStatus::Deleting])]
     public function testOnlyASuspensionOrAResumptionIsTakenOver(TenantStatus $status): void
     {
-        self::assertFalse(self::tenant($status)->takeOverRun(new DateTimeImmutable(self::CHANGED)));
+        self::assertFalse(self::tenant($status)->takeOverRun());
     }
 
     public function testAPersonalOrganizationNamesItsPrincipal(): void

@@ -46,7 +46,7 @@ interface TenancyAccess
     /**
      * Writes the access of a member and then deletes that of an owner at once, before the commit, as revokeNow() does. An
      * owner is a member too, so the first write grants nothing that the rows do not, and the user keeps the tenant
-     * throughout.
+     * throughout. In a tenant that was suspended meanwhile it writes nothing.
      */
     public function demoteNow(Membership $member): void;
 
