@@ -18,8 +18,8 @@ use PHPUnit\Framework\TestCase;
  * store, once the last look for writes is a second old, started a look that found the write and dropped the answer;
  * one of higher consistency gives the new answer at once and replaces the cached one.
  *
- * The first Check of a store starts a look too, in the background: a test that expects a stale answer waits until that
- * look is over before it writes, or the look may find the write.
+ * The first Check of the default consistency in a store starts a look too, in the background: a test that expects a
+ * stale answer waits until that look is over before it writes, or the look may find the write.
  */
 #[CoversClass(OpenFgaClient::class)]
 final class RevokedTupleTest extends TestCase
