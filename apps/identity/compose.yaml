@@ -257,3 +257,45 @@ services:
       traefik.enable: "false"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:2114/health?plugin=temporal"]
+
+  # Starts the workflows that the commands of identity asked for, while it holds its leader lock, once the migrations
+  # are applied. Without the profile core it waits for a database.
+  identity-starter:
+    extends: identity
+    build:
+      target: worker-dev
+      additional_contexts:
+        base-worker: service:frankenphp-worker
+    profiles: !override [temporal]
+    init: true
+    stop_grace_period: 30s
+    depends_on: !override
+      temporal-namespace:
+        condition: service_completed_successfully
+      postgres-init:
+        condition: service_healthy
+        required: false
+      otel-collector:
+        condition: service_started
+        required: false
+    entrypoint:
+      - dev-entrypoint
+      - sh
+      - -ec
+      - |
+        migrated() { OTEL_SDK_DISABLED=true php bin/console doctrine:migrations:up-to-date > /tmp/up-to-date.log 2>&1; }
+        if ! migrated; then
+            echo 'The workflow starter waits until the migrations of identity are applied:' >&2
+            cat /tmp/up-to-date.log >&2
+            until migrated; do sleep 5; done
+        fi
+        exec php bin/console workflows:start-pending
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: garden-manager
+      # The starter holds its leader lock on this connection, which must reach PostgreSQL without a pooler.
+      DATABASE_SYSTEM_URL: postgresql://identity_system:${POSTGRES_PASSWORD}@postgres:5432/identity?serverVersion=19.0&charset=utf8
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      disable: true

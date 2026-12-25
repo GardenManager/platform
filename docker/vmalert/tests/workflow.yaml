@@ -1,0 +1,49 @@
+# The unit tests of rules/workflow.yaml for vmalert-tool unittest, with the samples a starter exports every 5 s.
+rule_files:
+  - ../rules/workflow.yaml
+evaluation_interval: 15s
+tests:
+  - name: a refused start that waits for 8 minutes
+    interval: 5s
+    input_series:
+      - series: 'workflow_start.lag{service.name="identity",host.name="starter-1"}'
+        values: '0+5x95 0x60'
+      - series: 'workflow_start.lag{service.name="audit",host.name="starter-2"}'
+        values: '0x156'
+    alert_rule_test:
+      - {eval_time: 6m, groupname: workflow, alertname: WorkflowStartLagHigh, exp_alerts: []}
+      - eval_time: 6m30s
+        groupname: workflow
+        alertname: WorkflowStartLagHigh
+        exp_alerts:
+          - exp_labels: {severity: critical, service.name: identity}
+            exp_annotations:
+              summary: A workflow of identity has not started for more than a minute.
+              description: >-
+                The oldest workflow that a command of identity asked for is waiting for 6m 30s. A start that Temporal
+                refuses, a Temporal that is away and a database that is away all show so.
+              runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/workflow-starts.md
+      - {eval_time: 8m30s, groupname: workflow, alertname: WorkflowStartLagHigh, exp_alerts: []}
+
+  - name: the only starter killed at 2m, another leads from 5m
+    interval: 5s
+    input_series:
+      - series: 'workflow_start.leader{service.name="identity",host.name="starter-1"}'
+        values: '1x24'
+      - series: 'workflow_start.leader{service.name="identity",host.name="starter-2"}'
+        values: '_x60 1x60'
+    alert_rule_test:
+      - {eval_time: 2m, groupname: workflow, alertname: WorkflowStarterMissing, exp_alerts: []}
+      - {eval_time: 3m, groupname: workflow, alertname: WorkflowStarterMissing, exp_alerts: []}
+      - eval_time: 4m30s
+        groupname: workflow
+        alertname: WorkflowStarterMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, service.name: identity}
+            exp_annotations:
+              summary: No starter starts the workflows of identity.
+              description: >-
+                No starter of identity has held the leader lock for a minute: none runs, or none reaches PostgreSQL.
+                The workflows that its commands ask for wait meanwhile.
+              runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/workflow-starts.md
+      - {eval_time: 6m, groupname: workflow, alertname: WorkflowStarterMissing, exp_alerts: []}

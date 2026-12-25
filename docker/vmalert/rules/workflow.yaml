@@ -1,0 +1,40 @@
+# The alerts of the workflow starters, in the rule format of Prometheus. docs/runbooks/workflow-starts.md handles them.
+# They read the samples of the last 30 s only, as those of the outbox relays do.
+groups:
+  - name: workflow
+    rules:
+      - alert: WorkflowStartLagHigh
+        expr: >-
+          max by (deployment.environment.name, service.namespace, service.name) (
+            last_over_time({__name__="workflow_start.lag"}[30s])
+          ) > 60
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: A workflow of {{ index $labels "service.name" }} has not started for more than a minute.
+          description: >-
+            The oldest workflow that a command of {{ index $labels "service.name" }} asked for is waiting for
+            {{ $value | humanizeDuration }}. A start that Temporal refuses, a Temporal that is away and a database that
+            is away all show so.
+          runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/workflow-starts.md
+      - alert: WorkflowStarterMissing
+        # A service whose starters reported in the past day counts as 0 when none of them reported in the last 30 s.
+        expr: >-
+          (
+            sum by (deployment.environment.name, service.namespace, service.name) (
+              last_over_time({__name__="workflow_start.leader"}[30s])
+            )
+            or 0 * group by (deployment.environment.name, service.namespace, service.name) (
+              last_over_time({__name__="workflow_start.leader"}[1d])
+            )
+          ) < 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: No starter starts the workflows of {{ index $labels "service.name" }}.
+          description: >-
+            No starter of {{ index $labels "service.name" }} has held the leader lock for a minute: none runs, or none
+            reaches PostgreSQL. The workflows that its commands ask for wait meanwhile.
+          runbook_url: https://github.com/GardenManager/platform/blob/main/docs/runbooks/workflow-starts.md

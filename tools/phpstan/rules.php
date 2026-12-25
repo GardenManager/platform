@@ -12,6 +12,7 @@ use GardenManager\PHPStan\LocalStaticRule;
 use GardenManager\PHPStan\WorkerExitCallableRule;
 use GardenManager\PHPStan\WorkerExitRule;
 use GardenManager\PHPStan\WorkerStateRule;
+use GardenManager\PHPStan\WorkflowStartTest;
 
 require_once __DIR__ . '/src/WorkerState.php';
 require_once __DIR__ . '/src/ServiceClass.php';
@@ -25,16 +26,22 @@ require_once __DIR__ . '/src/KafkaConsumerCloseArrayRule.php';
 require_once __DIR__ . '/src/AuthorizationWriteRule.php';
 require_once __DIR__ . '/src/AuthorizationWriteCallableRule.php';
 require_once __DIR__ . '/src/AuthorizationWriteArrayRule.php';
+require_once __DIR__ . '/src/WorkflowStartTest.php';
 
-return ['rules' => [
-    WorkerStateRule::class,
-    LocalStaticRule::class,
-    WorkerExitRule::class,
-    WorkerExitCallableRule::class,
-    KafkaConsumerCloseRule::class,
-    KafkaConsumerCloseCallableRule::class,
-    KafkaConsumerCloseArrayRule::class,
-    AuthorizationWriteRule::class,
-    AuthorizationWriteCallableRule::class,
-    AuthorizationWriteArrayRule::class,
-]];
+return [
+    'rules' => [
+        WorkerStateRule::class,
+        LocalStaticRule::class,
+        WorkerExitRule::class,
+        WorkerExitCallableRule::class,
+        KafkaConsumerCloseRule::class,
+        KafkaConsumerCloseCallableRule::class,
+        KafkaConsumerCloseArrayRule::class,
+        AuthorizationWriteRule::class,
+        AuthorizationWriteCallableRule::class,
+        AuthorizationWriteArrayRule::class,
+    ],
+    'services' => [
+        ['class' => WorkflowStartTest::class, 'tags' => ['phpat.test']],
+    ],
+];

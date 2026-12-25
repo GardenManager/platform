@@ -6,7 +6,7 @@ namespace GardenManager\Platform\Messaging\Relay;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Exception as DbalException;
-use GardenManager\Platform\Messaging\Outage\DatabaseOutage;
+use GardenManager\Platform\Messaging\Outage\Outage;
 use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
@@ -39,7 +39,7 @@ final class Relay implements ResetInterface
     private bool $leading = false;
     private ?int $reportedAt = null;
     private ?Backlog $backlog = null;
-    private readonly DatabaseOutage $outage;
+    private readonly Outage $outage;
 
     public function __construct(
         private readonly LeaderLock $lock,
@@ -50,7 +50,7 @@ final class Relay implements ResetInterface
         private readonly LoggerInterface $logger,
         private readonly RelayOptions $options = new RelayOptions(),
     ) {
-        $this->outage = new DatabaseOutage($clock);
+        $this->outage = new Outage($clock);
     }
 
     /**

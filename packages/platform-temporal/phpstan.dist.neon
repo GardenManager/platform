@@ -1,0 +1,10 @@
+includes:
+    - ../../phpstan.base.neon
+    - vendor/garden-manager/platform-tenancy/extension.neon
+
+parameters:
+    paths:
+        - src
+        - tests
+    bootstrapFiles:
+        - vendor/autoload.php

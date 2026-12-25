@@ -10,8 +10,8 @@ doctrine:
                 dir: '%kernel.project_dir%/src'
                 prefix: 'GardenManager\Identity'
 
-# Leaves the tables of platform-api and platform-messaging, which no entity maps, out of make migrate-diff.
+# Leaves the tables of platform-api, platform-messaging and platform-temporal, which no entity maps, out of make migrate-diff.
 when@dev:
     doctrine:
         dbal:
-            schema_filter: '~^(?!(idempotency_key|outbox|inbox)$)~'
+            schema_filter: '~^(?!(idempotency_key|outbox|inbox|workflow_start)$)~'

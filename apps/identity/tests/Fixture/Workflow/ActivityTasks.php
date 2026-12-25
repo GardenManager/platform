@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tests\Fixture\Workflow;
 
+use GardenManager\Platform\Temporal\Trace\TraceHeader;
 use LogicException;
+use Temporal\Api\Common\V1\Header;
 use Temporal\Api\Common\V1\Payload;
 use Temporal\Api\Common\V1\Payloads;
 use Temporal\Api\Failure\V1\Failure;
@@ -28,6 +30,20 @@ final class ActivityTasks implements HostConnectionInterface
     ) {}
 
     public function add(string $activity, mixed ...$arguments): void
+    {
+        $this->addWithHeader(null, $activity, ...$arguments);
+    }
+
+    /**
+     * Adds a task of a workflow that was started in the trace of $traceparent.
+     */
+    public function addInTrace(string $traceparent, string $activity, mixed ...$arguments): void
+    {
+        $payload = new Payload(['metadata' => ['encoding' => 'json/plain'], 'data' => json_encode(['traceparent' => $traceparent], \JSON_THROW_ON_ERROR)]);
+        $this->addWithHeader(new Header(['fields' => [TraceHeader::NAME => $payload]]), $activity, ...$arguments);
+    }
+
+    private function addWithHeader(?Header $header, string $activity, mixed ...$arguments): void
     {
         $number = count($this->tasks) + 1;
         $time = new \DateTimeImmutable()->format(\DATE_RFC3339);
@@ -53,7 +69,7 @@ final class ActivityTasks implements HostConnectionInterface
                 'Attempt' => 1,
             ]],
             'payloads' => base64_encode(new Payloads(['payloads' => $payloads])->serializeToString()),
-        ];
+        ] + (null === $header ? [] : ['header' => base64_encode($header->serializeToString())]);
         $this->tasks[] = new CommandBatch(json_encode([$command], \JSON_THROW_ON_ERROR), ['taskQueue' => $this->taskQueue, 'tickTime' => $time]);
     }
 

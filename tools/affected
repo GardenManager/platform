@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-build-cache test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-notification test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz test-temporal'
+CHECKS='cross-cutting test-images test-build-cache test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-notification test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz test-temporal test-workflow-start'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -140,6 +140,12 @@ classify() {
     case $1 in
         apps/identity/* | docker/temporal/* | docker/frankenphp/* | tools/build | tests/temporal/*) turn_on test-temporal ;;
     esac
+    # The workflow start check runs the starter, the worker and the relay of identity with kafka-init, PostgreSQL, Temporal,
+    # the Collector and VictoriaMetrics, and the unit tests of the alerts of the starters.
+    case $1 in
+        apps/identity/* | contracts/events/* | tests/workflow-start/* | docker/temporal/* | docker/kafka/* | \
+        docker/postgres/* | docker/frankenphp/* | docker/otel-collector/* | docker/vmalert/*) turn_on test-workflow-start ;;
+    esac
     # The checks whose flows ask OpenFGA for a permission run on the model that make fga-apply writes.
     case $1 in
         contracts/authz/* | docker/openfga/*) turn_on test-identity-events test-obs test-conformance test-e2e ;;
@@ -196,7 +202,7 @@ classify() {
         contracts/*) select_every_app ;;
         tests/kafka/* | docker/kafka/*) turn_on test-kafka ;;
         tests/relay/* | tests/consumer/* | tests/identity-events/* | tests/audit-consumer/* | tests/audit-partitions/* | \
-        tests/notification/* | tests/temporal/* | docker/temporal/*) ;;
+        tests/notification/* | tests/temporal/* | tests/workflow-start/* | docker/temporal/*) ;;
         templates/* | tests/template/*) turn_on test-new-service ;;
         tests/rls/*) turn_on test-rls ;;
         tests/qa/*) turn_on test-qa ;;
@@ -368,7 +374,7 @@ EOF
                 turn_on test-identity-events
             fi
             if [ -n "$changed_packages" ] && requires_changed_package apps/identity; then
-                turn_on test-temporal
+                turn_on test-temporal test-workflow-start
             fi
             if [ -n "$changed_packages" ] && requires_changed_package apps/audit; then
                 turn_on test-audit-consumer test-audit-partitions test-conformance test-e2e

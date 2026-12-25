@@ -267,6 +267,11 @@ test-temporal: .env $(ROOT_CA) ## Check Temporal in a private stack: the tempora
 	@$(QA_RUN) tools/qa install apps/identity
 	@sh tests/temporal/check.sh $(if $(cache),--cache=$(cache))
 
+.PHONY: test-workflow-start
+test-workflow-start: .env $(ROOT_CA) ## Check in a private stack, after the unit tests of its alerts, how identity-starter starts the workflows that commands ask for: none for a handler that throws, one execution for repeated starts and after a kill between the start and the removal, the activity in the trace of the command, the events published while Temporal is away, and a refused start that waits alone
+	@$(QA_RUN) tools/qa install apps/identity packages/platform-temporal
+	@sh tests/workflow-start/check.sh
+
 .PHONY: test-relay
 test-relay: .env ## Check the outbox relay in a private stack after the unit tests of its alerts: one leader of two and the takeover after a kill, the order of each aggregate, a late commit, an event as long as the emitter's limit, a stopped broker, the lag, its alert and the error line of librdkafka meanwhile, the alert clearing after a replaced relay, a kill between produce and mark, SIGTERM with deliveries outstanding, PostgreSQL stopped for 30 s, logged once at its loss and once at its return, the leader alert with every relay killed, and only JSON lines, those of librdkafka included
 	@$(QA_RUN) tools/qa install packages/platform-messaging

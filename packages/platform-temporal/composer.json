@@ -1,0 +1,63 @@
+{
+    "name": "garden-manager/platform-temporal",
+    "description": "Starts Temporal workflows from the transaction of a command and carries its trace into their activities",
+    "license": "AGPL-3.0-only",
+    "type": "symfony-bundle",
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../platform-*",
+            "options": {
+                "reference": "none",
+                "versions": {
+                    "garden-manager/platform-api": "dev-main",
+                    "garden-manager/platform-cqrs": "dev-main",
+                    "garden-manager/platform-messaging": "dev-main",
+                    "garden-manager/platform-observability": "dev-main",
+                    "garden-manager/platform-persistence": "dev-main",
+                    "garden-manager/platform-tenancy": "dev-main"
+                }
+            }
+        }
+    ],
+    "require": {
+        "php": ">=8.6",
+        "ext-pcntl": "*",
+        "doctrine/dbal": "^4.6",
+        "garden-manager/platform-api": "dev-main",
+        "garden-manager/platform-cqrs": "dev-main",
+        "garden-manager/platform-messaging": "dev-main",
+        "garden-manager/platform-observability": "dev-main",
+        "garden-manager/platform-persistence": "dev-main",
+        "garden-manager/platform-tenancy": "dev-main",
+        "open-telemetry/api": "^1.13",
+        "open-telemetry/context": "^1.7",
+        "psr/log": "^3.0.2",
+        "symfony/clock": "^8.2",
+        "symfony/config": "^8.2.1",
+        "symfony/console": "^8.2.1",
+        "symfony/dependency-injection": "^8.2.1",
+        "symfony/service-contracts": "^3.8.1",
+        "symfony/uid": "^8.2.1",
+        "temporal/sdk": "^2.22"
+    },
+    "suggest": {
+        "ext-grpc": "For the starter, the only process that calls Temporal"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^13.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "GardenManager\\Platform\\Temporal\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "GardenManager\\Platform\\Temporal\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

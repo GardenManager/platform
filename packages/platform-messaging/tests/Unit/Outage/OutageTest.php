@@ -4,21 +4,21 @@ declare(strict_types=1);
 
 namespace GardenManager\Platform\Messaging\Tests\Unit\Outage;
 
-use GardenManager\Platform\Messaging\Outage\DatabaseOutage;
+use GardenManager\Platform\Messaging\Outage\Outage;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 
-#[CoversClass(DatabaseOutage::class)]
-final class DatabaseOutageTest extends TestCase
+#[CoversClass(Outage::class)]
+final class OutageTest extends TestCase
 {
     private MockClock $clock;
-    private DatabaseOutage $outage;
+    private Outage $outage;
 
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-12-18 10:00:00');
-        $this->outage = new DatabaseOutage($this->clock);
+        $this->outage = new Outage($this->clock);
     }
 
     public function testOnlyTheFirstFailedAttemptBeginsTheOutage(): void

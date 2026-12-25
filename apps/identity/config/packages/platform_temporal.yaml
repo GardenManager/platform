@@ -1,0 +1,5 @@
+platform_temporal:
+    task_queue: identity
+    starter:
+        address: '%env(TEMPORAL_ADDRESS)%'
+        namespace: '%env(TEMPORAL_NAMESPACE)%'
