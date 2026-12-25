@@ -103,8 +103,10 @@ in its UI. So they are ids and never a name, an address or a token. These types 
   serializer writes what a getter returns too.
 
 `make stan` refuses everything else (`workflowPayload.type`, `workflowPayload.class`), a `string` and an array included,
-tests aside. It looks at the methods with `#[WorkflowMethod]`, `#[SignalMethod]`, `#[QueryMethod]`, `#[UpdateMethod]` and
-`#[ActivityMethod]`, at every public method of an `#[ActivityInterface]` and at the marked classes. A workflow method
+tests aside, and a handler that a workflow registers at runtime, such as with `Workflow::registerSignal()`
+(`workflowPayload.handler`). It looks at the methods with `#[WorkflowMethod]`, `#[SignalMethod]`, `#[QueryMethod]`, `#[UpdateMethod]` and
+`#[ActivityMethod]`, at every public method of an `#[ActivityInterface]` or `#[LocalActivityInterface]`, at their
+implementations and at the marked classes. A workflow method
 names its result as the fourth type of its generator, `Generator<mixed, mixed, mixed, bool>`, and with
 `#[ReturnType]`.
 
@@ -119,7 +121,9 @@ service cannot read one that it does not have: give that activity single argumen
 A failure is in the history as well, with its message, its causes and its stack trace. `ActivityFailureInterceptor`, which
 `PlatformTemporalBundle` adds to the worker, replaces every exception of an activity, one of an input that it cannot
 read included, by one that names the activity and the class of the exception only. The log line of the worker has
-everything.
+everything. A cancelled activity stays cancelled. The SDK creates the service of the activity before the interceptor runs:
+an exception of its constructor, or of one of its dependencies, would reach the history as it is, so a constructor does no
+work.
 
 ## Repeated attempts
 
@@ -148,7 +152,8 @@ returns its result and does nothing.
   run twice, as `TupleStore` writes and deletes: when the commit fails, the next attempt writes it again. Never write it
   with `TenantTransaction::afterCommit()` in an activity: an attempt that finds the record would not repeat a write that
   was lost after the commit.
-- **Everything goes inside** the closure. Code outside it runs with every attempt.
+- **Everything goes inside** the closure. Code outside it runs with every attempt, and a second `run()` in one activity
+  fails, since the activity is in its tenant already.
 - **The records** are kept for 30 days (`platform_temporal.execution_retention`), long after Temporal stops asking, unless
   a worker is away for that long; then the state of the aggregate protects the work. `activities:purge` deletes them as the
   `system` role; in `identity` the container `identity-idempotency-purge` runs it every hour.
