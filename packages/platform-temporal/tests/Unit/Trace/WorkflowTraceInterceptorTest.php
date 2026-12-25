@@ -190,6 +190,23 @@ final class WorkflowTraceInterceptorTest extends TestCase
         self::assertSame([[1, 0, null, null], [1, 1, null, null]], $between);
     }
 
+    public function testATaskThatEndsWithAnErrorExportsAndLeavesNoRunCurrentEither(): void
+    {
+        $runs = new WorkflowRuns();
+        $between = [];
+        $tasks = new WorkflowTasks()->start('traced', self::TRACEPARENT, self::TENANT, self::STARTED)->completeAndBreak(self::ENDED);
+        $tasks->between = function () use ($runs, &$between): void {
+            $between[] = [count($this->spans->spans()), Facade::getCurrentContext(), $runs->current()];
+            // Waits for the export of the next task.
+            Globals::tracerProvider()->getTracer('test')->spanBuilder('recorded')->startSpan()->end();
+        };
+
+        self::work($tasks, $runs);
+
+        self::assertCount(1, $tasks->errors);
+        self::assertSame([[0, null, null], [1, null, null]], $between);
+    }
+
     public function testADestroyedWorkflowThatTheSdkLeavesCurrentIsNoRun(): void
     {
         $runs = new WorkflowRuns();

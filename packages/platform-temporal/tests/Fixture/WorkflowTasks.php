@@ -32,6 +32,9 @@ final class WorkflowTasks implements HostConnectionInterface
 
     /** @var list<Closure(): CommandBatch> */
     private array $tasks = [];
+    /** @var list<Throwable> */
+    public array $errors = [];
+    private bool $breaks = false;
     /** @var Closure(): void|null called between two tasks and after the last */
     public ?Closure $between = null;
     /** @var Closure(): void|null called with each answer of the worker */
@@ -80,6 +83,24 @@ final class WorkflowTasks implements HostConnectionInterface
     public function complete(string $time, bool $replay = false, bool $destroy = false): self
     {
         return $this->answer($time, $replay, $destroy, ['payloads' => base64_encode(new Payloads(['payloads' => [self::payload('done')]])->serializeToString())]);
+    }
+
+    /**
+     * Completes the activity that the run waits for in a task whose next command the worker cannot read, so that the task
+     * ends with an error, which $errors keeps.
+     */
+    public function completeAndBreak(string $time): self
+    {
+        $this->breaks = true;
+        $this->complete($time);
+        $complete = array_pop($this->tasks) ?? throw new LogicException('There is no task to break.');
+        $this->tasks[] = static function () use ($complete): CommandBatch {
+            $batch = $complete();
+
+            return new CommandBatch(substr($batch->messages, 0, -1) . ',{"payloads":""}]', $batch->context);
+        };
+
+        return $this;
     }
 
     /**
@@ -153,7 +174,10 @@ final class WorkflowTasks implements HostConnectionInterface
 
     public function error(Throwable $error): void
     {
-        throw $error;
+        if (!$this->breaks) {
+            throw $error;
+        }
+        $this->errors[] = $error;
     }
 
     /**

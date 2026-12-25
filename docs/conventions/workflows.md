@@ -227,7 +227,8 @@ adds the rest to the worker, so a workflow and an activity need no code for it:
   in a replay. A run whose end Temporal did not take, as when a signal arrived with it, ends again and may leave a second
   span with the same id, and count twice. The id is computed from the run id, so the activities name it as their parent
   before it exists. Until the run ends, the trace shows its activities without their parent, and a run that is terminated
-  or times out never gets its span, because its code does not run then.
+  or times out never gets its span, because its code does not run then. Nor does one whose worker dies between the answer
+  that ends the run and the export, which also misses in `workflow.runs`.
 - **An attempt of an activity** is a span `run <activity type>`. Its statements, its calls of OpenFGA and its commands are
   below it, so the commands can write to the outbox and to the audit log in the trace of the request. The attempts that
   Temporal repeats have the same `temporal.activity.id` and a growing `temporal.activity.attempt`; `Steps::attempt()`
