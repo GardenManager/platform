@@ -52,6 +52,9 @@ its data. Once no run provisions the tenant, let another one take it over, which
 docker compose exec identity php bin/console identity:tenant:provision <tenant id> --take-over
 ```
 
+The steps that did their work, with their results, are in `activity_execution` by the id of the workflow and of its run, for
+30 days. Deleting a row does not repeat a step; it only lets a late attempt of it look at the tenant again.
+
 A run that goes on all the same changes nothing any more: the tenant holds the id of its run (`provisioning_run`) and
 refuses the steps of any other.
 

@@ -984,6 +984,26 @@ On 2026-12-25 on the machine of [Temporal workers](#measured-for-the-worker).
 - An aggregate that a workflow works on needs its other writers told: the reconcile would have written the tuple of the organization of a failed tenant again every day, since the row is still there.
 - The check of the starter failed on `main` after the merge of `GM-82`: VictoriaMetrics answers the last sample of a stopped starter for 30 s beside that of the running one, and the check gave up after 20 s. It asks for the highest now.
 
+## Activity records and payloads
+
+Verified on 2026-12-25 by `GM-88` with the versions of [Workflow starts](#workflow-starts) and `vanta/temporal-bundle` 0.5. `ExecutionRecordsTest` of `platform-temporal` and of `identity`, `TenantProvisioningStepsTest`, `make test-qa` and `make test-tenant-provisioning` pin the behaviour; [Workflows](conventions/workflows.md#repeated-attempts) is the guide.
+
+Decided by the owner on 2026-12-25 for `GM-88`:
+
+- workflows and activities take and return typed values, `Ulid`, `UuidV5`, backed enums, `int`, `bool` and `DateTimeImmutable`, or a class marked `#[WorkflowPayload]` with such properties. Not chosen: always a class, whose name stays in the history and which the worker of another service lacks, or strings with an attribute, which is a promise only;
+- the key of an activity is the run id and the activity id, although the story asks for the workflow id and the activity id: the activity ids start again in every run, so another run of the same workflow id would find the results of the first and silently do nothing. The checks of the state of the tenant stay, since no key tells what another run left behind;
+- the records are in a tenant table of their own, `activity_execution`, for 30 days as the inbox; the console command `activities:purge` deletes them, and the container of the purge of the idempotency keys runs it. Not chosen: a container of its own, or the starter, which a service without workflows of its own does not have;
+- besides the types, an interceptor cleans every failure of an activity. Not chosen: a rule that every activity uses `TenantStep`.
+
+The implementing session chose: an advisory lock of the transaction in place of a claim that is updated later, so that a record is written once with its result and the `app` role needs no `UPDATE`; 5 s of waiting for another attempt; the payload of the converter as the recorded result, so that a repeated attempt answers what the history would have got; the failures sorted in the interceptor instead of `TenantStep`; no arrays; tests exempt from the rule, as from the other rules of `tools/phpstan`.
+
+### Surprises of the activity records
+
+- The converter of `vanta/temporal-bundle` reads and writes `Ulid`, `UuidV5` and enums without configuration, through the normalizers of Symfony, and an `Ulid` argument also reads the plain JSON string that the starter sends. A text that is no id fails before the activity runs.
+- It writes the class of an object into the metadata of its payload and prefers it over the declared type when it reads.
+- `DateTimeImmutable` loses its fractions of a second in a payload.
+- The serializer writes the result of a getter like a property, so a payload class without methods is part of the rule.
+
 ## platform-cqrs
 
 Verified on 2026-12-10 by `GM-33` with the lockfile of `packages/platform-cqrs`: Symfony 8.2.1, DoctrineBundle 3.4.2, ORM 3.8.0, DBAL 4.6.0, PHPUnit 13.5.2 and PHPStan 2.4.0, on PHP 8.6.0.
