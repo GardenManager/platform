@@ -228,6 +228,21 @@ ran=$(history "$deletion" "$second")
 record "$deletion" failed
 ok 'the tenant is active again with its rows and every tuple'
 
+step 'A deletion that is cancelled before the first data goes'
+sql "ALTER TABLE tenant ADD CONSTRAINT no_return CHECK (status <> 'deleting' OR deleting_from IS NOT NULL) NOT VALID" > /dev/null
+delete_tenant "$second" > /dev/null
+deletion=$(workflow tenant-deletion "$second")
+removes() { history "$deletion" "$second" | grep -q remove-data; }
+wait_for 60 'the workflow tries to remove the first data' removes
+temporal workflow cancel --workflow-id "$deletion" > /dev/null
+wait_for 60 'the workflow is cancelled' workflow_is "$deletion" CANCELED
+sql 'ALTER TABLE tenant DROP CONSTRAINT no_return' > /dev/null
+state_is "$second" "$ACTIVE" || fail "the tenant is $(check state "$second")"
+ran=$(history "$deletion" "$second")
+[ "$ran" = 'delete-access remove-data cancel' ] || fail "the workflow ran: $ran"
+record "$deletion" cancelled
+ok 'the tenant is active again although its access was gone already'
+
 step 'A deletion whose step in audit fails'
 sql 'ALTER TABLE deleted_tenant ADD CONSTRAINT no_closing CHECK (false) NOT VALID' audit > /dev/null
 organization=$(sql "SELECT organization_id FROM tenant WHERE tenant_id = '$(check uuid "$first")'")
