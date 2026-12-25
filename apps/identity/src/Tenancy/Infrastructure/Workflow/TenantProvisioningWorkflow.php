@@ -6,6 +6,8 @@ namespace GardenManager\Identity\Tenancy\Infrastructure\Workflow;
 
 use GardenManager\Platform\Temporal\Workflow\Steps;
 use Generator;
+use Symfony\Component\Uid\Ulid;
+use Symfony\Component\Uid\UuidV5;
 use Temporal\Exception\Failure\TemporalFailure;
 use Temporal\Workflow;
 use Temporal\Workflow\ReturnType;
@@ -24,15 +26,15 @@ final class TenantProvisioningWorkflow
     public const string NAME = 'tenant-provisioning';
 
     /**
-     * @param string $founderId the principal id of the user who asked for the tenant
-     * @param string $run       the run of the provisioning that this is, by which the tenant refuses the steps of any other
+     * @param UuidV5 $founderId the principal id of the user who asked for the tenant
+     * @param Ulid   $run       the run of the provisioning that this is, by which the tenant refuses the steps of any other
      *
-     * @return Generator<mixed, mixed, mixed, mixed> whether this run provisioned the tenant; false when the tenant was
-     *                                               not to be provisioned any more
+     * @return Generator<mixed, mixed, mixed, bool> whether this run provisioned the tenant; false when the tenant was
+     *                                              not to be provisioned any more
      */
     #[WorkflowMethod(name: self::NAME)]
     #[ReturnType('bool')]
-    public function provision(string $tenantId, string $founderId, string $run): Generator
+    public function provision(Ulid $tenantId, UuidV5 $founderId, Ulid $run): Generator
     {
         $steps = Workflow::newActivityStub(TenantProvisioningSteps::class, Steps::options());
         $undo = Workflow::newActivityStub(TenantProvisioningSteps::class, Steps::compensationOptions());

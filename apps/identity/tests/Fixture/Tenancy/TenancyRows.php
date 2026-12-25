@@ -207,6 +207,16 @@ final class TenancyRows
         return array_column(self::read('SELECT workflow_id FROM workflow_start WHERE tenant_id = ? ORDER BY position', [$tenantId->toRfc4122()]), 'workflow_id');
     }
 
+    /**
+     * @return list<array{run_id: string, activity_id: string, activity_type: string, result: string}> the activities that
+     *                      did their work in the tenant, in order
+     */
+    public static function activitiesOf(Ulid $tenantId): array
+    {
+        /** @var list<array{run_id: string, activity_id: string, activity_type: string, result: string}> */
+        return self::read('SELECT run_id, activity_id, activity_type, result FROM activity_execution WHERE tenant_id = ? ORDER BY recorded_at, id', [$tenantId->toRfc4122()]);
+    }
+
     public static function organizations(): int
     {
         return self::count('organization');

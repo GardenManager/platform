@@ -5,56 +5,35 @@ declare(strict_types=1);
 namespace GardenManager\Identity\Tests\Fixture\Tenancy;
 
 use Doctrine\DBAL\Connection;
-use GardenManager\Identity\Tenancy\Infrastructure\Workflow\TenantProvisioningSteps;
+use GardenManager\Identity\Tests\Fixture\Workflow\ActivityTasks;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Tenancy\TenantContext;
-use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
 use PHPUnit\Framework\Assert;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Contracts\Service\ResetInterface;
 
 /**
- * Runs the steps of the provisioning that a command asked for as the worker runs them: with the input and in the trace of
- * the stored start, the services reset after each. The order of the steps is that of TenantProvisioningWorkflow, which
+ * Runs the steps of the provisioning that a command asked for in the worker of the kernel, with the input and in the trace
+ * of the stored start. The order of the steps is that of TenantProvisioningWorkflow, which
  * make test-tenant-provisioning runs.
  */
 final class Provisioning
 {
+    public const array STEPS = ['create-owner', 'grant-access', 'create-default-roles', 'grant-access', 'activate'];
+
     public static function complete(ContainerInterface $container, Ulid $tenantId): void
-    {
-        $steps = $container->get(TenantProvisioningSteps::class);
-        Assert::assertInstanceOf(TenantProvisioningSteps::class, $steps);
-        [$input, $traceparent] = self::start($container, $tenantId);
-
-        self::step($container, $traceparent, static fn(): bool => $steps->createOwner(...$input));
-        self::step($container, $traceparent, static fn(): string => $steps->grantAccess(...$input));
-        self::step($container, $traceparent, static fn(): string => $steps->createDefaultRoles(...$input));
-        self::step($container, $traceparent, static fn(): string => $steps->grantAccess(...$input));
-        self::step($container, $traceparent, static fn(): string => $steps->activate(...$input));
-    }
-
-    /**
-     * Runs one step and resets the services, as the worker does after an activity.
-     *
-     * @template T
-     *
-     * @param callable(): T $step
-     *
-     * @return T
-     */
-    public static function step(ContainerInterface $container, string $traceparent, callable $step): mixed
     {
         $resetter = $container->get('services_resetter');
         Assert::assertInstanceOf(ResetInterface::class, $resetter);
+        [$input, $traceparent] = self::start($container, $tenantId);
         $resetter->reset();
-        $scope = TraceContextPropagator::getInstance()->extract(['traceparent' => $traceparent])->activate();
-        try {
-            return $step();
-        } finally {
-            $scope->detach();
-            $resetter->reset();
+        $tasks = new ActivityTasks('identity');
+        foreach (self::STEPS as $step) {
+            $tasks->addInTrace($traceparent, 'tenant-provisioning.' . $step, ...$input);
         }
+        $tasks->runIn($container);
+        Assert::assertSame(array_fill(0, count(self::STEPS), null), $tasks->failures());
     }
 
     /**

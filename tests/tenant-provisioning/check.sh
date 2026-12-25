@@ -4,7 +4,8 @@
 # default roles and their access, and known to other services only then; with the default roles failing for good, a failed
 # tenant without a membership, a role, a tuple and an event, also after the projector and the reconcile ran, and although a
 # compensation failed more often than a step may; started again
-# by an operator once the cause is gone; and with OpenFGA away, no manual action, while a run cancelled meanwhile is undone
+# by an operator once the cause is gone; with a worker that dies between the commit of a step and its answer, the recorded
+# result in place of a second change; and with OpenFGA away, no manual action, while a run cancelled meanwhile is undone
 # once OpenFGA is back. The histories hold ids only.
 set -eu
 
@@ -140,6 +141,27 @@ read_topic
 [ "$(events "$tenant" tenant.created)" = 1 ] || fail 'the topic does not hold the creation of the tenant once'
 [ "$(temporal workflow count --query "WorkflowId STARTS_WITH 'tenant-provisioning/$tenant'" --output json | sed -n 's/.*"count": *"\([0-9]*\)".*/\1/p')" = 2 ] || fail 'the second run has no workflow id of its own'
 ok 'a second workflow provisioned the tenant'
+
+step 'A worker that dies before it answers'
+compose exec -T identity-worker sh -c 'mkdir -p /tmp/kill-before-answer && cd /tmp/kill-before-answer && touch tenant-provisioning.create-owner tenant-provisioning.create-default-roles tenant-provisioning.activate'
+# shellcheck disable=SC2046
+set -- $(sign_up 'Orchard of max@example.com')
+tenant=$4
+wait_for 60 'the tenant is active' state_is "$tenant" "$ACTIVE"
+wait_for 60 'the workflow completes' workflow_is "tenant-provisioning/$tenant" COMPLETED
+compose exec -T identity-worker sh -c '[ -z "$(ls /tmp/kill-before-answer)" ]' || fail 'the worker did not die at each of the three steps'
+[ "$(sql "SELECT string_agg(activity_type, ' ' ORDER BY recorded_at) FROM activity_execution WHERE tenant_id = '$(check uuid "$tenant" | tr -d '\r')'")" \
+    = 'tenant-provisioning.create-owner tenant-provisioning.grant-access tenant-provisioning.create-default-roles tenant-provisioning.grant-access tenant-provisioning.activate' ] \
+    || fail 'not every step is recorded once'
+for name in create-owner create-default-roles activate; do
+    compose logs --no-color --no-log-prefix identity-worker | grep -F "The step tenant-provisioning.$name of the workflow tenant-provisioning/$tenant did its work before; attempt 2 returns the recorded result." > /dev/null \
+        || fail "the second attempt of $name did not return the recorded result"
+done
+read_topic
+[ "$(events "$tenant" tenant.created) $(events "$tenant" membership.created) $(events "$tenant" role.created)" = '1 1 2' ] || fail 'the topic does not hold each event of the tenant once'
+ran=$(history "tenant-provisioning/$tenant" "$tenant")
+[ "$ran" = 'create-owner grant-access create-default-roles grant-access activate' ] || fail "the workflow ran: $ran"
+ok 'the second attempt of each step returned the recorded result, and every event went out once'
 
 step 'OpenFGA away'
 compose stop openfga
