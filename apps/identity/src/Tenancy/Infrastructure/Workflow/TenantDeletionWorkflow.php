@@ -34,8 +34,7 @@ final class TenantDeletionWorkflow
      * @param UuidV5 $userId the principal id of the user who asked for the deletion
      * @param Ulid   $run    the run of the tenant that this is, by which the tenant refuses the steps of any other
      *
-     * @return Generator<mixed, mixed, mixed, bool> whether this run removed the tenant; false when another run took its
-     *                                              place
+     * @return Generator<mixed, mixed, mixed, bool> whether the tenant is gone; false when another run works on it instead
      */
     #[WorkflowMethod(name: self::NAME)]
     #[ReturnType('bool')]
