@@ -305,6 +305,16 @@ final class TenancyRows
     }
 
     /**
+     * Deletes the events of the tenant from the outbox and its workflows from the starts, as the relay and the starter do.
+     */
+    public static function publishOutboxOf(Ulid $tenantId): void
+    {
+        foreach (['outbox', 'workflow_start'] as $table) {
+            self::read(sprintf('DELETE FROM %s WHERE tenant_id = ? RETURNING id', $table), [$tenantId->toRfc4122()]);
+        }
+    }
+
+    /**
      * Every row of every table as JSON, by table.
      *
      * @return array<string, string>

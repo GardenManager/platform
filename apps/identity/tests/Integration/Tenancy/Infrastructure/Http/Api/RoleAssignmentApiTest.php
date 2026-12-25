@@ -226,7 +226,7 @@ final class RoleAssignmentApiTest extends WebTestCase
         $administrator = Ulid::fromString(TenancyRows::defaultRolesOf($this->tenant)['administrator']);
         [$sam, $samId] = $this->member();
         $group = $this->group('Board', $samId);
-        $everything = array_values(array_diff(TenantPermissionCatalog::PERMISSIONS, ['can_manage_tenant']));
+        $everything = array_values(array_diff(TenantPermissionCatalog::PERMISSIONS, ['can_manage_tenant', 'can_delete_tenant']));
         $this->assign($administrator, $samId);
         self::assertSame($everything, $this->permissionsOf($sam));
 

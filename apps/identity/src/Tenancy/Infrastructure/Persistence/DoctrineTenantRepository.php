@@ -34,6 +34,11 @@ final readonly class DoctrineTenantRepository implements TenantRepository
         $this->entityManager->persist($tenant);
     }
 
+    public function remove(Tenant $tenant): void
+    {
+        $this->entityManager->remove($tenant);
+    }
+
     public function find(Ulid $tenantId): ?Tenant
     {
         return $this->entityManager->find(Tenant::class, $tenantId);

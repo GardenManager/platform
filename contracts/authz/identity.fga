@@ -16,6 +16,7 @@ type organization
     define member: [user] or admin
     define can_create_tenant: admin
     define can_manage_admins: admin
+    define can_delete_tenants: admin
     define can_view_organization: member
 
 # A group id is scoped by its tenant: group:<tenant id>/<group id>.
@@ -39,6 +40,7 @@ type tenant
     define can_view_tenant: member or admin
     define can_view_members: can_manage_members or can_manage_groups or can_manage_roles
     define can_manage_tenant: admin
+    define can_delete_tenant: can_delete_tenants from organization
     define can_manage_members: [role#assignee] or admin
     define can_manage_groups: [role#assignee] or admin
     define can_manage_roles: [role#assignee] or admin

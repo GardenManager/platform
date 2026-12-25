@@ -49,7 +49,7 @@ final class MyPermissionsApiTest extends WebTestCase
         $this->principal = AuthorizationTuples::principalOf($this->token);
     }
 
-    public function testAnOwnerHoldsEveryPermissionOfTheCatalogInOneBatchCheckBehindTheGate(): void
+    public function testAnOwnerHoldsEveryPermissionOfTheCatalogButTheDeletionInOneBatchCheckBehindTheGate(): void
     {
         $tenant = StoredTenants::create(self::getContainer(), owner: $this->principal);
 
@@ -57,7 +57,7 @@ final class MyPermissionsApiTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(200);
         self::assertResponseHeaderSame('Content-Type', 'application/json');
-        self::assertSame(['permissions' => TenantPermissionCatalog::PERMISSIONS], $permissions);
+        self::assertSame(['permissions' => array_values(array_diff(TenantPermissionCatalog::PERMISSIONS, ['can_delete_tenant']))], $permissions);
         self::assertSame([self::check($tenant, 'can_view_tenant', $this->principal)], array_column(self::openFgaChecks(), 'check'));
         self::assertSame(
             [[

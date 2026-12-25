@@ -36,6 +36,7 @@ final class AccessTexts
             'can_view_tenant' => new TranslatableMessage('permission.view_tenant.label', domain: 'common'),
             'can_view_members' => new TranslatableMessage('permission.view_members.label', domain: 'common'),
             'can_manage_tenant' => new TranslatableMessage('permission.manage_tenant.label', domain: 'common'),
+            'can_delete_tenant' => new TranslatableMessage('permission.delete_tenant.label', domain: 'common'),
             'can_manage_members' => new TranslatableMessage('permission.manage_members.label', domain: 'common'),
             'can_manage_groups' => new TranslatableMessage('permission.manage_groups.label', domain: 'common'),
             'can_manage_roles' => new TranslatableMessage('permission.manage_roles.label', domain: 'common'),

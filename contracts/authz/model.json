@@ -71,6 +71,7 @@
             ]
           },
           "can_create_tenant": {},
+          "can_delete_tenants": {},
           "can_manage_admins": {},
           "can_view_organization": {},
           "member": {
@@ -90,6 +91,11 @@
           "this": {}
         },
         "can_create_tenant": {
+          "computedUserset": {
+            "relation": "admin"
+          }
+        },
+        "can_delete_tenants": {
           "computedUserset": {
             "relation": "admin"
           }
@@ -196,6 +202,7 @@
         "module": "identity",
         "relations": {
           "admin": {},
+          "can_delete_tenant": {},
           "can_manage_groups": {
             "directly_related_user_types": [
               {
@@ -281,6 +288,16 @@
                 }
               }
             ]
+          }
+        },
+        "can_delete_tenant": {
+          "tupleToUserset": {
+            "computedUserset": {
+              "relation": "can_delete_tenants"
+            },
+            "tupleset": {
+              "relation": "organization"
+            }
           }
         },
         "can_manage_groups": {

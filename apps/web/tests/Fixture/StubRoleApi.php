@@ -18,7 +18,7 @@ final class StubRoleApi
     public const string AUDITOR = '01JF3Q7X8Y9Z0A1B2C3D4E5R0B';
     public const string ROLE_ID = '01JF3Q7X8Y9Z0A1B2C3D4E5R1A';
     public const string CREATED_ROLE_ID = '01JF3Q7X8Y9Z0A1B2C3D4E5R2B';
-    private const array CATALOG = ['can_view_tenant', 'can_view_members', 'can_manage_tenant', 'can_manage_members', 'can_manage_groups', 'can_manage_roles', 'can_view_audit_log'];
+    private const array CATALOG = ['can_view_tenant', 'can_view_members', 'can_manage_tenant', 'can_delete_tenant', 'can_manage_members', 'can_manage_groups', 'can_manage_roles', 'can_view_audit_log'];
 
     /** @var array<string, array{id: string, tenantId: string, name: string|null, defaultRole: string|null, permissions: list<string>}> by id */
     private static array $roles = [];

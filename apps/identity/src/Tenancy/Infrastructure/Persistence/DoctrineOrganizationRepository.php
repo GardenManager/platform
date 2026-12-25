@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Infrastructure\Persistence;
 
+use Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Types\Types;
@@ -64,6 +65,28 @@ final readonly class DoctrineOrganizationRepository implements OrganizationRepos
     public function findForUpdate(Ulid $organizationId): ?Organization
     {
         return $this->entityManager->find(Organization::class, $organizationId, LockMode::PESSIMISTIC_WRITE);
+    }
+
+    public function removeWithoutTenants(Organization $organization): bool
+    {
+        $connection = $this->entityManager->getConnection();
+        try {
+            // A savepoint keeps the surrounding transaction usable after the violation, and the admins.
+            $connection->transactional(static function () use ($connection, $organization): void {
+                foreach (['organization_admin' => 'organization_id', 'organization' => 'id'] as $table => $column) {
+                    $connection->createQueryBuilder()
+                        ->delete($table)
+                        ->where(sprintf('%s = :organization', $column))
+                        ->setParameter('organization', $organization->id(), UlidType::NAME)
+                        ->executeStatement();
+                }
+            });
+        } catch (ForeignKeyConstraintViolationException) {
+            return false;
+        }
+        $this->audit->deleted($organization);
+
+        return true;
     }
 
     public function findPersonal(Uuid $principalId): ?Organization

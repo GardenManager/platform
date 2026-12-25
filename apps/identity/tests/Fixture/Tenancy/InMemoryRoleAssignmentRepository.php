@@ -33,7 +33,12 @@ final class InMemoryRoleAssignmentRepository implements RoleAssignmentRepository
 
     public function findForShare(Ulid $tenantId, Ulid $assignmentId): ?RoleAssignment
     {
-        return $this->ofTenant($tenantId, static fn(RoleAssignment $assignment): bool => $assignment->id()->equals($assignmentId))[0] ?? null;
+        return $this->matching($tenantId, static fn(RoleAssignment $assignment): bool => $assignment->id()->equals($assignmentId))[0] ?? null;
+    }
+
+    public function ofTenant(Ulid $tenantId, int $limit): array
+    {
+        return array_slice($this->matching($tenantId, static fn(): bool => true), 0, $limit);
     }
 
     public function toMemberForUpdate(Ulid $tenantId, Ulid $roleId, Uuid $userId): ?RoleAssignment
@@ -56,7 +61,7 @@ final class InMemoryRoleAssignmentRepository implements RoleAssignmentRepository
 
     public function ofRoleForUpdate(Ulid $tenantId, Ulid $roleId): array
     {
-        return $this->ofTenant($tenantId, static fn(RoleAssignment $assignment): bool => $assignment->role()->id()->equals($roleId));
+        return $this->matching($tenantId, static fn(RoleAssignment $assignment): bool => $assignment->role()->id()->equals($roleId));
     }
 
     public function ofRoleForShare(Ulid $tenantId, Ulid $roleId): array
@@ -66,7 +71,7 @@ final class InMemoryRoleAssignmentRepository implements RoleAssignmentRepository
 
     public function ofMemberForUpdate(Ulid $tenantId, Uuid $userId): array
     {
-        return $this->ofTenant($tenantId, static fn(RoleAssignment $assignment): bool => $userId->equals($assignment->userId()));
+        return $this->matching($tenantId, static fn(RoleAssignment $assignment): bool => $userId->equals($assignment->userId()));
     }
 
     public function ofGroupForUpdate(Ulid $tenantId, Ulid $groupId): array
@@ -76,7 +81,7 @@ final class InMemoryRoleAssignmentRepository implements RoleAssignmentRepository
 
     public function ofGroup(Ulid $tenantId, Ulid $groupId): array
     {
-        return $this->ofTenant($tenantId, static fn(RoleAssignment $assignment): bool => $groupId->equals($assignment->group()?->id()));
+        return $this->matching($tenantId, static fn(RoleAssignment $assignment): bool => $groupId->equals($assignment->group()?->id()));
     }
 
     public function reaching(Ulid $tenantId, Uuid $userId): array
@@ -122,7 +127,7 @@ final class InMemoryRoleAssignmentRepository implements RoleAssignmentRepository
      *
      * @return list<RoleAssignment> in the order of their ids
      */
-    private function ofTenant(Ulid $tenantId, callable $matches): array
+    private function matching(Ulid $tenantId, callable $matches): array
     {
         $assignments = array_values(array_filter($this->assignments, static fn(RoleAssignment $assignment): bool => $assignment->tenantId()->equals($tenantId) && $matches($assignment)));
         usort($assignments, static fn(RoleAssignment $a, RoleAssignment $b): int => $a->id()->toString() <=> $b->id()->toString());

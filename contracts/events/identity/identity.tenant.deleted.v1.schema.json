@@ -1,0 +1,19 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "The tenant is gone, with its memberships, invitations, groups and roles, none of which has an event of its own. A service that keeps data of the tenant applies its own rule to it. The subject is the tenant itself, whose version grew with the deletion.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "required": ["tenant"],
+    "properties": {
+        "type": { "const": "identity.tenant.deleted.v1" },
+        "tenant": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["organizationId"],
+            "properties": {
+                "organizationId": { "$ref": "../envelope.schema.json#/definitions/ulid" }
+            }
+        }
+    }
+}

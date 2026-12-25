@@ -23,6 +23,11 @@ final class EffectivePermissions
     private const array OF_MEMBERS = ['can_view_tenant'];
 
     /**
+     * What an admin of the organization alone may do, and an owner of the tenant may not.
+     */
+    private const array OF_ORGANIZATION_ADMINS = ['can_delete_tenant'];
+
+    /**
      * Permissions that follow from holding one of others.
      */
     private const array IMPLIED = [
@@ -36,16 +41,11 @@ final class EffectivePermissions
      */
     public static function of(Membership $membership, bool $organizationAdmin, array $assignments): array
     {
-        $admin = [];
-        if (MembershipRole::Owner === $membership->role()) {
-            $admin[] = new PermissionSourceView(PermissionSourceView::OWNER);
-        }
-        if ($organizationAdmin) {
-            $admin[] = new PermissionSourceView(PermissionSourceView::ORGANIZATION_ADMIN);
-        }
+        $ofOrganization = $organizationAdmin ? [new PermissionSourceView(PermissionSourceView::ORGANIZATION_ADMIN)] : [];
+        $admin = [...MembershipRole::Owner === $membership->role() ? [new PermissionSourceView(PermissionSourceView::OWNER)] : [], ...$ofOrganization];
         $held = [];
         foreach (TenantPermissionCatalog::PERMISSIONS as $permission) {
-            $sources = $admin;
+            $sources = in_array($permission, self::OF_ORGANIZATION_ADMINS, true) ? $ofOrganization : $admin;
             if (in_array($permission, self::OF_MEMBERS, true) && MembershipRole::Member === $membership->role()) {
                 $sources[] = new PermissionSourceView(PermissionSourceView::MEMBER);
             }

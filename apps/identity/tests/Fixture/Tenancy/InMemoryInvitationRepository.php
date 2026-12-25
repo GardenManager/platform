@@ -22,6 +22,11 @@ final class InMemoryInvitationRepository implements InvitationRepository
         $this->invitations[] = $invitation;
     }
 
+    public function remove(Invitation $invitation): void
+    {
+        $this->invitations = array_values(array_filter($this->invitations, static fn(Invitation $kept): bool => $kept !== $invitation));
+    }
+
     public function find(Ulid $tenantId, Ulid $invitationId): ?Invitation
     {
         return array_find($this->ofTenant($tenantId), static fn(Invitation $invitation): bool => $invitation->id()->equals($invitationId));

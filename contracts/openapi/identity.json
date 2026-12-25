@@ -265,6 +265,81 @@
                 }
             }
         },
+        "/v1/cell/tenants/{id}": {
+            "get": {
+                "operationId": "cell_tenant",
+                "tags": [
+                    "CellTenant"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "CellTenant resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CellTenant"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/PermissionDeniedProblem"
+                    },
+                    "404": {
+                        "description": "Not Found, or Tenant not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Retrieves a CellTenant resource.",
+                "description": "Retrieves a CellTenant resource.",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "CellTenant identifier",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            }
+        },
         "/v1/tenants/{tenantId}/groups": {
             "get": {
                 "operationId": "groups",
@@ -6958,6 +7033,280 @@
                 }
             }
         },
+        "/v1/cell/tenants/{id}/deletion": {
+            "put": {
+                "operationId": "delete_cell_tenant",
+                "tags": [
+                    "TenantDeletion"
+                ],
+                "responses": {
+                    "202": {
+                        "description": "The tenant is being deleted.",
+                        "links": {}
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequestProblem"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Not a user, or Permission denied.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotAUserProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-a-user": "#/components/schemas/NotAUserProblem",
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found, or Tenant not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "415": {
+                        "$ref": "#/components/responses/UnsupportedMediaTypeProblem"
+                    },
+                    "422": {
+                        "description": "Tenant name not confirmed, or Validation failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantNameNotConfirmedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/ValidationFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-name-not-confirmed": "#/components/schemas/TenantNameNotConfirmedProblem",
+                                            "validation-failed": "#/components/schemas/ValidationFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Delete a tenant of the cell.",
+                "description": "The name of the tenant confirms the deletion, which cannot be undone. Every request of the tenant is refused from the answer on, and a workflow removes its access, its memberships, invitations, groups and roles, and then the tenant itself, with a personal organization that is left without a tenant. Its audit log stays until its retention ends. A tenant in any status can be deleted; for one that is being deleted, another workflow takes the place of one that was lost.",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "The id of the tenant.",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ],
+                "requestBody": {
+                    "description": "The updated TenantDeletion resource",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TenantDeletion.DeleteTenantInput"
+                            }
+                        }
+                    },
+                    "required": true
+                }
+            }
+        },
+        "/v1/organizations/{organizationId}/tenants/{id}/deletion": {
+            "put": {
+                "operationId": "delete_tenant",
+                "tags": [
+                    "TenantDeletion"
+                ],
+                "responses": {
+                    "202": {
+                        "description": "The tenant is being deleted.",
+                        "links": {}
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequestProblem"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Not a user, or Permission denied.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotAUserProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-a-user": "#/components/schemas/NotAUserProblem",
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found, or Tenant not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "415": {
+                        "$ref": "#/components/responses/UnsupportedMediaTypeProblem"
+                    },
+                    "422": {
+                        "description": "Tenant name not confirmed, or Validation failed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TenantNameNotConfirmedProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/ValidationFailedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "tenant-name-not-confirmed": "#/components/schemas/TenantNameNotConfirmedProblem",
+                                            "validation-failed": "#/components/schemas/ValidationFailedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Delete a tenant of the organization.",
+                "description": "The name of the tenant confirms the deletion, which cannot be undone. Every request of the tenant is refused from the answer on, and a workflow removes its access, its memberships, invitations, groups and roles, and then the tenant itself, with a personal organization that is left without a tenant. Its audit log stays until its retention ends. A tenant in any status can be deleted; for one that is being deleted, another workflow takes the place of one that was lost. A tenant of another organization answers as one that does not exist.",
+                "parameters": [
+                    {
+                        "name": "organizationId",
+                        "in": "path",
+                        "description": "The id of the organization.",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    },
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "The id of the tenant.",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ],
+                "requestBody": {
+                    "description": "The updated TenantDeletion resource",
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TenantDeletion.DeleteTenantInput"
+                            }
+                        }
+                    },
+                    "required": true
+                }
+            }
+        },
         "/v1/tenants/{tenantId}": {
             "get": {
                 "operationId": "tenant",
@@ -7600,6 +7949,24 @@
                     }
                 }
             },
+            "CellTenant": {
+                "type": "object",
+                "description": "A tenant of the cell with its name and status, for the operator of the cell.",
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "organizationId": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    }
+                }
+            },
             "Group": {
                 "type": "object",
                 "description": "A group of the tenant with the number of its members.",
@@ -8077,6 +8444,7 @@
                                         "can_view_tenant",
                                         "can_view_members",
                                         "can_manage_tenant",
+                                        "can_delete_tenant",
                                         "can_manage_members",
                                         "can_manage_groups",
                                         "can_manage_roles",
@@ -8248,6 +8616,7 @@
                                 "can_view_tenant",
                                 "can_view_members",
                                 "can_manage_tenant",
+                                "can_delete_tenant",
                                 "can_manage_members",
                                 "can_manage_groups",
                                 "can_manage_roles",
@@ -8673,6 +9042,15 @@
             },
             "Tenant.CreateTenantInput": {
                 "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    }
+                }
+            },
+            "TenantDeletion.DeleteTenantInput": {
+                "type": "object",
+                "description": "Deletes the tenant for an admin of its organization.",
                 "properties": {
                     "name": {
                         "type": "string"
@@ -9887,6 +10265,31 @@
                     "status"
                 ]
             },
+            "TenantNameNotConfirmedProblem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "tenant-name-not-confirmed"
+                    },
+                    "title": {
+                        "type": "string",
+                        "const": "Tenant name not confirmed"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "const": 422
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
+                    "status"
+                ]
+            },
             "TenantNotFoundProblem": {
                 "type": "object",
                 "properties": {
@@ -10467,6 +10870,10 @@
             "description": "Resource 'Bootstrap' operations."
         },
         {
+            "name": "CellTenant",
+            "description": "Resource 'CellTenant' operations."
+        },
+        {
             "name": "GroupMember",
             "description": "Resource 'GroupMember' operations."
         },
@@ -10557,6 +10964,10 @@
         {
             "name": "Roles",
             "description": "Resource 'Roles' operations."
+        },
+        {
+            "name": "TenantDeletion",
+            "description": "Resource 'TenantDeletion' operations."
         },
         {
             "name": "TenantDetails",

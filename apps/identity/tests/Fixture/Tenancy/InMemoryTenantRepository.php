@@ -33,6 +33,11 @@ final class InMemoryTenantRepository implements TenantRepository
         $this->tenants[$tenant->tenantId()->toString()] = $tenant;
     }
 
+    public function remove(Tenant $tenant): void
+    {
+        unset($this->tenants[$tenant->tenantId()->toString()]);
+    }
+
     public function find(Ulid $tenantId): ?Tenant
     {
         return $this->tenants[$tenantId->toString()] ?? null;

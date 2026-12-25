@@ -21,6 +21,7 @@ final class InMemoryOrganizationRepository implements OrganizationRepository
     private array $organizations = [];
 
     public ?Organization $racedBy = null;
+    public bool $ownsTenant = false;
 
     public function add(Organization $organization): void
     {
@@ -50,6 +51,16 @@ final class InMemoryOrganizationRepository implements OrganizationRepository
     public function findForUpdate(Ulid $organizationId): ?Organization
     {
         return $this->find($organizationId);
+    }
+
+    public function removeWithoutTenants(Organization $organization): bool
+    {
+        if ($this->ownsTenant) {
+            return false;
+        }
+        unset($this->organizations[$organization->id()->toString()]);
+
+        return true;
     }
 
     public function findPersonal(Uuid $principalId): ?Organization

@@ -28,5 +28,12 @@ interface OrganizationRepository
      */
     public function findForUpdate(Ulid $organizationId): ?Organization;
 
+    /**
+     * Deletes the organization and its admins at once, unless it owns a tenant, also one that row-level security hides.
+     *
+     * @return bool false when it owns a tenant, which changes nothing
+     */
+    public function removeWithoutTenants(Organization $organization): bool;
+
     public function findPersonal(Uuid $principalId): ?Organization;
 }

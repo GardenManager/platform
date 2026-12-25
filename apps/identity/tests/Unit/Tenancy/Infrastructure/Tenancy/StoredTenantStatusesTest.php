@@ -29,7 +29,7 @@ final class StoredTenantStatusesTest extends TestCase
         $suspended->activate($now);
         $suspended->suspend($now);
         $deleting = Tenant::provision(Tenant::newId(), $organization, 'West plots', Uuid::v4(), $now);
-        $deleting->startDeletion($now);
+        $deleting->delete($now);
         $tenants = new InMemoryTenantRepository();
         $statuses = new StoredTenantStatuses($tenants);
 

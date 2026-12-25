@@ -18,6 +18,8 @@ interface TenantRepository
 {
     public function add(Tenant $tenant): void;
 
+    public function remove(Tenant $tenant): void;
+
     public function find(Ulid $tenantId): ?Tenant;
 
     /**

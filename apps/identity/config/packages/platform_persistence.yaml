@@ -8,3 +8,6 @@ platform_persistence:
         leave_tenant: 'A user leaves a suspended tenant too, so the route is tenant-less, and a transaction sees a tenant only when it begins inside it.'
         suspend_tenant: 'The operator of the cell acts on a tenant from outside of it, and a transaction sees a tenant only when it begins inside it.'
         resume_tenant: 'The operator of the cell acts on a tenant from outside of it, and a transaction sees a tenant only when it begins inside it.'
+        cell_tenant: 'The operator of the cell looks at a tenant from outside of it, and a transaction sees a tenant only when it begins inside it.'
+        delete_tenant: 'An admin of the organization also deletes a suspended tenant, whose gate refuses everyone, and a transaction sees a tenant only when it begins inside it.'
+        delete_cell_tenant: 'The operator of the cell acts on a tenant from outside of it, and a transaction sees a tenant only when it begins inside it.'

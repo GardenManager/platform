@@ -28,9 +28,11 @@ use Symfony\Component\Uid\Ulid;
 final readonly class OutboxTenancyEvents implements TenancyEvents
 {
     public const string ORGANIZATION_CREATED = 'identity.organization.created.v1';
+    public const string ORGANIZATION_DELETED = 'identity.organization.deleted.v1';
     public const string TENANT_CREATED = 'identity.tenant.created.v1';
     public const string TENANT_SUSPENDED = 'identity.tenant.suspended.v1';
     public const string TENANT_RESUMED = 'identity.tenant.resumed.v1';
+    public const string TENANT_DELETED = 'identity.tenant.deleted.v1';
     public const string MEMBERSHIP_CREATED = 'identity.membership.created.v1';
     public const string MEMBERSHIP_CHANGED = 'identity.membership.changed.v1';
     public const string MEMBERSHIP_REVOKED = 'identity.membership.revoked.v1';
@@ -58,7 +60,7 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
     private const int CREATED = 1;
 
     /**
-     * The version that its removal gives an organization admin or the assignment of a role, which never change.
+     * The version that its removal gives an organization, one of its admins or the assignment of a role, which never change.
      */
     private const int REVOKED = 2;
 
@@ -69,6 +71,11 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
         $this->outbox->emitWithoutTenant(self::ORGANIZATION_CREATED, $organization->id(), self::CREATED, [
             'personal' => null !== $organization->personalPrincipalId(),
         ]);
+    }
+
+    public function organizationDeleted(Organization $organization): void
+    {
+        $this->outbox->emitWithoutTenant(self::ORGANIZATION_DELETED, $organization->id(), self::REVOKED, []);
     }
 
     public function tenantCreated(Tenant $tenant): void
@@ -87,6 +94,13 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
     public function tenantResumed(Tenant $tenant): void
     {
         $this->outbox->emitIn($tenant->tenantId(), self::TENANT_RESUMED, $tenant->tenantId(), $tenant->version(), []);
+    }
+
+    public function tenantDeleted(Tenant $tenant): void
+    {
+        $this->outbox->emitIn($tenant->tenantId(), self::TENANT_DELETED, $tenant->tenantId(), $tenant->version(), [
+            'organizationId' => $tenant->organizationId()->toBase32(),
+        ]);
     }
 
     public function membershipCreated(Membership $membership): void

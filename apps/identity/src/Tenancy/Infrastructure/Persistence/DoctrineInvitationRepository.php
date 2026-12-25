@@ -32,6 +32,11 @@ final readonly class DoctrineInvitationRepository implements InvitationRepositor
         $this->entityManager->persist($invitation);
     }
 
+    public function remove(Invitation $invitation): void
+    {
+        $this->entityManager->remove($invitation);
+    }
+
     public function find(Ulid $tenantId, Ulid $invitationId): ?Invitation
     {
         return $this->one($this->invitation($tenantId, $invitationId)->getQuery());

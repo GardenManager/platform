@@ -15,6 +15,7 @@ final class TenantPermissionCatalog
         'can_view_tenant',
         'can_view_members',
         'can_manage_tenant',
+        'can_delete_tenant',
         'can_manage_members',
         'can_manage_groups',
         'can_manage_roles',

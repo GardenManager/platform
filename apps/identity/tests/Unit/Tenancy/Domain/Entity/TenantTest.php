@@ -91,6 +91,35 @@ final class TenantTest extends TestCase
         self::assertSame(3, $tenant->version(), 'Another run of the same suspension is no change of the tenant.');
     }
 
+    #[TestWith([TenantStatus::Active, TenantStatus::Active])]
+    #[TestWith([TenantStatus::Suspended, TenantStatus::Suspended])]
+    #[TestWith([TenantStatus::Failed, TenantStatus::Failed])]
+    #[TestWith([TenantStatus::Provisioning, TenantStatus::Failed])]
+    public function testADeletionGivesTheStatusBackUntilThePointOfNoReturn(TenantStatus $before, TenantStatus $after): void
+    {
+        $now = new DateTimeImmutable(self::CHANGED);
+        $tenant = self::tenant($before);
+        self::assertFalse($tenant->cancelDeletion($now), 'A tenant that is not being deleted stays as it is.');
+        $version = $tenant->version();
+
+        $tenant->delete($now);
+        $first = $tenant->workflowRun();
+        $tenant->delete($now->modify('+1 hour'));
+        self::assertFalse($tenant->isInRun($first), 'Another request replaces the run.');
+        self::assertSame([$version + 1, null], [$tenant->version(), $tenant->runEndedAt()]);
+        self::assertEquals($now, $tenant->runStartedAt());
+
+        self::assertTrue($tenant->cancelDeletion($now));
+        self::assertSame($after, $tenant->status());
+        self::assertNotNull($tenant->runEndedAt());
+
+        $tenant->delete($now);
+        $tenant->commitDeletion();
+        self::assertFalse($tenant->cancelDeletion($now));
+        self::assertSame(TenantStatus::Deleting, $tenant->status());
+        self::assertNull($tenant->runEndedAt());
+    }
+
     #[TestWith([TenantStatus::Provisioning])]
     #[TestWith([TenantStatus::Failed])]
     #[TestWith([TenantStatus::Deleting])]
@@ -117,12 +146,12 @@ final class TenantTest extends TestCase
         yield 'provisioning is activated' => [TenantStatus::Provisioning, 'activate', TenantStatus::Active];
         yield 'provisioning fails' => [TenantStatus::Provisioning, 'failProvisioning', TenantStatus::Failed];
         yield 'failed is provisioned again' => [TenantStatus::Failed, 'restartProvisioning', TenantStatus::Provisioning];
-        yield 'failed starts its deletion' => [TenantStatus::Failed, 'startDeletion', TenantStatus::Deleting];
-        yield 'provisioning starts its deletion' => [TenantStatus::Provisioning, 'startDeletion', TenantStatus::Deleting];
+        yield 'failed starts its deletion' => [TenantStatus::Failed, 'delete', TenantStatus::Deleting];
+        yield 'provisioning starts its deletion' => [TenantStatus::Provisioning, 'delete', TenantStatus::Deleting];
         yield 'active is suspended' => [TenantStatus::Active, 'suspend', TenantStatus::Suspended];
-        yield 'active starts its deletion' => [TenantStatus::Active, 'startDeletion', TenantStatus::Deleting];
+        yield 'active starts its deletion' => [TenantStatus::Active, 'delete', TenantStatus::Deleting];
         yield 'suspended is resumed' => [TenantStatus::Suspended, 'resume', TenantStatus::Active];
-        yield 'suspended starts its deletion' => [TenantStatus::Suspended, 'startDeletion', TenantStatus::Deleting];
+        yield 'suspended starts its deletion' => [TenantStatus::Suspended, 'delete', TenantStatus::Deleting];
     }
 
     #[DataProvider('allowedChanges')]
@@ -154,7 +183,7 @@ final class TenantTest extends TestCase
         yield 'suspended is suspended' => [TenantStatus::Suspended, 'suspend', TenantStatus::Suspended];
         yield 'deleting is activated' => [TenantStatus::Deleting, 'activate', TenantStatus::Active];
         yield 'deleting is suspended' => [TenantStatus::Deleting, 'suspend', TenantStatus::Suspended];
-        yield 'deleting starts its deletion' => [TenantStatus::Deleting, 'startDeletion', TenantStatus::Deleting];
+        yield 'deleting is resumed' => [TenantStatus::Deleting, 'resume', TenantStatus::Active];
     }
 
     #[DataProvider('forbiddenChanges')]
@@ -190,7 +219,7 @@ final class TenantTest extends TestCase
             'restartProvisioning' => $tenant->restartProvisioning($at),
             'suspend' => $tenant->suspend($at),
             'resume' => $tenant->resume($at),
-            'startDeletion' => $tenant->startDeletion($at),
+            'delete' => $tenant->delete($at),
             default => self::fail(sprintf('There is no change %s.', $change)),
         };
     }

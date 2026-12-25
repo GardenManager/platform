@@ -38,6 +38,7 @@ tests:
           member: true
           can_create_tenant: true
           can_manage_admins: true
+          can_delete_tenants: true
           can_view_organization: true
       - user: user:dave
         object: organization:acme
@@ -46,6 +47,7 @@ tests:
           member: true
           can_create_tenant: false
           can_manage_admins: false
+          can_delete_tenants: false
           can_view_organization: true
       - user: user:anne
         object: organization:acme
@@ -54,6 +56,7 @@ tests:
           member: false
           can_create_tenant: false
           can_manage_admins: false
+          can_delete_tenants: false
           can_view_organization: false
       - user: user:carol
         object: organization:umbrella
@@ -61,8 +64,9 @@ tests:
           admin: false
           can_create_tenant: false
           can_manage_admins: false
+          can_delete_tenants: false
 
-  - name: the owner of a tenant is its admin and member and holds every permission on it
+  - name: the owner of a tenant is its admin and member and holds every permission on it but its deletion
     check:
       - user: user:anne
         object: tenant:a1
@@ -73,6 +77,7 @@ tests:
           can_view_tenant: true
           can_view_members: true
           can_manage_tenant: true
+          can_delete_tenant: false
           can_manage_members: true
           can_manage_groups: true
           can_manage_roles: true
@@ -88,6 +93,7 @@ tests:
           can_view_tenant: true
           can_view_members: false
           can_manage_tenant: false
+          can_delete_tenant: false
           can_manage_members: false
           can_manage_groups: false
           can_manage_roles: false
@@ -103,6 +109,7 @@ tests:
           can_view_tenant: true
           can_view_members: true
           can_manage_tenant: true
+          can_delete_tenant: true
           can_manage_members: true
           can_manage_groups: true
           can_manage_roles: true
@@ -115,6 +122,7 @@ tests:
           can_view_tenant: true
           can_view_members: true
           can_manage_tenant: true
+          can_delete_tenant: true
           can_manage_members: true
           can_manage_groups: true
           can_manage_roles: true
@@ -157,6 +165,7 @@ tests:
           can_view_tenant: false
           can_view_members: false
           can_manage_tenant: false
+          can_delete_tenant: false
           can_manage_members: false
           can_manage_groups: false
           can_manage_roles: false
@@ -171,6 +180,7 @@ tests:
           can_view_tenant: false
           can_view_members: false
           can_manage_tenant: false
+          can_delete_tenant: false
           can_manage_members: false
 
   - name: a tenant belongs to its organization
@@ -240,6 +250,7 @@ tests:
           can_view_tenant: false
           can_view_members: true
           can_manage_tenant: false
+          can_delete_tenant: false
           can_manage_members: true
           can_manage_groups: true
           can_manage_roles: true
@@ -283,6 +294,7 @@ tests:
           can_view_tenant: false
           can_view_members: false
           can_manage_tenant: false
+          can_delete_tenant: false
           can_manage_members: false
           can_manage_groups: false
           can_manage_roles: false
@@ -303,6 +315,7 @@ tests:
           admin: false
           can_view_tenant: false
           can_manage_tenant: false
+          can_delete_tenant: false
       - user: user:anne
         object: tenant:b1
         assertions:
@@ -319,3 +332,4 @@ tests:
           admin: false
           can_view_tenant: false
           can_manage_tenant: false
+          can_delete_tenant: false
