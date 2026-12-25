@@ -147,6 +147,12 @@ check_stan() {
     expect_fail stan "$fixtures/workflow-start/fail" \
         'StartsInController.php' 'StartsInCommandHandler.php' 'StartsThroughTheStarter.php' \
         'phpat.testOnlyTheStarterCallsTemporal'
+    expect_pass stan "$fixtures/workflow-payload/pass"
+    expect_fail stan "$fixtures/workflow-payload/fail" \
+        'EmailInput.php' '$email' 'OpenInput.php' 'LeakingContract.php' '$contracted' \
+        'LeakingSteps.php' '$address' '$plantIds' '$input' 'LeakingSteps::nameOf()' \
+        'LeakingWorkflow.php' 'LeakingWorkflow::run()' '$signalled' 'LeakingWorkflow::weight()' '$updated' \
+        'workflowPayload.type' 'workflowPayload.class'
     expect_fail stan "$fixtures/phpat-violation/apps/demo" \
         'src/Garden/Domain/Entity/Plant.php' \
         'phpat.testDomainClassesAreFinal'

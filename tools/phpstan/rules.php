@@ -12,6 +12,8 @@ use GardenManager\PHPStan\LocalStaticRule;
 use GardenManager\PHPStan\WorkerExitCallableRule;
 use GardenManager\PHPStan\WorkerExitRule;
 use GardenManager\PHPStan\WorkerStateRule;
+use GardenManager\PHPStan\WorkflowPayloadClassRule;
+use GardenManager\PHPStan\WorkflowPayloadRule;
 use GardenManager\PHPStan\WorkflowStartTest;
 
 require_once __DIR__ . '/src/WorkerState.php';
@@ -26,6 +28,9 @@ require_once __DIR__ . '/src/KafkaConsumerCloseArrayRule.php';
 require_once __DIR__ . '/src/AuthorizationWriteRule.php';
 require_once __DIR__ . '/src/AuthorizationWriteCallableRule.php';
 require_once __DIR__ . '/src/AuthorizationWriteArrayRule.php';
+require_once __DIR__ . '/src/PayloadType.php';
+require_once __DIR__ . '/src/WorkflowPayloadRule.php';
+require_once __DIR__ . '/src/WorkflowPayloadClassRule.php';
 require_once __DIR__ . '/src/WorkflowStartTest.php';
 
 return [
@@ -40,6 +45,8 @@ return [
         AuthorizationWriteRule::class,
         AuthorizationWriteCallableRule::class,
         AuthorizationWriteArrayRule::class,
+        WorkflowPayloadRule::class,
+        WorkflowPayloadClassRule::class,
     ],
     'services' => [
         ['class' => WorkflowStartTest::class, 'tags' => ['phpat.test']],
