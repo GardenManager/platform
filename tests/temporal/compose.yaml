@@ -1,0 +1,5 @@
+# The scripts of make test-temporal in the worker of identity. Paths are relative to the repository root.
+services:
+  identity-worker:
+    volumes:
+      - ./tests/temporal:/srv/gm/tests/temporal:ro

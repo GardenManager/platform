@@ -50,6 +50,7 @@ jobs:
       test-chart: ${{ steps.affected.outputs.test-chart }}
       fga-test: ${{ steps.affected.outputs.fga-test }}
       test-authz: ${{ steps.affected.outputs.test-authz }}
+      test-temporal: ${{ steps.affected.outputs.test-temporal }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -480,6 +481,21 @@ jobs:
       - run: make build service=fga cache=gha
       - run: make test-authz
 
+  # Without the cache of main, such as after a change of the PHP version, it compiles ext-grpc.
+  test-temporal:
+    name: test-temporal
+    needs: plan
+    if: needs.plan.outputs.test-temporal == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: make build service="qa identity-worker" cache=gha
+      - run: make test-temporal cache=gha
+
   # The images of the chart of deploy/charts for every commit of main, or of a branch run by hand, tagged with the
   # commit that the values of a cell name. The only job that writes to the registry, and on main the writer of the
   # cache scopes of the prod images.
@@ -513,7 +529,7 @@ jobs:
     name: cache
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -525,7 +541,7 @@ jobs:
       - run: make build service="$IMAGES" cache=gha-write
         env:
           COMPOSE_FILE: compose.yaml:tests/e2e/compose.yaml:tests/events/compose.yaml
-          IMAGES: frankenphp-dev frankenphp-prod qa web web-assets identity audit notification grafana fga e2e event-contracts
+          IMAGES: frankenphp-dev frankenphp-prod frankenphp-worker qa web web-assets identity identity-worker audit notification grafana fga e2e event-contracts
       - if: github.event_name == 'push' && steps.setup.outputs.composer-cached != 'true'
         run: make composer-cache
 
@@ -557,7 +573,7 @@ jobs:
   # The required check. A skipped job counts as passed; a failed or cancelled one fails it.
   ci:
     name: ci
-    needs: [plan, cross-cutting, project, test-images, test-build-cache, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-notification, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, fga-test, test-authz, publish-images, cache, test-ci, conventions]
+    needs: [plan, cross-cutting, project, test-images, test-build-cache, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-notification, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, fga-test, test-authz, test-temporal, publish-images, cache, test-ci, conventions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
