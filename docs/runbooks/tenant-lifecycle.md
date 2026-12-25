@@ -1,0 +1,73 @@
+# Tenant lifecycle
+
+The operator of the cell suspends a tenant and resumes it. The tenant is `suspended` or `active` as soon as the request is
+answered, and a workflow of `identity-worker` then changes the access of its users in OpenFGA, within seconds.
+[Workflows](../conventions/workflows.md#a-workflow-that-nothing-undoes) describes the pieces, and
+[Tenant provisioning](tenant-provisioning.md) how a tenant comes to be.
+
+| The tenant is | Its users | Its rows and the audit log |
+|---|---|---|
+| `suspended` | Every request of the tenant is refused: 403 `tenant-suspended` for a member and for an admin of its organization, 403 `tenant-access-revoked` for anybody else. `audit`, which knows no members, answers 403 `tenant-access-revoked` to everybody | Stay as they are |
+| `active` again | Have the access that the memberships, groups and roles grant | |
+
+A member may leave a suspended tenant. Nobody can be invited to it, and an open invitation waits for the resumption.
+
+## Suspend and resume
+
+Both take an access token of the operator of the cell, whom OpenFGA knows as `operator` of the cell
+([First cell operator](cell-bootstrap.md)), and the id of the tenant as a ULID. An admin of the organization cannot, so that
+nobody lifts a suspension of their own tenant.
+
+```bash
+curl -fsS -X PUT -H "Authorization: Bearer $TOKEN" https://api.gm.localtest.me/identity/v1/cell/tenants/<tenant id>/suspension
+```
+
+```bash
+curl -fsS -X DELETE -H "Authorization: Bearer $TOKEN" https://api.gm.localtest.me/identity/v1/cell/tenants/<tenant id>/suspension
+```
+
+Both answer 204, also when the tenant is suspended or active already. A tenant that is being set up, failed or is being
+deleted is a 409 `tenant-status-transition-not-allowed`. The audit log of the tenant names the operator as the actor of the
+change, and other services learn of it by `identity.tenant.suspended.v1` and `identity.tenant.resumed.v1` once the access
+is changed.
+
+`audit` has no source of the status, so between the answer and the end of the workflow the audit log of a suspended tenant
+can still be read. An admin of the organization may read it for up to 10 s more, while OpenFGA caches the answer of an
+earlier check.
+
+## Recognise a run that is stuck
+
+`identity-starter` reports the gauge `tenant.run.age` from the rows of the tenants every 5 seconds, also while the worker
+is down: for each `temporal.workflow.type` how many seconds ago the run began that has been at work longest, 0 for none.
+The alert `TenantRunSlow` of [docker/vmalert/rules/workflow.yaml](../../docker/vmalert/rules/workflow.yaml) fires when it
+stays above 300 for a minute.
+
+A suspended tenant refuses every request of `identity` whatever its run does. What a stuck suspension leaves open is the
+audit log, and what a stuck resumption leaves is a tenant that is `active` and refuses its members with 403
+`tenant-access-revoked`.
+
+```bash
+echo "SELECT tenant_id, status, workflow_run, run_started_at FROM tenant WHERE run_ended_at IS NULL ORDER BY run_started_at" | docker compose exec -T postgres psql -U postgres identity
+```
+
+```bash
+docker compose --profile temporal run --rm temporal-cli workflow list --query "WorkflowType IN ('tenant-suspension', 'tenant-resumption') AND ExecutionStatus='Running'"
+```
+
+The workflow id is the type, the tenant and the run, each id as a ULID.
+
+1. No run in the list: the start waits, see [Workflow starts](workflow-starts.md), or the run was terminated or lost, see
+   the end of this list.
+2. A run is open and no step is running: no worker polls the task queue. Start `identity-worker`.
+3. A step is tried again. `StepUnavailable` means that it could not reach its database or OpenFGA, `StepFailed` that it
+   failed otherwise. It goes on by itself, at most a minute after the cause is gone. The log of the worker names it:
+
+   ```bash
+   docker compose --profile temporal logs identity-worker | grep <tenant id>
+   ```
+
+4. No run works on the tenant any more, because it was cancelled or terminated or Temporal lost its data: send the same
+   request again. It starts another run in the place of the one that did not end.
+
+Do not cancel a run to stop it: nothing undoes a suspension or a resumption but the other request, which takes the place of
+the run at once.

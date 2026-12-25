@@ -2,7 +2,8 @@
 
 A process of several steps that spans services or stores is a Temporal workflow. The first is `tenant-provisioning` of
 `identity`, which turns a created tenant into an active one: [Undo what a failed run did](#undo-what-a-failed-run-did)
-shows it. [Temporal workers](../versions.md#temporal-workers)
+shows it. `tenant-suspension` and `tenant-resumption` show
+[a workflow that nothing undoes](#a-workflow-that-nothing-undoes). [Temporal workers](../versions.md#temporal-workers)
 lists the versions, the measurements and the known incompatibilities.
 
 ## The parts
@@ -41,7 +42,8 @@ none by command does not need the table.
   workflow id runs once: the starter starts it with the reuse policy `REJECT_DUPLICATE`, and the answer that the id
   runs or has run counts as started. So a repeated start, or one that comes again because its starter died, does
   nothing. A process that may happen again for one aggregate names the occasion too, such as
-  `tenant-suspension/{tenantId}/{number of the suspension}`; without it the second occasion would silently not run.
+  `tenant-suspension/{tenantId}/{run}` with the id of the run that the tenant keeps; without it the second occasion would
+  silently not run.
 - **After the retention.** The namespace forgets a closed workflow after 7 days, and its id could then start again. A
   row lives that long only when Temporal or the starter is away for days, or when a backup of the database is restored.
   So the first activity of a workflow reads the state of its aggregate and does nothing when the work is done.
@@ -206,6 +208,29 @@ roles, and `activate`, which emits the events of the tenant, its membership and 
 when the run does not provision the tenant, and the run ends. [Tenant provisioning](../runbooks/tenant-provisioning.md) is
 its runbook and `make test-tenant-provisioning` its check.
 
+## A workflow that nothing undoes
+
+Where a half-done process is worse than one that waits, undoing it is no answer: a suspension that gave up would leave
+people access. The command makes the change that counts in its own transaction, such as the status that refuses every
+request, and the workflow finishes what follows from it.
+
+- Its activities get `Steps::persistentOptions()` and are called without `Steps::attempt()`: each is tried until it
+  succeeds, whatever its failure, 1 s to 60 s apart. The run stays open meanwhile, which the Temporal UI shows.
+- The aggregate keeps the id of the run and when it began and ended (`workflow_run`, `run_started_at` and `run_ended_at` of
+  `tenant`). The last step ends it. So the rows tell which runs are still at work, also one that was terminated or lost,
+  and a gauge that a `ReportedMetrics` reports from them alerts the operators.
+- The opposite command replaces the run rather than waiting for it: it writes its own run into the aggregate, and every
+  step of the earlier one answers `false` from then on, which ends that workflow without an event.
+- The same command again does nothing once its run ended, and starts another run in its place while it did not. That is
+  the way out for a run that was lost, and it needs no console command.
+- A cancelled or terminated run leaves the aggregate as it is, with its run open.
+
+`tenant-suspension` has the steps `delete-access`, which deletes every tuple of the tenant, its roles and its groups, and
+`end`, which ends the run and emits `identity.tenant.suspended.v1`; `tenant-resumption` has `restore-access` and `end`. The
+rows stay, so every process that writes the tuples from them has to know the status: `TenantStatus::grantsAccess()` tells
+the projector, the reconcile and a grant after a commit. [Tenant lifecycle](../runbooks/tenant-lifecycle.md) is their
+runbook and `make test-tenant-lifecycle` their check.
+
 ## The trace of a workflow
 
 The creation of a tenant is one trace, from the request of `web` to the last write of its workflow:
@@ -326,6 +351,9 @@ of `tenant-provisioning`:
 | `retried.json` | A step whose transient failures Temporal repeated until it succeeded |
 | `cancelled.json` | A run cancelled at work, and undone |
 
+Those of `tenant-suspension` and `tenant-resumption` are `completed.json` and `replaced.json`, a run whose tenant another run
+took over, and `retried.json` of the suspension.
+
 The check requires a history of every workflow type that a worker registers, and every registered activity type in at
 least one history, of a workflow of whichever service. So a compensation needs a history of a run that failed, and a
 worker with activities only needs none of its own. The workflows and activities of `tests/` are exempt: no run of theirs
@@ -345,7 +373,8 @@ such a file too. In a payload it takes an enum value in lowercase words with hyp
 1,000,000, since a larger one may be a telephone number. A field of a new kind of event is added to `FIELDS` of
 `tests/workflow-replay/histories.php` with the form of its value.
 `make test-tenant-provisioning histories=write` records all four paths of `tenant-provisioning` again, once the check
-passed. The check of another workflow does the same with `tools/record-history <workflow id> <path> [<directory>]`.
+passed, and `make test-tenant-lifecycle histories=write` those of the suspension and the resumption. The check of another
+workflow does the same with `tools/record-history <workflow id> <path> [<directory>]`.
 
 The check runs RoadRunner in the worker image of each service with a `.rr.yaml`. RoadRunner starts only when it reaches a
 Temporal server, so a development server of the CLI (`temporal server start-dev`) runs beside it, which keeps nothing.

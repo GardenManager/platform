@@ -984,6 +984,28 @@ On 2026-12-25 on the machine of [Temporal workers](#measured-for-the-worker).
 - An aggregate that a workflow works on needs its other writers told: the reconcile would have written the tuple of the organization of a failed tenant again every day, since the row is still there.
 - The check of the starter failed on `main` after the merge of `GM-82`: VictoriaMetrics answers the last sample of a stopped starter for 30 s beside that of the running one, and the check gave up after 20 s. It asks for the highest now.
 
+## Tenant suspension
+
+Verified on 2026-12-25 by `GM-94` with the versions of [Workflow starts](#workflow-starts). `make test-tenant-lifecycle`, `TenantSuspensionApiTest` of `identity` and `TenantResolutionTest` of `platform-tenancy` pin the behaviour; [Workflows](conventions/workflows.md#a-workflow-that-nothing-undoes) is the guide and [Tenant lifecycle](runbooks/tenant-lifecycle.md) the runbook.
+
+Decided by the owner on 2026-12-25 for `GM-94`:
+
+- the operator of the cell suspends and resumes, and nobody else, so that a customer cannot lift a suspension for abuse or a debt. The owners of the tenant could not resume it in any case: its tuples are gone. Not chosen: the admins of the organization too, or console commands without an API;
+- a member of a tenant that is not active learns its status although the membership gate, which finds no tuple, refuses them: `identity` looks for the membership or the admin of the organization in its rows. Anybody else gets the answer for an unknown tenant, and `audit`, which knows no members, answers so to everybody. Not chosen: the status gate before the membership gate, which would tell any signed-in user that a tenant exists;
+- `tenant-suspension` and `tenant-resumption` are two workflows without a compensation, tried until they succeed; the later command wins. Not chosen: undoing themselves after five failures, or one workflow that waits for a signal;
+- the workflow id names the run, `tenant-suspension/{tenantId}/{run}`, although the story asks for the tenant alone, because an id runs once;
+- the story is delivered in two pull requests, the suspension and then the deletion.
+
+The implementing session chose: `PUT` and `DELETE` on `/v1/cell/tenants/{id}/suspension`, which repeat without a key; a repeated request as the way out for a run that was lost; `version` of a tenant for its events and `revision` for its `ETag`, as a group has them; one gauge for the runs of every kind; a check target and a CI job of their own, as for the workflows before; and that `web` says why a suspended tenant cannot be opened. `web` keeps permissions for one request only, so the suspension has none to evict.
+
+`workflow_run` and `run_started_at` are `NOT NULL` without a default: the migration fails on a database that holds a tenant, and `make reset` is the way out.
+
+### Surprises of the suspension
+
+- The rows of a suspended tenant still grant its access. Besides the projector and the reconcile, a grant after the commit of another command could write a tuple once the suspension had deleted them, so it reads the status under a lock for share too.
+- A denied request inside a tenant is a record of the audit log of that tenant. A tenant-less route that enters the tenant of its URL leaves it again before anything handles a failure (`OperatedTenant`), or anybody could write into the log of a tenant by naming it.
+- The membership gate runs before the request transaction, so what tells a refused member the status opens a transaction of its own: a refused request of `identity` reads three rows now.
+
 ## Activity records and payloads
 
 Verified on 2026-12-25 by `GM-88` with the versions of [Workflow starts](#workflow-starts) and `vanta/temporal-bundle` 0.5. `ExecutionRecordsTest` of `platform-temporal` and of `identity`, `TenantProvisioningStepsTest`, `make test-qa` and `make test-tenant-provisioning` pin the behaviour; [Workflows](conventions/workflows.md#repeated-attempts) is the guide.
