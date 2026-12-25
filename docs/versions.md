@@ -15,10 +15,10 @@ Several of these versions are newer than most tooling and examples assume. When 
 | DoctrineBundle | 3.4.2 | |
 | DoctrineMigrationsBundle / Doctrine Migrations | 4.0.1 / 3.10.0 | |
 | FrankenPHP | 1.14.1 | Caddy 2.11.9. Worker mode supported natively since Symfony 7.4; image `dunglas/frankenphp:1.14.1-php8.6.0-trixie`, pinned by digest |
-| RoadRunner | 3.x | Only for Temporal workers |
+| RoadRunner | 3.5.1 | Only for Temporal workers; see [Temporal workers](#temporal-workers) |
 | Symfony UX | 3.9.1 | Turbo, LiveComponent, TwigComponent, Icons and the UX Toolkit with the shadcn kit; StimulusBundle 3.9.0; pinned to 3.x by ADR-007. See [Web assets and design system](#web-assets-and-design-system) |
 | symfonycasts/tailwind-bundle | 1.0.0 | Tailwind CSS 4.3.5 without Node, from the standalone binary in the image of web |
-| Temporal PHP SDK | 2.21 | Workers require RoadRunner 3; `vanta/temporal-bundle` 0.5 for Symfony |
+| Temporal PHP SDK | 2.22 | Requires RoadRunner 3. With `vanta/temporal-bundle` 0.5, both unpatched; see [Temporal workers](#temporal-workers) |
 | ext-opentelemetry | 1.5.0 | With the SDK 1.19.0 and `opentelemetry-auto-symfony` 1.7.2; see [Observability](#observability) |
 | Monolog | 3.13.0 | With MonologBundle 4.1.0; JSON lines on the standard output and OTLP log records, see [Logs](#logs) |
 | Kafka client | ext-rdkafka 6.0.5 | Patched to build on PHP 8.6; librdkafka 2.8.0 from Debian 13. [Direct producer and consumer loops](#kafka-client-probe): the [outbox relay](#outbox-relay) and the [consumer runtime](#consumer-runtime). Koco 0.19 is a test dependency only |
@@ -46,14 +46,16 @@ Verified on 2026-12-09 by `GM-16` on linux/amd64 (8 cores, 30 GB RAM, Docker Eng
 | `intl` | 8.6.0, bundled | ICU 76.1 | Use as is | | |
 | `pdo_pgsql` | 8.6.0, bundled | libpq 17.12 | Use as is | Debian 13 ships libpq 17. It connects to PostgreSQL 19.0 with SCRAM authentication; `make test-infra` checks it | |
 | `mbstring` | 8.6.0, bundled | | Use as is, added | The PHP 8.6 images no longer enable it, and PHPUnit requires it | |
+| `sockets` | 8.6.0, bundled | | Use as is, added | `roadrunner/goridge`, which the Temporal SDK requires, needs it, and Composer installs the packages of `identity` in the `qa` container (GM-80) | |
 | `pcntl` | 8.6.0, bundled | | Use as is, added | The outbox relay stops on SIGTERM through the signal handling of Symfony Console, which needs it (GM-65). It loads in the CLI and in FrankenPHP worker threads without warnings | |
 | `opentelemetry` | 1.5.0 | | Use as is | | |
 | `redis` | 6.4.0RC3 | | Pin | 6.3.0, the latest stable release, does not compile. 6.4.0RC1 brought the PHP 8.6 fixes, including session handlers and INI APIs | 6.4.0 is released |
 | `rdkafka` | 6.0.5 | librdkafka 2.8.0 | Patch | 6.0.5, 7.0.0alpha1 and the head of the `7.x` branch (`1686d4b`) all fail to compile. No upstream work on PHP 8.6 is visible: the last commit on any branch is from 2026-04-20, and the repository has no issue tracker. `KafkaConsumer::close()` never destroys its handle, see [Exit of a process with a Kafka consumer](#exit-of-a-process-with-a-kafka-consumer) | A release compiles on PHP 8.6; a release whose `KafkaConsumer::close()` destroys the handle lifts the rule against calling it |
 | `protobuf` | 5.37.0 | | Patch | 5.37.0, the latest stable release, and 5.36.2 fail to compile. The fix, protocolbuffers/protobuf#31752, is in 5.38.0RC1, which could not be installed reliably yet (see below) | 5.38.0 is released |
+| `grpc` (worker only) | 1.86.1 | bundled gRPC core | Patch | No release compiles on PHP 8.6. The fix, grpc/grpc#43991, is on `master` only; its backport grpc/grpc#44296 is open. In the target `worker` of the Dockerfile only, by the owner's decision, see [Temporal workers](#temporal-workers) | A release has the fix |
 | `xdebug` (dev only) | 3.6.0alpha1 | | Pin | 3.5.3 declares PHP ≤ 8.5.99, so PECL refuses it. 3.6.0alpha1 supports 8.6 but exists only as a GitHub tag; it is built from the tag's commit `653e044` | A 3.6 release is on PECL |
 
-The patch is [docker/frankenphp/php86-compat.h](../docker/frankenphp/php86-compat.h). PHP 8.6 removed the `XtOffsetOf()`, `zval_dtor()` and `EMPTY_SWITCH_DEFAULT_CASE()` aliases from its C API (php-src `UPGRADING.INTERNALS`); the header defines them again and is force-included through `CFLAGS` for the rdkafka and protobuf builds only. With it, both compile (rdkafka with two deprecation warnings about the librdkafka API, unrelated to PHP 8.6) and load without startup warnings, in the CLI and in FrankenPHP worker threads. Loading is all this story proves for rdkafka and protobuf: the Kafka and OpenTelemetry stories exercise them.
+The patch is [docker/frankenphp/php86-compat.h](../docker/frankenphp/php86-compat.h). PHP 8.6 removed the `XtOffsetOf()`, `zval_dtor()` and `EMPTY_SWITCH_DEFAULT_CASE()` aliases from its C API (php-src `UPGRADING.INTERNALS`); the header defines them again and is force-included through `CFLAGS` for the rdkafka and protobuf builds, and through `CPPFLAGS` for grpc, whose `config.m4` overrides `CFLAGS`. With it, both compile (rdkafka with two deprecation warnings about the librdkafka API, unrelated to PHP 8.6) and load without startup warnings, in the CLI and in FrankenPHP worker threads. Loading is all this story proves for rdkafka and protobuf: the Kafka and OpenTelemetry stories exercise them.
 
 protobuf 5.38.0RC1, the first release with the upstream fix, reached PECL late on 2026-12-09. The fallback order below prefers such a pre-release to a patch, but for the rest of that night `pecl install protobuf-5.38.0RC1` failed at random, because the PECL channel still answered that 5.37.0 was the latest release; one of three cold builds failed that way. Installing from the release archive does not help: given the archive's URL, install-php-extensions 2.13.4 failed on both the protobuf and the opentelemetry archive, because pecl then looks for the files next to `package.xml`. So the image patches 5.37.0, the latest stable release, until 5.38.0 is out.
 
@@ -198,7 +200,8 @@ Lift the workaround or add the set when:
 | Apache Kafka | 4.3.2 | [JVM image](https://kafka.apache.org/43/getting-started/docker/) `apache/kafka:4.3.2`, pinned by digest. KRaft only. The Kafka of a cell runs the same version through Strimzi |
 | Kafbat UI | 1.5.1 | [Image](https://github.com/kafbat/kafka-ui/releases/tag/v1.5.1) `ghcr.io/kafbat/kafka-ui:v1.5.1`, pinned by digest. [Read-only mode](https://ui.docs.kafbat.io/configuration/misc-configuration-properties) in development |
 | Strimzi | 1.4.0 | The operator of the cluster, not of the chart: the homelab runs chart 1.4.0 in `messaging`, watching every namespace. Needs Kubernetes 1.32+; v1 CRDs only. Runs Kafka 4.3.0 to 4.4.0; 1.3.1 ran 4.2.0 to 4.3.2 |
-| Temporal server / Helm chart | 1.32 / 1.9 | PostgreSQL is sufficient for visibility. Schema setup uses Helm hooks |
+| Temporal server | 1.33.0 | Images `temporalio/server:1.33.0` and `temporalio/admin-tools:1.33.0`, pinned by digest, on a PostgreSQL 19.0 of its own; see [Temporal workers](#temporal-workers). Helm chart 1.10.0 runs 1.33.0, chart 1.9.0 runs 1.32.3; schema setup uses Helm hooks. The chart was not tried |
+| Temporal UI | 2.61.0 | Image `temporalio/ui:2.61.0`, pinned by digest |
 | OpenFGA | 1.23.1 | Image `openfga/openfga:v1.23.1`, pinned by digest, with a PostgreSQL 19.0 of its own. Modular models (schema 1.2) need no flag. No official PHP SDK: `packages/platform-authz` is the client. See [Authorization](#authorization) |
 | OpenFGA CLI | 0.9.0 | `fga` from the image `openfga/cli:v0.9.0`, pinned by digest, in [docker/openfga/Dockerfile](../docker/openfga/Dockerfile) on `alpine:3.25.1` (pinned by digest) with jq 1.8.2 and yq 4.54.1 (`yq-go`) from Alpine |
 | Authentik | 2026.11.0 | Image `ghcr.io/goauthentik/server:2026.11.0`, pinned by digest, with a PostgreSQL 18.7 of its own; see [Authentik](#authentik). No Redis since 2025.10. Issuer is per provider unless issuer mode is global |
@@ -843,6 +846,69 @@ The implementing session chose:
 - A line is written when its client is next served, with the time of that moment. In the reproduction the consumer waited 46 s in the synchronous offset commit of its last record for the stopped broker, and that commit serves only its own reply queue, so its error callbacks arrived when the broker was back. Its log lines, then still written by librdkafka itself, were on time. Since the change, its log lines also wait for the commit to return; an idle consumer serves them within a poll.
 - `FAIL` lines and error callbacks come in pairs for a clean `Disconnected` too, which the callback reported as a warning. `rd_kafka_broker_conn_closed()` logs it at `info`, at `warning` with more than one request in flight, and not at all for a connection idle for 60 s or more, which the broker's reaper of idle connections closes (after review round 1).
 - `make test-consumer` shows further warnings of librdkafka, which stay warnings: `METADATA` and `SESSTMOUT` while the broker is stopped, and `MAXPOLL` of the consumer whose handler blocks past `max.poll.interval.ms`.
+
+## Temporal workers
+
+Verified on 2026-12-25 by `GM-80`, a spike, on linux/amd64 (8 cores, 30 GB RAM, Docker Engine 29.10.2). `make test-temporal` pins what is found here, and `ActivityWorkerTest` of `identity` what an activity finds after the one before it. [Workflows](conventions/workflows.md) is the guide.
+
+| Component | Version | Notes |
+|---|---|---|
+| temporal/sdk | 2.22 | Released 2026-12-18. Installs and runs on PHP 8.6 ZTS with Symfony 8.2.2 without a patch. 2.21, which GM-80 names, was not run |
+| vanta/temporal-bundle | 0.5 | Released 2026-11-07. Installs and runs without a patch. It requires `spiral/roadrunner-worker`, which the `roadrunner/*` packages of the SDK replace |
+| RoadRunner | 3.5.1 | The binary of `ghcr.io/roadrunner-server/roadrunner:3.5.1`, pinned by digest, 84 MB |
+| ext-grpc | 1.86.1 | For the client of the SDK only: a worker runs its workflows and activities without it. Patched, see [Extensions and decisions](#extensions-and-decisions) |
+| ext-protobuf | 5.37.0 | Of the base image, with `google/protobuf` 5.37.1 in `vendor` |
+| Temporal server | 1.33.0 | Its PostgreSQL plugin `postgres12` stands for 12 and newer. The schemas, `btree_gin` included, install on PostgreSQL 19.0 and the server runs on it. No statement of support for PostgreSQL 19 was found |
+
+Decided by the owner on 2026-12-25 for `GM-80`:
+
+- the SDK and the bundle as they are, `^2.22` and `^0.5`, not the SDK alone;
+- the image of a worker is a further target of the Dockerfile of its service, with ext-grpc in it and in no other image, so the outbox relay of GM-82, which starts workflows, has to run from that image to use the client of the SDK; not ext-grpc in every base image, a PHP CLI base image or a client of our own over ext-curl;
+- Temporal has a PostgreSQL 19 of its own, as OpenFGA does, not the one of the services or the development server with SQLite, and `temporal` is not among the default profiles before GM-86;
+- the hello workflow lives in `tests/Fixture/Workflow` of `identity`, in `dev` and `test` only, and `make test-temporal` runs it with a CI job of its own.
+
+### Measured for the worker
+
+On 2026-12-25 on the machine above, which other stacks kept busy, with a load of 5 to 15 on its 8 cores.
+
+| What | Result |
+|---|---|
+| Compiling ext-grpc without `-g` on 8 cores | 778 s; the layers of both other base images, with the bundled extensions, rdkafka and protobuf, take about 2 minutes |
+| Compiling ext-grpc with install-php-extensions on 4 cores, with `-g` | Failed after 1013 s, at the C files of the extension |
+| `grpc.so`, stripped | 16.3 MB |
+| `sockets.so` | 0.13 MB |
+| `frankenphp-worker`, RoadRunner and ext-grpc | 135 MB as Docker reports it |
+| Prod image of `identity` | 1,172 MB, of which 30 MB are the packages of the SDK and the bundle |
+| Prod image of the worker of `identity` | 1,307 MB; 28 of its 29 layers are those of the image above |
+| Memory of the profile, idle | Server 89 to 127 MB, PostgreSQL 143 to 152 MB, UI 6 to 9 MB, the worker with three PHP processes 124 MB |
+| A changed file until the new code answers | 3.3 and 3.6 s with `docker/temporal/worker.sh` |
+| `make test-temporal` with every image cached | 102 s |
+
+### Surprises of the workers
+
+- `config.m4` of ext-grpc sets `CFLAGS` and `CXXFLAGS` itself, so the header that `CFLAGS` includes for rdkafka and protobuf has no effect, and the build fails only when it reaches the C files of the extension, minutes later. It adds `-g`, which costs about a quarter of the time of a C++ file. The upstream PHP image lacks the zlib headers it needs.
+- A worker with ZTS PHP is a process, not a thread: RoadRunner starts `php public/index.php` once for the workflows and `num_workers` times for the activities and talks to each through its standard input and output. The JSON lines of the service go to the standard error on the CLI, so they do not disturb that, and RoadRunner passes them on unchanged with the log channel `worker` in the mode `raw`; without it they end up as text inside its own lines.
+- The bundle resets the services after activities only, not after workflow tasks.
+- After PostgreSQL closed the connection, the next activity fails and closes it, and the one after it connects again.
+- An activity that calls `exit` fails with a network error of RoadRunner, which starts another process.
+- The converter of the bundle writes the class of an object into the metadata of its payload (`symfony.serializer.type`) and reads the payload as that class, whatever type the reader declares. A renamed class breaks the histories that name it, and so does a class that the worker of another service lacks: relevant for GM-88 and GM-94.
+- A change of a running workflow that does not fit its history fails its workflow task again and again (`WorkflowTaskFailed`, `Workflow panic` in the log of the worker) and leaves the workflow open; it completed once the code fitted again.
+- The message of an exception of an activity is in the history and in the log of RoadRunner, in clear text.
+- RoadRunner exits when it reaches no Temporal server at its start, but outlives a restart of the server afterwards. So a replay with `WorkflowReplayer` or `temporal:workflow:replay`, which RoadRunner runs, needs a server too, although it reads the history from a file: relevant for GM-91. `temporal server start-dev --headless` of the CLI image was ready in 1.1 s.
+- `rr reset` loads changed code too, in 3 to 6 s, but once the code was broken in between, the next reset took more than 30 s. `docker/temporal/worker.sh` stops and starts RoadRunner instead.
+- The HTTP API of the server (port 7243) answers 404 for a workflow id with a slash, encoded as `%2F`, such as `tenant-provisioning/<id>`. gRPC takes it. A gRPC call over HTTP/2 also works from ext-curl without ext-grpc: 200 of 200 starts, a repeated start with the same request id answers the same run, and another one the status `ALREADY_EXISTS`.
+- The server needs a dynamic configuration file, or it does not start, and warns without `TEMPORAL_ALLOW_NO_AUTH` that later versions will require it.
+- `temporal-sql-tool update-schema` and `setup-schema` change nothing when the schema is current, so `temporal-migrate` runs at every `up`.
+- `composer` installs `symfony/translation` with the SDK, through Carbon.
+
+### Known incompatibilities
+
+| What | Upstream |
+|---|---|
+| ext-grpc does not compile on PHP 8.6 up to 1.86.1 | [grpc/grpc#44293](https://github.com/grpc/grpc/issues/44293), fixed on `master` by [grpc/grpc#43991](https://github.com/grpc/grpc/pull/43991), backport [grpc/grpc#44296](https://github.com/grpc/grpc/pull/44296) open |
+| The memory of a workflow worker grows; not seen here, but not looked for either | [temporalio/sdk-php#635](https://github.com/temporalio/sdk-php/issues/635), open |
+| The SDK has `Workflow::getVersion()`, but neither `patched()` nor `deprecatePatch()` | [temporalio/sdk-php#558](https://github.com/temporalio/sdk-php/issues/558), open |
+| The CLI of RoadRunner, which downloads binaries, is a runtime dependency of the SDK | [temporalio/sdk-php#869](https://github.com/temporalio/sdk-php/issues/869), open |
 
 ## platform-cqrs
 
