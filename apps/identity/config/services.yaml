@@ -64,6 +64,9 @@ when@dev:
             autowire: true
             autoconfigure: true
         GardenManager\Identity\Tests\Fixture\Workflow\HelloWorkflow: *workflow
+        GardenManager\Identity\Tests\Fixture\Workflow\KillBeforeAnswer:
+            decorates: GardenManager\Platform\Temporal\Activity\ActivityFailureInterceptor
+            arguments: ['@.inner', '@logger']
         GardenManager\Identity\Tests\Fixture\Workflow\ProbeActivity: *workflow
         GardenManager\Identity\Tests\Fixture\Workflow\ProbeCommandHandler: *workflow
         GardenManager\Identity\Tests\Fixture\Workflow\ProbeConsoleCommand: *workflow
@@ -74,6 +77,7 @@ when@dev:
 when@test:
     services:
         <<: *probes
+        GardenManager\Identity\Tests\Fixture\Workflow\FailingActivity: *workflow
         GardenManager\Identity\Tests\Fixture\Workflow\TransactionActivity: *workflow
         GardenManager\Identity\Tenancy\Infrastructure\GroupClaim\ClaimedGroups:
             autowire: true

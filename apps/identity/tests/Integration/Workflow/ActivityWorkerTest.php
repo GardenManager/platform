@@ -8,15 +8,19 @@ use Doctrine\DBAL\Connection;
 use GardenManager\Identity\Tests\Fixture\Workflow\ActivityTasks;
 use GardenManager\Platform\Observability\Testing\CapturedLog;
 use GardenManager\Platform\Persistence\TenantTransaction;
+use GardenManager\Platform\Temporal\Activity\ActivityFailureInterceptor;
+use GardenManager\Platform\Temporal\Activity\StepFailed;
+use GardenManager\Platform\Temporal\Activity\StepUnavailable;
 use GardenManager\Platform\Tenancy\TenantContext;
+use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Uid\Ulid;
-use Temporal\WorkerFactory;
 
 /**
  * What the Temporal worker of identity keeps between two activities of one process.
  */
+#[CoversClass(ActivityFailureInterceptor::class)]
 final class ActivityWorkerTest extends KernelTestCase
 {
     private const string LEFT_OPEN = 'A transaction was left open on the tenant connection; it was rolled back.';
@@ -46,7 +50,7 @@ final class ActivityWorkerTest extends KernelTestCase
     public static function endings(): iterable
     {
         yield 'an activity that returns' => [false, null];
-        yield 'an activity that fails' => [true, 'The activity fails with its transaction open.'];
+        yield 'an activity that fails' => [true, 'transaction.leave-open failed with RuntimeException.'];
     }
 
     #[DataProvider('endings')]
@@ -70,9 +74,47 @@ final class ActivityWorkerTest extends KernelTestCase
         $results = self::work(['transaction.lose-connection', (string) new Ulid()], ['transaction.settings', (string) $tenant]);
 
         self::assertCount(2, $results);
-        self::assertIsString($results[0]);
-        self::assertStringContainsString('terminating connection due to administrator command', $results[0]);
+        self::assertSame('transaction.lose-connection could not reach what it needs: Doctrine\DBAL\Exception\ConnectionLost.', $results[0]);
         self::assertSame($tenant->toRfc4122(), self::field($results, 1, 'tenant'));
+    }
+
+    /**
+     * @return iterable<string, array{string, class-string, string}>
+     */
+    public static function failures(): iterable
+    {
+        yield 'any failure' => ['message', StepFailed::class, 'failing.message failed with LogicException.'];
+        yield 'one with a cause' => ['cause', StepFailed::class, 'failing.cause failed with RuntimeException.'];
+        yield 'one of the SDK with details' => ['details', StepFailed::class, 'failing.details failed with Temporal\Exception\Failure\ApplicationFailure.'];
+        yield 'a transient one' => ['transient', StepUnavailable::class, 'failing.transient could not reach what it needs: GardenManager\Platform\Temporal\Activity\ActivityInProgress.'];
+    }
+
+    /**
+     * @param class-string $type
+     */
+    #[DataProvider('failures')]
+    public function testAFailureReachesTheHistoryWithTheNamesOfTheStepAndOfTheExceptionOnly(string $activity, string $type, string $message): void
+    {
+        $tasks = new ActivityTasks('identity');
+        $tasks->add('failing.' . $activity, 'jo@example.com');
+
+        self::assertSame([$message], self::process($tasks));
+
+        $failure = $tasks->failures()[0] ?? null;
+        self::assertNotNull($failure);
+        self::assertSame($type, $failure['type']);
+        self::assertStringNotContainsString('jo@', $failure['history']);
+        self::assertStringNotContainsString(base64_encode('"jo@example.com"'), $failure['history']);
+        self::assertStringContainsString('jo@example.com is unknown.', CapturedLog::output(), 'The log has the rest.');
+    }
+
+    public function testACancelledActivityIsNoFailedStep(): void
+    {
+        $tasks = new ActivityTasks('identity');
+        $tasks->add('failing.cancelled');
+        $tasks->runIn(self::getContainer());
+
+        self::assertStringContainsString('"canceledFailureInfo"', $tasks->failures()[0]['history'] ?? '');
     }
 
     public function testTheCommandsOfAnActivityWriteTheirEventsInTheTraceItsWorkflowWasStartedIn(): void
@@ -83,7 +125,7 @@ final class ActivityWorkerTest extends KernelTestCase
         $tasks->addInTrace(self::TRACEPARENT, 'start-probe.record', (string) $tenant, (string) $probes[0]);
         $tasks->add('start-probe.record', (string) $tenant, (string) $probes[1]);
 
-        self::assertSame([(string) $probes[0], 'The outbox requires a valid trace context.'], self::process($tasks));
+        self::assertSame([(string) $probes[0], 'start-probe.record failed with LogicException.'], self::process($tasks));
 
         $context = self::getContainer()->get(TenantContext::class);
         $transaction = self::getContainer()->get(TenantTransaction::class);
@@ -133,11 +175,7 @@ final class ActivityWorkerTest extends KernelTestCase
      */
     private static function process(ActivityTasks $tasks): array
     {
-        $container = self::getContainer();
-        $container->get('temporal.runtime');
-        $factory = $container->get('temporal.worker_factory');
-        self::assertInstanceOf(WorkerFactory::class, $factory);
-        $factory->run($tasks);
+        $tasks->runIn(self::getContainer());
 
         return $tasks->results();
     }

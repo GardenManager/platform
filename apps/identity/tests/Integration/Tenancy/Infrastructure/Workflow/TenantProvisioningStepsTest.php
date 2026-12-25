@@ -23,6 +23,7 @@ use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Identity\Tests\Fixture\Tenancy\TenancyRows;
 use GardenManager\Identity\Tests\Fixture\Workflow\ActivityTasks;
 use GardenManager\Platform\Authz\OpenFgaClient;
+use GardenManager\Platform\Authz\Testing\RecordingHttpClient;
 use GardenManager\Platform\Authz\TupleKey;
 use GardenManager\Platform\Cqrs\Authorization\ObjectReference;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
@@ -34,13 +35,13 @@ use GardenManager\Platform\Temporal\Activity\StepUnavailable;
 use GardenManager\Platform\Temporal\Activity\TenantStep;
 use GardenManager\Platform\Tenancy\TenantContext;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Uid\Ulid;
 use Symfony\Component\Uid\Uuid;
-use Temporal\WorkerFactory;
 
 /**
  * The activities of the provisioning in the worker of the kernel, on the test database as the app role and the OpenFGA of
@@ -55,7 +56,7 @@ final class TenantProvisioningStepsTest extends KernelTestCase
 {
     use RecordsSpans;
 
-    private const array FORWARD = ['create-owner', 'grant-access', 'create-default-roles', 'grant-access', 'activate'];
+    private const array FORWARD = Provisioning::STEPS;
     private const array COMPENSATION = ['remove-default-roles', 'revoke-access', 'fail'];
     private const string NAME = 'Plots of jo@example.com';
 
@@ -80,7 +81,7 @@ final class TenantProvisioningStepsTest extends KernelTestCase
         parent::tearDown();
     }
 
-    public function testTheStepsProvisionTheTenantOnceHoweverOftenEachRuns(): void
+    public function testTheStepsProvisionTheTenantOnceHoweverOftenTheWorkflowCallsEach(): void
     {
         $twice = array_merge(...array_map(static fn(string $step): array => [$step, $step], self::FORWARD));
 
@@ -99,6 +100,70 @@ final class TenantProvisioningStepsTest extends KernelTestCase
         );
         self::assertCount(6, $this->ofType('audit.permission.changed.v1'));
         self::assertSame([], CapturedLog::messages('warning'));
+    }
+
+    /**
+     * @return iterable<string, array{list<string>, string}>
+     */
+    public static function steps(): iterable
+    {
+        foreach (self::FORWARD as $number => $step) {
+            yield sprintf('%d %s', $number + 1, $step) => [array_slice(self::FORWARD, 0, $number), $step];
+        }
+        foreach (self::COMPENSATION as $number => $step) {
+            yield 'undo ' . $step => [[...array_slice(self::FORWARD, 0, 4), ...array_slice(self::COMPENSATION, 0, $number)], $step];
+        }
+    }
+
+    /**
+     * The answer of an attempt that committed its work never reached Temporal, which hands out another one.
+     *
+     * @param list<string> $before
+     */
+    #[DataProvider('steps')]
+    public function testAnotherAttemptOfAStepThatDidItsWorkReturnsTheRecordedResultAndDoesNothing(array $before, string $step): void
+    {
+        $this->work(...$before);
+        $executions = count(TenancyRows::activitiesOf($this->tenant));
+
+        $first = $this->work($step);
+        $after = $this->everything();
+        $writes = $this->writesToOpenFga();
+        $first->repeat();
+        $first->runIn(self::getContainer());
+
+        $result = 'create-owner' === $step ? true : (string) $this->tenant;
+        self::assertSame([$result, $result], $first->results());
+        self::assertSame($after, $this->everything());
+        self::assertCount($executions + 1, TenancyRows::activitiesOf($this->tenant));
+        self::assertSame($writes, $this->writesToOpenFga(), 'The attempt wrote no tuple again either.');
+        self::assertSame([sprintf('The step tenant-provisioning.%s of the workflow test did its work before; attempt 2 returns the recorded result.', $step)], array_values(array_filter(CapturedLog::messages(), static fn(string $message): bool => str_contains($message, 'did its work before'))));
+    }
+
+    public function testAStepThatFailedIsNotRecordedSoTheNextAttemptDoesTheWork(): void
+    {
+        $this->work('create-owner', 'grant-access');
+        self::owner()->executeStatement('ALTER TABLE role ADD CONSTRAINT no_default_roles CHECK (default_role IS NULL) NOT VALID');
+        $step = $this->work('create-default-roles');
+        self::owner()->executeStatement('ALTER TABLE role DROP CONSTRAINT no_default_roles');
+
+        $step->repeat();
+        $step->runIn(self::getContainer());
+
+        self::assertSame([StepFailed::class, null], array_map(static fn(?array $failure): ?string => $failure['type'] ?? null, $step->failures()));
+        self::assertCount(2, TenancyRows::rolesOf($this->tenant->toRfc4122()));
+    }
+
+    public function testAnInputThatIsNoIdFailsWithoutItsValueInTheHistory(): void
+    {
+        $tasks = new ActivityTasks('identity');
+        $tasks->add('tenant-provisioning.activate', 'jo@example.com', $this->founder->toRfc4122(), (string) $this->tenant);
+        $tasks->runIn(self::getContainer());
+
+        $failure = $tasks->failures()[0] ?? null;
+        self::assertNotNull($failure);
+        self::assertSame(StepFailed::class, $failure['type']);
+        self::assertStringNotContainsString('jo@example.com', $failure['history']);
     }
 
     public function testAPermanentFailureOfTheDefaultRolesIsCompensatedToAFailedTenantWithNothingLeft(): void
@@ -290,6 +355,33 @@ final class TenantProvisioningStepsTest extends KernelTestCase
         self::assertCount(1, TenancyRows::workflowsOf($this->tenant));
     }
 
+    /**
+     * @phpstan-impure
+     *
+     * @return array<string, mixed> what a step changes: the rows of the tenant, its tuples and every event in the outbox
+     */
+    private function everything(): array
+    {
+        return [
+            'tenant' => TenancyRows::tenantsOf($this->organization->toRfc4122()),
+            'memberships' => TenancyRows::membershipsOf($this->tenant->toRfc4122()),
+            'roles' => TenancyRows::rolesOf($this->tenant->toRfc4122()),
+            'tuples' => TupleReads::of(self::getContainer(), 'tenant:' . $this->tenant),
+            'events' => TenancyRows::eventsOf($this->founder, tenantId: $this->tenant),
+        ];
+    }
+
+    /**
+     * @phpstan-impure
+     */
+    private function writesToOpenFga(): int
+    {
+        $client = self::getContainer()->get(RecordingHttpClient::class);
+        self::assertInstanceOf(RecordingHttpClient::class, $client);
+
+        return count(array_filter($client->requests, static fn(array $request): bool => str_ends_with($request['url'], '/write')));
+    }
+
     private function assertNothingLeft(): void
     {
         self::assertSame('failed', $this->tenantStatus());
@@ -331,11 +423,7 @@ final class TenantProvisioningStepsTest extends KernelTestCase
         foreach ($steps as $step) {
             $tasks->addInTrace($traceparent, 'tenant-provisioning.' . $step, ...$input);
         }
-        $container = self::getContainer();
-        $container->get('temporal.runtime');
-        $factory = $container->get('temporal.worker_factory');
-        self::assertInstanceOf(WorkerFactory::class, $factory);
-        $factory->run($tasks);
+        $tasks->runIn(self::getContainer());
 
         return $tasks;
     }

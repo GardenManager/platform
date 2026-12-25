@@ -45,8 +45,8 @@ none by command does not need the table.
 - **After the retention.** The namespace forgets a closed workflow after 7 days, and its id could then start again. A
   row lives that long only when Temporal or the starter is away for days, or when a backup of the database is restored.
   So the first activity of a workflow reads the state of its aggregate and does nothing when the work is done.
-- **Ids only.** The input takes ULIDs and principal ids and nothing else, and the workflow method gets each as a string,
-  in order. The id takes letters, digits, hyphens and slashes. Temporal keeps both in clear text.
+- **Ids only.** The input takes ULIDs and principal ids and nothing else, and the workflow method gets each in order, as
+  the `Ulid` or `UuidV5` that it declares. The id takes letters, digits, hyphens and slashes. Temporal keeps both in clear text.
 - **The tenant.** Inside a tenant only a workflow of that tenant starts. A command outside every tenant, such as one that
   creates the tenant, names it. The table has the row-level security of a tenant table and the policy
   `workflow_start_creation`, `FOR INSERT` outside every tenant; the `app` role may insert and read, and only the
@@ -81,25 +81,89 @@ translates its input into a command or a query on the bus, with the principal of
   `make stan` takes it for a service.
 - Name both explicitly. The name is in the history of every running workflow, so renaming one breaks them.
 - Run an activity through `TenantStep` and give it the options of `Steps`, both of `platform-temporal`, as
-  [Retries](#retries) describes. An activity without them needs a start-to-close timeout and a retry policy of its own.
-- An activity may run again after it did its work, when its answer was lost, and an attempt that timed out may still be
-  running beside the next one. Its command locks the aggregate, does only what is missing and refuses an aggregate that
-  has left the state the workflow works in.
-- Inputs and results are readonly classes that Symfony Serializer writes as JSON, with
-  `#[ReturnType(<class>::class)]` on the workflow method.
-- The history keeps the name of the class with each such payload, and the reader instantiates that class. So a class of
-  an input or a result is not renamed or moved while a history names it, and an activity on the worker of another
-  service cannot read a class it does not have: pass it scalars and arrays.
-- The history, the UI and the log of RoadRunner show inputs, results and the **message of every exception of an
-  activity** in clear text. So none of them holds a name, an address or a token.
+  [Repeated attempts](#repeated-attempts) and [Retries](#retries) describe. An activity without them needs a start-to-close
+  timeout and a retry policy of its own, and has to bear a second run by itself.
+- Its command locks the aggregate, does only what is missing and refuses an aggregate that has left the state the
+  workflow works in: another run of the process may have left something behind, which no record of this run tells.
+- Declare every input and result with a type of [What the history may hold](#what-the-history-may-hold).
 
 [Infrastructure/Workflow](../../apps/identity/src/Tenancy/Infrastructure/Workflow) of the module `Tenancy` of `identity`
 is the example.
 
+## What the history may hold
+
+Temporal keeps the inputs and results of workflows, activities, signals, queries and updates in clear text, and shows them
+in its UI. So they are ids and never a name, an address or a token. These types are allowed:
+
+- `Ulid`, and `UuidV5` for a principal id;
+- backed enums, `int`, `bool` and `DateTimeImmutable`, which loses its fractions of a second;
+- each of them nullable, and `void` for a signal;
+- a class with the attribute `#[WorkflowPayload]` of `platform-temporal`, for more than single arguments can say. It is
+  `final readonly` with properties of the types above, and has no parent and no method but its constructor, because the
+  serializer writes what a getter returns too.
+
+`make stan` refuses everything else (`workflowPayload.type`, `workflowPayload.class`), a `string` and an array included,
+tests aside, and a handler that a workflow registers at runtime, such as with `Workflow::registerSignal()`
+(`workflowPayload.handler`). It looks at the methods with `#[WorkflowMethod]`, `#[SignalMethod]`, `#[QueryMethod]`, `#[UpdateMethod]` and
+`#[ActivityMethod]`, at every public method of an `#[ActivityInterface]` or `#[LocalActivityInterface]`, at their
+implementations and at the marked classes. A workflow method
+names its result as the fourth type of its generator, `Generator<mixed, mixed, mixed, bool>`, and with
+`#[ReturnType]`.
+
+A workflow takes no service, so it knows only what these types let in, and what it hands on is ids too. The rule does not
+see what code writes past them: the details of a heartbeat, a memo, a search attribute, the result of
+`Workflow::sideEffect()`, and a handler registered through a callable such as `Workflow::registerSignal(...)`. Put ids only
+there as well.
+
+The history keeps the name of the class with each payload that is an object, and the reader instantiates that class. So a
+`#[WorkflowPayload]` or an enum is not renamed or moved while a history names it, and an activity on the worker of another
+service cannot read one that it does not have: give that activity single arguments.
+
+A failure is in the history as well, with its message, its causes and its stack trace. `ActivityFailureInterceptor`, which
+`PlatformTemporalBundle` adds to the worker, replaces every exception of an activity, one of an input that it cannot
+read included, by one that names the activity and the class of the exception only. The log line of the worker has
+everything. A cancelled activity stays cancelled. The SDK creates the service of the activity before the interceptor runs:
+an exception of its constructor, or of one of its dependencies, would reach the history as it is, so a constructor does no
+work.
+
+## Repeated attempts
+
+Temporal hands out an activity again when it got no answer: the worker died after the commit, or the attempt took longer
+than its timeout and may still be at work. `TenantStep::run()` makes the second attempt harmless:
+
+```php
+return $this->step->run($tenantId, $founderId, function () use ($tenantId, $run): Ulid {
+    $this->commands->dispatch(new ActivateTenantCommand(Principal::service('identity'), $tenantId, $run));
+
+    return $tenantId;
+});
+```
+
+It runs the work as one transaction inside the tenant, whose events name the user the workflow works for in `onbehalfof`,
+and records the result in the table `activity_execution` in the same transaction. Another attempt finds the record,
+returns its result and does nothing.
+
+- **The key** is the run id of the workflow and the id of the activity in that run. Every attempt of Temporal has the same
+  one. A call that the workflow makes again, such as the next one of `Steps::attempt()`, has another, and so has every
+  activity of another run of the same workflow id, whose activity ids start again.
+- **A failed attempt** leaves no record, because its transaction rolled back.
+- **Two attempts at once** wait for each other with an advisory lock: the second gets the result of the first once that
+  committed, and fails with `StepUnavailable` after 5 s, so Temporal tries it again.
+- **Another store,** such as OpenFGA, is not part of the transaction. Its write runs before the commit and is one that may
+  run twice, as `TupleStore` writes and deletes: when the commit fails, the next attempt writes it again. Never write it
+  with `TenantTransaction::afterCommit()` in an activity: an attempt that finds the record would not repeat a write that
+  was lost after the commit.
+- **Everything goes inside** the closure. Code outside it runs with every attempt, and a second `run()` in one activity
+  fails, since the activity is in its tenant already.
+- **The records** are kept for 30 days (`platform_temporal.execution_retention`), long after Temporal stops asking, unless
+  a worker is away for that long; then the state of the aggregate protects the work. `activities:purge` deletes them as the
+  `system` role; in `identity` the container `identity-idempotency-purge` runs it every hour.
+
+The table is a tenant table. The `app` role may insert and read, and the result is in it as the history has it.
+
 ## Retries
 
-`TenantStep::run()` runs the work of an activity as one transaction inside a tenant, whose events name the user the
-workflow works for in `onbehalfof`. It sorts a failure as the consumers of events do:
+`ActivityFailureInterceptor` sorts a failure of an activity as the consumers of events do:
 
 | Failure | In the history | What happens |
 |---|---|---|
@@ -109,7 +173,7 @@ workflow works for in `onbehalfof`. It sorts a failure as the consumers of event
 `Steps::options()` declares `StepFailed` as not retryable for Temporal, so that the workflow counts these failures alone:
 the attempt number of Temporal would count those of an outage too, and the first other failure after it would be the last.
 Neither exception has a cause or a message of its own beyond the names of the step and of the exception, because the
-message of a database holds the values of a row. The log line of the worker has everything.
+message of a database holds the values of a row.
 
 ## Undo what a failed run did
 
@@ -179,7 +243,9 @@ RoadRunner or Temporal: `ActivityTasks` hands the worker its tasks.
 4. `composer require garden-manager/platform-temporal`, `PlatformTemporalBundle` in `config/bundles.php` after
    `PlatformMessagingBundle`, `config/packages/platform_temporal.yaml` with the task queue and the starter, and
    `TEMPORAL_ADDRESS` and `TEMPORAL_NAMESPACE` in `.env`, as in `identity`.
-5. When its commands start workflows, the migration of `workflow_start` and `<name>-starter` in the `compose.yaml`, as in
+5. The migration of `activity_execution` as in `identity`, the table in the `schema_filter` of `doctrine.yaml`, and
+   `activities:purge` every hour in a container with `DATABASE_SYSTEM_URL`, as in `identity-idempotency-purge`.
+6. When its commands start workflows, the migration of `workflow_start` and `<name>-starter` in the `compose.yaml`, as in
    `identity`, and the table in the `schema_filter` of `doctrine.yaml`.
 
 ## Reload the code

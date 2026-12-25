@@ -10,6 +10,10 @@ use GardenManager\Platform\Messaging\Outbox\ServedUser;
 use GardenManager\Platform\Messaging\Relay\AdvisoryLeaderLock;
 use GardenManager\Platform\Persistence\System\SystemConnection;
 use GardenManager\Platform\Persistence\TenantTransaction;
+use GardenManager\Platform\Temporal\Activity\ActivityFailureInterceptor;
+use GardenManager\Platform\Temporal\Activity\ExecutionRecords;
+use GardenManager\Platform\Temporal\Activity\ExpiredExecutions;
+use GardenManager\Platform\Temporal\Activity\PurgeExecutionsCommand;
 use GardenManager\Platform\Temporal\Activity\TenantStep;
 use GardenManager\Platform\Temporal\Start\WorkflowStarts;
 use GardenManager\Platform\Temporal\Starter\DbalStartRepository;
@@ -35,7 +39,9 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 /**
  * Workflows of a service: WorkflowStarts asks for one in the transaction of a command. With `starter`, the command
  * workflows:start-pending starts them at Temporal through the system connection of platform_persistence. The activities
- * of the worker run in the trace of the command that asked for their workflow.
+ * of the worker run in the trace of the command that asked for their workflow, and their failures reach its history
+ * without their messages. Those that run through TenantStep are recorded in the table activity_execution, which the
+ * command activities:purge clears of old records through the system connection.
  */
 final class PlatformTemporalBundle extends AbstractBundle
 {
@@ -49,6 +55,7 @@ final class PlatformTemporalBundle extends AbstractBundle
         $definition->rootNode()
             ->children()
                 ->scalarNode('task_queue')->info('The task queue of the worker of this service, the name of the service')->isRequired()->cannotBeEmpty()->end()
+                ->integerNode('execution_retention')->info('The days a recorded activity is kept')->defaultValue(30)->min(1)->end()
                 ->arrayNode('starter')
                     ->info('The starter, the command workflows:start-pending; it needs platform_persistence.system_connection and ext-grpc')
                     ->canBeEnabled()
@@ -71,7 +78,7 @@ final class PlatformTemporalBundle extends AbstractBundle
     public function prependExtension(ContainerConfigurator $container, ContainerBuilder $builder): void
     {
         if ($builder->hasExtension('temporal')) {
-            $builder->prependExtensionConfig('temporal', ['pool' => ['globalInterceptors' => [ActivityTraceInterceptor::class]]]);
+            $builder->prependExtensionConfig('temporal', ['pool' => ['globalInterceptors' => [ActivityTraceInterceptor::class, ActivityFailureInterceptor::class]]]);
         }
     }
 
@@ -80,12 +87,23 @@ final class PlatformTemporalBundle extends AbstractBundle
     {
         $services = $container->services();
         $services->set(ActivityTraceInterceptor::class);
+        $services->set(ActivityFailureInterceptor::class)->args([service('logger')]);
+        $services->set(ExecutionRecords::class)->args([
+            service('platform_persistence.tenant_connection'),
+            service('temporal.data_converter'),
+            service('clock'),
+            service('logger'),
+        ]);
         $services->set(TenantStep::class)->args([
             service(TenantContext::class),
             service(TenantTransaction::class),
             service(ServedUser::class),
-            service('logger'),
+            service(ExecutionRecords::class),
         ]);
+        $services->set(ExpiredExecutions::class)->args([service(SystemConnection::class), service('clock'), $config['execution_retention'] ?? 30]);
+        $services->set(PurgeExecutionsCommand::class)
+            ->args([service(ExpiredExecutions::class), service('logger')])
+            ->tag('console.command', ['command' => PurgeExecutionsCommand::NAME, 'description' => PurgeExecutionsCommand::DESCRIPTION]);
         $services->set(WorkflowStarts::class)->args([
             service('platform_persistence.tenant_connection'),
             service(CommandScope::class),

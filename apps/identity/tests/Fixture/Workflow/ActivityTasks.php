@@ -6,17 +6,21 @@ namespace GardenManager\Identity\Tests\Fixture\Workflow;
 
 use GardenManager\Platform\Temporal\Trace\TraceHeader;
 use LogicException;
+use PHPUnit\Framework\Assert;
+use Psr\Container\ContainerInterface;
+use Symfony\Component\Uid\Uuid;
 use Temporal\Api\Common\V1\Header;
 use Temporal\Api\Common\V1\Payload;
 use Temporal\Api\Common\V1\Payloads;
 use Temporal\Api\Failure\V1\Failure;
 use Temporal\Worker\Transport\CommandBatch;
 use Temporal\Worker\Transport\HostConnectionInterface;
+use Temporal\WorkerFactory;
 use Throwable;
 
 /**
  * Stands in for RoadRunner: hands a worker one activity task after the other, in the JSON that the SDK
- * reads without RR_CODEC, and keeps its answers.
+ * reads without RR_CODEC, and keeps its answers. The tasks are those of one run of a workflow.
  */
 final class ActivityTasks implements HostConnectionInterface
 {
@@ -24,14 +28,42 @@ final class ActivityTasks implements HostConnectionInterface
     private array $tasks = [];
     /** @var list<string> */
     private array $answers = [];
+    /** @var array{string, list<mixed>, ?Header}|null */
+    private ?array $last = null;
+    private int $number = 0;
+    private int $attempt = 0;
+    private readonly string $run;
 
     public function __construct(
         private readonly string $taskQueue,
-    ) {}
+    ) {
+        $this->run = Uuid::v4()->toRfc4122();
+    }
 
     public function add(string $activity, mixed ...$arguments): void
     {
         $this->addWithHeader(null, $activity, ...$arguments);
+    }
+
+    /**
+     * Adds the last task once more, as Temporal hands out another attempt of an activity whose answer it did not get.
+     */
+    public function repeat(): void
+    {
+        [$activity, $arguments, $header] = $this->last ?? throw new LogicException('There is no task to repeat.');
+        ++$this->attempt;
+        $this->push($activity, $arguments, $header);
+    }
+
+    /**
+     * Runs the tasks added so far in the worker of the kernel, one after the other in this process.
+     */
+    public function runIn(ContainerInterface $container): void
+    {
+        $container->get('temporal.runtime');
+        $factory = $container->get('temporal.worker_factory');
+        Assert::assertInstanceOf(WorkerFactory::class, $factory);
+        $factory->run($this);
     }
 
     /**
@@ -45,28 +77,38 @@ final class ActivityTasks implements HostConnectionInterface
 
     private function addWithHeader(?Header $header, string $activity, mixed ...$arguments): void
     {
-        $number = count($this->tasks) + 1;
+        ++$this->number;
+        $this->attempt = 1;
+        $this->last = [$activity, array_values($arguments), $header];
+        $this->push(...$this->last);
+    }
+
+    /**
+     * @param list<mixed> $arguments
+     */
+    private function push(string $activity, array $arguments, ?Header $header): void
+    {
         $time = new \DateTimeImmutable()->format(\DATE_RFC3339);
         $payloads = array_map(
             static fn(mixed $argument): Payload => new Payload(['metadata' => ['encoding' => 'json/plain'], 'data' => json_encode($argument, \JSON_THROW_ON_ERROR)]),
-            array_values($arguments),
+            $arguments,
         );
         $command = [
-            'id' => $number,
+            'id' => count($this->tasks) + 1,
             'command' => 'InvokeActivity',
             'options' => ['info' => [
-                'TaskToken' => base64_encode('task-' . $number),
+                'TaskToken' => base64_encode(sprintf('task-%d-%d', $this->number, $this->attempt)),
                 'WorkflowType' => ['Name' => 'test'],
                 'WorkflowNamespace' => 'test',
-                'WorkflowExecution' => ['ID' => 'test', 'RunID' => 'test'],
-                'ActivityID' => (string) $number,
+                'WorkflowExecution' => ['ID' => 'test', 'RunID' => $this->run],
+                'ActivityID' => (string) $this->number,
                 'ActivityType' => ['Name' => $activity],
                 'TaskQueue' => $this->taskQueue,
                 'HeartbeatTimeout' => 0,
                 'ScheduledTime' => $time,
                 'StartedTime' => $time,
                 'Deadline' => $time,
-                'Attempt' => 1,
+                'Attempt' => $this->attempt,
             ]],
             'payloads' => base64_encode(new Payloads(['payloads' => $payloads])->serializeToString()),
         ] + (null === $header ? [] : ['header' => base64_encode($header->serializeToString())]);

@@ -1,0 +1,17 @@
+{
+    "name": "fixture/demo",
+    "description": "Fixture of the QA toolchain",
+    "license": "proprietary",
+    "type": "project",
+    "require": {
+        "php": ">=8.6"
+    },
+    "autoload": {
+        "psr-4": {
+            "GardenManager\\Garden\\": "src/",
+            "GardenManager\\Platform\\Temporal\\": "platform/",
+            "Symfony\\Component\\Uid\\": "uid/",
+            "Temporal\\": "temporal/"
+        }
+    }
+}

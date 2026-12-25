@@ -14,4 +14,4 @@ doctrine:
 when@dev:
     doctrine:
         dbal:
-            schema_filter: '~^(?!(idempotency_key|outbox|inbox|workflow_start)$)~'
+            schema_filter: '~^(?!(idempotency_key|outbox|inbox|workflow_start|activity_execution)$)~'
