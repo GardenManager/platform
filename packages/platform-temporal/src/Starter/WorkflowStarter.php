@@ -25,19 +25,23 @@ use Throwable;
  * started.
  *
  * There is no order between two starts. One that Temporal refuses waits alone, twice as long after each refusal, and is
- * tried for as long as it takes. When Temporal does not answer, every start waits, and the starter tries again every
- * retry delay. It logs the loss of Temporal and of the database once each, a reminder once a minute and the return once.
+ * tried for as long as it takes; so does one that gets no answer while others do. When Temporal does not answer, every
+ * start waits, and the starter tries another one every retry delay. It logs the loss of Temporal and of the database once each, a reminder once a minute and the return once.
  *
  * Each attempt is a span in the trace of the command.
  */
 final class WorkflowStarter implements ResetInterface
 {
     private const int SLEEP_STEP = 100;
+    private const string NO_ANSWER = 'NO_ANSWER';
 
     private bool $stopping = false;
     private bool $leading = false;
     private ?int $reportedAt = null;
     private ?Backlog $backlog = null;
+    /** @var array<int, int> the last attempt without an answer of each start, by position */
+    private array $unanswered = [];
+    private int $attempts = 0;
     private readonly Outage $database;
     private readonly Outage $temporal;
 
@@ -91,6 +95,8 @@ final class WorkflowStarter implements ResetInterface
         $this->leading = false;
         $this->reportedAt = null;
         $this->backlog = null;
+        $this->unanswered = [];
+        $this->attempts = 0;
         $this->database->reset();
         $this->temporal->reset();
     }
@@ -125,12 +131,14 @@ final class WorkflowStarter implements ResetInterface
     }
 
     /**
-     * Starts one after the other, and returns false once Temporal does not answer.
+     * Starts one after the other, those that got no answer before last, and returns false once Temporal does not answer.
      *
      * @param list<PendingStart> $due
      */
     private function startAll(array $due): bool
     {
+        usort($due, fn(PendingStart $a, PendingStart $b): int => ($this->unanswered[$a->position] ?? 0) <=> ($this->unanswered[$b->position] ?? 0));
+        $answered = false;
         foreach ($due as $start) {
             if ($this->stopping || !$this->leading) {
                 break;
@@ -138,17 +146,25 @@ final class WorkflowStarter implements ResetInterface
             try {
                 $new = $this->attempt($start);
             } catch (ServiceUnavailable $exception) {
-                $this->lost($this->temporal, 'Temporal', $exception);
+                if ($answered) {
+                    $this->postpone($start, self::NO_ANSWER, $exception);
+                } else {
+                    $this->unanswered[$start->position] = ++$this->attempts;
+                    $this->lost($this->temporal, 'Temporal', $exception);
+                }
 
                 return false;
             } catch (StartRefused $exception) {
+                $answered = true;
                 $this->returned($this->temporal, 'Temporal');
-                $this->postpone($start, $exception);
+                $this->postpone($start, $exception->reason, $exception);
 
                 continue;
             }
+            $answered = true;
             $this->returned($this->temporal, 'Temporal');
             $this->starts->confirm($start);
+            unset($this->unanswered[$start->position]);
             $this->logger->info($new ? 'The workflow {workflow_id} started.' : 'The workflow {workflow_id} was started before.', self::context($start));
             $this->report();
         }
@@ -181,13 +197,14 @@ final class WorkflowStarter implements ResetInterface
         }
     }
 
-    private function postpone(PendingStart $start, StartRefused $exception): void
+    private function postpone(PendingStart $start, string $reason, Throwable $exception): void
     {
+        unset($this->unanswered[$start->position]);
         $refusals = $start->refusals + 1;
         $wait = $this->options->backoffAfter($refusals);
-        $this->starts->postpone($start, $this->clock->now()->modify(sprintf('+%d milliseconds', $wait)), $exception->reason);
-        $this->logger->error('Temporal refused to start the workflow {workflow_id}: {reason}. The next attempt is in {seconds} s.', self::context($start) + [
-            'reason' => $exception->reason,
+        $this->starts->postpone($start, $this->clock->now()->modify(sprintf('+%d milliseconds', $wait)), $reason);
+        $this->logger->error('Temporal did not start the workflow {workflow_id}: {reason}. The next attempt is in {seconds} s.', self::context($start) + [
+            'reason' => $reason,
             'refusals' => $refusals,
             'seconds' => $wait / 1000,
             'exception' => $exception,

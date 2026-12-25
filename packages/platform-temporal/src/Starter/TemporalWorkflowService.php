@@ -18,6 +18,7 @@ use Temporal\Client\GRPC\StatusCode;
 use Temporal\Client\WorkflowClient;
 use Temporal\Client\WorkflowOptions;
 use Temporal\Common\IdReusePolicy;
+use Temporal\Exception\Client\CanceledException;
 use Temporal\Exception\Client\ServiceClientException;
 use Temporal\Exception\Client\TimeoutException;
 use Temporal\Exception\Client\WorkflowExecutionAlreadyStartedException;
@@ -76,7 +77,7 @@ final class TemporalWorkflowService implements WorkflowService, ResetInterface
             $client->start($client->newUntypedWorkflowStub($start->workflowType, $options), ...$start->input);
         } catch (WorkflowExecutionAlreadyStartedException) {
             return false;
-        } catch (TimeoutException $exception) {
+        } catch (TimeoutException|CanceledException $exception) {
             throw $this->unavailable($exception);
         } catch (ServiceClientException $exception) {
             if (in_array($exception->getCode(), self::UNAVAILABLE, true)) {
@@ -98,7 +99,7 @@ final class TemporalWorkflowService implements WorkflowService, ResetInterface
     /**
      * Closes the connection: gRPC waits up to two minutes before it connects a failed channel again.
      */
-    private function unavailable(TimeoutException|ServiceClientException $exception): ServiceUnavailable
+    private function unavailable(TimeoutException|CanceledException|ServiceClientException $exception): ServiceUnavailable
     {
         $this->reset();
 

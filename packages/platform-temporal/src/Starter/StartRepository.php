@@ -28,7 +28,7 @@ interface StartRepository
     public function confirm(PendingStart $start): void;
 
     /**
-     * Counts a refusal with its reason and lets the start wait until $nextAttempt.
+     * Counts a refusal with its reason and lets the start wait until $nextAttempt or up to a second longer.
      */
     #[CrossTenant(reason: 'The starter starts the workflows of every tenant of the service.')]
     public function postpone(PendingStart $start, DateTimeImmutable $nextAttempt, string $reason): void;

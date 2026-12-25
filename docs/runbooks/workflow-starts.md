@@ -23,8 +23,8 @@ The log of the starter tells the cases apart. In development: `make logs service
 
 | Log line | Level | What happened |
 |---|---|---|
-| `Temporal refused to start the workflow <id>: <status>. The next attempt is in <n> s.` | error | Temporal answered and refused this one start. The others start. The line has the gRPC status, the number of refusals and the exception with the text of the server |
-| `The workflow starter lost its connection to Temporal.` | error | Temporal does not answer. No start is at fault: all of them wait, and the starter tries again every second. It logs this once |
+| `Temporal did not start the workflow <id>: <status>. The next attempt is in <n> s.` | error | Temporal refused this one start, or gave this one no answer (`NO_ANSWER`) while it answered others. The others start. The line has the gRPC status, the number of refusals and the exception with the text of the server |
+| `The workflow starter lost its connection to Temporal.` | error | Temporal does not answer. No start is at fault: all of them wait, and the starter tries one of them every second. It logs this once |
 | `The workflow starter has been without its connection to Temporal for <n> s.` | warning | Once a minute meanwhile, with the latest cause |
 | `The workflow starter reached Temporal again after <n> s.` | info | Once, at the first answer |
 | The same three lines with `its database` | error, warning, info | PostgreSQL does not answer; another starter may lead meanwhile |
@@ -48,6 +48,7 @@ A row with `refusals` 0 waits for Temporal or for the starter; one with `refusal
 |---|---|---|
 | `NOT_FOUND` | The namespace does not exist | Create it; in development `temporal-namespace` does at every `up` of the profile `temporal` |
 | `INVALID_ARGUMENT` | Temporal does not accept the request, such as an empty task queue | Fix the code or the configuration that wrote the row, `platform_temporal.task_queue` for the queue. The row itself keeps the wrong value, see below |
+| `NO_ANSWER` | Temporal answered other starts, but not this one: it went away in between, or a part of it is overloaded or down | Look at the server; the start goes through once it answers |
 | `PERMISSION_DENIED`, `UNAUTHENTICATED` | Temporal refuses the credentials of the starter | Fix them and restart the starter |
 
 The starter never gives a start up: the pause doubles from 1 s to 60 s, so at most a minute after the cause is gone the

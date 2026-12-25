@@ -59,7 +59,7 @@ final readonly class DbalStartRepository implements StartRepository
             ->set('next_attempt_at', ':next')
             ->where('position = :position')
             ->setParameter('reason', $reason)
-            ->setParameter('next', $nextAttempt, Types::DATETIMETZ_IMMUTABLE)
+            ->setParameter('next', self::wholeSecond($nextAttempt), Types::DATETIMETZ_IMMUTABLE)
             ->setParameter('position', $start->position)
             ->executeStatement();
     }
@@ -74,6 +74,14 @@ final readonly class DbalStartRepository implements StartRepository
         $oldest = $this->connection->convertToPHPValue($row['oldest'] ?? null, Types::DATETIMETZ_IMMUTABLE);
 
         return new Backlog(self::integer($row['pending'] ?? 0), $oldest instanceof DateTimeImmutable ? $oldest : null);
+    }
+
+    /**
+     * The column keeps whole seconds and would cut the fraction, which shortens the wait.
+     */
+    private static function wholeSecond(DateTimeImmutable $time): DateTimeImmutable
+    {
+        return '000000' === $time->format('u') ? $time : $time->modify('+1 second');
     }
 
     /**

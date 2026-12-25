@@ -27,8 +27,10 @@ use Temporal\Client\GRPC\Context;
 use Temporal\Client\GRPC\ContextInterface;
 use Temporal\Client\GRPC\ServiceClientInterface;
 use Temporal\Client\GRPC\StatusCode;
+use Temporal\Exception\Client\CanceledException;
 use Temporal\Exception\Client\ServiceClientException;
 use Temporal\Exception\Client\TimeoutException;
+use Temporal\Exception\TemporalException;
 
 #[CoversClass(TemporalWorkflowService::class)]
 #[CoversClass(StartTraceInterceptor::class)]
@@ -105,11 +107,16 @@ final class TemporalWorkflowServiceTest extends TestCase
         }
     }
 
-    public function testATimeoutSaysNothingAboutTheWorkflow(): void
+    /**
+     * @param class-string<TemporalException> $exception
+     */
+    #[TestWith([TimeoutException::class, StatusCode::DEADLINE_EXCEEDED])]
+    #[TestWith([CanceledException::class, StatusCode::CANCELLED])]
+    public function testATimeoutOrACancelledCallSaysNothingAboutTheWorkflow(string $exception, int $code): void
     {
         $this->expectException(ServiceUnavailable::class);
 
-        $this->service(static fn(): never => throw new TimeoutException('Deadline Exceeded', StatusCode::DEADLINE_EXCEEDED))->start(self::pending());
+        $this->service(static fn(): never => throw new $exception('No answer.', $code))->start(self::pending());
     }
 
     public function testARefusalNamesTheStatusAndKeepsTheConnection(): void

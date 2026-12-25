@@ -64,6 +64,18 @@ final class DbalStartRepositoryTest extends TestCase
         self::assertSame('INVALID_ARGUMENT', $this->system->fetchOne("SELECT last_refusal FROM workflow_start WHERE workflow_id = 'provisioning/a'"));
     }
 
+    public function testAPostponedStartNeverWaitsShorterThanAsked(): void
+    {
+        StartTable::write($this->system, 'provisioning/a', $this->now);
+        $start = $this->starts->due($this->now, 1)[0] ?? null;
+        self::assertNotNull($start);
+
+        $this->starts->postpone($start, $this->now->modify('+1950 milliseconds'), 'NOT_FOUND');
+
+        self::assertSame([], $this->starts->due($this->now->modify('+1940 milliseconds'), 1));
+        self::assertCount(1, $this->starts->due($this->now->modify('+2 seconds'), 1));
+    }
+
     public function testAConfirmedStartIsGoneAndTheBacklogCountsTheOthersThePostponedIncluded(): void
     {
         self::assertSame([0, null], [$this->starts->backlog()->count, $this->starts->backlog()->oldest]);

@@ -104,7 +104,7 @@ final class WorkflowStarterTest extends TestCase
         self::assertSame(['10:00:00', '10:00:01', '10:00:03', '10:00:07', '10:00:11', '10:00:15'], $this->attemptsOf('provisioning/refused'));
         self::assertSame([1], array_keys($this->starts->pending));
         self::assertSame(['INVALID_ARGUMENT'], array_values(array_unique($this->starts->reasons)));
-        self::assertContains('error: Temporal refused to start the workflow provisioning/refused: INVALID_ARGUMENT. The next attempt is in 1 s.', $this->logger->lines);
+        self::assertContains('error: Temporal did not start the workflow provisioning/refused: INVALID_ARGUMENT. The next attempt is in 1 s.', $this->logger->lines);
     }
 
     public function testRefusedStartsFillNoBatch(): void
@@ -124,7 +124,7 @@ final class WorkflowStarterTest extends TestCase
         self::assertSame(['10:00:00'], $this->attemptsOf('provisioning/last'));
     }
 
-    public function testWhileTemporalIsAwayItTriesTheFirstStartOncePerRetryDelayAndLogsTheLossOnce(): void
+    public function testWhileTemporalIsAwayItTriesOneStartPerRetryDelayAndLogsTheLossOnce(): void
     {
         $this->starts->add(1, 'provisioning/a');
         $this->starts->add(2, 'provisioning/b');
@@ -136,8 +136,9 @@ final class WorkflowStarterTest extends TestCase
 
         $this->runFor(70);
 
-        self::assertCount(66, $this->attemptsOf('provisioning/a'));
-        self::assertSame(['10:01:05'], $this->attemptsOf('provisioning/b'));
+        self::assertCount(67, $this->workflows->attempts);
+        self::assertSame(['10:00:00', '10:00:02', '10:00:04'], array_slice($this->attemptsOf('provisioning/a'), 0, 3));
+        self::assertSame(['10:00:01', '10:00:03', '10:00:05'], array_slice($this->attemptsOf('provisioning/b'), 0, 3));
         self::assertSame([], $this->starts->pending);
         self::assertSame([], $this->starts->reasons);
         self::assertSame([
@@ -145,13 +146,33 @@ final class WorkflowStarterTest extends TestCase
             'error: The workflow starter lost its connection to Temporal.',
             'warning: The workflow starter has been without its connection to Temporal for 60 s.',
             'info: The workflow starter reached Temporal again after 65 s.',
-            'info: The workflow provisioning/a started.',
             'info: The workflow provisioning/b started.',
+            'info: The workflow provisioning/a started.',
             'info: The workflow starter stopped and released the leader lock.',
         ], $this->logger->lines);
         self::assertContains(2, $this->metrics->values(StarterMetrics::PENDING));
         self::assertGreaterThanOrEqual(64, max(0, ...$this->metrics->values(StarterMetrics::LAG)));
         self::assertSame(0, $this->metrics->last(StarterMetrics::PENDING));
+    }
+
+    public function testAStartThatAloneGetsNoAnswerHoldsNoOtherUp(): void
+    {
+        foreach ([1 => 'provisioning/silent-1', 2 => 'provisioning/silent-2', 3 => 'provisioning/a', 4 => 'provisioning/b'] as $position => $id) {
+            $this->starts->add($position, $id);
+        }
+        $this->workflows->answer = static function (PendingStart $start): void {
+            if (str_starts_with($start->workflowId, 'provisioning/silent')) {
+                throw new ServiceUnavailable('No answer.');
+            }
+        };
+        $starter = new WorkflowStarter($this->lock, $this->starts, $this->workflows, new StarterMetrics(Globals::meterProvider()), $this->clock, $this->logger, new StarterOptions(maxBackoff: 4000));
+
+        $this->runFor(8, $starter);
+
+        self::assertSame(['10:00:02'], $this->attemptsOf('provisioning/a'));
+        self::assertSame(['10:00:02'], $this->attemptsOf('provisioning/b'));
+        self::assertSame([1, 2], array_keys($this->starts->pending));
+        self::assertContains('NO_ANSWER', $this->starts->reasons);
     }
 
     public function testAFailureOfTheDatabaseEndsTheLeadershipUntilItAnswersAgain(): void
@@ -209,11 +230,11 @@ final class WorkflowStarterTest extends TestCase
     /**
      * Runs the starter until the clock has passed $seconds.
      */
-    private function runFor(int $seconds): void
+    private function runFor(int $seconds, ?WorkflowStarter $starter = null): void
     {
         $end = $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
         $clock = $this->clock;
-        $starter = $this->starter;
+        $starter ??= $this->starter;
         $before = $this->starts->beforeRead;
         $stop = static function () use ($clock, $end, $starter): void {
             if ($clock->now() >= $end) {

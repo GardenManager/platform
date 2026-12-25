@@ -51,9 +51,9 @@ none by command does not need the table.
   `system` role of the starter changes or deletes a row.
 - **No order.** Two starts have no order between them, and none towards the events of the same command, which another
   process publishes.
-- **Temporal away.** Every start waits, and the starter tries the first one again every second. The events of the service
+- **Temporal away.** Every start waits, and the starter tries one of them every second, each in turn. The events of the service
   go on, because the relay is another process and reads another table.
-- **Temporal refuses a start.** That start waits alone, 1 s after the first refusal and twice as long after each further
+- **Temporal refuses a start,** or answers others but not this one. That start waits alone, at least 1 s after the first refusal and twice as long after each further
   one, up to 60 s, for as long as it takes; the row keeps the number of refusals and the last gRPC status. The others
   start meanwhile.
 - **Alerts.** `WorkflowStartLagHigh` and `WorkflowStarterMissing`, which [Workflow starts](../runbooks/workflow-starts.md)
