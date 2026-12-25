@@ -6,7 +6,7 @@ set -u
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 fixtures="$root/tests/ci/fixtures"
 failures=0
-CHECKS='cross-cutting test-images test-build-cache test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-notification test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz test-temporal'
+CHECKS='cross-cutting test-images test-build-cache test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-notification test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz test-temporal test-workflow-start'
 ALL_PROJECTS='apps/audit apps/identity apps/notification apps/web packages/platform-api packages/platform-audit packages/platform-cqrs packages/platform-messaging packages/platform-observability packages/platform-security packages/platform-unused tools'
 
 ok() { printf 'ok    %s\n' "$*"; }
@@ -63,23 +63,23 @@ check_projects() {
         'apps/notification' 'cross-cutting test-isolation test-notification test-identity-events test-e2e'
     expect 'a change in identity runs identity and the login, conformance and new-service checks' \
         'apps/identity/src/Tenancy/Domain/Tenant.php' \
-        'apps/identity' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-identity-events test-temporal'
+        'apps/identity' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-identity-events test-temporal test-workflow-start'
     expect 'a change in two apps runs both, and web the login, conformance and assets checks' \
         'apps/web/config/services.yaml
 apps/identity/composer.lock' \
-        'apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-assets test-identity-events test-temporal'
+        'apps/identity apps/web' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-assets test-identity-events test-temporal test-workflow-start'
     expect 'a template of web runs web and the assets check' \
         'apps/web/templates/components/ui/Button.html.twig' \
         'apps/web' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-assets'
     expect 'a package runs itself and the apps that require it, and the login and conformance checks when identity is one' \
         'packages/platform-cqrs/src/CommandBus.php' \
-        'apps/identity packages/platform-cqrs' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-identity-events test-temporal'
+        'apps/identity packages/platform-cqrs' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-identity-events test-temporal test-workflow-start'
     expect 'a package runs its dependents through other packages, the login, conformance and assets checks when web is one and the audit consumer and partitions checks when audit is one' \
         'packages/platform-api/src/Problem.php' \
-        'apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-security' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-assets test-identity-events test-audit-consumer test-audit-partitions test-temporal'
+        'apps/audit apps/identity apps/web packages/platform-api packages/platform-cqrs packages/platform-security' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-assets test-identity-events test-audit-consumer test-audit-partitions test-temporal test-workflow-start'
     expect 'a package web and identity require runs both and the login, conformance and assets checks' \
         'packages/platform-security/src/PrincipalIdFactory.php' \
-        'apps/identity apps/web packages/platform-security' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-assets test-identity-events test-temporal'
+        'apps/identity apps/web packages/platform-security' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-assets test-identity-events test-temporal test-workflow-start'
     expect 'a package nobody requires runs itself' \
         'packages/platform-unused/composer.json' \
         'packages/platform-unused' 'cross-cutting test-isolation test-new-service'
@@ -91,7 +91,7 @@ apps/identity/composer.lock' \
         '' 'cross-cutting test-isolation'
     expect 'an event contract runs every app, the contract check, the outbox tests of the generated service, the relay and consumer checks and the browser suite' \
         'contracts/events/tenant-created.json' \
-        'apps/audit apps/identity apps/notification apps/web' 'cross-cutting test-isolation test-new-service test-events test-relay test-consumer test-identity-events test-audit-consumer test-notification test-e2e'
+        'apps/audit apps/identity apps/notification apps/web' 'cross-cutting test-isolation test-new-service test-events test-relay test-consumer test-identity-events test-audit-consumer test-notification test-e2e test-workflow-start'
     expect 'the event check runs itself' \
         'tests/events/check.sh' \
         '' 'cross-cutting test-isolation test-events'
@@ -110,16 +110,16 @@ check_shared() {
     echo '== Shared paths'
     expect 'the FrankenPHP base images run every project and the image checks' \
         'docker/frankenphp/Dockerfile' \
-        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets test-rls test-relay test-consumer test-identity-events test-audit-consumer test-notification test-audit-partitions test-build-cache test-temporal'
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-images test-edge test-new-service test-qa test-infra test-login test-obs test-conformance test-e2e test-assets test-rls test-relay test-consumer test-identity-events test-audit-consumer test-notification test-audit-partitions test-build-cache test-temporal test-workflow-start'
     expect 'compose.yaml runs every project and the image checks' \
         'compose.yaml' \
         "$ALL_PROJECTS" "$CHECKS"
     expect 'the Kafka catalog runs the app checks, the outbox tests of the generated service, the broker, the relay and consumer checks, the browser suite and the chart, whose topics it renders' \
         'contracts/events/topics.csv' \
-        'apps/audit apps/identity apps/notification apps/web' 'cross-cutting test-isolation test-new-service test-kafka test-events test-relay test-consumer test-identity-events test-audit-consumer test-notification test-e2e test-chart'
+        'apps/audit apps/identity apps/notification apps/web' 'cross-cutting test-isolation test-new-service test-kafka test-events test-relay test-consumer test-identity-events test-audit-consumer test-notification test-e2e test-chart test-workflow-start'
     expect 'the topic tool, which kafka-init runs, runs the broker, the relay and consumer checks and the browser suite' \
         'docker/kafka/topics.sh' \
-        '' 'cross-cutting test-isolation test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-notification test-e2e'
+        '' 'cross-cutting test-isolation test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-notification test-e2e test-workflow-start'
     expect 'the relay check runs itself' \
         'tests/relay/check.sh
 tests/relay/compose.yaml' \
@@ -151,10 +151,10 @@ tests/notification/compose.yaml' \
         '' 'cross-cutting test-isolation test-notification'
     expect 'an alert rule runs the checks that evaluate the rules and the chart, which ships them' \
         'docker/vmalert/rules/outbox.yaml' \
-        '' 'cross-cutting test-isolation test-relay test-consumer test-audit-partitions test-obs test-chart'
+        '' 'cross-cutting test-isolation test-relay test-consumer test-audit-partitions test-obs test-chart test-workflow-start'
     expect 'a unit test of the alerts runs the checks that run the unit tests and evaluate the rules' \
         'docker/vmalert/tests/consumer.yaml' \
-        '' 'cross-cutting test-isolation test-relay test-consumer test-audit-partitions test-obs'
+        '' 'cross-cutting test-isolation test-relay test-consumer test-audit-partitions test-obs test-workflow-start'
     expect 'the Kafka check runs itself' \
         'tests/kafka/check.sh' \
         '' 'cross-cutting test-isolation test-kafka'
@@ -178,10 +178,15 @@ docker/openfga/mutants.jq' \
     expect 'the OpenFGA check runs itself' \
         'tests/authz/check.sh' \
         '' 'cross-cutting test-isolation test-authz'
-    expect 'the Temporal check and the scripts of the temporal profile run the Temporal check' \
-        'tests/temporal/check.sh
-docker/temporal/worker.sh' \
+    expect 'the Temporal check runs itself' \
+        'tests/temporal/check.sh' \
         '' 'cross-cutting test-isolation test-temporal'
+    expect 'the scripts of the temporal profile run the Temporal and the workflow start checks' \
+        'docker/temporal/worker.sh' \
+        '' 'cross-cutting test-isolation test-temporal test-workflow-start'
+    expect 'the workflow start check runs itself' \
+        'tests/workflow-start/check.sh' \
+        '' 'cross-cutting test-isolation test-workflow-start'
     expect 'the Kafka client probe stays manual' \
         'tests/kafka-client/produce.php' \
         '' 'cross-cutting test-isolation'
@@ -237,7 +242,7 @@ check_checks() {
         'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-authz test-build-cache test-edge'
     expect 'the Compose file of identity runs the OpenFGA check, which reads the environment it gives' \
         'apps/identity/compose.yaml' \
-        'apps/identity' 'cross-cutting test-isolation test-new-service test-rls test-login test-obs test-conformance test-e2e test-identity-events test-authz test-build-cache test-edge test-temporal'
+        'apps/identity' 'cross-cutting test-isolation test-new-service test-rls test-login test-obs test-conformance test-e2e test-identity-events test-authz test-build-cache test-edge test-temporal test-workflow-start'
     expect 'the Compose file of notification runs no OpenFGA check' \
         'apps/notification/compose.yaml' \
         'apps/notification' 'cross-cutting test-isolation test-rls test-notification test-identity-events test-build-cache test-e2e test-edge'
@@ -249,13 +254,13 @@ check_checks() {
         'apps/web' 'cross-cutting test-isolation test-login test-obs test-conformance test-e2e test-assets test-chart'
     expect 'the Symfony .env of identity runs the chart check, which compares its rate limits' \
         'apps/identity/.env' \
-        'apps/identity' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-identity-events test-chart test-temporal'
+        'apps/identity' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-identity-events test-chart test-temporal test-workflow-start'
     expect 'the environment defaults run every project and check' \
         '.env.dist' \
         "$ALL_PROJECTS" "$CHECKS"
     expect 'an identity exception runs the schema guard' \
         'apps/identity/config/tenant-schema.json' \
-        'apps/identity' 'cross-cutting test-isolation test-new-service test-rls test-login test-obs test-conformance test-e2e test-identity-events test-temporal'
+        'apps/identity' 'cross-cutting test-isolation test-new-service test-rls test-login test-obs test-conformance test-e2e test-identity-events test-temporal test-workflow-start'
     expect 'a migration of the template runs the guard and checks the generated service' \
         'templates/service/migrations/Version20261214000000.php' \
         '' 'cross-cutting test-isolation test-rls test-new-service'
@@ -294,7 +299,7 @@ check_checks() {
         'tools' 'cross-cutting test-isolation test-new-service'
     expect 'PostgreSQL runs the infrastructure, new-service, relay, consumer and audit partitions checks and the browser suite' \
         'docker/postgres/init.sh' \
-        '' 'cross-cutting test-isolation test-infra test-new-service test-rls test-relay test-consumer test-identity-events test-audit-consumer test-notification test-audit-partitions test-e2e'
+        '' 'cross-cutting test-isolation test-infra test-new-service test-rls test-relay test-consumer test-identity-events test-audit-consumer test-notification test-audit-partitions test-e2e test-workflow-start'
     expect 'a QA fixture runs the QA toolchain check only' \
         'tests/qa/fixtures/valid/apps/demo/src/Kernel.php' \
         '' 'cross-cutting test-isolation test-qa'
@@ -348,7 +353,7 @@ tests/conformance/profiles/hydra.env' \
         '' 'cross-cutting test-isolation test-obs'
     expect 'the Collector runs the telemetry check, the relay, consumer and audit partitions checks, whose metrics pass it, the browser suite and the chart check, which compares the Collector of a cell with it' \
         'docker/otel-collector/config.yaml' \
-        '' 'cross-cutting test-isolation test-obs test-relay test-consumer test-identity-events test-audit-consumer test-notification test-audit-partitions test-e2e test-chart test-edge'
+        '' 'cross-cutting test-isolation test-obs test-relay test-consumer test-identity-events test-audit-consumer test-notification test-audit-partitions test-e2e test-chart test-edge test-workflow-start'
     expect 'Grafana runs the telemetry check and the browser suite, which opens a trace in it' \
         'docker/grafana/provisioning/datasources/datasources.yaml' \
         '' 'cross-cutting test-isolation test-obs test-e2e'
@@ -360,7 +365,7 @@ tests/conformance/profiles/hydra.env' \
         '' 'cross-cutting test-isolation test-build-cache'
     expect 'the Dockerfile of a published image runs its app and the build cache check' \
         'apps/identity/Dockerfile' \
-        'apps/identity' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-identity-events test-build-cache test-temporal'
+        'apps/identity' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-identity-events test-build-cache test-temporal test-workflow-start'
     expect 'the end-to-end suite runs itself' \
         'tests/e2e/tests/Shell/SmokeTest.php
 tests/e2e/docker/Dockerfile' \
