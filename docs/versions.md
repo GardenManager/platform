@@ -1006,6 +1006,28 @@ The implementing session chose: `PUT` and `DELETE` on `/v1/cell/tenants/{id}/sus
 - A denied request inside a tenant is a record of the audit log of that tenant. A tenant-less route that enters the tenant of its URL leaves it again before anything handles a failure (`OperatedTenant`), or anybody could write into the log of a tenant by naming it.
 - The membership gate runs before the request transaction, so what tells a refused member the status opens a transaction of its own: a refused request of `identity` reads three rows now.
 
+## Tenant deletion
+
+Verified on 2026-12-25 by `GM-94` with the versions of [Workflow starts](#workflow-starts). `make test-tenant-lifecycle`, `TenantDeletionApiTest` of `identity`, `DeletedTenantAuditEntriesApiTest` of `audit` and `DeleteTenantTest` of `tests/e2e` pin the behaviour; [Workflows](conventions/workflows.md#a-point-of-no-return) is the guide and [Tenant lifecycle](runbooks/tenant-lifecycle.md#delete) the runbook.
+
+Decided by the owner on 2026-12-25 for `GM-94`:
+
+- the audit log of a deleted tenant stays until its retention ends, and the operator of the cell reads it through an API that is audited itself. Not chosen: deleting or anonymizing the entries, which would need a new right to delete on the log;
+- an admin of the organization and the operator of the cell delete a tenant, an owner who is neither does not;
+- no grace period; the point of no return is right before the first removal of data, and the request confirms the tenant by its name;
+- the row of the tenant goes too, without a tombstone in `identity`, and an hourly purge removes what the infrastructure tables hold of it;
+- the personal organization goes with its last tenant, so that its user can sign up again;
+- `web` has a page for the admins of the organization, and none for the operator.
+
+The implementing session chose: `PUT` on `…/deletion` with a 202, which repeats without a key and is the way out for a lost run; the name compared by the API and not by `web` alone; two events only, `identity.tenant.deleted.v1` and `identity.organization.deleted.v1`, and none for each removed row, while the audit log records every one; batches of 200 rows; the recorded answers of the idempotency keys of the tenant deleted with it, since they hold names and addresses; a worker of `audit` with one process for its one activity.
+
+### Surprises of the deletion
+
+- `Workflow::asyncDetached()` shields only what starts inside it. The steps after the point of no return start in one detached scope, or a cancellation between two of them would end the run with half of the data gone.
+- The last step cannot be recorded in `activity_execution`, whose rows belong to a tenant, and the record of `remove-tenant` is written into a tenant that this very transaction removes. No foreign key leads from that table to `tenant`, so it stays until the purge.
+- Two tenants of one personal organization that are deleted at the same time each find the other still there or gone by the foreign key of `tenant`, not by a query, which row-level security would answer with nothing. The repository removes the organization in a savepoint and takes the violation for "still in use".
+- A run whose worker was killed cannot be recorded for the replay check: RoadRunner writes the exit of its process into the history as the failure of the attempt, which is no id.
+
 ## Activity records and payloads
 
 Verified on 2026-12-25 by `GM-88` with the versions of [Workflow starts](#workflow-starts) and `vanta/temporal-bundle` 0.5. `ExecutionRecordsTest` of `platform-temporal` and of `identity`, `TenantProvisioningStepsTest`, `make test-qa` and `make test-tenant-provisioning` pin the behaviour; [Workflows](conventions/workflows.md#repeated-attempts) is the guide.

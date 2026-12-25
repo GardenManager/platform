@@ -94,4 +94,5 @@ docker compose exec identity php bin/console identity:tenant:provision <tenant i
 ```
 
 Without `--take-over` the command refuses a tenant in any other status. A user whose sign-up failed gets no second personal tenant by signing in
-again, so this is their only way to one.
+again, so this is their only way to one, unless the failed tenant is [deleted](tenant-lifecycle.md#delete), which removes the
+personal organization too.

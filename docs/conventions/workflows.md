@@ -3,7 +3,8 @@
 A process of several steps that spans services or stores is a Temporal workflow. The first is `tenant-provisioning` of
 `identity`, which turns a created tenant into an active one: [Undo what a failed run did](#undo-what-a-failed-run-did)
 shows it. `tenant-suspension` and `tenant-resumption` show
-[a workflow that nothing undoes](#a-workflow-that-nothing-undoes). [Temporal workers](../versions.md#temporal-workers)
+[a workflow that nothing undoes](#a-workflow-that-nothing-undoes), and `tenant-deletion` one with
+[a point of no return](#a-point-of-no-return) that also works in another service. [Temporal workers](../versions.md#temporal-workers)
 lists the versions, the measurements and the known incompatibilities.
 
 ## The parts
@@ -231,6 +232,41 @@ rows stay, so every process that writes the tuples from them has to know the sta
 the projector, the reconcile and a grant after a commit. [Tenant lifecycle](../runbooks/tenant-lifecycle.md) is their
 runbook and `make test-tenant-lifecycle` their check.
 
+## A point of no return
+
+A workflow that destroys data can be undone only until the first of it goes. `tenant-deletion` of `identity` has both halves:
+
+| Step | Task queue | What it does | When it fails for good, or the run is cancelled |
+|---|---|---|---|
+| `delete-access` | `identity` | Deletes every tuple of the tenant, its roles and its groups | `cancel` gives the tenant its earlier status and access back, and the run fails |
+| `remove-data`, repeated | `identity` | Passes the point of no return, then removes up to 200 rows in one transaction, until none is left | Tried until it succeeds, as every step below |
+| `audit-log.close` | `audit` | Records the tenant as deleted, so that the operator of the cell can read its log | |
+| `remove-tenant` | `identity` | Removes the row and emits `identity.tenant.deleted.v1` | |
+| `remove-organization` | `identity` | Removes a personal organization that has no other tenant, and emits `identity.organization.deleted.v1` | |
+
+- The aggregate knows on which side it is, not the workflow: `deleting_from` of `tenant` holds the status to go back to, and
+  the transaction that removes the first rows clears it. So a compensation that comes late, or a second run that a repeated
+  request started, asks the row and never gives back a tenant without its data. `cancel` answers `false` then, and the run
+  goes on.
+- What follows the point of no return runs in `Workflow::asyncDetached()`, which a cancellation does not reach. Its
+  activities get `Steps::persistentOptions()`.
+- A step that removes much does it in batches, each an activity of its own, so that no transaction and no attempt grows with
+  the tenant. The number of batches is in the history, and the workflow holds nothing of them but whether one was the last.
+- A step that works after its tenant is gone runs in `CellStep` of `platform-temporal`, a transaction outside every tenant.
+  `ExecutionRecords` cannot record it, since a record belongs to a tenant, so its work has to find in its own rows that it is
+  done.
+- Rows that the `app` role may not delete, or that the last steps write themselves, are left to a purge:
+  `identity:tenants:purge`.
+
+### An activity of another service
+
+A workflow calls another service through an activity on the task queue of that service, never through its API or its
+database. The calling service declares an interface with the names and the types only, `AuditLogClosing` of `identity`, and
+the stub gets `->withTaskQueue('audit')`; the other service implements the activity under the same names, `AuditLogSteps` of
+`audit`, and dispatches a command of its own. The two share no code: the names, the order of the arguments and their types
+are the contract, which the recorded histories and `make test-tenant-lifecycle` check. A worker with activities only needs no
+`WorkflowStarts` and no starter.
+
 ## The trace of a workflow
 
 The creation of a tenant is one trace, from the request of `web` to the last write of its workflow:
@@ -325,7 +361,9 @@ RoadRunner or Temporal: `ActivityTasks` hands the worker its tasks.
 5. The migration of `activity_execution` as in `identity`, the table in the `schema_filter` of `doctrine.yaml`, and
    `activities:purge` every hour in a container with `DATABASE_SYSTEM_URL`, as in `identity-idempotency-purge`.
 6. When its commands start workflows, the migration of `workflow_start` and `<name>-starter` in the `compose.yaml`, as in
-   `identity`, and the table in the `schema_filter` of `doctrine.yaml`.
+   `identity`, and the table in the `schema_filter` of `doctrine.yaml`. `audit` has activities only and none of these.
+7. The image of the worker in `make build` of the jobs `test-temporal`, `test-workflow-replay` and `cache` of CI, and the
+   worker in the running services that `tests/temporal/check.sh` expects.
 
 ## Reload the code
 
@@ -352,7 +390,9 @@ of `tenant-provisioning`:
 | `cancelled.json` | A run cancelled at work, and undone |
 
 Those of `tenant-suspension` and `tenant-resumption` are `completed.json` and `replaced.json`, a run whose tenant another run
-took over, and `retried.json` of the suspension.
+took over, and `retried.json` of the suspension. Those of `tenant-deletion` are `completed.json`, `failed.json`, a run that was
+undone before the point of no return, `retried.json`, whose step in `audit` failed first and which was cancelled meanwhile,
+and `replaced.json`.
 
 The check requires a history of every workflow type that a worker registers, and every registered activity type in at
 least one history, of a workflow of whichever service. So a compensation needs a history of a run that failed, and a
@@ -373,7 +413,7 @@ such a file too. In a payload it takes an enum value in lowercase words with hyp
 1,000,000, since a larger one may be a telephone number. A field of a new kind of event is added to `FIELDS` of
 `tests/workflow-replay/histories.php` with the form of its value.
 `make test-tenant-provisioning histories=write` records all four paths of `tenant-provisioning` again, once the check
-passed, and `make test-tenant-lifecycle histories=write` those of the suspension and the resumption. The check of another
+passed, and `make test-tenant-lifecycle histories=write` those of the suspension, the resumption and the deletion. The check of another
 workflow does the same with `tools/record-history <workflow id> <path> [<directory>]`.
 
 The check runs RoadRunner in the worker image of each service with a `.rr.yaml`. RoadRunner starts only when it reaches a
