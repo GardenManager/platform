@@ -1,0 +1,15 @@
+{
+    "specversion": "1.0",
+    "id": "01KCF2A7Q4B6D8F0H2K4N6Q8SY",
+    "source": "urn:gm:identity",
+    "type": "identity.tenant.resumed.v1",
+    "subject": "019b1e25-1ee1-6178-888a-4499a88b02f9",
+    "time": "2026-12-15T12:00:00Z",
+    "datacontenttype": "application/json",
+    "tenant": "01KCF2A7Q1C5W8H2J4K6M8P0QS",
+    "actor": "service:identity",
+    "onbehalfof": "user:41f00e5b-bb1e-517f-a24b-23cabd50aa4a",
+    "aggregateversion": 3,
+    "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    "data": {}
+}

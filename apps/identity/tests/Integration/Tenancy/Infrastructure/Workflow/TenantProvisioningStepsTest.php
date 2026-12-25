@@ -327,7 +327,7 @@ final class TenantProvisioningStepsTest extends KernelTestCase
 
         self::assertSame([Command::SUCCESS, sprintf("Tenant %s is being provisioned again.\n", $this->tenant)], $this->provision((string) $this->tenant, takeOver: true));
         $changes = TenancyRows::eventsOfService('identity', $this->tenant);
-        self::assertStringContainsString('"after":{"provisioningRun":', array_last($changes)['payload'] ?? '', 'The audit log shows the change of the run.');
+        self::assertStringContainsString('"after":{"workflowRun":', array_last($changes)['payload'] ?? '', 'The audit log shows the change of the run.');
 
         self::assertSame(array_fill(0, 3, null), $this->workOf($lost, ...self::COMPENSATION)->failures());
         self::assertSame(array_fill(0, 5, null), $this->work(...self::FORWARD)->failures());

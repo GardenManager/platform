@@ -24,7 +24,7 @@ final readonly class SystemProvisioningBacklog
     public function read(): array
     {
         $rows = $this->connection->createQueryBuilder()
-            ->select('status', 'count(*) AS tenants', 'min(updated_at) AS since')
+            ->select('status', 'count(*) AS tenants', 'min(run_started_at) AS since')
             ->from('tenant')
             ->where('status IN (:statuses)')
             ->groupBy('status')

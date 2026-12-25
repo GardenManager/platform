@@ -51,7 +51,7 @@ final class ProvisioningMetricsTest extends KernelTestCase
         self::assertSame($now->getTimestamp() - new DateTimeImmutable('2001-01-01 00:00:00+00:00')->getTimestamp(), $age);
         self::assertSame(1, $failed - $failedBefore);
 
-        self::system()->createQueryBuilder()->update('tenant')->set('status', ':active')->where('tenant_id = :tenant')
+        self::system()->createQueryBuilder()->update('tenant')->set('status', ':active')->set('run_ended_at', 'run_started_at')->where('tenant_id = :tenant')
             ->setParameter('active', TenantStatus::Active->value)->setParameter('tenant', $slow->toRfc4122())->executeStatement();
         self::assertLessThan($age, $this->record($now)[0]);
     }
@@ -77,7 +77,7 @@ final class ProvisioningMetricsTest extends KernelTestCase
 
     private static function began(Ulid $tenant, string $time): void
     {
-        self::system()->createQueryBuilder()->update('tenant')->set('updated_at', ':time')->where('tenant_id = :tenant')
+        self::system()->createQueryBuilder()->update('tenant')->set('run_started_at', ':time')->where('tenant_id = :tenant')
             ->setParameter('time', $time)->setParameter('tenant', $tenant->toRfc4122())->executeStatement();
     }
 }

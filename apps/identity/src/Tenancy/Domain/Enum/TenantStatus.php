@@ -16,6 +16,17 @@ enum TenantStatus: string
     case Suspended = 'suspended';
     case Deleting = 'deleting';
 
+    /**
+     * Whether the memberships, groups and roles of the tenant give their users access to it.
+     */
+    public function grantsAccess(): bool
+    {
+        return match ($this) {
+            self::Provisioning, self::Active => true,
+            self::Failed, self::Suspended, self::Deleting => false,
+        };
+    }
+
     public function canTransitionTo(self $target): bool
     {
         return in_array($target, match ($this) {

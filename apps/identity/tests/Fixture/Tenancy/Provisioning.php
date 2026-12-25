@@ -37,11 +37,12 @@ final class Provisioning
     }
 
     /**
-     * The arguments and the trace of the last start that a command stored for the tenant.
+     * The arguments and the trace of the last start that a command stored for the tenant, which is one of the type.
      *
-     * @return array{array{string, string, string}, string} the tenant, the founder and the run, and the traceparent
+     * @return array{array{string, string, string}, string} the tenant, the user whom the workflow works for and the run, and
+     *                                                      the traceparent
      */
-    public static function start(ContainerInterface $container, Ulid $tenantId): array
+    public static function start(ContainerInterface $container, Ulid $tenantId, string $type = 'tenant-provisioning'): array
     {
         $context = $container->get(TenantContext::class);
         $transaction = $container->get(TenantTransaction::class);
@@ -62,8 +63,8 @@ final class Provisioning
         } finally {
             $context->reset();
         }
-        Assert::assertIsArray($row, sprintf('No command asked for the provisioning of tenant %s.', $tenantId));
-        Assert::assertSame('tenant-provisioning', $row['workflow_type'] ?? null);
+        Assert::assertIsArray($row, sprintf('No command asked for the %s of tenant %s.', $type, $tenantId));
+        Assert::assertSame($type, $row['workflow_type'] ?? null);
         Assert::assertIsString($row['input'] ?? null);
         Assert::assertIsString($row['traceparent'] ?? null);
         $input = json_decode($row['input'], true, flags: JSON_THROW_ON_ERROR);

@@ -44,6 +44,17 @@ final readonly class DoctrineGroupRepository implements GroupRepository
         return $this->one($this->group($tenantId, $groupId)->getQuery()->setLockMode(LockMode::PESSIMISTIC_READ)->setHint(Query::HINT_REFRESH, true));
     }
 
+    public function ofTenantForShare(Ulid $tenantId): array
+    {
+        /** @var list<Group> */
+        return $this->ofTenant($tenantId)
+            ->orderBy('g.id')
+            ->getQuery()
+            ->setLockMode(LockMode::PESSIMISTIC_READ)
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+    }
+
     public function findNamed(Ulid $tenantId, string $name): ?Group
     {
         return $this->one($this->ofTenant($tenantId)->andWhere('g.name = :name')->setParameter('name', $name)->getQuery());

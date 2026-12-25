@@ -12,6 +12,7 @@ use GardenManager\Identity\Tenancy\Domain\Exception\TenantStatusTransitionNotAll
 use GardenManager\Identity\Tests\Fixture\Tenancy\Tenants;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Uuid;
 
@@ -51,19 +52,50 @@ final class TenantTest extends TestCase
         self::assertEquals(new DateTimeImmutable(self::CHANGED), $tenant->updatedAt());
     }
 
-    public function testTheVersionGrowsWithTheNameAndNotWithTheStatus(): void
+    public function testTheRevisionGrowsWithTheNameAndTheVersionWithEverySuspensionAndResumption(): void
     {
         $now = new DateTimeImmutable(self::CHANGED);
         $tenant = Tenant::provision(Tenant::newId(), Organization::create(Organization::newId(), 'Riverside Allotments', $now), 'North plots', Uuid::v4(), $now);
         $tenant->activate($now);
+        self::assertSame([1, 1], [$tenant->version(), $tenant->revision()]);
         $tenant->suspend($now);
-        $tenant->activate($now);
-        self::assertSame(1, $tenant->version());
+        self::assertSame([2, 1], [$tenant->version(), $tenant->revision()]);
+        $tenant->resume($now);
+        self::assertSame([3, 1], [$tenant->version(), $tenant->revision()]);
 
         $tenant->rename('North plots', $now);
-        self::assertSame(1, $tenant->version());
+        self::assertSame([3, 1], [$tenant->version(), $tenant->revision()]);
         $tenant->rename('South plots', $now);
-        self::assertSame(2, $tenant->version());
+        self::assertSame([3, 2], [$tenant->version(), $tenant->revision()]);
+    }
+
+    public function testEachSuspensionAndResumptionIsARunOfItsOwnUntilItEnds(): void
+    {
+        $now = new DateTimeImmutable(self::CHANGED);
+        $tenant = self::tenant(TenantStatus::Active);
+        $provisioning = $tenant->workflowRun();
+        self::assertNotNull($tenant->runEndedAt(), 'The activation ended the run of the provisioning.');
+        self::assertFalse($tenant->takeOverRun($now));
+
+        $tenant->suspend($now);
+        $suspension = $tenant->workflowRun();
+        self::assertSame([false, true, null], [$tenant->isInRun($provisioning), $tenant->isInRun($suspension), $tenant->runEndedAt()]);
+        self::assertTrue($tenant->takeOverRun($now));
+        self::assertFalse($tenant->isInRun($suspension));
+
+        $tenant->endRun($now);
+        self::assertFalse($tenant->takeOverRun($now));
+        $tenant->resume($now);
+        self::assertNull($tenant->runEndedAt());
+        self::assertSame(3, $tenant->version(), 'Another run of the same suspension is no change of the tenant.');
+    }
+
+    #[TestWith([TenantStatus::Provisioning])]
+    #[TestWith([TenantStatus::Failed])]
+    #[TestWith([TenantStatus::Deleting])]
+    public function testOnlyASuspensionOrAResumptionIsTakenOver(TenantStatus $status): void
+    {
+        self::assertFalse(self::tenant($status)->takeOverRun(new DateTimeImmutable(self::CHANGED)));
     }
 
     public function testAPersonalOrganizationNamesItsPrincipal(): void
@@ -88,7 +120,7 @@ final class TenantTest extends TestCase
         yield 'provisioning starts its deletion' => [TenantStatus::Provisioning, 'startDeletion', TenantStatus::Deleting];
         yield 'active is suspended' => [TenantStatus::Active, 'suspend', TenantStatus::Suspended];
         yield 'active starts its deletion' => [TenantStatus::Active, 'startDeletion', TenantStatus::Deleting];
-        yield 'suspended is activated again' => [TenantStatus::Suspended, 'activate', TenantStatus::Active];
+        yield 'suspended is resumed' => [TenantStatus::Suspended, 'resume', TenantStatus::Active];
         yield 'suspended starts its deletion' => [TenantStatus::Suspended, 'startDeletion', TenantStatus::Deleting];
     }
 
@@ -115,6 +147,9 @@ final class TenantTest extends TestCase
         yield 'active fails' => [TenantStatus::Active, 'failProvisioning', TenantStatus::Failed];
         yield 'active is provisioned again' => [TenantStatus::Active, 'restartProvisioning', TenantStatus::Provisioning];
         yield 'active is activated' => [TenantStatus::Active, 'activate', TenantStatus::Active];
+        yield 'suspended is activated' => [TenantStatus::Suspended, 'activate', TenantStatus::Active];
+        yield 'active is resumed' => [TenantStatus::Active, 'resume', TenantStatus::Active];
+        yield 'provisioning is resumed' => [TenantStatus::Provisioning, 'resume', TenantStatus::Active];
         yield 'suspended is suspended' => [TenantStatus::Suspended, 'suspend', TenantStatus::Suspended];
         yield 'deleting is activated' => [TenantStatus::Deleting, 'activate', TenantStatus::Active];
         yield 'deleting is suspended' => [TenantStatus::Deleting, 'suspend', TenantStatus::Suspended];
@@ -153,6 +188,7 @@ final class TenantTest extends TestCase
             'failProvisioning' => $tenant->failProvisioning($at),
             'restartProvisioning' => $tenant->restartProvisioning($at),
             'suspend' => $tenant->suspend($at),
+            'resume' => $tenant->resume($at),
             'startDeletion' => $tenant->startDeletion($at),
             default => self::fail(sprintf('There is no change %s.', $change)),
         };

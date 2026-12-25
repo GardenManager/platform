@@ -58,7 +58,7 @@ final class RecordedTenancyAccess implements TenancyAccess
         }
     }
 
-    public function provisionTenant(Tenant $tenant): void
+    public function grantTenantNow(Tenant $tenant): void
     {
         $this->granted[] = 'tenant:' . $tenant->tenantId();
     }

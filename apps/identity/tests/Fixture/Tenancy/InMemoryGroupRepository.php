@@ -38,6 +38,11 @@ final class InMemoryGroupRepository implements GroupRepository
         return $this->find($tenantId, $groupId);
     }
 
+    public function ofTenantForShare(Ulid $tenantId): array
+    {
+        return $this->ofTenant($tenantId);
+    }
+
     public function findNamed(Ulid $tenantId, string $name): ?Group
     {
         return array_find($this->ofTenant($tenantId), static fn(Group $group): bool => $group->name() === $name);

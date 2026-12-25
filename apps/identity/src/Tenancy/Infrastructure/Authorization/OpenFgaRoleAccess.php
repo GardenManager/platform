@@ -33,6 +33,7 @@ final readonly class OpenFgaRoleAccess implements RoleAccess
         private EntityManagerInterface $entityManager,
         private TenantTransaction $transaction,
         private RecentAuthorizationWrites $recentWrites,
+        private GrantingTenants $granting,
     ) {}
 
     public function grantAfterCommit(Principal $actor, Role $role, array $permissions): void
@@ -40,7 +41,7 @@ final readonly class OpenFgaRoleAccess implements RoleAccess
         $this->writer->writeAfterCommit(
             TenancyTuples::rolePermissions($role->tenantId(), $role->id(), $permissions),
             function () use ($role): array {
-                $current = $this->roles->findForShare($role->tenantId(), $role->id());
+                $current = $this->granting->has($role->tenantId()) ? $this->roles->findForShare($role->tenantId(), $role->id()) : null;
 
                 return null === $current ? [] : TenancyTuples::ofRole($current);
             },
@@ -73,7 +74,7 @@ final readonly class OpenFgaRoleAccess implements RoleAccess
         $this->writer->writeAfterCommit(
             [TenancyTuples::of($assignment)],
             function () use ($assignment): array {
-                $current = $this->assignments->findForShare($assignment->tenantId(), $assignment->id());
+                $current = $this->granting->has($assignment->tenantId()) ? $this->assignments->findForShare($assignment->tenantId(), $assignment->id()) : null;
 
                 return null === $current ? [] : [TenancyTuples::of($current)];
             },
@@ -94,7 +95,7 @@ final readonly class OpenFgaRoleAccess implements RoleAccess
     public function syncRole(Ulid $tenantId, Ulid $roleId): AccessRepair
     {
         $actual = $this->tuples->ofObject(TenancyTuples::role($tenantId, $roleId));
-        $expected = null === $this->roles->findForShare($tenantId, $roleId) ? [] : [
+        $expected = !$this->granting->has($tenantId) || null === $this->roles->findForShare($tenantId, $roleId) ? [] : [
             TenancyTuples::tenantOfRole($tenantId, $roleId),
             ...array_map(TenancyTuples::of(...), $this->assignments->ofRoleForShare($tenantId, $roleId)),
         ];

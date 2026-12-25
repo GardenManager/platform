@@ -36,6 +36,26 @@ final class AuthorizationTuples
         self::write($container, self::tuple(Principal::user($principalId), 'admin', 'organization', $organizationId));
     }
 
+    /**
+     * Makes the user the operator of the cell of the tests; a test that does so takes it back.
+     *
+     * @return Uuid the namespace of the cell
+     */
+    public static function operator(ContainerInterface $container, Uuid $principalId): Uuid
+    {
+        $cell = self::cell();
+        self::write($container, new TupleKey((string) Principal::user($principalId), 'operator', (string) new ObjectReference('cell', $cell)));
+
+        return $cell;
+    }
+
+    public static function removeOperator(ContainerInterface $container, Uuid $principalId): void
+    {
+        $client = $container->get(OpenFgaClient::class);
+        Assert::assertInstanceOf(OpenFgaClient::class, $client);
+        $client->write(deletes: [new TupleKey((string) Principal::user($principalId), 'operator', (string) new ObjectReference('cell', self::cell()))]);
+    }
+
     public static function tenantOf(ContainerInterface $container, Ulid $tenantId, Ulid $organizationId): void
     {
         self::write($container, new TupleKey((string) new ObjectReference('organization', $organizationId), 'organization', (string) new ObjectReference('tenant', $tenantId)));
@@ -78,6 +98,14 @@ final class AuthorizationTuples
         Assert::assertIsString($cellNamespace, 'CELL_NAMESPACE is set in .env.test.');
 
         return new PrincipalIdFactory($cellNamespace)->fromSubject($subject);
+    }
+
+    private static function cell(): Uuid
+    {
+        $namespace = $_SERVER['CELL_NAMESPACE'] ?? null;
+        Assert::assertIsString($namespace, 'CELL_NAMESPACE is set in .env.test.');
+
+        return Uuid::fromString($namespace);
     }
 
     private static function tuple(Principal $principal, string $relation, string $type, Ulid $id): TupleKey

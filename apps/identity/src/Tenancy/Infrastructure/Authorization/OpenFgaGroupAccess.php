@@ -31,6 +31,7 @@ final readonly class OpenFgaGroupAccess implements GroupAccess
         private EntityManagerInterface $entityManager,
         private TenantTransaction $transaction,
         private RecentAuthorizationWrites $recentWrites,
+        private GrantingTenants $granting,
     ) {}
 
     public function removeNow(Principal $actor, Group $group, RoleAssignment ...$assignments): void
@@ -46,7 +47,7 @@ final readonly class OpenFgaGroupAccess implements GroupAccess
     public function syncGroup(Ulid $tenantId, Ulid $groupId): AccessRepair
     {
         $actual = $this->tuples->ofObject(TenancyTuples::group($tenantId, $groupId));
-        $group = $this->groups->findForShare($tenantId, $groupId);
+        $group = $this->granting->has($tenantId) ? $this->groups->findForShare($tenantId, $groupId) : null;
         $expected = null === $group ? [] : [
             TenancyTuples::of($group),
             ...array_map(TenancyTuples::of(...), $this->members->ofGroup($tenantId, $groupId)),

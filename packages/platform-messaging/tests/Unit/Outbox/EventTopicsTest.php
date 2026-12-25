@@ -48,6 +48,8 @@ final class EventTopicsTest extends TestCase
         'identity.role.created.v1' => 'identity.events.v1',
         'identity.role.deleted.v1' => 'identity.events.v1',
         'identity.tenant.created.v1' => 'identity.events.v1',
+        'identity.tenant.resumed.v1' => 'identity.events.v1',
+        'identity.tenant.suspended.v1' => 'identity.events.v1',
         'notification.invitation-email.send.v1' => 'notification.send-email.v1',
     ];
 

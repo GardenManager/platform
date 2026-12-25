@@ -27,6 +27,16 @@ interface TenancyEvents
 
     public function tenantCreated(Tenant $tenant): void;
 
+    /**
+     * The tenant refuses its users, and their access is gone.
+     */
+    public function tenantSuspended(Tenant $tenant): void;
+
+    /**
+     * A suspended tenant takes its users again, who have their access back.
+     */
+    public function tenantResumed(Tenant $tenant): void;
+
     public function membershipCreated(Membership $membership): void;
 
     /**

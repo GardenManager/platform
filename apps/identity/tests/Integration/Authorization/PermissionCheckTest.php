@@ -23,8 +23,10 @@ use GardenManager\Identity\Tenancy\Application\Command\RemoveGroupMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RemoveMemberCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RenameTenantCommand;
 use GardenManager\Identity\Tenancy\Application\Command\ResendInvitationCommand;
+use GardenManager\Identity\Tenancy\Application\Command\ResumeTenantCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RevokeInvitationCommand;
 use GardenManager\Identity\Tenancy\Application\Command\RevokeOrganizationAdminCommand;
+use GardenManager\Identity\Tenancy\Application\Command\SuspendTenantCommand;
 use GardenManager\Identity\Tenancy\Application\Command\TransferOwnershipCommand;
 use GardenManager\Identity\Tenancy\Application\Command\UnassignRoleFromGroupCommand;
 use GardenManager\Identity\Tenancy\Application\Command\UnassignRoleFromMemberCommand;
@@ -178,8 +180,10 @@ final class PermissionCheckTest extends WebTestCase
             RemoveMemberCommand::class => fn(): array => self::call($client, 'DELETE', $tenantMembers . '/' . Uuid::v4()->toRfc4122(), $token),
             RenameTenantCommand::class => fn(): array => self::patch($client, '/v1/tenants/' . $tenant, $token, ['name' => 'South plots']),
             ResendInvitationCommand::class => fn(): array => self::call($client, 'POST', $invitation . '/resend', $token),
+            ResumeTenantCommand::class => fn(): array => self::call($client, 'DELETE', sprintf('/v1/cell/tenants/%s/suspension', $tenant), $token),
             RevokeInvitationCommand::class => fn(): array => self::call($client, 'POST', $invitation . '/revoke', $token),
             RevokeOrganizationAdminCommand::class => fn(): array => self::call($client, 'DELETE', self::admin($organization['id']), $token),
+            SuspendTenantCommand::class => fn(): array => self::call($client, 'PUT', sprintf('/v1/cell/tenants/%s/suspension', $tenant), $token),
             TransferOwnershipCommand::class => fn(): array => self::call($client, 'POST', sprintf('/v1/tenants/%s/transfer-ownership', $tenant), $token, ['fromUserId' => Uuid::v4()->toRfc4122(), 'toUserId' => Uuid::v4()->toRfc4122()]),
             UnassignRoleFromGroupCommand::class => fn(): array => self::call($client, 'DELETE', $role . '/groups/' . new Ulid(), $token),
             UnassignRoleFromMemberCommand::class => fn(): array => self::call($client, 'DELETE', $role . '/members/' . Uuid::v4()->toRfc4122(), $token),
