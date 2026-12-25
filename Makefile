@@ -273,7 +273,7 @@ test-authz: .env ## Check OpenFGA in a private stack: the authz profile alone an
 .PHONY: test-temporal
 test-temporal: .env $(ROOT_CA) ## Check Temporal in a private stack: the temporal profile without core, the hello workflow of identity-worker with its retry, replay, stop, reload and a restart, and the prod image of the worker; the first build of ext-grpc takes several minutes; cache=gha reads the GitHub Actions cache
 	$(if $(filter-out gha,$(cache)),$(error Unknown cache "$(cache)". Caches: gha))
-	@$(QA_RUN) tools/qa install apps/identity
+	@$(QA_RUN) tools/qa install apps/identity apps/audit
 	@sh tests/temporal/check.sh $(if $(cache),--cache=$(cache))
 
 .PHONY: test-workflow-start
