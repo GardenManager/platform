@@ -38,9 +38,9 @@ final readonly class ReadReportProcessor implements ProcessorInterface
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<string, mixed> the query parameters of the request that the operation declares, by name
      */
-    private static function parameters(Operation $operation): array
+    public static function parameters(Operation $operation): array
     {
         $parameters = [];
         foreach ($operation->getParameters() ?? [] as $name => $parameter) {

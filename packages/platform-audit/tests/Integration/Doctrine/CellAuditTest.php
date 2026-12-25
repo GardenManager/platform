@@ -87,10 +87,30 @@ final class CellAuditTest extends KernelTestCase
         ]], $this->recorded());
     }
 
+    public function testAnEntityDeletedWithoutTheEntityManagerIsRecordedWithItsLastValues(): void
+    {
+        $nursery = new Nursery(Uuid::v4(), 'Quince Ltd', 3, new DateTimeImmutable());
+
+        $this->flush(function () use ($nursery): void {
+            $this->entityAudit()->deleted($nursery);
+        });
+
+        self::assertEquals([(object) [
+            'action' => 'delete',
+            'resourceType' => 'garden.nursery',
+            'resourceId' => $nursery->id->toRfc4122(),
+            'before' => (object) ['owner' => AuditEmitter::MASKED, 'beds' => 3],
+            'after' => new stdClass(),
+        ]], $this->recorded());
+    }
+
     public function testAnEntityThatIsNotAuditedIsNotRecordedByHandEither(): void
     {
         $this->assertRefused(Garden::class . ' is not audited.', function (): void {
             $this->entityAudit()->created(new Garden(new Ulid(), 'Riverside'));
+        });
+        $this->assertRefused(Garden::class . ' is not audited.', function (): void {
+            $this->entityAudit()->deleted(new Garden(new Ulid(), 'Riverside'));
         });
     }
 
