@@ -148,10 +148,12 @@ What `identity` records in it:
 | A completed login | `POST /v1/me/session`, the login hook | `login` | The login fails: `identity` stores the record of the user and the entry in one transaction |
 | A refresh of the tokens | `PUT /v1/me/session` | None | A warning; the next refresh renews the record |
 | A logout | `DELETE /v1/me/session` | `logout` | The logout stands without an entry, with a warning |
+| The first request of the browser after the provider ended its session | `DELETE /v1/me/session` | `logout` | The same |
 
 - By the owner's decisions for GM-157 the renewal has a route of its own, a login does not go on without its entry, and a user may report 30 logins a minute, as [Rate limits](rate-limits.md) lists.
 - A login that starts again after an expired session is a login like any other. One whose answer from `identity` did not reach `web` in time leaves its entry although `web` undid the login.
 - The event needs the trace of its request, as every event does, so nobody signs in while `identity` runs without the OpenTelemetry SDK.
+- The provider ends a session without the browser, so `web` reports that logout when the browser comes back, with the access token it still holds, by the owner's decisions for GM-61 and GM-160. When the token expired by then, or the browser never comes back, there is no entry; `web` refreshes no token for it and logs a line at `notice` that names the principal. When the browser comes back with the callback of a new login, the logout is reported before that login; entries of the same second have no order in the log, so the two may still show the other way round.
 - A service that calls one of the three gets the 403 `not-a-user` and leaves no such entry.
 - Both are entries of the kind `authentication`, which the filter `kind` selects, and not of the kind `change`. Another action of that kind is a case of `AuditAction` whose `kind()` says so.
 

@@ -62,7 +62,22 @@ final readonly class TokenStore
     public function load(string $sessionId): ?OidcTokens
     {
         $name = self::name($sessionId);
-        $value = $this->redis->get($name);
+
+        return $this->open($name, $this->redis->get($name));
+    }
+
+    /**
+     * Deletes the tokens of the session and returns them as load() does. Of several requests at once only one gets them.
+     */
+    public function take(string $sessionId): ?OidcTokens
+    {
+        $name = self::name($sessionId);
+
+        return $this->open($name, $this->redis->getDel($name));
+    }
+
+    private function open(string $name, mixed $value): ?OidcTokens
+    {
         if (!is_string($value) || strlen($value) <= SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES) {
             return null;
         }

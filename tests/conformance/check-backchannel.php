@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
-// Pins what the back-channel logout of a provider sends, and what Symfony's oidc_login would make of it:
+// Pins what the back-channel logout of a provider sends, what Symfony's oidc_login makes of it and how web ends a login:
 //   php check-backchannel.php <profile>, from the container of the conformance check.
-// web does not use back-channel logout. The provider posts the logout tokens of a client of its own to this container;
-// each is verified and validated with the classes behind the option backchannel_logout, from the dependencies of web.
+// The provider posts the logout tokens of a client of its own to this container; each is verified and validated with the
+// classes behind the option backchannel_logout, from the dependencies of web. For the endpoint of web the check takes the
+// tokens of web too and hands them over itself, through Traefik, and leaves every token it posted in LOGOUT_TOKENS, so
+// that the caller can look for them in the logs.
 
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\NativeClock;
@@ -29,6 +31,7 @@ const ARRIVAL = 20.0;
 const SILENCE = 1.0;
 const LOGOUT_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
 const TEMPORARY_USER = 'conformance-back-channel';
+const LOGOUT_TOKENS = '/handover/logout-tokens';
 
 /**
  * Takes the logout tokens that the provider posts to this container.
@@ -307,8 +310,220 @@ function checkDeactivatedUserAtAuthentik(AuthentikProvider $provider, string $se
     return 'a deactivated user sends one for each session; the logout of a client whose flow has no user logout stage and a new password send none';
 }
 
+function webLogin(Provider $provider, Redis $valkey, ?Closure $signIn = null): Login
+{
+    return loginToWeb($valkey, text(discovery(), 'authorization_endpoint'), $signIn ?? $provider->signIn(...), $provider->subject(), $provider->displayName());
+}
+
+/**
+ * Requests the landing page with the session of the login, as Turbo does when $fetched.
+ *
+ * @return array{status: int, location: string, marker: bool}
+ */
+function landing(Login $login, bool $fetched = false): array
+{
+    $marker = false;
+    $curl = curl_init(env('APP_URL') . '/');
+    expect($curl !== false, 'curl_init() failed');
+    curl_setopt_array($curl, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 30,
+        CURLOPT_COOKIE => SESSION_COOKIE . '=' . $login->sessionId,
+        CURLOPT_HTTPHEADER => $fetched ? ['X-Turbo-Request-Id: conformance'] : [],
+        CURLOPT_HEADERFUNCTION => static function (CurlHandle $curl, string $line) use (&$marker): int {
+            $marker = $marker || strcasecmp(trim($line), 'Login-Required: 1') === 0;
+
+            return strlen($line);
+        },
+    ]);
+    expect(is_string(curl_exec($curl)), 'the landing page did not answer: ' . curl_error($curl));
+
+    return ['status' => curl_getinfo($curl, CURLINFO_RESPONSE_CODE), 'location' => (string) curl_getinfo($curl, CURLINFO_REDIRECT_URL), 'marker' => $marker];
+}
+
+/**
+ * Whether the login of web still stands; the landing page leads a user without a tenant to the onboarding.
+ */
+function isSignedIn(Login $login): bool
+{
+    $page = landing($login);
+
+    return $page['status'] === 200 || $page['location'] === env('APP_URL') . '/welcome';
+}
+
+/**
+ * Waits until web remembers the end of the session of the login at the provider, or until it forgot it.
+ */
+function awaitEnd(Login $login, Redis $valkey, bool $remembered = true): void
+{
+    $key = '*oidc_ended_session.main.' . hash('xxh128', sid((string) $login->tokens['id_token']));
+    $deadline = microtime(true) + ARRIVAL;
+    while (($valkey->keys($key) !== []) !== $remembered) {
+        expect(microtime(true) < $deadline, sprintf('web did not %s the end of the session within %d s', $remembered ? 'hear of' : 'forget', ARRIVAL));
+        usleep(100_000);
+    }
+}
+
+/**
+ * Expects the next request of the browser, after the provider ended the session of the login, to end that of web.
+ */
+function expectEnded(Login $login, Redis $valkey, bool $fetched): void
+{
+    awaitEnd($login, $valkey);
+    expect($valkey->exists(SESSION_PREFIX . $login->sessionId, TOKEN_PREFIX . $login->sessionId) === 2, 'the session of web was gone before the browser came back');
+    $page = landing($login, $fetched);
+    if ($fetched) {
+        expect($page['status'] === 401 && $page['marker'], sprintf('a fetched request after the logout answered %d %s Login-Required', $page['status'], $page['marker'] ? 'with' : 'without'));
+    } else {
+        expect($page['status'] === 302 && str_starts_with($page['location'], text(discovery(), 'authorization_endpoint') . '?'), sprintf('a page after the logout answered %d to %s', $page['status'], $page['location']));
+    }
+    expect($valkey->exists(SESSION_PREFIX . $login->sessionId, TOKEN_PREFIX . $login->sessionId) === 0, 'the session of web or its tokens outlived the logout');
+}
+
+/**
+ * The logouts of the principal in the outbox of identity, which keeps them while no relay runs.
+ */
+function recordedLogouts(string $principalId): int
+{
+    static $identity = new PDO(env('IDENTITY_DATABASE_URL'), options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $rows = $identity->prepare("SELECT count(*) FROM outbox WHERE type = 'audit.cell-authentication.recorded.v1' AND payload->'data'->>'userId' = ? AND payload->'data'->>'action' = 'logout'");
+    $rows->execute([$principalId]);
+
+    return (int) $rows->fetchColumn();
+}
+
+/**
+ * authentik posts to the address of the blueprint. Eight requests at once record one logout.
+ */
+function checkWebAfterAdministrator(Provider $provider, Redis $valkey): string
+{
+    $login = webLogin($provider, $valkey);
+    expect(isSignedIn($login), 'the login of web does not stand');
+    $before = recordedLogouts($login->principalId);
+    $refreshToken = (string) $login->tokens['refresh_token'];
+    $provider->endSessionAsAdmin(sid((string) $login->tokens['id_token']));
+    awaitEnd($login, $valkey);
+    foreach (landingPages($login, 8) as $page) {
+        expect($page['status'] === 302 && str_starts_with($page['location'], text(discovery(), 'authorization_endpoint') . '?'), sprintf('one of eight pages after the logout answered %d to %s', $page['status'], $page['location']));
+    }
+    expect($valkey->exists(SESSION_PREFIX . $login->sessionId, TOKEN_PREFIX . $login->sessionId) === 0, 'the session of web or its tokens outlived the logout');
+
+    // web reports the logout and revokes the token after its answer.
+    $deadline = microtime(true) + 10;
+    while (recordedLogouts($login->principalId) === $before && microtime(true) < $deadline) {
+        usleep(100_000);
+    }
+    sleep(1);
+    expect(recordedLogouts($login->principalId) === $before + 1, sprintf('identity recorded %d logouts instead of one', recordedLogouts($login->principalId) - $before));
+    $refresh = new Client('')->request('POST', text(discovery(), 'token_endpoint'), http_build_query(['grant_type' => 'refresh_token', 'refresh_token' => $refreshToken]), [
+        'Authorization: Basic ' . base64_encode(env('OIDC_CLIENT_ID') . ':' . env('WEB_OIDC_CLIENT_SECRET')),
+        'Content-Type: application/x-www-form-urlencoded',
+    ]);
+    expect($refresh['status'] >= 400 && $refresh['status'] < 500, sprintf('the provider answered a refresh after the logout with %d', $refresh['status']));
+
+    return 'after an administrator ended the session, eight pages at once lead to the provider, the session of web is gone with its tokens, identity recorded one logout and the refresh token is revoked';
+}
+
+function checkWebAfterAnotherClient(Provider $provider, Redis $valkey, string $secret, LogoutReceiver $receiver): string
+{
+    $login = webLogin($provider, $valkey);
+    $other = text(tokensOf(BACK_CHANNEL_CLIENT, $secret, $provider->signInAgain(...)), 'id_token');
+    expect(sid($other) === sid((string) $login->tokens['id_token']), 'web and the other client got another sid in one session');
+    $provider->endSession(endSessionRequest(BACK_CHANNEL_CLIENT, $other));
+    expectEnded($login, $valkey, true);
+    // The other client hears of the logout too.
+    while ($receiver->next(SILENCE) !== null);
+
+    return 'after a logout from another application of the session, a fetched request gets the 401 with Login-Required, and the session of web is gone with its tokens';
+}
+
+/**
+ * The browser asks for the end of the session and never runs the flow that ends it.
+ */
+function checkWebLogoutWithoutItsFlow(Provider $provider, Redis $valkey): string
+{
+    $login = webLogin($provider, $valkey);
+    $page = landedPage($login->browser, env('APP_URL'), '/')['body'];
+    expect(preg_match('#<form id="shell-sign-out" method="post" action="(/[^"]*)"[^>]*>\s*<input type="hidden" name="([^"]+)" value="([^"]+)">#', $page, $form) === 1, 'the user menu has no form that logs out');
+    $logout = $login->browser->post(env('APP_URL') . $form[1], [$form[2] => $form[3]], env('APP_URL'));
+    $provider->signInAgain((string) $logout['location']);
+    awaitEnd($login, $valkey);
+
+    $next = webLogin($provider, $valkey, $provider->signInAgain(...));
+    expect(sid((string) $next->tokens['id_token']) === sid((string) $login->tokens['id_token']), 'the next login has another sid, so the check shows nothing');
+    awaitEnd($next, $valkey, false);
+    expect(isSignedIn($next) && isSignedIn($next), 'web refuses the login after a logout whose flow never ran');
+    $valkey->del(SESSION_PREFIX . $next->sessionId, TOKEN_PREFIX . $next->sessionId);
+
+    return 'after a logout of web whose flow never ran, the next login has the same sid and stands';
+}
+
+/**
+ * Posts to the endpoint of web through Traefik, as a provider outside the cluster does.
+ *
+ * @param array<string, string> $form
+ *
+ * @return array{status: int, body: string}
+ */
+function postLogout(array $form): array
+{
+    foreach ($form as $token) {
+        file_put_contents(LOGOUT_TOKENS, $token . "\n", FILE_APPEND);
+    }
+    $answer = new Browser()->post(env('APP_URL') . '/oidc/backchannel-logout', $form, 'https://provider.example');
+
+    return ['status' => $answer['status'], 'body' => $answer['body']];
+}
+
+function checkEndpointOfWeb(Provider $provider, Redis $valkey, string $secret, LogoutReceiver $receiver): string
+{
+    $provider->redirectLogoutsOfWeb($receiver->uri());
+    tokensOf(BACK_CHANNEL_CLIENT, $secret, $provider->signIn(...));
+    $login = webLogin($provider, $valkey, $provider->signInAgain(...));
+    $sid = sid($idToken = (string) $login->tokens['id_token']);
+    $provider->endSessionAsAdmin($sid);
+    $tokens = [];
+    foreach ([$receiver->next(ARRIVAL), $receiver->next(ARRIVAL)] as $token) {
+        expect($token !== null, 'web and the other client did not each get a logout token');
+        $tokens[(string) current((array) field(claims($token), 'aud'))] = $token;
+    }
+    $token = text($tokens, env('OIDC_CLIENT_ID'));
+
+    $refused = [
+        'a request without a token' => [],
+        'an ID token' => ['logout_token' => $idToken],
+        'another signature' => ['logout_token' => substr($token, 0, -8) . 'AAAAAAAA'],
+        'the token of another client' => ['logout_token' => text($tokens, BACK_CHANNEL_CLIENT)],
+        ...isset(claims($token)['exp']) ? [] : ['a token without exp' => ['logout_token' => $token]],
+    ];
+    foreach ($refused as $case => $form) {
+        $answer = postLogout($form);
+        expect($answer['status'] === 400, sprintf('web answered %s with %d', $case, $answer['status']));
+    }
+    expect(isSignedIn($login), 'a refused logout token ended the session of web');
+    $cases = implode(', ', array_keys($refused));
+    if (!isset(claims($token)['exp'])) {
+        expect(str_contains($answer['body'], 'mandatory: exp'), sprintf('web refuses the logout token for another reason than its missing exp: %s', $answer['body']));
+        $valkey->del(SESSION_PREFIX . $login->sessionId, TOKEN_PREFIX . $login->sessionId);
+
+        return sprintf('web answers %s with a 400, and the session stays', $cases);
+    }
+
+    $api = identity('GET', '/v1/me', $token);
+    expect($api['status'] === 401, sprintf('identity answered a logout token as an access token with %d', $api['status']));
+    foreach (['first', 'second'] as $time) {
+        $answer = postLogout(['logout_token' => $token]);
+        expect($answer['status'] === 200, sprintf('web answered the logout token the %s time with %d: %s', $time, $answer['status'], $answer['body']));
+    }
+    expectEnded($login, $valkey, false);
+
+    return sprintf('web answers %s with a 400, and the session stays; it takes the logout token through Traefik, twice, and the next page leads to the provider; identity refuses the token as an access token', $cases);
+}
+
 $profile = $argv[1] ?? '';
 $provider = provider($profile);
+$valkey = new Redis();
+$valkey->connect(env('VALKEY_HOST'));
 $failures = 0;
 printf("== back-channel logout of %s\n", $profile);
 try {
@@ -325,9 +540,13 @@ try {
             $provider instanceof AuthentikProvider => [
                 'logout of the client itself' => static fn(): string => checkOwnLogoutAtAuthentik($provider, $secret, $receiver),
                 'deactivated user' => static fn(): string => checkDeactivatedUserAtAuthentik($provider, $secret, $receiver),
+                'web after an administrator' => static fn(): string => checkWebAfterAdministrator($provider, $valkey),
+                'web after another application' => static fn(): string => checkWebAfterAnotherClient($provider, $valkey, $secret, $receiver),
+                'web after its own logout' => static fn(): string => checkWebLogoutWithoutItsFlow($provider, $valkey),
             ],
             default => [],
         },
+        'endpoint of web' => static fn(): string => checkEndpointOfWeb($provider, $valkey, $secret, $receiver),
     ];
     foreach ($checks as $name => $check) {
         try {

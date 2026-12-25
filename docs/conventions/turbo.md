@@ -82,6 +82,9 @@ to another origin. `web` answers such a request with a marker instead, and the p
   login, `RestartLoginOnRefusedToken` ends the session. A fetched request gets the same 401 at once; any other request
   is redirected to the same URL, or to the landing page after another method than GET, which starts a new login. While
   the provider cannot be reached, the request fails with a 503 and the session stays.
+- The first request after the provider ended the session, by a back-channel logout, ends that of `web` too
+  (`EndSessionEndedAtProvider`). It is an expired login: the same 401, or a redirect to the provider that returns to the
+  page.
 - The Stimulus controller `session-expiry` on the `<html>` of `base.html.twig`, which Turbo Drive keeps, sees the 401
   with the marker of a Turbo request (`turbo:before-fetch-response`) and of a Live Component (`response:error`), and
   sends the whole page to `/login?target=<path and query>&expired=1`. The target is the page itself, for a visit of

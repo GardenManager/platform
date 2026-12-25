@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace GardenManager\E2e\Tests\Turbo;
 
+use GardenManager\E2e\Arrival;
 use GardenManager\E2e\Environment;
 use GardenManager\E2e\ExpiredLogin;
 use GardenManager\E2e\PageMark;
 use GardenManager\E2e\ProviderLogin;
+use GardenManager\E2e\ProviderUsers;
 use GardenManager\E2e\Tests\Tenancy\TenancyTestCase;
 use GardenManager\E2e\User;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -71,6 +73,27 @@ final class KeptFormsTest extends TenancyTestCase
         $this->testId($page, 'role-submit')->click();
 
         $this->expect($page->locator('main h1'))->toHaveExactText('Gärtner "<b>');
+    }
+
+    public function testTheValuesAreBackAfterAnAdministratorEndedTheSessionAtTheProvider(): void
+    {
+        $user = $this->newUser('Robin Example');
+        [$page] = $this->signUp($user);
+        $this->open($page, '/organizations/new');
+        $page->locator('#organization_name')->fill('Secret Garden');
+
+        ProviderUsers::endSessions($user);
+        // A request as Turbo sends it, whose answer the page does not act on.
+        Arrival::await(
+            static fn(): ?bool => 401 === $page->evaluate('async () => (await fetch("/welcome", {headers: {"X-Turbo-Request-Id": "e2e"}})).status') ? true : null,
+            static fn(int $seconds): string => sprintf('The session of web did not end within %d s of that of the provider.', $seconds),
+        );
+        $this->testId($page, 'organization-form')->locator('button[type="submit"]')->click();
+        $this->signInAgain($page, $user, '/organizations/new');
+
+        $this->told($page, self::EXPIRED);
+        $this->told($page, self::RESTORED);
+        $this->expect($page->locator('#organization_name'))->toHaveValue('Secret Garden');
     }
 
     public function testARecordThatChangedMeanwhileStillEndsInTheConflict(): void

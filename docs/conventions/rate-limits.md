@@ -25,6 +25,7 @@ What they do not limit:
 
 - The guessing of passwords. A wrong password never reaches `web` or an API; the provider has to slow it down.
 - `/csp-reports`, `/login/failed`, `/signed-out` and every other route. Only the limit at the edge covers them.
+- `/oidc/backchannel-logout`. The provider posts one request there for each session that it ends, all from one address, so at the edge it is one client. [Sessions that the provider ends](../runbooks/cell-deployment.md#sessions-that-the-provider-ends) tells what that means for many at once.
 - An address in a service API. `web` calls it for every user from its own address, so an API counts principals only. A request without a valid token is a 401 that only the edge counts, in development; a cell does not route the APIs.
 
 ## The client

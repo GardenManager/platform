@@ -6,6 +6,7 @@ namespace GardenManager\Web\Identity\Application\Query;
 
 use GardenManager\Platform\ApiClient\Exception\ApiException;
 use GardenManager\Web\Identity\Application\View\CurrentUser;
+use SensitiveParameter;
 
 /**
  * The API of the identity service, called with the access token of the signed-in user.
@@ -40,4 +41,11 @@ interface IdentityApi
      * @throws ApiException
      */
     public function endSession(): void;
+
+    /**
+     * Records the logout of the user of the access token, whose session of web has ended already, in the audit log.
+     *
+     * @throws ApiException
+     */
+    public function endSessionOf(#[SensitiveParameter] string $accessToken): void;
 }

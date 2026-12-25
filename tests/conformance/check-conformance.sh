@@ -63,8 +63,21 @@ check_group_claim() {
     return "$claim_status"
 }
 
+# Then looks for the logout tokens that the check posted to web in the logs of the containers they passed.
 check_backchannel() {
-    compose --profile core run --rm --no-deps -T conformance-check php /tests/conformance/check-backchannel.php "$1"
+    : >"$handover/logout-tokens"
+    compose --profile core run --rm --no-deps -T --user "$(id -u):$(id -g)" --volume "$handover:/handover" \
+        conformance-check php /tests/conformance/check-backchannel.php "$1" || return 1
+    # The claims and the signature of each token.
+    tr . '\n' <"$handover/logout-tokens" | grep -E '^.{40,}$' | sort -u >"$handover/logout-token-parts"
+    [ -s "$handover/logout-token-parts" ] || { echo 'FAIL  logs: the check posted no logout token'; return 1; }
+    compose --profile core logs --no-color traefik web identity >"$handover/logs" 2>&1 || return 1
+    grep -q 'back-channel logout token' "$handover/logs" || { echo 'FAIL  logs: web logged no refused logout token'; return 1; }
+    if grep -q -F -f "$handover/logout-token-parts" "$handover/logs"; then
+        echo 'FAIL  logs: a log line of traefik, web or identity holds a logout token'
+        return 1
+    fi
+    echo 'ok    logs: no log line of traefik, web and identity holds a logout token'
 }
 
 for profile in "$@"; do

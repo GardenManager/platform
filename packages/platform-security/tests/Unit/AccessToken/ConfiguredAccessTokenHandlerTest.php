@@ -78,6 +78,29 @@ final class ConfiguredAccessTokenHandlerTest extends TestCase
         $this->handler()->getUserBadgeFrom($token);
     }
 
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function logoutTokens(): iterable
+    {
+        foreach (['oidc', 'oidc_user_info'] as $handler) {
+            yield 'by its type and event, ' . $handler => [StubOidcProvider::logoutToken(self::SUBJECT), $handler];
+            yield 'by its type alone, ' . $handler => [StubOidcProvider::logoutToken(self::SUBJECT, 'application/Logout+JWT', false), $handler];
+            yield 'by its event alone, ' . $handler => [StubOidcProvider::logoutToken(self::SUBJECT, 'JWT'), $handler];
+        }
+    }
+
+    #[DataProvider('logoutTokens')]
+    public function testRefusesALogoutToken(string $token, string $handler): void
+    {
+        try {
+            $this->handler(handler: $handler)->getUserBadgeFrom($token);
+            self::fail('The token was accepted.');
+        } catch (BadCredentialsException $exception) {
+            self::assertSame('A logout token is no access token.', $exception->getPrevious()?->getMessage());
+        }
+    }
+
     public function testRefusesAnAuthorizedPartyOutsideTheAudiences(): void
     {
         $token = StubOidcProvider::accessToken(self::SUBJECT, ['aud' => 'web', 'azp' => 'other']);

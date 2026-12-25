@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace GardenManager\E2e;
 
 /**
- * Creates and deletes users of the OIDC provider through Authentik's API, with PROVIDER_API_TOKEN, a token allowed to
- * manage users. Like ProviderLogin, it is provider-specific.
+ * Creates and deletes users of the OIDC provider, and ends their sessions there, through Authentik's API, with
+ * PROVIDER_API_TOKEN, a token allowed to manage users. Like ProviderLogin, it is provider-specific.
  */
 final class ProviderUsers
 {
@@ -39,6 +39,24 @@ final class ProviderUsers
     public static function delete(NewUser $user): void
     {
         self::call('DELETE', sprintf('/api/v3/core/users/%s/', $user->id));
+    }
+
+    /**
+     * Ends every session of the user at the provider, as an administrator does.
+     */
+    public static function endSessions(NewUser $user): void
+    {
+        $sessions = self::call('GET', '/api/v3/core/authenticated_sessions/?user__username=' . $user->username())['results'] ?? null;
+        if (!is_array($sessions) || [] === $sessions) {
+            throw new \RuntimeException(sprintf('the provider lists no session of %s', $user->username()));
+        }
+        foreach ($sessions as $session) {
+            $id = is_array($session) ? $session['uuid'] ?? null : null;
+            if (!is_string($id)) {
+                throw new \RuntimeException('the provider lists a session without a uuid');
+            }
+            self::call('DELETE', sprintf('/api/v3/core/authenticated_sessions/%s/', $id));
+        }
     }
 
     /**

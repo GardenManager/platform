@@ -8,6 +8,7 @@ use Closure;
 use LogicException;
 use OpenSSLAsymmetricKey;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Component\Security\Http\Oidc\OidcLogoutToken;
 
 use function Symfony\Component\Clock\now;
 
@@ -38,6 +39,7 @@ final class StubOidcProvider
     private static string $subject = '';
     private static string $name = '';
     private static string $nonce = '';
+    private static string $sid = '';
     private static int $latency = 0;
     private static string $tokenEndpoint = self::TOKEN;
 
@@ -88,6 +90,7 @@ final class StubOidcProvider
         self::$optionalEndpoints = ['end_session_endpoint' => self::END_SESSION, 'revocation_endpoint' => self::REVOCATION];
         self::$revocations = [];
         self::$nonce = '';
+        self::$sid = bin2hex(random_bytes(16));
         self::$tokenRequests = [];
         self::$tokenAuthorizations = [];
         self::$issued = [];
@@ -261,6 +264,7 @@ final class StubOidcProvider
                 'iat' => $now,
                 'exp' => $now + 300,
                 'auth_time' => $now,
+                'sid' => self::$sid,
                 ...$refresh ? [] : ['nonce' => self::$nonce],
             ]),
             'refresh_token' => 'stub-refresh-' . bin2hex(random_bytes(16)),
@@ -320,6 +324,29 @@ final class StubOidcProvider
     }
 
     /**
+     * The token that the provider posts when the session of the user there ends, with $claims in place of its own; null
+     * leaves a claim out.
+     *
+     * @param array<string, mixed> $claims
+     */
+    public static function logoutToken(array $claims = []): string
+    {
+        $now = now()->getTimestamp();
+
+        return self::sign(array_filter([
+            'iss' => self::ISSUER,
+            'sub' => self::$subject,
+            'aud' => self::CLIENT_ID,
+            'iat' => $now,
+            'exp' => $now + 300,
+            'jti' => bin2hex(random_bytes(16)),
+            'sid' => self::$sid,
+            'events' => [OidcLogoutToken::EVENT => (object) []],
+            ...$claims,
+        ], static fn(mixed $claim): bool => null !== $claim), 'logout+jwt');
+    }
+
+    /**
      * @param array<string, mixed> $options
      */
     private static function userinfo(array $options): MockResponse
@@ -352,9 +379,9 @@ final class StubOidcProvider
     /**
      * @param array<string, mixed> $claims
      */
-    private static function sign(array $claims): string
+    private static function sign(array $claims, string $type = 'JWT'): string
     {
-        $input = self::base64url(self::encode(['alg' => 'RS256', 'kid' => self::KEY_ID, 'typ' => 'JWT']))
+        $input = self::base64url(self::encode(['alg' => 'RS256', 'kid' => self::KEY_ID, 'typ' => $type]))
             . '.' . self::base64url(self::encode($claims));
         if (!openssl_sign($input, $signature, self::key(), OPENSSL_ALGO_SHA256) || !is_string($signature)) {
             throw new LogicException('openssl_sign() failed.');

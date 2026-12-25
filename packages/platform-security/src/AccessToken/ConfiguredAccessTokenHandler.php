@@ -17,6 +17,7 @@ use Symfony\Component\Security\Http\AccessToken\AccessTokenHandlerInterface;
 use Symfony\Component\Security\Http\AccessToken\Oidc\OidcTokenHandler;
 use Symfony\Component\Security\Http\AccessToken\Oidc\OidcUserInfoTokenHandler;
 use Symfony\Component\Security\Http\Authenticator\Passport\Badge\UserBadge;
+use Symfony\Component\Security\Http\Oidc\OidcLogoutToken;
 use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\Service\ResetInterface;
@@ -32,10 +33,14 @@ use Symfony\Contracts\Service\ResetInterface;
  * With "oidc" the discovery document has to announce the expected issuer, and the token has to be a JWS signed
  * with RS256 by a key of its JWKS, carry that issuer and name an accepted audience in "aud". An ID token of an
  * accepted client passes as well. With "oidc_user_info" the provider's userinfo endpoint decides.
+ *
+ * The logout token of a back-channel logout is never an access token, although the provider signs it alike.
  */
 final readonly class ConfiguredAccessTokenHandler implements AccessTokenHandlerInterface, ResetInterface
 {
     private const string CACHE_KEY = 'platform_security.access_token.';
+    /** The types of a logout token (OpenID Connect Back-Channel Logout 1.0, section 2.4); not every provider sets one. */
+    private const array LOGOUT_TYPES = ['logout+jwt', 'application/logout+jwt'];
 
     private OidcTokenHandler|OidcUserInfoTokenHandler $handler;
     private OidcTokenHandler $serviceHandler;
@@ -61,7 +66,13 @@ final readonly class ConfiguredAccessTokenHandler implements AccessTokenHandlerI
 
     public function getUserBadgeFrom(#[SensitiveParameter] string $accessToken): UserBadge
     {
-        if (null !== $this->serviceOf(self::unverifiedClaims($accessToken))) {
+        $claims = self::unverifiedPart($accessToken, 1);
+        $type = self::unverifiedPart($accessToken, 0)['typ'] ?? null;
+        $events = $claims['events'] ?? null;
+        if ((is_string($type) && in_array(strtolower($type), self::LOGOUT_TYPES, true)) || (is_array($events) && array_key_exists(OidcLogoutToken::EVENT, $events))) {
+            throw self::refused('A logout token is no access token.');
+        }
+        if (null !== $this->serviceOf($claims)) {
             return $this->serviceBadge($this->serviceHandler->getUserBadgeFrom($accessToken)->getAttributes() ?? []);
         }
         $badge = $this->handler->getUserBadgeFrom($accessToken);
@@ -111,17 +122,19 @@ final readonly class ConfiguredAccessTokenHandler implements AccessTokenHandlerI
     }
 
     /**
-     * The claims of a JWT, to choose the handler that verifies it; none for a token of another form.
+     * The header (0) or the claims (1) of a JWT, before the handler verifies it; nothing for a token of another form.
+     *
+     * @param 0|1 $part
      *
      * @return array<mixed>
      */
-    private static function unverifiedClaims(#[SensitiveParameter] string $token): array
+    private static function unverifiedPart(#[SensitiveParameter] string $token, int $part): array
     {
         $parts = explode('.', $token);
-        $payload = 3 === count($parts) ? base64_decode(strtr($parts[1], '-_', '+/'), true) : false;
-        $claims = false === $payload ? null : json_decode($payload, true);
+        $json = 3 === count($parts) ? base64_decode(strtr($parts[$part], '-_', '+/'), true) : false;
+        $members = false === $json ? null : json_decode($json, true);
 
-        return is_array($claims) ? $claims : [];
+        return is_array($members) ? $members : [];
     }
 
     /**

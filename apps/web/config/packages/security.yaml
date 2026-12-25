@@ -26,6 +26,12 @@ security:
                 scope: [profile, email, offline_access]
                 user_identifier_claim: '%env(OIDC_SUBJECT_CLAIM)%'
                 failure_path: authentication_login_failed
+                # The provider posts here that one of its sessions ended; EndSessionEndedAtProvider ends that of web at the
+                # next request of the browser. The end is remembered for a day, longer than a session stays idle.
+                backchannel_logout:
+                    path: /oidc/backchannel-logout
+                    cache: GardenManager\Web\Authentication\Infrastructure\Security\EndedSessionPool
+                    lifetime: 86400
             # EndSessionOnLogout deletes the tokens and leads to the provider and the signed-out page.
             logout:
                 path: authentication_logout

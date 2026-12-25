@@ -26,6 +26,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
   - the strict redirect URI `https://<web.host>/oidc/callback`;
   - the strict post-logout redirect URI `https://<web.host>/signed-out`;
   - a logout that ends the session at the provider, so that the next login asks for the password. In Authentik the invalidation flow of the provider has to hold a user logout stage, as `default-invalidation-flow` does; `default-provider-invalidation-flow`, the usual choice, leaves the session and the next login is silent. The user is then signed out of every application of that Authentik;
+  - the back-channel logout URI `https://<web.host>/oidc/backchannel-logout`, where the provider supports it, see [Sessions that the provider ends](#sessions-that-the-provider-ends);
   - the scopes `openid`, `profile`, `email` and `offline_access`;
   - a stable UUID as the subject;
   - short-lived access tokens;
@@ -145,6 +146,17 @@ The access token, or the answer of the userinfo endpoint with `oidc_user_info`, 
 - Let the provider put only the groups into the claim that a mapping names, such as with a filter or an assignment to the application. That also keeps the token small, which travels in a header of every request.
 - A missing claim, `null` and an empty list mean that the user has no groups. A provider that leaves the claim out for another reason, such as a scope that was not granted, therefore takes every group of the claim back.
 - A claim that is neither a text nor a list, such as a number or an object, changes nothing and logs a warning. Items of a list that are no text are ignored.
+
+## Sessions that the provider ends
+
+A session may end at the provider without `web`: an administrator ends it, the user is deactivated, or the user logs out of another application. With OIDC back-channel logout the provider then posts a logout token to `POST https://<web.host>/oidc/backchannel-logout`, and `web` ends its own session, with its tokens, at the next request of that browser. Without it a session of `web` lives on for an hour without a request, or 12 hours after the login.
+
+- **Authentik.** Set the logout URI of the provider of `web` to that address and the logout method to back-channel. The invalidation flow with a user logout stage, which the client needs anyway, is what makes a logout from another application count: that application's provider needs such a flow too.
+- **Address.** The provider posts itself, without the browser, so it has to reach `web` and trust its certificate. A provider in the same cluster may use the address of the service of `web` inside it, `http://web.<namespace>.svc:8080/oidc/backchannel-logout`.
+- **Rate limit.** Through Traefik the requests count as one client of `edge.rateLimit`, 50 a second and 250 at once by default. Authentik sends a refused one again, up to five times with a growing delay, as read in its source, so logouts could only get lost when many thousands of sessions end at once.
+- **Not every provider can.** The discovery document of one that does announces `backchannel_logout_supported`. Those of Microsoft Entra ID and Google do not. `web` takes only a token with a `sid` and an `exp`, so it refuses that of Ory Hydra, which has no `exp`. Keycloak sends none for a logout from another application, because `web` asks for `offline_access`. For these the hour and the 12 hours stay the bound.
+- **See that it works.** End a session as an administrator and open a page of `web` in its browser: it asks for a login, and `web` logs `The provider ended the session of <principal id>`. A refused token is a 400 and the line `The back-channel logout token was refused` or `could not be verified`, with the reason.
+- **Audit.** The logout is an entry of the log of the cell only when the browser comes back while its access token is valid, see [Logins and logouts](../conventions/audit.md#logins-and-logouts).
 
 ## Failed logins
 

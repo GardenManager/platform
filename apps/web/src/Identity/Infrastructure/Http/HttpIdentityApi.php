@@ -8,6 +8,7 @@ use GardenManager\Platform\ApiClient\ApiClient;
 use GardenManager\Platform\ApiClient\Exception\ApiTransportFailed;
 use GardenManager\Web\Identity\Application\Query\IdentityApi;
 use GardenManager\Web\Identity\Application\View\CurrentUser;
+use SensitiveParameter;
 use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
@@ -41,6 +42,11 @@ final readonly class HttpIdentityApi implements IdentityApi
     public function endSession(): void
     {
         $this->api->request('DELETE', 'v1/me/session');
+    }
+
+    public function endSessionOf(#[SensitiveParameter] string $accessToken): void
+    {
+        $this->api->request('DELETE', 'v1/me/session', ['auth_bearer' => $accessToken]);
     }
 
     private function user(string $method, string $path): CurrentUser

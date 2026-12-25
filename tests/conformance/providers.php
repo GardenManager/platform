@@ -53,6 +53,11 @@ interface Provider
     public function backChannelClient(string $logoutUri): string;
 
     /**
+     * Has the provider post the logout tokens of web to $logoutUri, until cleanUp().
+     */
+    public function redirectLogoutsOfWeb(string $logoutUri): void;
+
+    /**
      * Ends the session of the last signIn() at the provider, which $sid names, as an administrator does.
      */
     public function endSessionAsAdmin(string $sid): void;
@@ -222,6 +227,7 @@ final class AuthentikProvider implements Provider
     private readonly string $base;
     private readonly Client $api;
     private ?string $validity = null;
+    private ?string $logoutUri = null;
     private ?Client $browser = null;
 
     public function __construct()
@@ -273,6 +279,12 @@ final class AuthentikProvider implements Provider
     public function backChannelClient(string $logoutUri): string
     {
         return $this->createClient(BACK_CHANNEL_CLIENT, null, ['logout_uri' => $logoutUri, 'logout_method' => 'backchannel']);
+    }
+
+    public function redirectLogoutsOfWeb(string $logoutUri): void
+    {
+        $this->logoutUri = text(one($this->api, '/api/v3/providers/oauth2/?client_id=' . rawurlencode(env('OIDC_CLIENT_ID'))), 'logout_uri');
+        $this->patchProvider(['logout_uri' => $logoutUri]);
     }
 
     /**
@@ -406,6 +418,10 @@ final class AuthentikProvider implements Provider
     public function cleanUp(): void
     {
         $this->restoreValidity();
+        if ($this->logoutUri !== null) {
+            $this->patchProvider(['logout_uri' => $this->logoutUri]);
+            $this->logoutUri = null;
+        }
         $this->claimGroup(false);
         foreach ([self::OTHER_CLIENT, self::OTHER_SERVICE, BACK_CHANNEL_CLIENT] as $clientId) {
             foreach (lookup($this->api, '/api/v3/core/applications/?slug=' . $clientId) as $application) {
@@ -477,9 +493,12 @@ final class HydraProvider implements Provider
         $this->admin = env('HYDRA_ADMIN_URL');
     }
 
-    public function prepare(): void
+    /**
+     * @return array<string, mixed> the client of web
+     */
+    private static function webClient(): array
     {
-        $client = [
+        return [
             'client_secret' => env('WEB_OIDC_CLIENT_SECRET'),
             'grant_types' => ['authorization_code', 'refresh_token'],
             'response_types' => ['code'],
@@ -488,6 +507,11 @@ final class HydraProvider implements Provider
             'post_logout_redirect_uris' => [env('APP_URL') . '/signed-out'],
             'token_endpoint_auth_method' => 'client_secret_basic',
         ];
+    }
+
+    public function prepare(): void
+    {
+        $client = self::webClient();
         $this->putClient(env('OIDC_CLIENT_ID'), $client);
         $this->putClient(self::EXPIRING_CLIENT, $client);
         $this->putClient(self::SERVICE_CLIENT, [
@@ -544,6 +568,11 @@ final class HydraProvider implements Provider
         ]);
 
         return $secret;
+    }
+
+    public function redirectLogoutsOfWeb(string $logoutUri): void
+    {
+        $this->putClient(env('OIDC_CLIENT_ID'), [...self::webClient(), 'backchannel_logout_uri' => $logoutUri, 'backchannel_logout_session_required' => true]);
     }
 
     public function endSessionAsAdmin(string $sid): void
