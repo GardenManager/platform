@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks that this machine can run the local stack and that COMPOSE_PROFILES starts OpenFGA with the services that
+# Checks that this machine can run the local stack and that COMPOSE_PROFILES starts OpenFGA and Temporal with the services that
 # check permissions. Run from the repository root:
 #   doctor.sh <domain> <host>...
 # CERT_DIR overrides the directory of the certificate.
@@ -235,6 +235,11 @@ check_profiles() {
         1) fail "$output" ;;
         *) fail "docker compose cannot read the project: $(printf '%s\n' "$output" | tail -n 1)" ;;
     esac
+    if output=$(sh docker/require-temporal.sh 2>&1); then
+        ok "COMPOSE_PROFILES: $output"
+    else
+        fail "$output"
+    fi
 }
 
 check_docker

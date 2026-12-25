@@ -82,13 +82,14 @@ certs: .env ## Create the certificate of *.gm.localtest.me and restart the runni
 	if [ -n "$$running" ]; then $(COMPOSE) $(ALL_PROFILES) restart $$running; fi
 
 .PHONY: doctor
-doctor: .env ## Check Docker, name resolution, ports 80 and 443, certificate trust and that COMPOSE_PROFILES starts authz with identity and audit
+doctor: .env ## Check Docker, name resolution, ports 80 and 443, certificate trust and that COMPOSE_PROFILES starts authz with identity and audit, and temporal with identity
 	@sh docker/doctor.sh $(DEV_DOMAIN) $(DEV_HOSTS)
 
 .PHONY: up
-up: .env $(ROOT_CA) ## Start the stack, with authz the OpenFGA store and model first, and apply the migrations of its services; refuses profiles that start identity or audit without authz; profiles="core events authz" overrides COMPOSE_PROFILES from .env
+up: .env $(ROOT_CA) ## Start the stack, with authz the OpenFGA store and model first, and apply the migrations of its services; refuses profiles that start identity or audit without authz and warns of identity without temporal; profiles="core events authz temporal" overrides COMPOSE_PROFILES from .env
 	$(if $(filter-out $(KNOWN_PROFILES),$(profiles)),$(error Unknown profile "$(filter-out $(KNOWN_PROFILES),$(profiles))". Known profiles: $(KNOWN_PROFILES)))
 	@sh docker/require-authz.sh $(profiles) >/dev/null
+	@sh docker/require-temporal.sh $(profiles) >/dev/null || [ $$? -eq 1 ]
 	@$(QA_RUN) tools/qa install
 	@if $(COMPOSE) $(addprefix --profile ,$(profiles)) config --services | grep -qx openfga; then \
 		$(FGA_APPLY) || exit 1; \

@@ -233,6 +233,7 @@ services:
       disable: true
 
   # Runs the workflows and activities of the task queue identity on RoadRunner, which starts again when the code changes.
+  # Without the profiles core and authz its activities have no database and no OpenFGA and are tried again.
   identity-worker:
     extends: identity
     build:
@@ -245,6 +246,15 @@ services:
     depends_on: !override
       temporal-namespace:
         condition: service_completed_successfully
+      postgres-init:
+        condition: service_healthy
+        required: false
+      valkey:
+        condition: service_healthy
+        required: false
+      openfga:
+        condition: service_healthy
+        required: false
     entrypoint: ["dev-entrypoint", "sh", "/docker/temporal/worker.sh"]
     command: [".rr.yaml", "src", "config", "tests/Fixture", "../../packages"]
     environment:

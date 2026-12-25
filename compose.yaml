@@ -4,7 +4,8 @@
 #   events    Kafka, kafka-init, which applies the topic catalog, Kafbat UI, the outbox relays, the consumers and the
 #             replays of their dead letters
 #   authz     OpenFGA with a PostgreSQL of its own, and the fga CLI for make fga-apply and make fga-test
-#   temporal  Temporal with a PostgreSQL of its own, its UI, the workers and the starters of their workflows
+#   temporal  Temporal with a PostgreSQL of its own, its UI, the workers and the starters of their workflows, which
+#             provision every new tenant
 #   obs       VictoriaMetrics, vmalert and vmalert-tool for the unit tests of its rules, VictoriaLogs, VictoriaTraces,
 #             Grafana
 
