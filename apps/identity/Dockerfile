@@ -1,11 +1,17 @@
 # syntax=docker/dockerfile:1
 
-# Built from the repository root. The build contexts base-dev and base-prod are the FrankenPHP base images.
+# Built from the repository root. The build contexts base-dev and base-prod are the FrankenPHP base images, and
+# base-worker what the image of a Temporal worker adds to them.
 
 # Development: the code is bind-mounted and its dependencies are installed by `make up`.
 FROM base-dev AS dev
 
 WORKDIR /srv/gm/apps/identity
+
+
+FROM dev AS worker-dev
+
+COPY --from=base-worker / /
 
 
 FROM base-dev AS vendor
@@ -35,3 +41,11 @@ ENV APP_ENV=prod \
 COPY --link --from=vendor --chown=10001:10001 /srv/gm/apps/identity ./
 # Where %kernel.project_dir%/../../contracts/events leads from /app.
 COPY --link --from=vendor /srv/gm/contracts/events /contracts/events
+
+
+FROM prod AS worker
+
+COPY --from=base-worker / /
+HEALTHCHECK --interval=5s --timeout=3s --start-period=30s --start-interval=1s \
+    CMD ["curl", "-fsS", "http://127.0.0.1:2114/health?plugin=temporal"]
+CMD ["rr", "serve", "--silent"]

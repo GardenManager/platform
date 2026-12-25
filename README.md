@@ -78,6 +78,7 @@ Follow [First cell operator](docs/runbooks/cell-bootstrap.md) for private issuan
 | `make test-edge` | Check name resolution and certificate trust through Traefik, from inside a non-root container and from the host, and what `make doctor` reports for names that do not resolve, for broken certificates and for `COMPOSE_PROFILES` without `authz`; then that one client over the limit of Traefik gets 429 while another is served. Needs `curl` and `openssl` on the host |
 | `make test-rls` | Migrate all database services on fresh PostgreSQL and check tenant policies and keys, including partitions and those the partition job of `audit` creates. Use `service=identity` to check one service |
 | `make topics` | Apply [the topic catalog](contracts/events/topics.csv) to the running Kafka broker; `catalog=<path>` applies another catalog file. `kafka-init` applies the catalog at every start of `events` |
+| `make test-temporal` | Start the `temporal` profile alone in a private Compose project and run the hello workflow of `identity-worker`, a retry, the replay of its history, a stop with an activity in progress, a reload, a restart and the prod image of the worker. The first run compiles ext-grpc, which takes several minutes |
 | `make test-kafka` | Start the `events` profile in a private Compose project, check that `kafka-init` created the topics and restores a setting changed by hand, topic updates, refusal of partition changes, of a malformed catalog and of unknown topics, that the topics and a CLI message survive a restart, and the message in Kafbat UI. Remove the project and its volume on exit |
 | `make test-authz` | Start the `authz` profile alone in a private Compose project and check the health of OpenFGA, the store and model of `make fga-apply` in the environment of `identity` and `audit`, no second store or model on a second run, a changed model, a Check of the stored model, a restart, and `make fga-test` failing for a changed relation, a relation without assertions and a part of a relation no test needs. Remove the project, its volume and image on exit |
 | `make test-relay` | Run the unit tests of the outbox alerts, then two outbox relays against a private broker, PostgreSQL, VictoriaMetrics and vmalert: one leader and the takeover after a kill, the order of each aggregate, a late commit, an event as long as the emitter's limit, a stopped broker, the rising lag and its alert, which clears after the outbox drained although the relay was replaced, a kill between delivery and mark, SIGTERM with deliveries outstanding, PostgreSQL stopped, and the leader alert with every relay killed. Remove the project and its volumes on exit |
@@ -137,7 +138,7 @@ The stack is reached through Traefik at `https://<name>.gm.localtest.me`. `local
 | `auth.gm.localtest.me` | Authentik |
 | `grafana.gm.localtest.me` | Grafana |
 | `kafka.gm.localtest.me` | Read-only Kafbat UI with the `events` profile |
-| `temporal.gm.localtest.me` | Temporal UI |
+| `temporal.gm.localtest.me` | Temporal UI with the `temporal` profile |
 | `mail.gm.localtest.me` | Mailpit |
 | `oidc.gm.localtest.me` | The mock OIDC provider, under `/realm/`, while `make test-conformance` runs |
 | `traefik.gm.localtest.me` | Traefik dashboard |
@@ -209,6 +210,20 @@ In development `identity` writes the tuples as a cell does: the request that cre
 
 PHP code calls OpenFGA through `packages/platform-authz`, a thin client of its HTTP API that names the model of `OPENFGA_MODEL_ID` in every Check, BatchCheck and Write. OpenFGA keeps the answers of Check for 10 s and drops them about a second after a write while checks run, so a check right after a write may still give the earlier answer unless it asks for higher consistency. `make bench-authz` measures the client and the caches.
 
+### Workflows
+
+Temporal runs the processes of several steps. Start it with the rest of the stack, or alone:
+
+```bash
+make up profiles="core authz temporal"
+```
+
+```bash
+docker compose --profile temporal up -d
+```
+
+The first start compiles ext-grpc for the image of the worker, which takes several minutes. [The Temporal UI](https://temporal.gm.localtest.me) needs Traefik of `core`. [Workflows](docs/conventions/workflows.md) explains how to add a workflow, an activity and a worker, how the code reloads and how to replay a history.
+
 ### Services
 
 A service is generated from `templates/service`:
@@ -231,7 +246,7 @@ The generated service is a Symfony 8.2 and API Platform 5 application in Franken
 | `core` | Traefik, the application services, PostgreSQL, Valkey, Authentik, Mailpit, the OpenTelemetry Collector |
 | `events` | Kafka, `kafka-init`, Kafbat UI, the outbox relays and the consumers |
 | `authz` | OpenFGA with a PostgreSQL of its own, and the fga CLI for `make fga-apply` and `make fga-test` |
-| `temporal` | Temporal, its UI and the workers |
+| `temporal` | Temporal with a PostgreSQL of its own, its UI, the worker of `identity` and the `temporal` CLI |
 | `obs` | VictoriaMetrics, vmalert and `vmalert-tool` for the unit tests of its rules, VictoriaLogs, VictoriaTraces, Grafana |
 
 `make up` starts the profiles listed in `COMPOSE_PROFILES` in `.env`, which is `core,authz` by default. Pass a list to start a different set once; a set with `core` or `events` needs `authz` too, since `identity` and `audit` ask OpenFGA for every permission:
@@ -256,7 +271,7 @@ packages/    platform-*   technical shared code only, no domain types
 contracts/   events/ openapi/ authz/ temporal/
 docker/      images and local infrastructure configuration
 deploy/      charts/ argocd/ environments/
-tests/       e2e/ isolation/ conformance/ qa/ template/ ci/ login/
+tests/       e2e/ isolation/ conformance/ qa/ template/ ci/ login/ temporal/
 tools/       qa, new-service, build, affected, and one Composer project per QA tool
 docs/        versions.md conventions/ runbooks/
 .github/     the CI workflow

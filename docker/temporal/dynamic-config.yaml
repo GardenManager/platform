@@ -1,0 +1,3 @@
+# The server does not ask temporal.io for newer versions.
+frontend.enableServerVersionCheck:
+  - value: false

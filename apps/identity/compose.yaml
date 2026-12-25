@@ -231,3 +231,29 @@ services:
       traefik.enable: "false"
     healthcheck:
       disable: true
+
+  # Runs the workflows and activities of the task queue identity on RoadRunner, which starts again when the code changes.
+  identity-worker:
+    extends: identity
+    build:
+      target: worker-dev
+      additional_contexts:
+        base-worker: service:frankenphp-worker
+    profiles: !override [temporal]
+    init: true
+    stop_grace_period: 40s
+    depends_on: !override
+      temporal-namespace:
+        condition: service_completed_successfully
+    entrypoint: ["dev-entrypoint", "sh", "/docker/temporal/worker.sh"]
+    command: [".rr.yaml", "src", "config", "tests/Fixture", "../../packages"]
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: garden-manager
+      OTEL_SDK_DISABLED: "true"
+    volumes:
+      - ../../docker/temporal:/docker/temporal:ro
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:2114/health?plugin=temporal"]

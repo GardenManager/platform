@@ -1,10 +1,10 @@
-# Every service belongs to exactly one profile:
+# Every service belongs to exactly one profile; the build-only base images belong to each that builds on them:
 #
 #   core      Traefik, the application services, PostgreSQL, Valkey, Authentik, Mailpit, the OpenTelemetry Collector
 #   events    Kafka, kafka-init, which applies the topic catalog, Kafbat UI, the outbox relays, the consumers and the
 #             replays of their dead letters
 #   authz     OpenFGA with a PostgreSQL of its own, and the fga CLI for make fga-apply and make fga-test
-#   temporal  Temporal, its UI and the workers
+#   temporal  Temporal with a PostgreSQL of its own, its UI and the workers
 #   obs       VictoriaMetrics, vmalert and vmalert-tool for the unit tests of its rules, VictoriaLogs, VictoriaTraces,
 #             Grafana
 
@@ -25,14 +25,22 @@ services:
     build:
       context: docker/frankenphp
       target: dev
-    profiles: [core]
+    profiles: [core, temporal]
     scale: 0
 
   frankenphp-prod:
     build:
       context: docker/frankenphp
       target: prod
-    profiles: [core]
+    profiles: [core, temporal]
+    scale: 0
+
+  # ext-grpc and RoadRunner, which the image of a Temporal worker copies onto that of its service.
+  frankenphp-worker:
+    build:
+      context: docker/frankenphp
+      target: worker
+    profiles: [temporal]
     scale: 0
 
   # Runs the quality tools for the Makefile; never started by `make up`.
@@ -574,14 +582,111 @@ services:
         bind:
           create_host_path: false
 
-  # Declares the profiles that have no service yet.
-  placeholder:
-    image: busybox:1.37
+  # The datastore of Temporal, outside the role model of the services' PostgreSQL.
+  temporal-postgres:
+    image: postgres:19.0-trixie@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     profiles: [temporal]
-    init: true
-    command: ["tail", "-f", "/dev/null"]
+    environment:
+      POSTGRES_DB: temporal
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
-      - placeholder-data:/data
+      - temporal-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=temporal", "--dbname=temporal"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  # Creates or updates the two schemas of Temporal and exits; every `up` runs it again before temporal.
+  temporal-migrate:
+    image: &temporal-tools-image temporalio/admin-tools:1.33.0@sha256:6a92ffde3fd4d949204e3216b0c749bcc536b2902ec808ea665059762fcca27f
+    profiles: [temporal]
+    depends_on:
+      temporal-postgres:
+        condition: service_healthy
+    environment:
+      SQL_PLUGIN: postgres12
+      SQL_HOST: temporal-postgres
+      SQL_PORT: "5432"
+      SQL_USER: temporal
+      SQL_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./docker/temporal:/docker/temporal:ro
+    entrypoint: ["sh", "/docker/temporal/migrate.sh"]
+
+  # gRPC at temporal:7233 and HTTP at temporal:7243, inside the Docker network only.
+  temporal:
+    image: temporalio/server:1.33.0@sha256:186e82429c2c22489a82cd1ef38f22b101d3b9e06a4e1d88b662061587182518
+    profiles: [temporal]
+    depends_on:
+      temporal-migrate:
+        condition: service_completed_successfully
+    environment:
+      DB: postgres12
+      POSTGRES_SEEDS: temporal-postgres
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: ${POSTGRES_PASSWORD}
+      BIND_ON_IP: 0.0.0.0
+      DYNAMIC_CONFIG_FILE_PATH: /docker/temporal/dynamic-config.yaml
+      TEMPORAL_ALLOW_NO_AUTH: "true"
+      LOG_LEVEL: warn
+    volumes:
+      - ./docker/temporal:/docker/temporal:ro
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "7233"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+      start_interval: 1s
+
+  # Creates the namespace of the workers unless it exists and exits; a worker depends on it.
+  temporal-namespace:
+    image: *temporal-tools-image
+    profiles: [temporal]
+    depends_on:
+      temporal:
+        condition: service_healthy
+    environment: &temporal-client-environment
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: garden-manager
+    volumes:
+      - ./docker/temporal:/docker/temporal:ro
+    entrypoint: ["sh", "/docker/temporal/namespace.sh"]
+
+  temporal-ui:
+    image: temporalio/ui:2.61.0@sha256:182cf87609221e4629beb63e81642c04933b4527681f2ac0a669188e4cd2901a
+    profiles: [temporal]
+    depends_on:
+      temporal:
+        condition: service_healthy
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_DEFAULT_NAMESPACE: garden-manager
+      TEMPORAL_CORS_ORIGINS: https://temporal.gm.localtest.me
+      TEMPORAL_DISABLE_NEWS_FETCH: "true"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+      start_interval: 1s
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.temporal-ui.rule: Host(`temporal.gm.localtest.me`)
+      traefik.http.services.temporal-ui.loadbalancer.server.port: "8080"
+
+  # The temporal CLI for `docker compose --profile temporal run --rm temporal-cli workflow list`; never started by
+  # `make up`.
+  temporal-cli:
+    image: *temporal-tools-image
+    profiles: [temporal]
+    scale: 0
+    environment: *temporal-client-environment
+    entrypoint: ["temporal"]
 
 volumes:
   postgres-data:
@@ -592,4 +697,4 @@ volumes:
   victoria-traces-data:
   kafka-data:
   openfga-postgres-data:
-  placeholder-data:
+  temporal-postgres-data:

@@ -38,3 +38,22 @@ jobs:
           docker buildx du
           test "$(docker buildx du | awk '/^Total:/ { print $2 }')" = 0B
       - run: make test-images
+
+  # RoadRunner and ext-grpc, whose compilation takes most of the time.
+  cold-build-worker:
+    name: cold-build-worker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          composer: none
+      # make build reads no layer cache without cache=.
+      - name: Check that the builder holds no layer cache
+        run: |
+          docker buildx du
+          test "$(docker buildx du | awk '/^Total:/ { print $2 }')" = 0B
+      - run: make build service=frankenphp-worker

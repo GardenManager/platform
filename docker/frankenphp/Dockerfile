@@ -27,6 +27,7 @@ RUN set -eux; \
         mbstring \
         pcntl \
         pdo_pgsql \
+        sockets \
         opentelemetry-1.5.0 \
         redis-6.4.0RC3
 
@@ -89,3 +90,34 @@ RUN set -eux; \
 COPY conf.d/20-app.prod.ini $PHP_INI_DIR/conf.d/
 
 USER ${APP_UID}:${APP_UID}
+
+
+# On the upstream image, so that a change of the extensions of base does not compile it again.
+FROM ${FRANKENPHP_IMAGE} AS grpc
+
+ADD --checksum=sha256:53f6c04acb54089b625086158cf388fd38320623c0aa131768e8668f6d2d063f \
+    https://pecl.php.net/get/grpc-1.86.1.tgz /usr/local/src/gm/
+
+# config.m4 overrides CFLAGS and CXXFLAGS, but not CPPFLAGS.
+RUN --mount=type=bind,source=php86-compat.h,target=/usr/local/src/gm/php86-compat.h \
+    set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends zlib1g-dev; \
+    cd /usr/local/src/gm; \
+    tar -xzf grpc-1.86.1.tgz; \
+    cd grpc-1.86.1; \
+    phpize; \
+    CPPFLAGS='-include /usr/local/src/gm/php86-compat.h' ./configure; \
+    sed -i '/^C\(XX\)\{0,1\}FLAGS = /s/ -g / /' Makefile; \
+    make -j"$(nproc)"; \
+    mkdir -p "/worker$(php-config --extension-dir)" "/worker$PHP_INI_DIR/conf.d"; \
+    strip -o "/worker$(php-config --extension-dir)/grpc.so" modules/grpc.so; \
+    echo 'extension=grpc' > "/worker$PHP_INI_DIR/conf.d/docker-php-ext-grpc.ini"
+
+
+# What the image of a Temporal worker adds to that of its service: ext-grpc and RoadRunner.
+FROM scratch AS worker
+
+COPY --from=grpc /worker/ /
+COPY --from=ghcr.io/roadrunner-server/roadrunner:3.5.1@sha256:b278c5b1bb29171f5306ad36bab0c7130ea12fe790ff914b5418a7312a93a4b5 \
+    /usr/bin/rr /usr/local/bin/rr

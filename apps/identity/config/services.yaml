@@ -50,17 +50,25 @@ services:
         arguments:
             $selfSignUp: '%env(bool:SELF_SIGNUP)%'
 
-# The probe of make test-isolation, which runs identity in the dev environment.
+# The probe of make test-isolation and the hello workflow of make test-temporal, which run identity in the dev
+# environment.
 when@dev:
-    services: &isolation_probe
+    services: &probes
         GardenManager\Identity\Tests\Fixture\Isolation\WorkerMemory: ~
         GardenManager\Identity\Tests\Fixture\Isolation\IsolationProbeController:
             autowire: true
             tags: [controller.service_arguments]
+        GardenManager\Identity\Tests\Fixture\Workflow\ActivityMemory:
+            autoconfigure: true
+        GardenManager\Identity\Tests\Fixture\Workflow\HelloActivity: &workflow
+            autowire: true
+            autoconfigure: true
+        GardenManager\Identity\Tests\Fixture\Workflow\HelloWorkflow: *workflow
 
 when@test:
     services:
-        <<: *isolation_probe
+        <<: *probes
+        GardenManager\Identity\Tests\Fixture\Workflow\TransactionActivity: *workflow
         GardenManager\Identity\Tenancy\Infrastructure\GroupClaim\ClaimedGroups:
             autowire: true
             arguments:

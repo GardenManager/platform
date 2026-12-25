@@ -261,6 +261,12 @@ test-kafka: .env ## Check the topics kafka-init creates and restores, topic upda
 test-authz: .env ## Check OpenFGA in a private stack: the authz profile alone and healthy, the store and model of make fga-apply in the environment of identity and audit, no second store or model when it runs again, a changed model, a Check of the stored model, a restart, and make fga-test failing for a changed relation, a relation without assertions, a part no test needs and a stale model.json
 	@sh tests/authz/check.sh
 
+.PHONY: test-temporal
+test-temporal: .env $(ROOT_CA) ## Check Temporal in a private stack: the temporal profile without core, the hello workflow of identity-worker with its retry, replay, stop, reload and a restart, and the prod image of the worker; the first build of ext-grpc takes several minutes; cache=gha reads the GitHub Actions cache
+	$(if $(filter-out gha,$(cache)),$(error Unknown cache "$(cache)". Caches: gha))
+	@$(QA_RUN) tools/qa install apps/identity
+	@sh tests/temporal/check.sh $(if $(cache),--cache=$(cache))
+
 .PHONY: test-relay
 test-relay: .env ## Check the outbox relay in a private stack after the unit tests of its alerts: one leader of two and the takeover after a kill, the order of each aggregate, a late commit, an event as long as the emitter's limit, a stopped broker, the lag, its alert and the error line of librdkafka meanwhile, the alert clearing after a replaced relay, a kill between produce and mark, SIGTERM with deliveries outstanding, PostgreSQL stopped for 30 s, logged once at its loss and once at its return, the leader alert with every relay killed, and only JSON lines, those of librdkafka included
 	@$(QA_RUN) tools/qa install packages/platform-messaging

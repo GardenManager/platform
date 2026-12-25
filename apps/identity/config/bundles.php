@@ -18,6 +18,7 @@ use GardenManager\Platform\Tenancy\PlatformTenancyBundle;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\MonologBundle\MonologBundle;
 use Symfony\Bundle\SecurityBundle\SecurityBundle;
+use Vanta\Integration\Symfony\Temporal\TemporalBundle;
 
 return [
     FrameworkBundle::class => ['all' => true],
@@ -36,4 +37,5 @@ return [
     PlatformMessagingBundle::class => ['all' => true],
     PlatformAuditBundle::class => ['all' => true],
     PlatformAuthzBundle::class => ['all' => true],
+    TemporalBundle::class => ['all' => true],
 ];
