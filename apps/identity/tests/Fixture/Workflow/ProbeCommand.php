@@ -18,6 +18,7 @@ final readonly class ProbeCommand implements Command
     /**
      * @param int  $starts how often the handler asks for the workflow, with the same id
      * @param bool $fail   whether the handler throws afterwards
+     * @param bool $event  whether the handler writes the event
      */
     public function __construct(
         public Principal $principal,
@@ -25,5 +26,6 @@ final readonly class ProbeCommand implements Command
         public Ulid $probeId,
         public int $starts = 1,
         public bool $fail = false,
+        public bool $event = true,
     ) {}
 }

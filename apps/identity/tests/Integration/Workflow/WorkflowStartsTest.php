@@ -91,9 +91,9 @@ final class WorkflowStartsTest extends KernelTestCase
     public function testInsideATenantOnlyItsOwnWorkflowsStart(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessageIsOrContains('cannot be emitted inside the tenant');
+        $this->expectExceptionMessageIsOrContains('cannot be started inside the tenant');
 
-        $this->inTenant(new Ulid(), fn() => $this->dispatch(new Ulid(), new Ulid()));
+        $this->inTenant(new Ulid(), fn() => $this->dispatch(new Ulid(), new Ulid(), event: false));
     }
 
     public function testOutsideACommandNothingStarts(): void
@@ -147,11 +147,11 @@ final class WorkflowStartsTest extends KernelTestCase
         }
     }
 
-    private function dispatch(Ulid $tenant, Ulid $probe, bool $fail = false): void
+    private function dispatch(Ulid $tenant, Ulid $probe, bool $fail = false, bool $event = true): void
     {
         $commands = self::getContainer()->get(CommandBus::class);
         self::assertInstanceOf(CommandBus::class, $commands);
-        $commands->dispatch(new ProbeCommand(Principal::service('identity'), $tenant, $probe, fail: $fail));
+        $commands->dispatch(new ProbeCommand(Principal::service('identity'), $tenant, $probe, fail: $fail, event: $event));
     }
 
     private function insert(Ulid $tenant): int|string

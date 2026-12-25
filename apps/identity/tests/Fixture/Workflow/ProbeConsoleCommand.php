@@ -36,15 +36,13 @@ final readonly class ProbeConsoleCommand
         int $starts = 1,
         #[Option('Whether the handler throws.')]
         bool $fail = false,
-        #[Option('The probe to use again.')]
-        string $probe = '',
     ): int {
         $span = Globals::tracerProvider()->getTracer('garden-manager/workflow-probe')->spanBuilder('probe:workflow-start')->startSpan();
         $scope = $span->activate();
         try {
             $output->writeln($span->getContext()->getTraceId());
             for ($i = 0; $i < $probes; ++$i) {
-                $id = '' === $probe ? new Ulid() : Ulid::fromString($probe);
+                $id = new Ulid();
                 $output->writeln($id->toBase32());
                 $this->transaction->run(fn() => $this->commands->dispatch(new ProbeCommand(Principal::service('identity'), new Ulid(), $id, $starts, $fail)));
             }

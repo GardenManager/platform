@@ -21,7 +21,9 @@ final readonly class ProbeCommandHandler
 
     public function __invoke(ProbeCommand $command): void
     {
-        $this->outbox->emitIn($command->tenantId, self::EVENT, $command->probeId, 1, ['resourceId' => $command->probeId->toBase32()]);
+        if ($command->event) {
+            $this->outbox->emitIn($command->tenantId, self::EVENT, $command->probeId, 1, ['resourceId' => $command->probeId->toBase32()]);
+        }
         for ($i = 0; $i < $command->starts; ++$i) {
             $this->workflows->enqueue($command->tenantId, 'start-probe', 'start-probe/' . $command->probeId, $command->tenantId, $command->probeId);
         }
