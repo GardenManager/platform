@@ -321,7 +321,7 @@ final class StubIdentityApi
     {
         self::$tenants[] = ['id' => self::CREATED_TENANT_ID, 'name' => $name, 'status' => 'provisioning', 'access' => 'organization-admin'];
 
-        return self::json(['id' => self::CREATED_TENANT_ID, 'organizationId' => $organizationId, 'name' => $name], 201);
+        return self::json(['id' => self::CREATED_TENANT_ID, 'organizationId' => $organizationId, 'name' => $name, 'status' => 'provisioning'], 201);
     }
 
     private static function permissionsIn(string $tenantId): MockResponse

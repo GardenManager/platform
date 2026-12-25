@@ -99,6 +99,7 @@ final class PendingTenantControllerTest extends WebTestCase
         self::assertNull($component->filter('[data-test="pending-tenant"]')->attr('data-poll'));
         $page = $this->pending();
         self::assertSame('South plots could not be set up', trim($page->filter('main h1')->text()));
+        self::assertStringContainsString('South plots could not be set up', $page->filter('title')->text());
         self::assertNull($page->filter('[data-test="pending-tenant"]')->attr('data-poll'));
     }
 
