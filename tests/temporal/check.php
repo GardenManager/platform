@@ -22,6 +22,9 @@ use Temporal\Exception\Client\WorkflowExecutionAlreadyStartedException;
 
 require '/srv/gm/apps/identity/vendor/autoload.php';
 
+// activities.num_workers of apps/identity/.rr.yaml
+const ACTIVITY_PROCESSES = 2;
+
 function check(bool $condition, string $message): void
 {
     if (!$condition) {
@@ -76,6 +79,7 @@ switch ($command) {
             check($greeting->activities > ($activities[$greeting->worker] ?? 0), 'the worker ' . $greeting->worker . ' lost its count');
             $activities[$greeting->worker] = $greeting->activities;
         }
+        check(count($activities) <= ACTIVITY_PROCESSES, sprintf('%d kernels ran %d activities in %d processes', count($activities), (int) $argument, ACTIVITY_PROCESSES));
         echo implode("\n", array_keys($activities)), "\n";
         break;
     case 'retry':
