@@ -86,6 +86,9 @@ translates its input into a command or a query on the bus, with the principal of
 - Its command locks the aggregate, does only what is missing and refuses an aggregate that has left the state the
   workflow works in: another run of the process may have left something behind, which no record of this run tells.
 - Declare every input and result with a type of [What the history may hold](#what-the-history-may-hold).
+- Record the runs of a new workflow, those that fail included, as [Recorded histories](#recorded-histories) describes:
+  `make test-workflow-replay` fails without them.
+- A change of a workflow follows [Change a workflow](#change-a-workflow).
 
 [Infrastructure/Workflow](../../apps/identity/src/Tenancy/Infrastructure/Workflow) of the module `Tenancy` of `identity`
 is the example.
@@ -306,7 +309,44 @@ YAML file changes, which takes a few seconds; the activities in progress finish 
 and starts again with the next change. A running workflow continues on the new code, so a change of a workflow that is
 not deterministic for its history blocks it, visible as a failed workflow task in the UI, until the code fits again.
 
-## Export and replay a history
+## Recorded histories
+
+Temporal rebuilds the state of a running workflow by replaying its history against the current code. A change that makes the
+code give other commands than the history has blocks every run that started before it. `make test-workflow-replay` finds
+such a change before the merge: it replays every history of `contracts/temporal` with the replayer of the SDK and fails
+with the names of the workflow and the file.
+
+A history is `contracts/temporal/<service>/<workflow type>/<path>.json`, where the service is the task queue. The paths
+of `tenant-provisioning`:
+
+| File | The run |
+|---|---|
+| `completed.json` | Every step at the first attempt |
+| `failed.json` | A step that fails for good: the five attempts of `Steps::attempt()` with their timers, then the compensation |
+| `retried.json` | A step whose transient failures Temporal repeated until it succeeded |
+| `cancelled.json` | A run cancelled at work, and undone |
+
+The check requires a history of every workflow type that a worker registers, and every registered activity type in at
+least one history, of a workflow of whichever service. So a compensation needs a history of a run that failed, and a
+worker with activities only needs none of its own. The workflows and activities of `tests/` are exempt: no run of theirs
+outlives a deployment. The paths beyond that are up to the author: a history protects only the code that its run went
+through. A timer before `activate` breaks `completed.json` and replays `failed.json`, which never gets there.
+
+### Record a history
+
+```bash
+make record-history workflow=<workflow id> name=<path>
+```
+
+It takes a closed run from the running local stack and writes the file; the service and the type are in the history. It
+removes the identities of the workers, the stack traces and the other traces of the machine, and refuses an open or
+terminated run and one that holds more than ids and names of the code, because the repository is public.
+`make test-tenant-provisioning histories=write` records all four paths of `tenant-provisioning` again, once the check
+passed. The check of another workflow does the same with `tools/record-history <workflow id> <path> [<directory>]`.
+
+The check runs RoadRunner in the worker image of each service with a `.rr.yaml`. RoadRunner starts only when it reaches a
+Temporal server, so a development server of the CLI (`temporal server start-dev`) runs beside it, which keeps nothing.
+To replay a run of the local stack without recording it:
 
 ```bash
 docker compose --profile temporal run --rm temporal-cli workflow show --workflow-id <id> --output json > apps/identity/var/history.json
@@ -316,8 +356,84 @@ docker compose --profile temporal run --rm temporal-cli workflow show --workflow
 docker compose --profile temporal exec identity-worker php bin/console temporal:workflow:replay <workflow type> --history-file=var/history.json
 ```
 
-The command exits with 1 when the code in the running worker does not replay the history. It asks RoadRunner, which
-starts only when it reaches a Temporal server.
+## Change a workflow
+
+**Until the first deployment** no run has to survive a change. Change the workflow in place, without a version, and
+record its histories again in the same pull request. A red check then only says that the change does not replay.
+
+**From the first deployment on** a recorded history stays, and a change must replay it.
+
+| Change | Replays |
+|---|---|
+| Another order of activities, one more or less, or another name of one | No |
+| A timer, a child workflow or a signal to another workflow added or removed | No |
+| Another number of attempts in `Steps::attempt()`, for every workflow that uses it | No |
+| A condition that leads to other commands | No |
+| The length of a timer, the timeout or the retry policy of an activity | Yes |
+| The input of an activity, or the result of the workflow | Yes |
+| The code of an activity, a span, a log line, a header | Yes |
+
+The replayer compares the kind, the order and the names of the commands and nothing else. So a green check does not say
+that a change is right for an open run: one that hands an activity its ids in another order replays, and the run takes
+the new code from its next task on. For a change that replays, decide by reading whether an open run may take it half
+way.
+
+### A version or a new type
+
+Put a change that does not replay behind a version:
+
+```php
+if (Workflow::DEFAULT_VERSION === yield Workflow::getVersion('roles-first', Workflow::DEFAULT_VERSION, 1)) {
+    // the steps as they were
+} else {
+    // the steps from now on
+}
+```
+
+A run that passed this point before the change takes the old branch, every other one the new branch, and its history
+keeps the version as a marker. The id of the change, `roles-first`, is unique in the workflow and never used again. Leave
+the recorded histories as they are, and record the new branch under names of its own, such as
+`completed-roles-first.json`. The SDK for PHP has no `patched()`.
+
+Take a new workflow type, such as `tenant-provisioning-v2`, instead when
+
+- the input or the result changes, which a version cannot tell apart, since the input is read before any code runs;
+- the change touches most steps or their compensations, so that the branches would hold two workflows;
+- a second or third version in one workflow makes its paths hard to follow.
+
+The commands then start the new type. The old class stays registered with its histories until it may go, as an old
+branch does. Its workflow ids differ by their type, so nothing but the state of the aggregate keeps both from running
+for one.
+
+### How long an old branch stays
+
+An old branch, or an old type, stays until in every cell
+
+- no open run is on it. A transient failure is retried without a limit, so a run may stay open for as long as its cause
+  lasts, and no time alone is enough;
+- and 7 days have passed since the last such run closed, the retention of the namespace, within which an operator may still
+  reset or replay it.
+
+One query of the Temporal of the cell answers both, because the server forgets a closed run after the retention. The
+branch may go when it lists no run any more:
+
+```bash
+docker compose --profile temporal run --rm temporal-cli workflow list --query "WorkflowType='<type>' AND StartTime < '<time of the deployment>' AND TemporalChangeVersion IS NULL"
+```
+
+`TemporalChangeVersion` holds the versions that a run took, such as `roles-first-1`. For a workflow with more than one
+version, and for an old type, leave the last condition out: then no run from before the deployment is left at all.
+
+### Retire an old branch
+
+1. Remove the old branch and raise the lowest version: `yield Workflow::getVersion('roles-first', 1, 1)`, followed by the steps of
+   the new branch. A run of the old branch that was overlooked then fails its workflow task with
+   `Workflow code removed support of version`, stays open and goes on once the branch is back, instead of taking wrong steps.
+2. In the same pull request delete the histories of the old branch, which cannot replay any more.
+3. The call of `getVersion()` may go as well once `TemporalChangeVersion = 'roles-first-1'` lists no run. Record the
+   histories that hold the marker again then.
+
+For an old type delete the class, its histories and the activities that only it used.
 
 ## Look at a workflow
 
