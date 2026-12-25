@@ -9,6 +9,7 @@ use GardenManager\Platform\Observability\Testing\RecordedMetrics;
 use GardenManager\Web\BrowserSecurity\Infrastructure\Http\ReportController;
 use GardenManager\Web\BrowserSecurity\Infrastructure\Report\ReportLimit;
 use GardenManager\Web\BrowserSecurity\Infrastructure\Report\ReportMetrics;
+use GardenManager\Web\Tests\Fixture\StubOidcProvider;
 use GardenManager\Web\Tests\Fixture\Valkey;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -33,6 +34,7 @@ final class ReportControllerTest extends WebTestCase
 
     protected function setUp(): void
     {
+        StubOidcProvider::start('3f8e5d2c-7b1a-4c9e-a6d4-0b2e1f9c8a77', 'Alice Example');
         Clock::set(new MockClock('2026-12-24 12:00:30'));
         $this->browser = self::createClient();
         $this->browser->disableReboot();
