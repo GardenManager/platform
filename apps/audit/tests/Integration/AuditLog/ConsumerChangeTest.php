@@ -12,13 +12,13 @@ use GardenManager\Audit\Tests\Fixture\AuditLog\ChangeProbeCommandHandler;
 use GardenManager\Platform\Cqrs\Authorization\Principal;
 use GardenManager\Platform\Cqrs\Messenger\CommandBus;
 use GardenManager\Platform\Messaging\Consumer\ConsumedEvent;
-use GardenManager\Platform\Messaging\Consumer\ConsumedEventUser;
 use GardenManager\Platform\Messaging\Consumer\EventDecoder;
 use GardenManager\Platform\Messaging\Consumer\EventHandler;
 use GardenManager\Platform\Messaging\Consumer\EventHandlers;
 use GardenManager\Platform\Messaging\Consumer\EventProcessor;
 use GardenManager\Platform\Messaging\Consumer\ProcessOutcome;
 use GardenManager\Platform\Messaging\Consumer\Record;
+use GardenManager\Platform\Messaging\Outbox\ServedUser;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanContext;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -30,7 +30,7 @@ use Symfony\Component\Uid\Ulid;
  * A change that a consumer makes while it handles the event of someone else, from its command through the outbox and the
  * audit consumer to the entry of the audit log.
  */
-#[CoversClass(ConsumedEventUser::class)]
+#[CoversClass(ServedUser::class)]
 #[CoversClass(DataChangedHandler::class)]
 final class ConsumerChangeTest extends KernelTestCase
 {
@@ -80,7 +80,7 @@ final class ConsumerChangeTest extends KernelTestCase
             public function handle(ConsumedEvent $event): void {}
         });
 
-        self::assertNull($this->service(ConsumedEventUser::class)->forService(Principal::service('audit')));
+        self::assertNull($this->service(ServedUser::class)->forService(Principal::service('audit')));
     }
 
     private function process(Record $record, ?EventHandler $handler = null): ProcessOutcome

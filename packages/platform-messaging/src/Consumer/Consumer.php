@@ -8,7 +8,6 @@ use DateInterval;
 use DateTimeImmutable;
 use Doctrine\DBAL\Exception as DbalException;
 use Doctrine\DBAL\Exception\ConnectionException;
-use Doctrine\DBAL\Exception\RetryableException;
 use GardenManager\PHPStan\WorkerState;
 use GardenManager\Platform\Messaging\Outage\Outage;
 use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
@@ -156,7 +155,7 @@ final class Consumer
                     if (!$unreachable) {
                         $this->reconnected($context);
                     }
-                    $transient = self::transient($exception);
+                    $transient = TransientFailures::include($exception);
                     if (!$transient && ++$failures >= $this->options->attempts) {
                         $this->logger->error('The handler of {type} failed on {attempt} attempts of the event {event_id}.', [...$context, 'attempt' => $attempt, 'exception' => $exception]);
                         $this->deadLetter($record, DeadLetterReason::RetriesExhausted, $exception::class, $exception->getMessage(), $attempt, $span);
@@ -386,17 +385,6 @@ final class Consumer
     {
         for ($cause = $exception; null !== $cause; $cause = $cause->getPrevious()) {
             if ($cause instanceof ConnectionException) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static function transient(Throwable $exception): bool
-    {
-        for ($cause = $exception; null !== $cause; $cause = $cause->getPrevious()) {
-            if ($cause instanceof TransientFailure || $cause instanceof RetryableException || $cause instanceof ConnectionException) {
                 return true;
             }
         }

@@ -87,9 +87,10 @@ providers.
 ## Act for a user
 
 The events that a consumer causes name the user it acts for in `onbehalfof`, and the audit log shows that user beside the
-service. A handler does nothing for it: while it runs, `ConsumedEventUser` of `platform-messaging` represents the user of
-the event it handles, its `onbehalfof`, else its actor when that is a user. So the user stays named through a chain of
-services. An event of a service on its own names nobody, and neither do those of a service in a request, such as
+service. A handler does nothing for it: while it runs, `ServedUser` of `platform-messaging` holds the user of the event it
+handles, its `onbehalfof`, else its actor when that is a user. So the user stays named through a chain of services. A step
+of a workflow names the user that `TenantStep` of `platform-temporal` gets, such as the founder of a tenant that is being
+provisioned. An event of a service on its own names nobody, and neither do those of a service in a request, such as
 `service:identity` when the groups of a user follow the group claim: they name the user in their data.
 
 A request to an API cannot name a user a service acts for: the API would have to believe any service about any user.

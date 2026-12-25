@@ -8,7 +8,6 @@ use GardenManager\Platform\Messaging\BestEffort\BestEffortPublisher;
 use GardenManager\Platform\Messaging\BestEffort\KafkaBestEffortPublisher;
 use GardenManager\Platform\Messaging\Consumer\AsEventHandler;
 use GardenManager\Platform\Messaging\Consumer\ConsumeCommand;
-use GardenManager\Platform\Messaging\Consumer\ConsumedEventUser;
 use GardenManager\Platform\Messaging\Consumer\Consumer;
 use GardenManager\Platform\Messaging\Consumer\ConsumerMetrics;
 use GardenManager\Platform\Messaging\Consumer\ConsumerOptions;
@@ -39,6 +38,7 @@ use GardenManager\Platform\Messaging\Outbox\EventTopics;
 use GardenManager\Platform\Messaging\Outbox\EventTrace;
 use GardenManager\Platform\Messaging\Outbox\OutboxEmitter;
 use GardenManager\Platform\Messaging\Outbox\RepresentedUser;
+use GardenManager\Platform\Messaging\Outbox\ServedUser;
 use GardenManager\Platform\Messaging\Relay\AdvisoryLeaderLock;
 use GardenManager\Platform\Messaging\Relay\DbalOutboxRepository;
 use GardenManager\Platform\Messaging\Relay\KafkaPublisher;
@@ -181,12 +181,14 @@ final class PlatformMessagingBundle extends AbstractBundle
             ->tag('messenger.middleware', ['bus' => 'command.bus', 'after' => 'doctrine_transaction'])
             ->tag('kernel.reset', ['method' => 'reset']);
         $services->set(EventTrace::class)->args([service('request_stack')]);
+        $services->set(ServedUser::class)->tag('kernel.reset', ['method' => 'reset']);
+        $services->alias(RepresentedUser::class, ServedUser::class);
         $services->set(EventTopics::class)->args([$topics]);
         $services->set(EventEncoder::class)->args([
             service(EventTrace::class),
             service(EventTopics::class),
             $maxEventBytes,
-            service(RepresentedUser::class)->nullOnInvalid(),
+            service(RepresentedUser::class),
             'test' === $builder->getParameter('kernel.environment') ? $contracts : null,
         ]);
         $services->set(OutboxEmitter::class)->args([
@@ -304,13 +306,11 @@ final class PlatformMessagingBundle extends AbstractBundle
         $services->alias(EventSource::class, KafkaEventSource::class);
         $services->set(KafkaDeadLetters::class)->args([array_diff_key($settings, array_flip(['max.poll.interval.ms', 'session.timeout.ms', 'heartbeat.interval.ms'])), service(KafkaLog::class)]);
         $services->alias(DeadLetters::class, KafkaDeadLetters::class);
-        $services->set(ConsumedEventUser::class)->tag('kernel.reset', ['method' => 'reset']);
-        $services->alias(RepresentedUser::class, ConsumedEventUser::class);
         $services->set(TenantEventProcessor::class)->args([
             service(TenantContext::class),
             service(TenantTransaction::class),
             service(InboxRepository::class),
-            service(ConsumedEventUser::class),
+            service(ServedUser::class),
             service('services_resetter'),
         ]);
         $services->alias(EventProcessor::class, TenantEventProcessor::class);
