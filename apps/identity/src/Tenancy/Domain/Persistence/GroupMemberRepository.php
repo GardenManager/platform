@@ -30,6 +30,13 @@ interface GroupMemberRepository
     public function findForShare(Ulid $tenantId, Ulid $memberId): ?GroupMember;
 
     /**
+     * The first $limit members of the groups of the tenant, in the order of their ids.
+     *
+     * @return list<GroupMember>
+     */
+    public function ofTenant(Ulid $tenantId, int $limit): array;
+
+    /**
      * @return list<GroupMember> in the order of their ids
      */
     public function ofGroup(Ulid $tenantId, Ulid $groupId): array;

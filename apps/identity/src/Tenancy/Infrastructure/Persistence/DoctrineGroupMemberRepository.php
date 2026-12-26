@@ -69,6 +69,22 @@ final readonly class DoctrineGroupMemberRepository implements GroupMemberReposit
             ->getOneOrNullResult();
     }
 
+    public function ofTenant(Ulid $tenantId, int $limit): array
+    {
+        /** @var list<GroupMember> */
+        return $this->entityManager->createQueryBuilder()
+            ->select('m', 's', 'g')
+            ->from(GroupMember::class, 'm')
+            ->join('m.membership', 's')
+            ->join('m.group', 'g')
+            ->where('IDENTITY(m.tenant) = :tenantId')
+            ->setParameter('tenantId', $tenantId, UlidType::NAME)
+            ->orderBy('m.id', SortDirection::Ascending)
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->getResult();
+    }
+
     public function ofGroup(Ulid $tenantId, Ulid $groupId): array
     {
         /** @var list<GroupMember> */

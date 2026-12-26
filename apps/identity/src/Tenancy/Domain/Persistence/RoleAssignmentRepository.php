@@ -53,6 +53,13 @@ interface RoleAssignmentRepository
     public function ofRoleForShare(Ulid $tenantId, Ulid $roleId): array;
 
     /**
+     * The first $limit assignments of the tenant, in the order of their ids.
+     *
+     * @return list<RoleAssignment>
+     */
+    public function ofTenant(Ulid $tenantId, int $limit): array;
+
+    /**
      * Every assignment of a role to the member itself, their rows locked for update until the transaction ends.
      *
      * @return list<RoleAssignment>

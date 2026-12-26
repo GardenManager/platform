@@ -37,6 +37,11 @@ final class InMemoryGroupMemberRepository implements GroupMemberRepository
         return array_find($this->members, static fn(GroupMember $member): bool => $member->tenantId()->equals($tenantId) && $member->id()->equals($memberId));
     }
 
+    public function ofTenant(Ulid $tenantId, int $limit): array
+    {
+        return array_slice(array_values(array_filter($this->members, static fn(GroupMember $member): bool => $member->tenantId()->equals($tenantId))), 0, $limit);
+    }
+
     public function ofGroup(Ulid $tenantId, Ulid $groupId): array
     {
         $members = array_values(array_filter($this->members, static fn(GroupMember $member): bool => $member->tenantId()->equals($tenantId) && $member->group()->id()->equals($groupId)));

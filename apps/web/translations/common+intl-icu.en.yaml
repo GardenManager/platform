@@ -23,6 +23,8 @@ permission:
         label: 'See the members'
     manage_tenant:
         label: 'Change the settings of the tenant'
+    delete_tenant:
+        label: 'Delete the tenant'
     manage_members:
         label: 'Manage members'
         description: 'Invite people to the tenant.'

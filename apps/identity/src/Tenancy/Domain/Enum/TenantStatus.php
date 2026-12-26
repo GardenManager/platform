@@ -6,7 +6,7 @@ namespace GardenManager\Identity\Tenancy\Domain\Enum;
 
 /**
  * The lifecycle of a tenant: provisioning until it is ready, or failed when that ended without a tenant to use, which an
- * operator may start again; then active, suspended for a while or being deleted, which is final.
+ * operator may start again; then active, suspended for a while or being deleted, which only its workflow ends.
  */
 enum TenantStatus: string
 {

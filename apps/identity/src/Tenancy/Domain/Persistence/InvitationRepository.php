@@ -67,4 +67,6 @@ interface InvitationRepository
      */
     #[CrossTenant(reason: 'Whoever presents a token is no member of its tenant yet; the database function shows one invitation for its exact hash and lists none.')]
     public function findByTokenHash(string $tokenHash): ?InvitationReference;
+
+    public function remove(Invitation $invitation): void;
 }

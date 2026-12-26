@@ -11,7 +11,7 @@ use GardenManager\Identity\Tenancy\Domain\Persistence\TenantRepository;
 use Symfony\Component\Uid\Ulid;
 
 /**
- * The tenant of a step that suspends or resumes it, its row locked until the transaction ends, so that its steps, late
+ * The tenant of a step that suspends, resumes or deletes it, its row locked until the transaction ends, so that its steps, late
  * attempts of them included, run one at a time and only while their own run is at work on it.
  */
 final readonly class TenantInRun

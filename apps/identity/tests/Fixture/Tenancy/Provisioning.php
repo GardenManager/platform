@@ -44,6 +44,17 @@ final class Provisioning
      */
     public static function start(ContainerInterface $container, Ulid $tenantId, string $type = 'tenant-provisioning'): array
     {
+        [$input, $traceparent] = self::input($container, $tenantId, $type);
+        Assert::assertCount(3, $input);
+
+        return [[$input[0], $input[1], $input[2]], $traceparent];
+    }
+
+    /**
+     * @return array{list<string>, string} the arguments and the traceparent of the last start, which is one of the type
+     */
+    public static function input(ContainerInterface $container, Ulid $tenantId, string $type): array
+    {
         $context = $container->get(TenantContext::class);
         $transaction = $container->get(TenantTransaction::class);
         $connection = $container->get('doctrine.dbal.default_connection');
@@ -69,11 +80,8 @@ final class Provisioning
         Assert::assertIsString($row['traceparent'] ?? null);
         $input = json_decode($row['input'], true, flags: JSON_THROW_ON_ERROR);
         Assert::assertIsArray($input);
-        Assert::assertCount(3, $input);
-        Assert::assertIsString($input[0] ?? null);
-        Assert::assertIsString($input[1] ?? null);
-        Assert::assertIsString($input[2] ?? null);
+        Assert::assertContainsOnlyString($input);
 
-        return [[$input[0], $input[1], $input[2]], $row['traceparent']];
+        return [array_values($input), $row['traceparent']];
     }
 }

@@ -81,7 +81,7 @@ when@dev:
         GardenManager\Identity\Tests\Fixture\Workflow\ProbeWorkflow: *workflow
         GardenManager\Identity\Tests\Fixture\Workflow\RecordProbeCommandHandler: *workflow
         GardenManager\Identity\Tests\Fixture\Workflow\SignUpConsoleCommand: *workflow
-        GardenManager\Identity\Tests\Fixture\Workflow\SuspendTenantConsoleCommand: *workflow
+        GardenManager\Identity\Tests\Fixture\Workflow\OperateTenantConsoleCommand: *workflow
 
 when@test:
     services:

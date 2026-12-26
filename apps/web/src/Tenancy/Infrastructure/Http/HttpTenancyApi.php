@@ -84,8 +84,12 @@ final class HttpTenancyApi implements TenancyApi, ResetInterface
         $path = sprintf('v1/tenants/%s', $tenantId);
         $tenant = $this->api->item($path);
         $name = $tenant->members['name'] ?? null;
+        $organizationId = $tenant->members['organizationId'] ?? null;
+        if (!is_string($name) || !is_string($organizationId) || !Ulid::isValid($organizationId, Ulid::FORMAT_BASE_32)) {
+            throw ApiTransportFailed::unexpectedResponse('GET', $path, 200, 'with a tenant without a name or an organization');
+        }
 
-        return new TenantDetails(is_string($name) ? $name : throw ApiTransportFailed::unexpectedResponse('GET', $path, 200, 'with a tenant without a name'), $tenant->etag);
+        return new TenantDetails($name, $tenant->etag, Ulid::fromString($organizationId));
     }
 
     public function renameTenant(Ulid $tenantId, string $etag, string $name): void
@@ -98,6 +102,12 @@ final class HttpTenancyApi implements TenancyApi, ResetInterface
     {
         $this->firstPage = null;
         $this->api->request('DELETE', self::MY_TENANTS . '/' . $tenantId);
+    }
+
+    public function deleteTenant(Ulid $organizationId, Ulid $tenantId, string $name): void
+    {
+        $this->firstPage = null;
+        $this->api->request('PUT', sprintf('v1/organizations/%s/tenants/%s/deletion', $organizationId, $tenantId), ['json' => ['name' => $name]]);
     }
 
     public function reset(): void
@@ -114,7 +124,7 @@ final class HttpTenancyApi implements TenancyApi, ResetInterface
         $name = $item['name'] ?? null;
         $status = $item['status'] ?? null;
         $access = $item['access'] ?? null;
-        if (!is_string($id) || !Ulid::isValid($id, \Symfony\Component\Uid\Ulid::FORMAT_BASE_32) || !is_string($name) || !is_string($status) || !is_string($access)) {
+        if (!is_string($id) || !Ulid::isValid($id, Ulid::FORMAT_BASE_32) || !is_string($name) || !is_string($status) || !is_string($access)) {
             throw ApiTransportFailed::unexpectedResponse('GET', self::MY_TENANTS, 200, 'with a tenant that is not {id, name, status, access}');
         }
 
@@ -128,7 +138,7 @@ final class HttpTenancyApi implements TenancyApi, ResetInterface
     {
         $id = $created['id'] ?? null;
 
-        return is_string($id) && Ulid::isValid($id, \Symfony\Component\Uid\Ulid::FORMAT_BASE_32)
+        return is_string($id) && Ulid::isValid($id, Ulid::FORMAT_BASE_32)
             ? Ulid::fromString($id)
             : throw ApiTransportFailed::unexpectedResponse($method, $path, 201, 'without the id of what it created');
     }

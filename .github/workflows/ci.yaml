@@ -429,7 +429,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       # The runner of the suite is a service of tests/e2e/compose.yaml.
-      - run: make build service="frankenphp-dev qa web web-assets identity identity-worker audit notification grafana e2e fga" cache=gha
+      - run: make build service="frankenphp-dev qa web web-assets identity identity-worker audit audit-worker notification grafana e2e fga" cache=gha
         env:
           COMPOSE_FILE: compose.yaml:tests/e2e/compose.yaml
       - run: make lint path=tests/e2e
@@ -502,7 +502,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: make build service="qa identity-worker" cache=gha
+      - run: make build service="qa identity-worker audit-worker" cache=gha
       - run: make test-temporal cache=gha
 
   # Without the cache of main it compiles ext-grpc, as test-temporal does.
@@ -547,7 +547,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: make build service="qa identity identity-worker fga" cache=gha
+      - run: make build service="qa identity identity-worker audit audit-worker fga" cache=gha
       - run: make test-tenant-lifecycle
 
   # Without the cache of main it compiles ext-grpc, as test-temporal does.
@@ -562,7 +562,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: make build service="qa identity-worker" cache=gha
+      - run: make build service="qa identity-worker audit-worker" cache=gha
       - run: make test-workflow-replay
 
   # The images of the chart of deploy/charts for every commit of main, or of a branch run by hand, tagged with the
@@ -610,7 +610,7 @@ jobs:
       - run: make build service="$IMAGES" cache=gha-write
         env:
           COMPOSE_FILE: compose.yaml:tests/e2e/compose.yaml:tests/events/compose.yaml
-          IMAGES: frankenphp-dev frankenphp-prod frankenphp-worker qa web web-assets identity identity-worker audit notification grafana fga e2e event-contracts
+          IMAGES: frankenphp-dev frankenphp-prod frankenphp-worker qa web web-assets identity identity-worker audit audit-worker notification grafana fga e2e event-contracts
       - if: github.event_name == 'push' && steps.setup.outputs.composer-cached != 'true'
         run: make composer-cache
 

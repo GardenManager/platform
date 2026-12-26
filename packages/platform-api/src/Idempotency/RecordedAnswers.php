@@ -52,4 +52,30 @@ final readonly class RecordedAnswers
                 ->executeStatement();
         }
     }
+
+    /**
+     * Deletes the keys and answers of every request inside a tenant, for a tenant that goes, so that no key protects from
+     * a repetition any more. It runs inside the tenant, which $tenantId names too.
+     */
+    public function deleteOfTenant(Ulid $tenantId): void
+    {
+        $this->deleteWhere('tenant_id', $tenantId);
+    }
+
+    /**
+     * Deletes the keys and answers about a resource that goes, which the current transaction sees.
+     */
+    public function deleteAbout(Ulid $resourceId): void
+    {
+        $this->deleteWhere('resource_id', $resourceId);
+    }
+
+    private function deleteWhere(string $column, Ulid $id): void
+    {
+        if (!$this->connection->isTransactionActive()) {
+            throw new LogicException('A recorded answer is deleted in the transaction that deletes its resource, and none is open.');
+        }
+        $query = $this->connection->createQueryBuilder();
+        $query->delete(IdempotencyStore::TABLE)->where($query->expr()->eq($column, ':id'))->setParameter('id', $id->toRfc4122())->executeStatement();
+    }
 }

@@ -11,17 +11,17 @@ use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Platform\Persistence\System\SystemConnection;
 
 /**
- * The tenants whose suspension or resumption did not end, read across tenants on the system connection.
+ * The tenants whose suspension, resumption or deletion did not end, read across tenants on the system connection.
  */
-final readonly class SystemSuspensionBacklog
+final readonly class SystemRunBacklog
 {
     public function __construct(
         private SystemConnection $connection,
     ) {}
 
     /**
-     * @return array{suspension: DateTimeImmutable|null, resumption: DateTimeImmutable|null} since when the run of each kind
-     *                                                                                        that began first is at work
+     * @return array{suspension: DateTimeImmutable|null, resumption: DateTimeImmutable|null, deletion: DateTimeImmutable|null}
+     *         since when the run of each kind that began first is at work
      */
     public function read(): array
     {
@@ -31,11 +31,15 @@ final readonly class SystemSuspensionBacklog
             ->where('run_ended_at IS NULL')
             ->andWhere('status IN (:statuses)')
             ->groupBy('status')
-            ->setParameter('statuses', [TenantStatus::Suspended->value, TenantStatus::Active->value], ArrayParameterType::STRING)
+            ->setParameter('statuses', [TenantStatus::Suspended->value, TenantStatus::Active->value, TenantStatus::Deleting->value], ArrayParameterType::STRING)
             ->executeQuery()
             ->fetchAllKeyValue();
 
-        return ['suspension' => $this->time($rows[TenantStatus::Suspended->value] ?? null), 'resumption' => $this->time($rows[TenantStatus::Active->value] ?? null)];
+        return [
+            'suspension' => $this->time($rows[TenantStatus::Suspended->value] ?? null),
+            'resumption' => $this->time($rows[TenantStatus::Active->value] ?? null),
+            'deletion' => $this->time($rows[TenantStatus::Deleting->value] ?? null),
+        ];
     }
 
     private function time(mixed $value): ?DateTimeImmutable

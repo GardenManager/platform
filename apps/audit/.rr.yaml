@@ -1,0 +1,31 @@
+# RoadRunner of the Temporal worker of audit, which has activities only.
+version: "3"
+
+server:
+  command: php public/index.php
+  env:
+    APP_RUNTIME: Vanta\Integration\Symfony\Temporal\Runtime\TemporalRuntime
+
+rpc:
+  listen: tcp://127.0.0.1:6001
+
+# /health?plugin=temporal and /ready?plugin=temporal
+status:
+  address: 0.0.0.0:2114
+
+temporal:
+  address: ${TEMPORAL_ADDRESS}
+  namespace: ${TEMPORAL_NAMESPACE}
+  activities:
+    num_workers: 1
+
+logs:
+  mode: production
+  level: info
+  output: stdout
+  channels:
+    # The JSON lines of the kernel as they are.
+    worker:
+      mode: raw
+      level: info
+      output: stdout

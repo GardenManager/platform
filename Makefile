@@ -273,7 +273,7 @@ test-authz: .env ## Check OpenFGA in a private stack: the authz profile alone an
 .PHONY: test-temporal
 test-temporal: .env $(ROOT_CA) ## Check Temporal in a private stack: the temporal profile without core, the hello workflow of identity-worker with its retry, replay, stop, reload and a restart, and the prod image of the worker; the first build of ext-grpc takes several minutes; cache=gha reads the GitHub Actions cache
 	$(if $(filter-out gha,$(cache)),$(error Unknown cache "$(cache)". Caches: gha))
-	@$(QA_RUN) tools/qa install apps/identity
+	@$(QA_RUN) tools/qa install apps/identity apps/audit
 	@sh tests/temporal/check.sh $(if $(cache),--cache=$(cache))
 
 .PHONY: test-workflow-start
@@ -288,9 +288,9 @@ test-tenant-provisioning: .env $(ROOT_CA) ## Check in a private stack how the wo
 	@sh tests/tenant-provisioning/check.sh $(if $(histories),--histories=$(histories))
 
 .PHONY: test-tenant-lifecycle
-test-tenant-lifecycle: .env $(ROOT_CA) ## Check in a private stack how the workflows of identity suspend and resume a tenant: without a tuple soon after the suspension, also after the projector and the reconcile ran, and with every tuple back after the resumption, a second time for the same tenant, with a step that fails until its cause is gone, a worker that dies before it answers, an OpenFGA that is away and runs that another one replaces; histories=write records its runs in contracts/temporal
+test-tenant-lifecycle: .env $(ROOT_CA) ## Check in a private stack how the workflows of identity suspend, resume and delete a tenant: without a tuple soon after the suspension, also after the projector and the reconcile ran, and with every tuple back after the resumption, with a step that fails until its cause is gone, a worker that dies before it answers, an OpenFGA that is away and runs that another one replaces; a deletion that gives the tenant back before the point of no return, goes on past it while the step of audit fails, and leaves no row and no tuple but the audit log; histories=write records its runs in contracts/temporal
 	$(if $(filter-out write,$(histories)),$(error Unknown histories "$(histories)". Values: write))
-	@$(QA_RUN) tools/qa install apps/identity
+	@$(QA_RUN) tools/qa install apps/identity apps/audit
 	@sh tests/tenant-lifecycle/check.sh $(if $(histories),--histories=$(histories))
 
 .PHONY: test-workflow-replay

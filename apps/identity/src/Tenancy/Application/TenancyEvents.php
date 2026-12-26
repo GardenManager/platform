@@ -25,6 +25,11 @@ interface TenancyEvents
 {
     public function organizationCreated(Organization $organization): void;
 
+    /**
+     * The personal organization of a user is gone, and its admins with it.
+     */
+    public function organizationDeleted(Organization $organization): void;
+
     public function tenantCreated(Tenant $tenant): void;
 
     /**
@@ -36,6 +41,11 @@ interface TenancyEvents
      * A suspended tenant takes its users again, who have their access back.
      */
     public function tenantResumed(Tenant $tenant): void;
+
+    /**
+     * The tenant is gone, and with it everything that belonged to it, which has no facts of its own.
+     */
+    public function tenantDeleted(Tenant $tenant): void;
 
     public function membershipCreated(Membership $membership): void;
 

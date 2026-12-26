@@ -73,6 +73,11 @@ final readonly class DoctrineRoleAssignmentRepository implements RoleAssignmentR
         return $this->locked($this->ofRole($this->assignments($tenantId), $roleId), LockMode::PESSIMISTIC_READ);
     }
 
+    public function ofTenant(Ulid $tenantId, int $limit): array
+    {
+        return self::read($this->joined($tenantId)->orderBy('a.id', SortDirection::Ascending)->setMaxResults($limit));
+    }
+
     public function ofMemberForUpdate(Ulid $tenantId, Uuid $userId): array
     {
         return $this->locked($this->ofUser($this->assignments($tenantId), $userId), LockMode::PESSIMISTIC_WRITE);

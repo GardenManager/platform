@@ -1,0 +1,8 @@
+# The activities of audit, registered on the one worker of its task queue.
+temporal:
+    pool:
+        # rpc.listen of .rr.yaml
+        roadrunnerRPC: 'tcp://127.0.0.1:6001'
+    workers:
+        default:
+            taskQueue: audit

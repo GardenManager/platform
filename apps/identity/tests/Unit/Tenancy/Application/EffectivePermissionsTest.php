@@ -38,12 +38,17 @@ final class EffectivePermissionsTest extends TestCase
         self::assertSame(['can_view_tenant' => ['member']], $this->of($this->member(), false));
     }
 
-    public function testAnOwnerAndAnAdminOfTheOrganizationHoldEveryPermission(): void
+    public function testAnAdminOfTheOrganizationHoldsEveryPermissionAndAnOwnerAllButTheDeletion(): void
     {
         $owner = Membership::owner($this->tenant, Membership::newId(), Uuid::v4(), $this->now);
 
-        self::assertSame(array_fill_keys(TenantPermissionCatalog::PERMISSIONS, ['owner']), $this->of($owner, false));
-        self::assertSame(array_fill_keys(TenantPermissionCatalog::PERMISSIONS, ['owner', 'organization-admin']), $this->of($owner, true));
+        $ofAnOwner = array_values(array_diff(TenantPermissionCatalog::PERMISSIONS, ['can_delete_tenant']));
+
+        self::assertSame(array_fill_keys($ofAnOwner, ['owner']), $this->of($owner, false));
+        self::assertSame(
+            array_replace(array_fill_keys(TenantPermissionCatalog::PERMISSIONS, ['owner', 'organization-admin']), ['can_delete_tenant' => ['organization-admin']]),
+            $this->of($owner, true),
+        );
         self::assertSame(
             ['can_view_tenant' => ['organization-admin', 'member']] + array_fill_keys(TenantPermissionCatalog::PERMISSIONS, ['organization-admin']),
             $this->of($this->member(), true),

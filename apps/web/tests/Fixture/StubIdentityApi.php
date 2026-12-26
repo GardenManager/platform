@@ -42,7 +42,7 @@ final class StubIdentityApi
     public const string INVITING_TENANT_NAME = 'South plots';
     public const int TENANTS_PER_PAGE = 2;
     /** The catalog of GET /v1/tenants/{tenantId}/me/permissions. */
-    public const array EVERY_PERMISSION = ['can_view_tenant', 'can_view_members', 'can_manage_tenant', 'can_manage_members', 'can_manage_groups', 'can_manage_roles', 'can_view_audit_log'];
+    public const array EVERY_PERMISSION = ['can_view_tenant', 'can_view_members', 'can_manage_tenant', 'can_delete_tenant', 'can_manage_members', 'can_manage_groups', 'can_manage_roles', 'can_view_audit_log'];
 
     private static string $principalId = '';
     private static ?string $displayName = null;
@@ -241,6 +241,7 @@ final class StubIdentityApi
             'POST ' . self::ACCEPT_INVITATION === $method . ' ' . $path => self::presented($token, true),
             'POST ' . self::ORGANIZATIONS === $method . ' ' . $path => self::json(['id' => self::ORGANIZATION_ID, 'name' => $name, 'personal' => false, 'createdAt' => '2026-12-13T10:00:00+00:00'], 201),
             'POST' === $method && 1 === preg_match('#^' . preg_quote(self::ORGANIZATIONS, '#') . '/([0-9A-Z]{26})/tenants$#', $path, $organization) => self::createTenant($organization[1], $name),
+            'PUT' === $method && 1 === preg_match('#^' . preg_quote(self::ORGANIZATIONS, '#') . '/[0-9A-Z]{26}/tenants/([0-9A-Z]{26})/deletion$#', $path, $tenant) => self::delete($tenant[1], $name),
             'PATCH' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})$#', $path, $tenant) => self::rename($tenant[1], $name, $headers['if-match'][0] ?? ''),
             'GET' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})$#', $path, $tenant) => self::tenant($tenant[1]),
             'GET' === $method && 1 === preg_match('#^' . preg_quote(self::BASE_URI, '#') . 'v1/tenants/([0-9A-Z]{26})/me/permissions$#', $path, $tenant) => self::permissionsIn($tenant[1]),
@@ -353,6 +354,16 @@ final class StubIdentityApi
     private static function etag(string $tenantId): string
     {
         return sprintf('"%d"', 1 + (self::$renames[$tenantId] ?? 0));
+    }
+
+    private static function delete(string $tenantId, string $name): MockResponse
+    {
+        if (!in_array($name, array_column(array_filter(self::$tenants, static fn(array $tenant): bool => $tenant['id'] === $tenantId), 'name'), true)) {
+            return self::problem(422, ['type' => 'tenant-name-not-confirmed', 'title' => 'Name of the tenant not confirmed', 'status' => 422]);
+        }
+        self::$tenants = array_map(static fn(array $tenant): array => $tenant['id'] === $tenantId ? array_replace($tenant, ['status' => 'deleting']) : $tenant, self::$tenants);
+
+        return new MockResponse('', ['http_code' => 202]);
     }
 
     private static function rename(string $tenantId, string $name, string $ifMatch): MockResponse

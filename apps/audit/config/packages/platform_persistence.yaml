@@ -1,3 +1,6 @@
 platform_persistence:
     system_connection:
         url: '%env(DATABASE_SYSTEM_URL)%'
+    # DeletedTenantAuditEntriesProvider opens its transactions.
+    routes_without_transaction:
+        deleted_tenant_audit_entries: 'The operator of the cell reads the log of a tenant from outside of it, and a transaction sees a tenant only when it begins inside it.'

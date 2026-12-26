@@ -34,7 +34,7 @@ final class Tenants
             $tenant->suspend($now);
         }
         if (TenantStatus::Deleting === $status) {
-            $tenant->startDeletion($now);
+            $tenant->delete($now);
         }
 
         return $tenant;

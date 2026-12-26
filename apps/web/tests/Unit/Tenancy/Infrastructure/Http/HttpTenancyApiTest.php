@@ -12,6 +12,7 @@ use GardenManager\Web\Tenancy\Infrastructure\Http\HttpTenancyApi;
 use GardenManager\Web\Tenancy\Infrastructure\Http\UserTenants;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\JsonMockResponse;
@@ -121,19 +122,37 @@ final class HttpTenancyApiTest extends TestCase
             $headers = is_array($options['normalized_headers'] ?? null) ? $options['normalized_headers'] : [];
             $requests[] = [$method, $url, $options['body'] ?? null, $headers['if-match'] ?? []];
 
-            return new JsonMockResponse(['id' => self::NORTH, 'name' => 'North plots'], ['response_headers' => ['ETag' => '"3"']]);
+            return new JsonMockResponse(['id' => self::NORTH, 'organizationId' => self::SOUTH, 'name' => 'North plots'], ['response_headers' => ['ETag' => '"3"']]);
         }, self::BASE_URI));
 
         $tenant = $api->tenant(Ulid::fromString(self::NORTH));
-        self::assertEquals(new TenantDetails('North plots', '"3"'), $tenant);
+        self::assertEquals(new TenantDetails('North plots', '"3"', Ulid::fromString(self::SOUTH)), $tenant);
         $api->renameTenant(Ulid::fromString(self::NORTH), $tenant->etag, 'North allotments');
 
         self::assertSame(['PATCH', self::BASE_URI . 'v1/tenants/' . self::NORTH, '{"name":"North allotments"}', ['If-Match: "3"']], $requests[1] ?? null);
     }
 
-    public function testATenantWithoutANameIsATransportFailure(): void
+    public function testDeletesATenantOfAnOrganizationWithItsName(): void
     {
-        $api = new HttpTenancyApi(new MockHttpClient(new JsonMockResponse(['id' => self::NORTH], ['response_headers' => ['ETag' => '"3"']]), self::BASE_URI));
+        $response = new JsonMockResponse([], ['http_code' => 202]);
+        $api = new HttpTenancyApi(new MockHttpClient($response, self::BASE_URI));
+
+        $api->deleteTenant(Ulid::fromString(self::SOUTH), Ulid::fromString(self::NORTH), 'North plots');
+
+        self::assertSame('PUT', $response->getRequestMethod());
+        self::assertSame(self::BASE_URI . 'v1/organizations/' . self::SOUTH . '/tenants/' . self::NORTH . '/deletion', $response->getRequestUrl());
+        self::assertSame('{"name":"North plots"}', $response->getRequestOptions()['body'] ?? null);
+    }
+
+    /**
+     * @param array<string, string> $members
+     */
+    #[TestWith([['organizationId' => self::SOUTH]])]
+    #[TestWith([['name' => 'North plots']])]
+    #[TestWith([['name' => 'North plots', 'organizationId' => 'south']])]
+    public function testATenantWithoutANameOrAnOrganizationIsATransportFailure(array $members): void
+    {
+        $api = new HttpTenancyApi(new MockHttpClient(new JsonMockResponse(['id' => self::NORTH] + $members, ['response_headers' => ['ETag' => '"3"']]), self::BASE_URI));
 
         $this->expectException(ApiTransportFailed::class);
 

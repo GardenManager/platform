@@ -54,10 +54,10 @@ check_projects() {
     echo '== Projects'
     expect 'a change in audit runs audit, the audit consumer and partitions checks, the guard, which runs its partition job, the conformance check and the browser suite' \
         'apps/audit/src/Log/Domain/Entry.php' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-temporal test-tenant-lifecycle'
     expect 'the firewall of audit runs the conformance check, which switches audit between the providers' \
         'apps/audit/config/packages/security.yaml' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-temporal test-tenant-lifecycle'
     expect 'a change in notification runs notification, its check, and the identity events check and the browser suite, which send an invitation' \
         'apps/notification/templates/email/invitation.html.twig' \
         'apps/notification' 'cross-cutting test-isolation test-notification test-identity-events test-e2e'
@@ -97,7 +97,7 @@ apps/identity/composer.lock' \
         '' 'cross-cutting test-isolation test-events'
     expect 'a package that only audit requires runs audit, the audit consumer, partitions and conformance checks and the browser suite' \
         'packages/platform-audit/src/AuditListener.php' \
-        'apps/audit packages/platform-audit' 'cross-cutting test-isolation test-new-service test-audit-consumer test-audit-partitions test-conformance test-e2e'
+        'apps/audit packages/platform-audit' 'cross-cutting test-isolation test-new-service test-audit-consumer test-audit-partitions test-conformance test-e2e test-temporal test-tenant-lifecycle'
     expect 'the messaging package runs itself, notification, the outbox tests of the generated service, the event, relay, consumer, notification and identity events checks and the browser suite' \
         'packages/platform-messaging/src/Relay/Relay.php' \
         'apps/notification packages/platform-messaging' 'cross-cutting test-isolation test-new-service test-events test-relay test-consumer test-notification test-identity-events test-e2e'
@@ -252,19 +252,19 @@ check_checks() {
     echo '== Checks'
     expect 'a migration of a service other than identity runs the schema guard' \
         'apps/audit/migrations/Version20261214000000.php' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-temporal test-tenant-lifecycle'
     expect 'a migration in a new app runs the guard before the app is known' \
         'apps/next/migrations/Version20261214000000.php' \
         '' 'cross-cutting test-isolation test-rls'
     expect 'the migration rule takes precedence over the Markdown exclusion' \
         'apps/audit/migrations/README.md' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-temporal test-tenant-lifecycle'
     expect 'Doctrine migration configuration runs the guard' \
         'apps/audit/config/packages/doctrine_migrations.yaml' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-temporal test-tenant-lifecycle'
     expect 'the app Compose file runs the guard and the OpenFGA check, which reads the environment it gives' \
         'apps/audit/compose.yaml' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-authz test-build-cache test-edge'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-authz test-build-cache test-edge test-temporal test-tenant-lifecycle'
     expect 'the Compose file of identity runs the OpenFGA check, which reads the environment it gives' \
         'apps/identity/compose.yaml' \
         'apps/identity' 'cross-cutting test-isolation test-new-service test-rls test-login test-obs test-conformance test-e2e test-identity-events test-authz test-build-cache test-edge test-temporal test-workflow-start test-tenant-provisioning test-tenant-lifecycle test-workflow-replay'

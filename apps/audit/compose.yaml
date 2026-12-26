@@ -232,3 +232,81 @@ services:
       traefik.enable: "false"
     healthcheck:
       disable: true
+
+  # Deletes the recorded activities of workflows past their retention and forgets the deleted tenants whose last entry went,
+  # once the migrations are applied and then every hour, as the system role.
+  audit-purge:
+    extends: audit
+    init: true
+    stop_grace_period: 30s
+    depends_on: !override
+      postgres-init:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    entrypoint:
+      - dev-entrypoint
+      - sh
+      - -ec
+      - |
+        migrated() { OTEL_SDK_DISABLED=true php bin/console doctrine:migrations:up-to-date > /tmp/up-to-date.log 2>&1; }
+        if ! migrated; then
+            echo 'The purge waits until the migrations of audit are applied:' >&2
+            cat /tmp/up-to-date.log >&2
+            until migrated; do sleep 2; done
+        fi
+        while :; do
+            php bin/console activities:purge || echo 'The purge of the recorded activities failed; it runs again in an hour.' >&2
+            php bin/console audit:deleted-tenants:purge || echo 'The purge of the deleted tenants failed; it runs again in an hour.' >&2
+            sleep 3600 & wait $$!
+        done
+    environment:
+      DATABASE_SYSTEM_URL: postgresql://audit_system:${POSTGRES_PASSWORD}@postgres:5432/audit?serverVersion=19.0&charset=utf8
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      disable: true
+
+  # Runs the activities of the task queue audit, the step of audit in the deletion of a tenant, on RoadRunner, which starts
+  # again when the code changes. Without the profile core they have no database and are tried again.
+  audit-worker:
+    extends: audit
+    build:
+      target: worker-dev
+      additional_contexts:
+        base-worker: service:frankenphp-worker
+    profiles: !override [temporal]
+    init: true
+    stop_grace_period: 40s
+    depends_on: !override
+      temporal-namespace:
+        condition: service_completed_successfully
+      postgres-init:
+        condition: service_healthy
+        required: false
+      otel-collector:
+        condition: service_started
+        required: false
+    entrypoint: ["dev-entrypoint", "sh", "/docker/temporal/worker.sh"]
+    command: [".rr.yaml", "src", "config", "../../packages"]
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: garden-manager
+      # The processes of the worker send deltas of one series, without the host and process attributes, which the
+      # Collector adds up, as for a request worker.
+      OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE: delta
+      OTEL_PHP_DETECTORS: none
+      # The queues of the SDK export at the end of a task only, not within one: neither after a delay in milliseconds nor
+      # once 512 spans or lines wait, which a few activities reach.
+      OTEL_BSP_SCHEDULE_DELAY: "600000"
+      OTEL_BSP_MAX_QUEUE_SIZE: "8192"
+      OTEL_BSP_MAX_EXPORT_BATCH_SIZE: "8192"
+      OTEL_BLRP_SCHEDULE_DELAY: "600000"
+      OTEL_BLRP_MAX_QUEUE_SIZE: "8192"
+      OTEL_BLRP_MAX_EXPORT_BATCH_SIZE: "8192"
+    volumes:
+      - ../../docker/temporal:/docker/temporal:ro
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:2114/health?plugin=temporal"]

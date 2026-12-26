@@ -193,6 +193,20 @@
                         "schema": { "$ref": "./identity/identity.organization.created.v1.schema.json" }
                     }
                 },
+                "organizationDeleted": {
+                    "name": "identity.organization.deleted.v1",
+                    "description": "A fact of the cell without a tenant. The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The organization, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.organization.deleted.v1.schema.json" }
+                    }
+                },
                 "cellOperatorGranted": {
                     "name": "identity.cell-operator.granted.v1",
                     "description": "A fact of the cell without a tenant. The Kafka key equals the CloudEvent subject.",
@@ -247,6 +261,20 @@
                     "payload": {
                         "schemaFormat": "application/schema+json;version=draft-07",
                         "schema": { "$ref": "./identity/identity.tenant.resumed.v1.schema.json" }
+                    }
+                },
+                "tenantDeleted": {
+                    "name": "identity.tenant.deleted.v1",
+                    "description": "The Kafka key equals the CloudEvent subject.",
+                    "bindings": {
+                        "kafka": {
+                            "key": { "type": "string", "format": "uuid", "description": "The tenant, from subject." },
+                            "bindingVersion": "0.5.0"
+                        }
+                    },
+                    "payload": {
+                        "schemaFormat": "application/schema+json;version=draft-07",
+                        "schema": { "$ref": "./identity/identity.tenant.deleted.v1.schema.json" }
                     }
                 },
                 "membershipCreated": {

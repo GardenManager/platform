@@ -30,6 +30,11 @@ final class RecordedTenancyEvents implements TenancyEvents
         $this->recorded[] = ['organization.created', (string) $organization->id()];
     }
 
+    public function organizationDeleted(Organization $organization): void
+    {
+        $this->recorded[] = ['organization.deleted', (string) $organization->id()];
+    }
+
     public function tenantCreated(Tenant $tenant): void
     {
         $this->recorded[] = ['tenant.created', (string) $tenant->tenantId()];
@@ -43,6 +48,11 @@ final class RecordedTenancyEvents implements TenancyEvents
     public function tenantResumed(Tenant $tenant): void
     {
         $this->recorded[] = ['tenant.resumed', (string) $tenant->tenantId()];
+    }
+
+    public function tenantDeleted(Tenant $tenant): void
+    {
+        $this->recorded[] = ['tenant.deleted', (string) $tenant->tenantId()];
     }
 
     public function membershipCreated(Membership $membership): void

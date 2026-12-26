@@ -13,6 +13,7 @@ use GardenManager\Platform\Observability\Trace\TraceContext;
 use GardenManager\Platform\Persistence\System\SystemConnection;
 use GardenManager\Platform\Persistence\TenantTransaction;
 use GardenManager\Platform\Temporal\Activity\ActivityFailureInterceptor;
+use GardenManager\Platform\Temporal\Activity\CellStep;
 use GardenManager\Platform\Temporal\Activity\ExecutionRecords;
 use GardenManager\Platform\Temporal\Activity\ExpiredExecutions;
 use GardenManager\Platform\Temporal\Activity\PurgeExecutionsCommand;
@@ -128,6 +129,7 @@ final class PlatformTemporalBundle extends AbstractBundle
             service(ServedUser::class),
             service(ExecutionRecords::class),
         ]);
+        $services->set(CellStep::class)->args([service(TenantContext::class), service(TenantTransaction::class), service(ServedUser::class)]);
         $services->set(ExpiredExecutions::class)->args([service(SystemConnection::class), service('clock'), $config['execution_retention'] ?? 30]);
         $services->set(PurgeExecutionsCommand::class)
             ->args([service(ExpiredExecutions::class), service('logger')])

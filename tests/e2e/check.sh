@@ -82,7 +82,7 @@ without_consumer() {
     suite e2e php vendor/bin/phpunit --filter "$slice"
 }
 
-if ! compose up --detach --wait web identity identity-starter identity-worker audit identity-relay audit-consumer notification-consumer grafana \
+if ! compose up --detach --wait web identity identity-starter identity-worker audit audit-worker identity-relay audit-consumer notification-consumer grafana \
     || ! compose run --rm --no-deps identity-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet \
     || ! compose run --rm --no-deps audit-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet \
     || ! compose run --rm --no-deps notification-migrate doctrine:migrations:migrate --no-interaction --allow-no-migration --quiet; then

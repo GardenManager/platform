@@ -7,6 +7,7 @@ declare(strict_types=1);
  *   check.php state <tenant>     the status of the tenant, and how many memberships, roles and authorization tuples it has,
  *                                those of its roles and groups included
  *   check.php owner <tenant>     the principal ids that own the tenant in OpenFGA
+ *   check.php tables <id>        the tables of identity with a row that names the ULID in either form
  *   check.php uuid <tenant>      the id of the tenant as PostgreSQL has it
  *   check.php ulid <uuid>        the ULID of an id of PostgreSQL
  *   check.php history <tenant>   reads the JSON history of a workflow of the tenant from the standard input, fails when it
@@ -108,6 +109,15 @@ switch ($argv[1] ?? null) {
         printf("%s %d %d %d\n", false === $status ? 'missing' : $status, $database->fetchOne('SELECT count(*) FROM membership WHERE tenant_id = ?', [$id]), count($roles), $tuples);
         break;
 
+    case 'tables':
+        $database = DriverManager::getConnection(new DsnParser(['postgresql' => 'pdo_pgsql'])->parse((string) getenv('DATABASE_SYSTEM_URL')));
+        foreach ($database->fetchFirstColumn("SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'doctrine_migration_versions'") as $table) {
+            if (0 !== (int) $database->fetchOne(sprintf('SELECT count(*) FROM %s t WHERE to_jsonb(t)::text LIKE ? OR to_jsonb(t)::text LIKE ?', $table), ['%' . $tenant . '%', '%' . Ulid::fromString($tenant)->toRfc4122() . '%'])) {
+                echo $table, "\n";
+            }
+        }
+        break;
+
     case 'uuid':
         echo Ulid::fromString($tenant)->toRfc4122(), "\n";
         break;
@@ -129,6 +139,10 @@ switch ($argv[1] ?? null) {
         foreach (contents($history) as $kind => $content) {
             // The header of the workflow holds the trace.
             if (is_array($content) && ['traceparent'] === array_keys($content)) {
+                continue;
+            }
+            // An enum of a payload, such as the progress of a deletion.
+            if ('payload' === $kind && in_array($content, ['more', 'done', 'replaced'], true)) {
                 continue;
             }
             if ('payload' === $kind && !is_bool($content) && 1 !== preg_match('/^([0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/D', is_string($content) ? $content : '')) {
@@ -206,5 +220,5 @@ switch ($argv[1] ?? null) {
         break;
 
     default:
-        fail('Usage: check.php state|owner|uuid|ulid|history|trace|metric <tenant or query>');
+        fail('Usage: check.php state|owner|tables|uuid|ulid|history|trace|metric <tenant or query>');
 }

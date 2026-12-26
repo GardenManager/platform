@@ -7,7 +7,7 @@ namespace GardenManager\Identity\Tests\Integration\Tenancy\Infrastructure\Observ
 use DateTimeImmutable;
 use GardenManager\Identity\Tenancy\Domain\Enum\TenantStatus;
 use GardenManager\Identity\Tenancy\Infrastructure\Observability\TenantRunMetrics;
-use GardenManager\Identity\Tenancy\Infrastructure\Persistence\SystemSuspensionBacklog;
+use GardenManager\Identity\Tenancy\Infrastructure\Persistence\SystemRunBacklog;
 use GardenManager\Identity\Tests\Fixture\Tenancy\StoredTenants;
 use GardenManager\Platform\Observability\OpenTelemetry\Telemetry;
 use GardenManager\Platform\Observability\Testing\RecordedMetrics;
@@ -22,7 +22,7 @@ use Symfony\Component\Uid\Ulid;
  * fill too.
  */
 #[CoversClass(TenantRunMetrics::class)]
-#[CoversClass(SystemSuspensionBacklog::class)]
+#[CoversClass(SystemRunBacklog::class)]
 final class TenantRunMetricsTest extends KernelTestCase
 {
     private const string LONG_AGO = '2001-01-01 00:00:00+00:00';
@@ -46,13 +46,16 @@ final class TenantRunMetricsTest extends KernelTestCase
         $now = new DateTimeImmutable('2026-12-26 10:00:00+00:00');
         $suspended = StoredTenants::create(self::getContainer(), TenantStatus::Suspended);
         $resumed = StoredTenants::create(self::getContainer());
+        $deleted = StoredTenants::create(self::getContainer(), TenantStatus::Deleting);
         $this->change($suspended, self::LONG_AGO, null);
         $this->change($resumed, self::EARLIER, null);
+        $this->change($deleted, self::EARLIER, null);
 
-        self::assertSame(['tenant-suspension' => self::seconds(self::LONG_AGO, $now), 'tenant-resumption' => self::seconds(self::EARLIER, $now)], $this->record($now));
+        self::assertSame(['tenant-suspension' => self::seconds(self::LONG_AGO, $now), 'tenant-resumption' => self::seconds(self::EARLIER, $now), 'tenant-deletion' => self::seconds(self::EARLIER, $now)], $this->record($now));
 
         $this->change($suspended, self::LONG_AGO, self::EARLIER);
         $this->change($resumed, self::LONG_AGO, self::EARLIER);
+        $this->change($deleted, self::LONG_AGO, self::EARLIER);
         foreach ($this->record($now) as $age) {
             self::assertLessThan(self::seconds(self::EARLIER, $now), $age);
         }
@@ -63,7 +66,7 @@ final class TenantRunMetricsTest extends KernelTestCase
      */
     private function record(DateTimeImmutable $now): array
     {
-        new TenantRunMetrics(Globals::meterProvider(), new SystemSuspensionBacklog($this->system()))->record($now);
+        new TenantRunMetrics(Globals::meterProvider(), new SystemRunBacklog($this->system()))->record($now);
         Telemetry::flush();
         $ages = [];
         foreach ($this->metrics->points(TenantRunMetrics::AGE) as ['value' => $value, 'attributes' => $attributes]) {

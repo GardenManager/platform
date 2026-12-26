@@ -263,6 +263,28 @@ final class IdempotencyKeysTest extends TestCase
         new RecordedAnswers(IdempotencyDatabase::app())->erase(new Ulid(), 'name');
     }
 
+    public function testTheKeysAboutAResourceThatGoesAreDeletedAndNoOther(): void
+    {
+        $answer = $this->json($this->post('/plants', 'rose', 'key-1'));
+        self::assertIsString($answer['id'] ?? null);
+        $this->post('/plants', 'tulip', 'key-2');
+        $connection = IdempotencyDatabase::app();
+
+        $connection->transactional(static function (Connection $connection) use ($answer): void {
+            new RecordedAnswers($connection)->deleteAbout(Ulid::fromString($answer['id']));
+        });
+        $connection->close();
+
+        self::assertSame(['key-2'], $this->owner->fetchFirstColumn('SELECT idempotency_key FROM idempotency_key'));
+    }
+
+    public function testKeysAreDeletedOnlyInATransaction(): void
+    {
+        $this->expectException(LogicException::class);
+
+        new RecordedAnswers(IdempotencyDatabase::app())->deleteAbout(new Ulid());
+    }
+
     public function testThePurgeDeletesTheKeysPastTheRetentionOnly(): void
     {
         $this->post('/plants', 'rose', 'key-1');

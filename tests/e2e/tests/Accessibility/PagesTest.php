@@ -167,6 +167,20 @@ final class PagesTest extends BrowserTestCase
         self::assertSame([], array_filter($found));
     }
 
+    public function testThePageThatDeletesATenantHasNoViolations(): void
+    {
+        $page = $this->newPage(TestUser::Alice);
+        $page->goto(Environment::app());
+        $this->testId($page, 'tenant-link')->first()->click();
+        $page->waitForURL(Environment::app('/t/*'));
+        $this->testId($page, 'navigation')->getByRole('link', ['name' => 'Settings'])->click();
+        $page->waitForURL(Environment::app('/t/*/settings'));
+        $this->testId($page, 'open-deletion')->click();
+        $page->waitForURL(Environment::app('/t/*/delete'));
+
+        self::assertSame([], Accessibility::violations($page));
+    }
+
     public function testTheInvitationsOfATenantTheirFormAndTheirDialogHaveNoViolations(): void
     {
         $page = $this->newPage(TestUser::Alice);

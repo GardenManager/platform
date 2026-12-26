@@ -136,9 +136,9 @@ classify() {
     case $1 in
         apps/identity/compose.yaml | apps/audit/compose.yaml) turn_on test-authz ;;
     esac
-    # The Temporal check runs the worker of identity and builds its prod image through tools/build.
+    # The Temporal check runs the workers of identity and audit and builds the prod image of the first through tools/build.
     case $1 in
-        apps/identity/* | docker/temporal/* | docker/frankenphp/* | tools/build | tests/temporal/*) turn_on test-temporal ;;
+        apps/identity/* | apps/audit/* | docker/temporal/* | docker/frankenphp/* | tools/build | tests/temporal/*) turn_on test-temporal ;;
     esac
     # The workflow start check runs the starter, the worker and the relay of identity with kafka-init, PostgreSQL, Temporal,
     # the Collector and VictoriaMetrics, and the unit tests of the alerts of the starters.
@@ -155,7 +155,8 @@ classify() {
         # The lifecycle check looks with the script of the provisioning check.
         tests/tenant-provisioning/check.php) turn_on test-tenant-provisioning test-tenant-lifecycle ;;
         tests/tenant-provisioning/*) turn_on test-tenant-provisioning ;;
-        tests/tenant-lifecycle/*) turn_on test-tenant-lifecycle ;;
+        # The deletion of a tenant closes its audit log through the worker of audit.
+        tests/tenant-lifecycle/* | apps/audit/*) turn_on test-tenant-lifecycle ;;
     esac
     # The replay check runs the worker of every service that has one against the recorded histories.
     case $1 in
@@ -410,7 +411,7 @@ EOF
                 done
             fi
             if [ -n "$changed_packages" ] && requires_changed_package apps/audit; then
-                turn_on test-audit-consumer test-audit-partitions test-conformance test-e2e
+                turn_on test-audit-consumer test-audit-partitions test-conformance test-e2e test-temporal test-tenant-lifecycle
             fi
             if [ -n "$changed_packages" ] && requires_changed_package apps/notification; then
                 turn_on test-notification test-e2e
