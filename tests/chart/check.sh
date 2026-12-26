@@ -177,10 +177,11 @@ refuses 'the chart refuses a dedicated cell with self sign-up' 'cell.mode dedica
 refuses 'the chart refuses an unknown mode of a cell' "'/cell/mode': value must be one of '', 'pooled', 'dedicated'" --set cell.mode=shared
 refuses 'the chart refuses a setting it does not know' "additional properties 'relayReplicas' not allowed" --set identity.relayReplicas=2
 refuses 'the chart refuses a text as a number' "'/web/replicas': got string, want integer" --set-string web.replicas=two
-if helm lint --strict "$CHART" --values "$VALUES" --set images.tag= > /dev/null; then
-    fail 'helm lint fails on values the chart refuses'
+# A missing setting fails the render only: helm lint takes it for an empty text.
+if helm lint --strict "$CHART" --values "$VALUES" --set cell.mode=shared > /dev/null; then
+    fail 'helm lint fails on values that the schema refuses'
 else
-    ok 'helm lint fails on values the chart refuses'
+    ok 'helm lint fails on values that the schema refuses'
 fi
 expect 'the mode and the name of the cell are labels of every resource' \
     'example-dedicated dedicated' \
@@ -212,6 +213,9 @@ traefik traces HTTPS 9443 traces.cell.example.test web-tls' \
 expect 'its route of web limits a client and drops the trace context of the browser' \
     '["app.cell.example.test"] web [{"type":"ExtensionRef","extensionRef":{"group":"traefik.io","kind":"Middleware","name":"client-limit"}},{"type":"RequestHeaderModifier","requestHeaderModifier":{"remove":["traceparent","tracestate"]}}] web 8080' \
     "$(printf '%s\n' "$gateway" | yq -N 'select(.kind == "HTTPRoute" and .metadata.name == "web") | (.spec.hostnames | @json) + " " + .spec.parentRefs[0].sectionName + " " + (.spec.rules[0].filters | @json) + " " + .spec.rules[0].backendRefs[0].name + " " + .spec.rules[0].backendRefs[0].port')"
+expect 'and that of the traces is on the listener of the cluster only' \
+    '["traces.cell.example.test"] web traces /select/jaeger vtsingle-traces 10428' \
+    "$(printf '%s\n' "$gateway" | yq -N 'select(.kind == "HTTPRoute" and .metadata.name == "traces") | (.spec.hostnames | @json) + " " + .spec.parentRefs[0].name + " " + .spec.parentRefs[0].sectionName + " " + .spec.rules[0].matches[0].path.value + " " + .spec.rules[0].backendRefs[0].name + " " + .spec.rules[0].backendRefs[0].port')"
 for kind in traefik gateway; do
     rendered=$(render --set routing.kind=$kind --set routing.gateway.port=8443 --set telemetry.installed.traces.host=)
     expect "only web has a route of $kind without a host for the traces" 'web' \
@@ -229,7 +233,6 @@ expect 'nothing of a service mesh is rendered' \
 
 section_dependencies() {
 printf '\n== Dependencies\n'
-installed=$(render --set redis.mode=installed --set routing.kind=traefik)
 # What each dependency installs, by the modes of the pooled cell with every dependency installed.
 kinds_of() { printf '%s\n' "$2" | grep -E "$1"; }
 stores='^(Cluster|ExternalSecret .*-db-(owner|app|system)|Kafka|KafkaNodePool|KafkaTopic|StatefulSet|NetworkPolicy|Service (redis|otel-collector)|ExternalSecret redis-credentials|VTSingle|ConfigMap|Deployment otel-collector|IngressRoute traces)( |$)'
@@ -266,6 +269,10 @@ expect 'Traefik counts the requests of a client in the expected Redis' \
 expect 'the Redis of the chart is reached by the pods of the cell and by Traefik, which finds it from its namespace' \
     'redis.garden-manager.svc:6379 0 redis-credentials [{"podSelector":{}},{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"traefik"}}}]' \
     "$(printf '%s\n' "$installed" | yq -N 'select(.kind == "Middleware" and .metadata.name == "client-limit") | .spec.rateLimit.redis | .endpoints[0] + " " + .db + " " + .secret') $(printf '%s\n' "$installed" | yq -N 'select(.kind == "NetworkPolicy") | .spec.ingress[0].from | @json')"
+# shellcheck disable=SC2016
+expect 'it asks for the password that the services send' \
+    '--requirepass $(REDIS_PASSWORD) redis-credentials' \
+    "$(printf '%s\n' "$installed" | yq -N 'select(.kind == "StatefulSet") | .spec.template.spec.containers[0] | (.args | join(" ") | sub(".*(--requirepass [^ ]*).*", "${1}")) + " " + (.env[] | select(.name == "REDIS_PASSWORD") | .valueFrom.secretKeyRef.name)')"
 expect 'its password is generated once' \
     'CreatedOnce gm-password' \
     "$(printf '%s\n' "$installed" | yq -N 'select(.kind == "ExternalSecret" and .metadata.name == "redis-credentials") | .spec.refreshPolicy + " " + .spec.dataFrom[0].sourceRef.generatorRef.name')"
@@ -328,6 +335,23 @@ END
 expect 'the processes that check permissions or write tuples know the store of OpenFGA, and no other' \
     "$(printf 'CronJob identity-reconcile\nDeployment audit\nDeployment identity\nDeployment identity-consumer\nDeployment identity-worker')" \
     "$(environment "$manifests" OPENFGA_STORE_ID | cut -d ' ' -f 1,2 | sort)"
+expect 'the processes that send or read events reach Kafka, and no other' \
+    "$(printf 'CronJob audit-replay\nDeployment audit\nDeployment audit-consumer\nDeployment audit-relay\nDeployment identity\nDeployment identity-consumer\nDeployment identity-relay\nDeployment notification-consumer')" \
+    "$(environment "$manifests" KAFKA_BROKERS | cut -d ' ' -f 1,2 | sort)"
+expect 'the processes that work across tenants connect as the system role of their service, and no other' \
+    "$(cat << 'END'
+CronJob audit-purge audit
+CronJob identity-idempotency-purge identity
+CronJob identity-reconcile identity
+Deployment audit-consumer audit
+Deployment audit-relay audit
+Deployment identity-consumer identity
+Deployment identity-relay identity
+Deployment identity-starter identity
+Deployment notification-consumer notification
+END
+)" \
+    "$(environment "$manifests" DATABASE_SYSTEM_URL | sed 's|postgresql://\([a-z]*\)_system:.*|\1|' | sort)"
 expect 'the starter and the workers reach Temporal in the namespace of the cell, and nothing else does' \
     "$(printf 'Deployment audit-worker example-pooled\nDeployment identity-starter example-pooled\nDeployment identity-worker example-pooled')" \
     "$(environment "$manifests" TEMPORAL_NAMESPACE | sort)"
@@ -362,11 +386,11 @@ expect 'and is not held up by a process with one' '' "$(budgets "$dedicated")"
 
 section_schemas() {
 printf '\n== Manifests\n'
-all=$(printf '%s\n---\n' "$manifests" "$dedicated" "$expected" "$gateway" "$existing")
+all=$(printf '%s\n---\n' "$manifests" "$dedicated" "$expected" "$gateway" "$existing" "$installed" "$digits")
 if validate "$all"; then
-    ok "the manifests of the examples and of every mode match their schemas: $(printf '%s\n' "$output" | tail -n 1)"
+    ok "the manifests of the examples, of every mode and of texts that look like numbers match their schemas: $(printf '%s\n' "$output" | tail -n 1)"
 else
-    fail 'the manifests of the examples and of every mode match their schemas'
+    fail 'the manifests of the examples, of every mode and of texts that look like numbers match their schemas'
     printf '%s\n' "$output" | sed 's/^/      /'
 fi
 # refused <description> <expected report> <manifests>
@@ -557,11 +581,13 @@ expect 'identity and audit get the clients of the services' \
     "$(printf 'audit gm-audit=audit,gm-identity=identity\nidentity gm-audit=audit,gm-identity=identity')" \
     "$(render --set oidc.serviceClients.gm-identity=identity --set oidc.serviceClients.gm-audit=audit | service_clients)"
 refuses 'the chart refuses a service client without a service name' "'/oidc/serviceClients/gm-audit'" --set oidc.serviceClients.gm-audit=Audit
-refuses 'the chart refuses the client of web as that of a service' 'is oidc.clientId, whose tokens name users' --set oidc.serviceClients.garden-manager=audit
+refuses 'the chart refuses the client of web as that of a service' 'or one of oidc.audiences, whose tokens name users' --set oidc.serviceClients.garden-manager=audit
 audiences() { environment "$1" OIDC_AUDIENCES | sort -u -k3 | cut -d ' ' -f 3; }
 expect 'identity and audit take the tokens of the client of web, or of the audiences of the cell' \
-    'garden-manager web,mobile' \
-    "$(audiences "$manifests") $(audiences "$(render --set 'oidc.audiences={web,mobile}')")"
+    'garden-manager garden-manager,mobile' \
+    "$(audiences "$manifests") $(audiences "$(render --set 'oidc.audiences={garden-manager,mobile}')")"
+refuses 'the chart refuses a client as that of a user and of a service' 'or one of oidc.audiences, whose tokens name users' --set 'oidc.audiences={garden-manager,mobile}' --set oidc.serviceClients.mobile=audit
+refuses 'the chart refuses audiences without the client of web' 'oidc.audiences must name oidc.clientId' --set 'oidc.audiences={mobile}'
 }
 
 section_claim() {
@@ -615,11 +641,11 @@ expect 'the migrations and a run of the partition job are hooks of every sync' \
 audit-partitions-sync Sync
 identity-migrate Sync
 notification-migrate Sync' \
-    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Job") | .metadata.name + " " + .metadata.annotations["argocd.argoproj.io/hook"]' | sort)"
-wave() { printf '%s\n' "$manifests" | yq -N "select($1) | .metadata.annotations[\"argocd.argoproj.io/sync-wave\"]" | sort -n; }
+    "$(printf '%s\n' "$installed" | yq -N 'select(.kind == "Job") | .metadata.name + " " + .metadata.annotations["argocd.argoproj.io/hook"]' | sort)"
+wave() { printf '%s\n' "$installed" | yq -N "select($1) | .metadata.annotations[\"argocd.argoproj.io/sync-wave\"]" | sort -n; }
 migrations=$(wave '.kind == "Job" and (.metadata.name | test("-migrate$"))' | tail -n 1)
-workloads=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and (.metadata.name | test("^(web|identity|audit|notification)")) or .kind == "CronJob") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | head -n 1)
-stores=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster" or .kind == "Kafka" or .kind == "KafkaTopic" or .kind == "ExternalSecret" or .kind == "StatefulSet") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | tail -n 1)
+workloads=$(printf '%s\n' "$installed" | yq -N 'select(.kind == "Deployment" and (.metadata.name | test("^(web|identity|audit|notification)")) or .kind == "CronJob") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | head -n 1)
+stores=$(printf '%s\n' "$installed" | yq -N 'select(.kind == "Cluster" or .kind == "Kafka" or .kind == "KafkaTopic" or .kind == "ExternalSecret" or .kind == "StatefulSet") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | tail -n 1)
 if [ "$stores" -lt "$migrations" ] && [ "$migrations" -lt "$workloads" ]; then
     ok "the databases, Kafka and the secrets (wave $stores) come before the migrations ($migrations), and these before the workloads ($workloads)"
 else
@@ -650,30 +676,31 @@ web wildcard-tls' \
 }
 
 section_containers() {
+# With every dependency that the chart installs.
 printf '\n== Containers\n'
 expect 'every pod of the chart runs as the user of the images, not as root' \
     'true 10001' \
-    "$(printf '%s\n' "$manifests" | yq -N '.. | select(has("containers")) | (.securityContext.runAsNonRoot | tostring) + " " + (.securityContext.runAsUser | tostring)' | sort -u)"
+    "$(printf '%s\n' "$installed" | yq -N '.. | select(has("containers")) | (.securityContext.runAsNonRoot | tostring) + " " + (.securityContext.runAsUser | tostring)' | sort -u)"
 expect 'no container may gain privileges, and each drops every capability' \
     'false ALL' \
-    "$(printf '%s\n' "$manifests" | yq -N '.. | select(has("containers")) | .containers[] | (.securityContext.allowPrivilegeEscalation | tostring) + " " + (.securityContext.capabilities.drop | join(","))' | sort -u)"
+    "$(printf '%s\n' "$installed" | yq -N '.. | select(has("containers")) | .containers[] | (.securityContext.allowPrivilegeEscalation | tostring) + " " + (.securityContext.capabilities.drop | join(","))' | sort -u)"
 expect 'every container and every pod of an operator asks for memory and has a memory limit' \
     '' \
-    "$(printf '%s\n' "$manifests" | yq -N '
+    "$(printf '%s\n' "$installed" | yq -N '
         (.. | select(has("containers")) | .containers[] | select(.resources.requests.memory == null or .resources.limits.memory == null) | .name),
         (select(.kind == "Cluster" or .kind == "KafkaNodePool" or .kind == "VTSingle") | select(.spec.resources.requests.memory == null or .spec.resources.limits.memory == null) | .kind + " " + .metadata.name),
         (select(.kind == "Kafka") | select(.spec.entityOperator.topicOperator.resources.requests.memory == null or .spec.entityOperator.topicOperator.resources.limits.memory == null) | .metadata.name + " topic operator")')"
 expect 'every container of the apps runs the image of the tag of the cell' \
     "$(printf 'ghcr.io/gardenmanager/audit-worker:%s\nghcr.io/gardenmanager/audit:%s\nghcr.io/gardenmanager/identity-worker:%s\nghcr.io/gardenmanager/identity:%s\nghcr.io/gardenmanager/notification:%s\nghcr.io/gardenmanager/web:%s' "$TAG" "$TAG" "$TAG" "$TAG" "$TAG" "$TAG")" \
-    "$(printf '%s\n' "$manifests" | yq -N '.. | select(has("containers")) | .containers[].image | select(test("gardenmanager"))' | sort -u)"
+    "$(printf '%s\n' "$installed" | yq -N '.. | select(has("containers")) | .containers[].image | select(test("gardenmanager"))' | sort -u)"
 }
 
 section_collector() {
 printf '\n== Collector\n'
 # The Collector of the cell, started with the image, arguments and configuration that the chart renders for it.
 collector_config=$work/collector.yaml
-chmod 644 "$collector_config"
 printf '%s\n' "$manifests" | yq -N 'select(.kind == "ConfigMap" and .metadata.name == "otel-collector") | .data["config.yaml"]' > "$collector_config"
+chmod 644 "$collector_config"
 collector_pod=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .metadata.name == "otel-collector") | .spec.template.spec.containers[0] | .image + " " + .volumeMounts[0].mountPath + " " + (.args | join(" "))')
 collector_image=${collector_pod%% *}
 collector_args=${collector_pod#* }
@@ -720,6 +747,11 @@ render --set routing.kind=gateway --set routing.gateway.port=8443 --set routing.
 renders="$renders $!"
 render --set web.tls.secretName=wildcard-tls > "$work/existing" &
 renders="$renders $!"
+render --set redis.mode=installed > "$work/installed" &
+renders="$renders $!"
+# Texts that YAML would read as numbers and booleans.
+render --set-string cell.name=123,images.tag=1e3,oidc.clientId=456,web.host=789,web.tls.clusterIssuer=1,externalSecrets.store.name=2,externalSecrets.redisPassword.key=3,externalSecrets.redisPassword.property=true,externalSecrets.oidcClientSecret.key=4,externalSecrets.oidcClientSecret.property=null1,externalSecrets.smtpUsername.key=5,externalSecrets.smtpPassword.key=6,externalSecrets.notificationPrivateKey.key=7,postgresql.installed.storageClass=8,kafka.installed.storageClass=9,telemetry.installed.traces.storageClass=10,telemetry.installed.traces.host=11 > "$work/digits" &
+renders="$renders $!"
 for render in $renders; do
     if ! wait "$render"; then
         fail 'the chart renders the examples and every mode'
@@ -731,6 +763,8 @@ dedicated=$(cat "$work/dedicated")
 expected=$(cat "$work/expected")
 gateway=$(cat "$work/gateway")
 existing=$(cat "$work/existing")
+installed=$(cat "$work/installed")
+digits=$(cat "$work/digits")
 
 SECTIONS='examples settings routing dependencies processes schemas kafka alerts databases email limits edge invitations clients claim links order certificate containers collector'
 for section in $SECTIONS; do
