@@ -160,6 +160,7 @@ final readonly class OpenFgaClient
             return $this->http->request('POST', $this->settings->storeUrl($path), [
                 'json' => $body,
                 'headers' => ['Accept' => 'application/json'],
+                'auth_bearer' => $this->settings->apiToken,
                 'timeout' => $this->settings->timeout,
                 'max_duration' => $this->settings->timeout,
             ]);

@@ -37,6 +37,26 @@ final class OpenFgaSettingsTest extends TestCase
         OpenFgaSettings::fromEnvironment(['OPENFGA_API_URL' => 'http://openfga:8080', 'OPENFGA_STORE_ID' => self::STORE, 'OPENFGA_MODEL_ID' => '']);
     }
 
+    public function testAServerWithoutAuthenticationNeedsNoToken(): void
+    {
+        $environment = ['OPENFGA_API_URL' => 'http://openfga:8080', 'OPENFGA_STORE_ID' => self::STORE, 'OPENFGA_MODEL_ID' => self::MODEL];
+
+        self::assertNull(OpenFgaSettings::fromEnvironment($environment)->apiToken);
+        self::assertNull(OpenFgaSettings::fromEnvironment([...$environment, 'OPENFGA_API_TOKEN' => ''])->apiToken);
+        self::assertSame('s3cret', OpenFgaSettings::fromEnvironment([...$environment, 'OPENFGA_API_TOKEN' => 's3cret'])->apiToken);
+    }
+
+    public function testATokenThatNoHeaderMayHoldIsRefusedWithoutNamingIt(): void
+    {
+        try {
+            new OpenFgaSettings('http://openfga:8080', self::STORE, self::MODEL, apiToken: "s3cret\n");
+            self::fail('The token was accepted.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringContainsString('OPENFGA_API_TOKEN', $exception->getMessage());
+            self::assertStringNotContainsString('s3cret', $exception->getMessage());
+        }
+    }
+
     /**
      * @return iterable<string, array{string, string, string, float}>
      */

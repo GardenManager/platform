@@ -49,6 +49,27 @@ final class OpenFgaClientTest extends TestCase
         self::assertSame(1.5, $this->request(0)['maxDuration']);
     }
 
+    public function testEveryCallCarriesThePresharedKeyOfAServerThatAsksForOne(): void
+    {
+        $sent = [];
+        $http = new MockHttpClient(static function (string $method, string $url, array $options) use (&$sent): MockResponse {
+            $headers = is_array($options['normalized_headers'] ?? null) ? $options['normalized_headers'] : [];
+            $sent[] = $headers['authorization'] ?? null;
+
+            return new MockResponse('{"allowed":true,"result":{"0":{"allowed":true}},"tuples":[]}');
+        });
+        $tuple = new TupleKey('user:alice', 'can_view_tenant', 'tenant:t1');
+        $client = new OpenFgaClient($http, new OpenFgaSettings('http://openfga:8080', self::STORE, self::MODEL, apiToken: 's3cret'));
+        $client->check($tuple);
+        $client->batchCheck([$tuple]);
+        $client->write([$tuple]);
+        $client->read();
+
+        new OpenFgaClient($http, new OpenFgaSettings('http://openfga:8080', self::STORE, self::MODEL))->check($tuple);
+
+        self::assertSame([...array_fill(0, 4, ['Authorization: Bearer s3cret']), null], $sent);
+    }
+
     public function testACheckAnswerWithoutABooleanAllowedIsUnavailable(): void
     {
         $this->expectException(OpenFgaUnavailable::class);
