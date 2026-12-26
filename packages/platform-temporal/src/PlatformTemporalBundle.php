@@ -20,6 +20,7 @@ use GardenManager\Platform\Temporal\Activity\PurgeExecutionsCommand;
 use GardenManager\Platform\Temporal\Activity\TenantStep;
 use GardenManager\Platform\Temporal\Metrics\ReportedMetrics;
 use GardenManager\Platform\Temporal\Start\WorkflowStarts;
+use GardenManager\Platform\Temporal\Starter\ClientCertificate;
 use GardenManager\Platform\Temporal\Starter\DbalStartRepository;
 use GardenManager\Platform\Temporal\Starter\StarterMetrics;
 use GardenManager\Platform\Temporal\Starter\StarterOptions;
@@ -78,6 +79,15 @@ final class PlatformTemporalBundle extends AbstractBundle
                     ->children()
                         ->scalarNode('address')->info('host:port of the gRPC API of Temporal')->isRequired()->cannotBeEmpty()->end()
                         ->scalarNode('namespace')->isRequired()->cannotBeEmpty()->end()
+                        ->arrayNode('tls')
+                            ->info('Mutual TLS, with files in PEM; without any of them the connection has no TLS')
+                            ->addDefaultsIfNotSet()
+                            ->children()
+                                ->scalarNode('ca')->info('The CA of the server')->defaultValue('')->end()
+                                ->scalarNode('certificate')->info('The certificate of the starter')->defaultValue('')->end()
+                                ->scalarNode('key')->info('The private key of that certificate')->defaultValue('')->end()
+                            ->end()
+                        ->end()
                         ->integerNode('timeout')->info('Milliseconds a start may take, connecting included')->defaultValue(2000)->min(1)->end()
                         ->integerNode('batch_size')->info('The starts read at once')->defaultValue(100)->min(1)->max(10000)->end()
                         ->integerNode('poll_interval')->info('Milliseconds between two polls that find nothing due')->defaultValue(250)->min(1)->end()
@@ -148,8 +158,17 @@ final class PlatformTemporalBundle extends AbstractBundle
         }
         $services->set(DbalStartRepository::class)->args([service(SystemConnection::class)]);
         $services->alias(StartRepository::class, DbalStartRepository::class);
+        $tls = is_array($starter['tls'] ?? null) ? $starter['tls'] : [];
         $services->set(TemporalWorkflowService::class)
-            ->args([$starter['address'] ?? '', $starter['namespace'] ?? '', $starter['timeout'] ?? 2000, service('logger')])
+            ->args([
+                $starter['address'] ?? '',
+                $starter['namespace'] ?? '',
+                $starter['timeout'] ?? 2000,
+                service('logger'),
+                inline_service(ClientCertificate::class)
+                    ->factory([ClientCertificate::class, 'fromFiles'])
+                    ->args([$tls['ca'] ?? '', $tls['certificate'] ?? '', $tls['key'] ?? '']),
+            ])
             ->tag('kernel.reset', ['method' => 'reset']);
         $services->alias(WorkflowService::class, TemporalWorkflowService::class);
         $services->set('platform_temporal.leader_lock', AdvisoryLeaderLock::class)

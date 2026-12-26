@@ -157,7 +157,7 @@ final class TemporalWorkflowServiceTest extends TestCase
      */
     private function service(Closure $answer): TemporalWorkflowService
     {
-        return new TemporalWorkflowService('temporal:7233', 'garden-manager', 2000, new NullLogger(), function () use ($answer): ServiceClientInterface {
+        return new TemporalWorkflowService('temporal:7233', 'garden-manager', 2000, new NullLogger(), connect: function () use ($answer): ServiceClientInterface {
             ++$this->connections;
 
             return $this->client($answer);
