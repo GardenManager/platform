@@ -1,168 +1,33 @@
-{{- $root := . -}}
 {{- $audit := .Values.audit -}}
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: audit
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" "audit") | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" 1 | nindent 4 }}
-spec:
-  replicas: {{ $audit.replicas }}
-  selector:
-    matchLabels:
-      {{- include "gm.selector" (dict "root" $root "name" "audit") | nindent 6 }}
-  template:
-    metadata:
-      labels:
-        {{- include "gm.selector" (dict "root" $root "name" "audit") | nindent 8 }}
-    spec:
-      {{- include "gm.podSecurity" . | nindent 6 }}
-      containers:
-        - name: audit
-          image: {{ include "gm.image" (dict "root" $root "app" "audit") }}
-          imagePullPolicy: {{ .Values.images.pullPolicy }}
-          ports:
-            - {name: http, containerPort: 8080}
-          {{- include "gm.containerSecurity" . | nindent 10 }}
-          env:
-            {{- include "gm.serviceEnv" (dict "root" $root "service" "audit") | nindent 12 }}
-            {{- include "gm.frankenphp" $audit | nindent 12 }}
-            {{- include "gm.kafkaEnv" . | nindent 12 }}
-            - name: INTERIM_ALL_TENANTS_ACTIVE
-              value: {{ .Values.interim.allTenantsActive | quote }}
-          {{- include "gm.probes" . | nindent 10 }}
-          resources:
-            {{- toYaml $audit.resources | nindent 12 }}
+{{- $service := include "gm.serviceEnv" (dict "root" . "service" "audit") -}}
+{{- $system := include "gm.systemDatabaseEnv" (dict "root" . "service" "audit") -}}
+{{- $kafka := include "gm.kafkaEnv" . -}}
+{{- $partitions := include "gm.partitionsEnv" . -}}
+{{- $interim := printf "- name: INTERIM_ALL_TENANTS_ACTIVE\n  value: %q" (toString .Values.interim.allTenantsActive) -}}
+{{ include "workload.httpDeployment" (dict "root" . "name" "audit" "container" "audit" "image" "audit" "replicas" $audit.replicas "env" (list $service (include "gm.openfgaEnv" .) $kafka $interim (include "gm.frankenphp" $audit) | join "\n") "resources" $audit.resources) }}
 ---
-apiVersion: v1
-kind: Service
-metadata:
-  name: audit
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" "audit") | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" 1 | nindent 4 }}
-spec:
-  selector:
-    {{- include "gm.selector" (dict "root" $root "name" "audit") | nindent 4 }}
-  ports:
-    - {name: http, port: 8080, targetPort: http}
-{{- range $worker := list (dict "name" "audit-relay" "command" "outbox:relay" "replicas" $audit.relayReplicas) (dict "name" "audit-consumer" "command" "events:consume" "replicas" $audit.consumerReplicas) }}
+# Publishes the outbox while it holds the leader lock on the system role; the others wait for the lock.
+{{ include "workload.deployment" (dict "root" . "name" "audit-relay" "container" "relay" "image" "audit" "command" (list "php" "bin/console" "outbox:relay") "gracePeriod" 30 "replicas" $audit.relay.replicas "env" (list $service $system $kafka | join "\n") "resources" $audit.relay.resources) }}
 ---
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: {{ $worker.name }}
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" $worker.name) | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" 1 | nindent 4 }}
-spec:
-  replicas: {{ $worker.replicas }}
-  selector:
-    matchLabels:
-      {{- include "gm.selector" (dict "root" $root "name" $worker.name) | nindent 6 }}
-  template:
-    metadata:
-      labels:
-        {{- include "gm.selector" (dict "root" $root "name" $worker.name) | nindent 8 }}
-    spec:
-      terminationGracePeriodSeconds: 30
-      {{- include "gm.podSecurity" $root | nindent 6 }}
-      containers:
-        - name: worker
-          image: {{ include "gm.image" (dict "root" $root "app" "audit") }}
-          imagePullPolicy: {{ $root.Values.images.pullPolicy }}
-          command: [php, bin/console, {{ $worker.command }}]
-          {{- include "gm.containerSecurity" $root | nindent 10 }}
-          env:
-            {{- include "gm.serviceEnv" (dict "root" $root "service" "audit") | nindent 12 }}
-            {{- include "gm.workerEnv" (dict "service" "audit") | nindent 12 }}
-          resources:
-            requests: {cpu: 20m, memory: 96Mi}
-            limits: {memory: 256Mi}
-{{- end }}
+# Records the audit events of audit.events.v1.
+{{ include "workload.deployment" (dict "root" . "name" "audit-consumer" "container" "consumer" "image" "audit" "command" (list "php" "bin/console" "events:consume") "gracePeriod" 30 "replicas" $audit.consumer.replicas "env" (list $service $system $kafka | join "\n") "resources" $audit.consumer.resources) }}
 ---
+# Runs the activities of the task queue audit, the step of audit in the deletion of a tenant.
+{{ include "workload.deployment" (dict "root" . "name" "audit-worker" "container" "worker" "image" "audit-worker" "port" 2114 "probes" (include "gm.temporalWorkerProbes" .) "gracePeriod" 40 "replicas" $audit.worker.replicas "env" (list $service (include "gm.temporalWorkerEnv" .) | join "\n") "resources" $audit.worker.resources) }}
+---
+{{- $job := dict "root" . "name" "audit-partitions" "container" "partitions" "image" "audit" "command" (list "php" "bin/console" "audit:partitions:maintain") "env" (list (include "gm.serviceEnv" (dict "root" . "service" "audit" "role" "owner")) $partitions | join "\n") "resources" .Values.jobs.resources }}
 # Keeps the partitions of the audit log ahead and drops those past the retention; its schedule must stay shorter than
 # the 3 hours its alerts look back.
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: audit-partitions
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" "audit-partitions") | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" 1 | nindent 4 }}
-spec:
-  schedule: {{ $audit.partitions.schedule | quote }}
-  concurrencyPolicy: Forbid
-  startingDeadlineSeconds: 600
-  successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 0
-      template:
-        {{- include "gm.partitionsPod" $root | nindent 8 }}
+{{ include "workload.cronJob" (merge (dict "schedule" $audit.partitions.schedule) $job) }}
 ---
 # The same run as a hook of every sync, after the migrations and before the alerts.
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: audit-partitions-sync
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" "audit-partitions") | nindent 4 }}
-  annotations:
-    argocd.argoproj.io/hook: Sync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
-    {{- include "gm.wave" 1 | nindent 4 }}
-spec:
-  backoffLimit: 2
-  template:
-    {{- include "gm.partitionsPod" $root | nindent 4 }}
+{{ include "workload.syncJob" (merge (dict "resource" "audit-partitions-sync" "wave" 1 "backoffLimit" 2) $job) }}
 ---
 # Sends the audit events dead-lettered for a month without a partition back to their topic once the month has one, as
-# the app role.
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: audit-replay
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" "audit-replay") | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" 1 | nindent 4 }}
-spec:
-  schedule: {{ $audit.replay.schedule | quote }}
-  concurrencyPolicy: Forbid
-  startingDeadlineSeconds: 600
-  successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 0
-      template:
-        metadata:
-          labels:
-            {{- include "gm.selector" (dict "root" $root "name" "audit-replay") | nindent 12 }}
-        spec:
-          restartPolicy: Never
-          {{- include "gm.podSecurity" $root | nindent 10 }}
-          containers:
-            - name: replay
-              image: {{ include "gm.image" (dict "root" $root "app" "audit") }}
-              imagePullPolicy: {{ .Values.images.pullPolicy }}
-              command: [php, bin/console, audit:dead-letters:replay]
-              {{- include "gm.containerSecurity" $root | nindent 14 }}
-              env:
-                {{- include "gm.serviceEnv" (dict "root" $root "service" "audit") | nindent 16 }}
-                {{- include "gm.kafkaEnv" $root | nindent 16 }}
-                {{- include "gm.partitionsEnv" $root | nindent 16 }}
-                # Each run is a process of its own, whose counters start from zero: it exports deltas, which the
-                # Collector adds up.
-                - name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
-                  value: delta
-              resources:
-                requests: {cpu: 20m, memory: 96Mi}
-                limits: {memory: 256Mi}
+# the app role. Each run is a process of its own, whose counters start from zero: it exports deltas, which the Collector
+# adds up.
+{{ include "workload.cronJob" (dict "root" . "name" "audit-replay" "container" "replay" "image" "audit" "command" (list "php" "bin/console" "audit:dead-letters:replay") "schedule" $audit.replay.schedule "env" (list $service $kafka $partitions "- name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE\n  value: delta" | join "\n") "resources" .Values.jobs.resources) }}
+---
+# Deletes the recorded activities past their retention and forgets the deleted tenants whose last entry went, as the
+# system role.
+{{ include "workload.cronJob" (dict "root" . "name" "audit-purge" "container" "purge" "image" "audit" "command" (include "gm.commands" (list "activities:purge" "audit:deleted-tenants:purge") | fromJsonArray) "schedule" $audit.purge.schedule "env" (list $service $system | join "\n") "resources" .Values.jobs.resources) }}

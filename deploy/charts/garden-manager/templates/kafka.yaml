@@ -1,5 +1,6 @@
 {{- $root := . -}}
-{{- $kafka := .Values.kafka -}}
+{{- if include "gm.installed" (dict "root" . "name" "kafka") -}}
+{{- $kafka := .Values.kafka.installed -}}
 # One KRaft node of both roles, which the Strimzi operator of the cluster reconciles.
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaNodePool
@@ -7,9 +8,9 @@ metadata:
   name: dual-role
   labels:
     strimzi.io/cluster: kafka
-    {{- include "gm.labels" (dict "root" $root "name" "kafka") | nindent 4 }}
+    {{- include "workload.labels" (dict "root" $root "name" "kafka") | nindent 4 }}
   annotations:
-    {{- include "gm.wave" -2 | nindent 4 }}
+    {{- include "workload.wave" -2 | nindent 4 }}
 spec:
   replicas: {{ $kafka.replicas }}
   roles: [controller, broker]
@@ -24,9 +25,9 @@ spec:
     volumes:
       - id: 0
         type: persistent-claim
-        size: {{ $kafka.size }}
+        size: {{ $kafka.size | quote }}
         {{- with $kafka.storageClass }}
-        class: {{ . }}
+        class: {{ . | quote }}
         {{- end }}
         deleteClaim: true
         kraftMetadata: shared
@@ -34,14 +35,10 @@ spec:
 apiVersion: kafka.strimzi.io/v1
 kind: Kafka
 metadata:
-  name: kafka
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" "kafka") | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" -2 | nindent 4 }}
+  {{- include "workload.metadata" (dict "root" $root "name" "kafka" "wave" -2) | nindent 2 }}
 spec:
   kafka:
-    version: {{ $kafka.version }}
+    version: {{ $kafka.version | quote }}
     listeners:
       - name: plain
         port: 9092
@@ -80,9 +77,9 @@ metadata:
   name: {{ index $topic 0 | replace "." "-" | replace "_" "-" }}
   labels:
     strimzi.io/cluster: kafka
-    {{- include "gm.labels" (dict "root" $root "name" "kafka") | nindent 4 }}
+    {{- include "workload.labels" (dict "root" $root "name" "kafka") | nindent 4 }}
   annotations:
-    {{- include "gm.wave" -1 | nindent 4 }}
+    {{- include "workload.wave" -1 | nindent 4 }}
 spec:
   topicName: {{ index $topic 0 }}
   partitions: {{ index $topic 1 }}
@@ -91,5 +88,6 @@ spec:
     retention.ms: {{ index $topic 2 }}
     segment.ms: {{ index $topic 3 }}
     cleanup.policy: {{ index $topic 4 }}
+{{- end }}
 {{- end }}
 {{- end }}

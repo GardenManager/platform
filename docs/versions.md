@@ -2770,7 +2770,7 @@ In the rerun every layer of the FrankenPHP base images came from the cache (`CAC
 
 ## Deployment
 
-For GM-93 the owner chose a thin Helm chart of the vertical slice, `deploy/charts/garden-manager`, and keeps what is specific to a cell, its Argo CD Application, its values and its OIDC client, in the GitOps repository of its cluster: for the homelab, the owner's home-ops, whose Application takes the values from there and the chart from this repository. [Deploy a cell](runbooks/cell-deployment.md) is the runbook.
+For GM-93 the owner chose a thin Helm chart of the vertical slice, `deploy/charts/garden-manager`, which GM-100 made [the chart of a whole cell](#the-chart-of-a-whole-cell), and keeps what is specific to a cell, its Argo CD Application, its values and its OIDC client, in the GitOps repository of its cluster: for the homelab, the owner's home-ops, whose Application takes the values from there and the chart from this repository. [Deploy a cell](runbooks/cell-deployment.md) is the runbook.
 
 | Component | Version | Notes |
 |---|---|---|
@@ -2787,6 +2787,27 @@ Decisions of the owner:
 - **Databases.** The cell runs its own CloudNativePG clusters, not the shared PostgreSQL 17 of the homelab, for PostgreSQL 19 and the three roles of each database. The homelab cell has no backups.
 - **Provider.** The homelab cell has no group gate at Authentik. Its end-to-end runner gets a short-lived API token per run, from a role that may only create users and, through Authentik's initial permissions, set the password of and delete the users it created.
 
+### The chart of a whole cell
+
+Decided by the owner on 2026-12-26 for `GM-100`:
+
+- an umbrella chart with a local library chart for the pods, over a subchart per service or helpers alone;
+- `cell.mode` as a rule, a dedicated cell is invite-only, over a preset of sizes and replicas;
+- one `mode` for each dependency, `installed` or `expected`; OpenFGA and Temporal refuse `installed` until GM-108 adds it, rather than a simple installer that GM-108 would replace;
+- a Valkey of the chart as the installed Redis, since no later story brings one;
+- routes of the Gateway API with Traefik as the gateway, whose `Middleware` stays the limit of a client, over standard resources without a limit or a shared `Gateway`;
+- the images `identity-worker` and `audit-worker` published by CI for every commit of `main`;
+- the installation on a cluster with the slice test is shown by GM-108, not by GM-100.
+
+The implementing session chose: the names of the settings; the JSON schema for the shape of the values and the templates for what is missing, since an error of the schema names a path but not the reason; a PodDisruptionBudget with `maxUnavailable: 1` for each process with more than one replica; the reconcile at 03:27 and the purge of `audit` at minute 37; 256 MB with `volatile-lru` and an append-only file for the Valkey; no cache scope for the prod images of the workers.
+
+- Traefik 3.8.1 takes any `Middleware` of its CRDs as an `ExtensionRef` filter of an `HTTPRoute`, once the provider of its CRDs runs too, and removes headers with the standard `RequestHeaderModifier`. It reads nothing about access logs or tracing from an `HTTPRoute`. Read in its source (`pkg/provider/kubernetes/gateway/httproute.go`), not tried on a cluster.
+- The port of a listener has to be that of an entry point of Traefik as its container listens on it.
+- Helm 4.3.2 checks the values against `values.schema.json` in `lint` and `template`, before any template runs, and lists every violation with its path. It loads the library chart from `charts/` without a `repository` in `Chart.yaml` and without a lock file.
+- RoadRunner 3.5.1 answers `/ready?plugin=temporal` and `/health?plugin=temporal` with 200 about 3 s after the start, and still does while Temporal is away, so its probes restart no worker in an outage. The prod image of `audit-worker` ran so as user 10001 without capabilities, took about 150 MiB idle, and stopped with 0 within 6 s of SIGTERM.
+- Valkey 9.2.2 runs as user 10001 on a volume of that group, and `valkey-cli ping` exits with 0 without the password, so the probe reads the answer.
+- `docker run` for each call of Helm and yq made `make test-chart` take 100 s and more; one running container of each and `docker exec`, with the sections at the same time, take about 30 s.
+
 ### Surprises
 
 - `docker push` of an image of the containerd image store, whose index carries an attestation manifest, puts every manifest of it to the tag; ghcr.io refused one with 403 and kept only the attestation manifest under the tag. A push of BuildKit (`docker buildx bake --push`) sends the manifests by digest and tags only the index, so `tools/build` pushes the published images itself.
@@ -2799,7 +2820,7 @@ Decisions of the owner:
 
 ### Schema downloads
 
-`make test-chart` has kubeconform download the 16 schemas of the chart from `raw.githubusercontent.com`. On 2026-12-24 two CI runs failed there with `failed downloading schema at … giving up after 3 attempt(s)`, about 3 s after they began, while other schemas of the same run arrived.
+`make test-chart` has kubeconform download the schemas of the chart from `raw.githubusercontent.com`. On 2026-12-24 two CI runs failed there with `failed downloading schema at … giving up after 3 attempt(s)`, about 3 s after they began, while other schemas of the same run arrived.
 
 - GitHub answered those requests, with a 429 or a 5xx: kubeconform 0.7.0 does not print which. A failed connection adds its cause after `attempt(s):`, and any other status reads `error while downloading schema at … received HTTP status`. GitHub reported no incident for that time.
 - kubeconform tries a download three times within 3 s, or after the `Retry-After` of a 429 or 503, and has no setting for it. By the owner's decision for GM-11 the check runs it again after waits of 15, 30, 60 and 120 s, 225 s in all for the whole check, while a schema fails to download and no manifest is invalid. A longer outage fails the check: with no schema at all after about 10 minutes, since kubeconform then retries for each resource, about 48 s a run, so the job has 15 minutes. With a long `Retry-After` on every answer it would run out of them without a report. An invalid manifest and a kind without a schema (404) fail at once.

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: workload
+description: The pods of Garden Manager as named templates, a Deployment with its disruption budget, a Service, a Job and a CronJob, with one security context, one set of labels and one image tag.
+type: library
+version: 0.1.0

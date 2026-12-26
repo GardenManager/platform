@@ -267,7 +267,7 @@ check_checks() {
         'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-authz test-build-cache test-edge test-temporal test-tenant-lifecycle'
     expect 'the Compose file of identity runs the OpenFGA check, which reads the environment it gives' \
         'apps/identity/compose.yaml' \
-        'apps/identity' 'cross-cutting test-isolation test-new-service test-rls test-login test-obs test-conformance test-e2e test-identity-events test-authz test-build-cache test-edge test-temporal test-workflow-start test-tenant-provisioning test-tenant-lifecycle test-workflow-replay'
+        'apps/identity' 'cross-cutting test-isolation test-new-service test-rls test-login test-obs test-conformance test-e2e test-identity-events test-authz test-build-cache test-chart test-edge test-temporal test-workflow-start test-tenant-provisioning test-tenant-lifecycle test-workflow-replay'
     expect 'the Compose file of notification runs no OpenFGA check' \
         'apps/notification/compose.yaml' \
         'apps/notification' 'cross-cutting test-isolation test-rls test-notification test-identity-events test-build-cache test-e2e test-edge'
@@ -280,6 +280,9 @@ check_checks() {
     expect 'the Symfony .env of identity runs the chart check, which compares its rate limits' \
         'apps/identity/.env' \
         'apps/identity' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-identity-events test-chart test-temporal test-workflow-start test-tenant-provisioning test-tenant-lifecycle test-workflow-replay'
+    expect 'the RoadRunner configuration of a worker runs the chart check, whose probes ask its status address' \
+        'apps/audit/.rr.yaml' \
+        'apps/audit' 'cross-cutting test-isolation test-audit-consumer test-audit-partitions test-conformance test-e2e test-chart test-temporal test-tenant-lifecycle test-workflow-replay'
     expect 'the environment defaults run every project and check' \
         '.env.dist' \
         "$ALL_PROJECTS" "$CHECKS"
@@ -352,9 +355,9 @@ check_checks() {
     expect 'a deployment file runs no project but the chart check' \
         'deploy/charts/cell/values.yaml' \
         '' 'cross-cutting test-isolation test-chart'
-    expect 'the chart and the cell of its check run the chart check' \
+    expect 'the chart and its examples run the chart check' \
         'deploy/charts/garden-manager/values.yaml
-tests/chart/cell.yaml' \
+deploy/charts/garden-manager/examples/pooled.yaml' \
         '' 'cross-cutting test-isolation test-chart'
     expect 'the chart check runs itself' \
         'tests/chart/check.sh' \

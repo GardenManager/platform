@@ -1,5 +1,6 @@
 {{- $root := . -}}
-{{- $pg := .Values.postgresql -}}
+{{- if include "gm.installed" (dict "root" . "name" "postgresql") -}}
+{{- $pg := .Values.postgresql.installed -}}
 {{- range $index, $service := list "identity" "audit" "notification" }}
 {{- if $index }}
 ---
@@ -10,14 +11,10 @@
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
-  name: {{ $service }}-db
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" (printf "%s-db" $service)) | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" -2 | nindent 4 }}
+  {{- include "workload.metadata" (dict "root" $root "name" (printf "%s-db" $service) "wave" -2) | nindent 2 }}
 spec:
   instances: {{ $pg.instances }}
-  imageName: {{ $pg.image }}
+  imageName: {{ $pg.image | quote }}
   # Seconds a restart waits for the open sessions before it cuts them; the clients reconnect by themselves.
   smartShutdownTimeout: 15
   # The memory limit must exceed shared_buffers, 128 MB, with the memory of the connections.
@@ -25,9 +22,9 @@ spec:
     requests: {cpu: 50m, memory: 256Mi}
     limits: {memory: 512Mi}
   storage:
-    size: {{ $pg.size }}
+    size: {{ $pg.size | quote }}
     {{- with $pg.storageClass }}
-    storageClass: {{ . }}
+    storageClass: {{ . | quote }}
     {{- end }}
   postgresql:
     # Over the network, only the roles of the service reach its database, and nothing reaches postgres or template1.
@@ -68,4 +65,5 @@ spec:
         bypassrls: true
         passwordSecret:
           name: {{ $service }}-db-system
+{{- end }}
 {{- end }}

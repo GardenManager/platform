@@ -9,8 +9,7 @@ use Symfony\Component\Uid\Ulid;
 
 /**
  * The source of a service until it has one of its own: knows no tenant, or takes every tenant for active and logs
- * each answer where the deployment turned on $allActive, INTERIM_ALL_TENANTS_ACTIVE, as the thin chart of the first
- * slice does.
+ * each answer where the deployment turned on $allActive, INTERIM_ALL_TENANTS_ACTIVE.
  */
 final readonly class InterimTenantStatuses implements TenantStatuses
 {

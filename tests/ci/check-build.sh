@@ -179,19 +179,25 @@ main() {
 
     run sh tools/publish-images --cache=gha registry.test/gm check
     if expect_run 'tools/publish-images hands BuildKit two definitions'; then
-        expect_calls 'the first bake call builds the base images' 1 frankenphp-dev frankenphp-prod
-        expect_calls 'the second bake call builds the published images' 2 web identity audit notification
+        expect_calls 'the first bake call builds the base images' 1 frankenphp-dev frankenphp-prod frankenphp-worker
+        expect_calls 'the second bake call builds the published images' 2 \
+            web identity audit notification identity-worker audit-worker
         expect_caches 'the base image frankenphp-dev reads its own scope' frankenphp-dev cache-from gha:frankenphp-dev
         expect_caches 'the base image frankenphp-prod reads its own scope' frankenphp-prod cache-from gha:frankenphp-prod
-        for app in web identity audit notification; do
+        for app in web identity audit notification identity-worker audit-worker; do
+            case $app in
+                *-worker) contexts="base-dev=$dev,base-prod=$prod,base-worker=docker-image://$project-frankenphp-worker" ;;
+                *) contexts="base-dev=$dev,base-prod=$prod" ;;
+            esac
             expect_contexts "the published image of $app takes the base images from the local image store" \
-                "$app" "base-dev=$dev,base-prod=$prod"
+                "$app" "$contexts"
             expect_outputs "the published image of $app has one output, the push to the registry" "$app" registry
             expect_list "the published image of $app is tagged <registry>/$app:<tag>" \
                 "$app" tags "\"registry.test/gm/$app:check\""
             expect_caches "the published image of $app reads the scopes of the prod images" \
                 "$app" cache-from gha:web-prod,gha:identity-prod,gha:audit-prod,gha:notification-prod
         done
+        expect_value 'the published image of a worker is the target worker of its service' audit-worker target worker
         expect_outputs 'the base image frankenphp-prod goes to the local image store' frankenphp-prod docker
         expect_writers 'tools/publish-images --cache=gha writes no cache' 0
     fi
@@ -202,7 +208,7 @@ main() {
             expect_caches "the published image of $app writes the scope $app-prod with mode=max" \
                 "$app" cache-to "gha:$app-prod:max"
         done
-        expect_writers 'tools/publish-images --cache=gha-write writes only the scopes of the published images' 4
+        expect_writers 'tools/publish-images --cache=gha-write writes only the scopes of the apps, not of their workers' 4
     fi
 
     run sh tools/build qa

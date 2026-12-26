@@ -1,144 +1,46 @@
-{{- $root := . -}}
 {{- $identity := .Values.identity -}}
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: identity
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" "identity") | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" 1 | nindent 4 }}
-spec:
-  replicas: {{ $identity.replicas }}
-  selector:
-    matchLabels:
-      {{- include "gm.selector" (dict "root" $root "name" "identity") | nindent 6 }}
-  template:
-    metadata:
-      labels:
-        {{- include "gm.selector" (dict "root" $root "name" "identity") | nindent 8 }}
-    spec:
-      {{- include "gm.podSecurity" . | nindent 6 }}
-      containers:
-        - name: identity
-          image: {{ include "gm.image" (dict "root" $root "app" "identity") }}
-          imagePullPolicy: {{ .Values.images.pullPolicy }}
-          ports:
-            - {name: http, containerPort: 8080}
-          {{- include "gm.containerSecurity" . | nindent 10 }}
-          env:
-            {{- include "gm.serviceEnv" (dict "root" $root "service" "identity") | nindent 12 }}
-            {{- include "gm.frankenphp" $identity | nindent 12 }}
-            {{- include "gm.kafkaEnv" . | nindent 12 }}
-            - name: SELF_SIGNUP
-              value: {{ .Values.cell.selfSignup | quote }}
-            {{- include "gm.groupClaimEnv" . | nindent 12 }}
-            - name: WEB_BASE_URL
-              value: https://{{ required "web.host is required" .Values.web.host }}
-            - name: NOTIFICATION_PUBLIC_KEY
-              value: {{ required "notification.publicKey is required" .Values.notification.publicKey | quote }}
-            - name: INVITATION_EMAILS_PER_USER_AND_HOUR
-              value: {{ $identity.invitationEmails.perUserAndHour | quote }}
-            - name: INVITATION_EMAILS_PER_TENANT_AND_DAY
-              value: {{ $identity.invitationEmails.perTenantAndDay | quote }}
-            - name: INVITATION_TOKENS_PER_USER_AND_MINUTE
-              value: {{ include "gm.rateLimit" (dict "name" "identity.rateLimits.invitationTokens" "value" $identity.rateLimits.invitationTokens) }}
-            - name: INVITATION_REQUESTS_PER_USER_AND_MINUTE
-              value: {{ include "gm.rateLimit" (dict "name" "identity.rateLimits.invitationRequests" "value" $identity.rateLimits.invitationRequests) }}
-            - name: LOGINS_PER_USER_AND_MINUTE
-              value: {{ include "gm.rateLimit" (dict "name" "identity.rateLimits.logins" "value" $identity.rateLimits.logins) }}
-            - name: LOGOUTS_PER_USER_AND_MINUTE
-              value: {{ include "gm.rateLimit" (dict "name" "identity.rateLimits.logouts" "value" $identity.rateLimits.logouts) }}
-            - name: TENANT_SWITCHES_PER_USER_AND_MINUTE
-              value: {{ include "gm.rateLimit" (dict "name" "identity.rateLimits.tenantSwitches" "value" $identity.rateLimits.tenantSwitches) }}
-          {{- include "gm.probes" . | nindent 10 }}
-          resources:
-            {{- toYaml $identity.resources | nindent 12 }}
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: identity
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" "identity") | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" 1 | nindent 4 }}
-spec:
-  selector:
-    {{- include "gm.selector" (dict "root" $root "name" "identity") | nindent 4 }}
-  ports:
-    - {name: http, port: 8080, targetPort: http}
+{{- $system := include "gm.systemDatabaseEnv" (dict "root" . "service" "identity") -}}
+{{- $service := include "gm.serviceEnv" (dict "root" . "service" "identity") -}}
+{{- $env := include "gm.identityEnv" . -}}
+{{- $kafka := include "gm.kafkaEnv" . -}}
+{{- define "gm.identityHttpEnv" -}}
+{{- $identity := .Values.identity -}}
+{{ include "gm.identityEnv" . }}
+{{ include "gm.kafkaEnv" . }}
+{{ include "gm.groupClaimEnv" . }}
+{{ include "gm.frankenphp" $identity }}
+- name: INVITATION_EMAILS_PER_USER_AND_HOUR
+  value: {{ $identity.invitationEmails.perUserAndHour | quote }}
+- name: INVITATION_EMAILS_PER_TENANT_AND_DAY
+  value: {{ $identity.invitationEmails.perTenantAndDay | quote }}
+- name: INVITATION_TOKENS_PER_USER_AND_MINUTE
+  value: {{ $identity.rateLimits.invitationTokens | quote }}
+- name: INVITATION_REQUESTS_PER_USER_AND_MINUTE
+  value: {{ $identity.rateLimits.invitationRequests | quote }}
+- name: LOGINS_PER_USER_AND_MINUTE
+  value: {{ $identity.rateLimits.logins | quote }}
+- name: LOGOUTS_PER_USER_AND_MINUTE
+  value: {{ $identity.rateLimits.logouts | quote }}
+- name: TENANT_SWITCHES_PER_USER_AND_MINUTE
+  value: {{ $identity.rateLimits.tenantSwitches | quote }}
+{{- end -}}
+{{ include "workload.httpDeployment" (dict "root" . "name" "identity" "container" "identity" "image" "identity" "replicas" $identity.replicas "env" (include "gm.identityHttpEnv" .) "resources" $identity.resources) }}
 ---
 # Publishes the outbox while it holds the leader lock on the system role; the others wait for the lock.
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: identity-relay
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" "identity-relay") | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" 1 | nindent 4 }}
-spec:
-  replicas: {{ $identity.relayReplicas }}
-  selector:
-    matchLabels:
-      {{- include "gm.selector" (dict "root" $root "name" "identity-relay") | nindent 6 }}
-  template:
-    metadata:
-      labels:
-        {{- include "gm.selector" (dict "root" $root "name" "identity-relay") | nindent 8 }}
-    spec:
-      terminationGracePeriodSeconds: 30
-      {{- include "gm.podSecurity" . | nindent 6 }}
-      containers:
-        - name: relay
-          image: {{ include "gm.image" (dict "root" $root "app" "identity") }}
-          imagePullPolicy: {{ .Values.images.pullPolicy }}
-          command: [php, bin/console, outbox:relay]
-          {{- include "gm.containerSecurity" . | nindent 10 }}
-          env:
-            {{- include "gm.serviceEnv" (dict "root" $root "service" "identity") | nindent 12 }}
-            {{- include "gm.workerEnv" (dict "service" "identity") | nindent 12 }}
-            - name: SELF_SIGNUP
-              value: {{ .Values.cell.selfSignup | quote }}
-          resources:
-            requests: {cpu: 20m, memory: 96Mi}
-            limits: {memory: 256Mi}
+{{ include "workload.deployment" (dict "root" . "name" "identity-relay" "container" "relay" "image" "identity" "command" (list "php" "bin/console" "outbox:relay") "gracePeriod" 30 "replicas" $identity.relay.replicas "env" (list $service $system $kafka | join "\n") "resources" $identity.relay.resources) }}
 ---
-# Deletes the idempotency keys past their retention, with the answers they recorded, as the system role.
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: identity-idempotency-purge
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" "identity-idempotency-purge") | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" 1 | nindent 4 }}
-spec:
-  schedule: {{ $identity.idempotencyPurge.schedule | quote }}
-  concurrencyPolicy: Forbid
-  startingDeadlineSeconds: 600
-  successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 0
-      template:
-        metadata:
-          labels:
-            {{- include "gm.selector" (dict "root" $root "name" "identity-idempotency-purge") | nindent 12 }}
-        spec:
-          restartPolicy: Never
-          {{- include "gm.podSecurity" $root | nindent 10 }}
-          containers:
-            - name: purge
-              image: {{ include "gm.image" (dict "root" $root "app" "identity") }}
-              imagePullPolicy: {{ .Values.images.pullPolicy }}
-              command: [php, bin/console, idempotency:purge]
-              {{- include "gm.containerSecurity" $root | nindent 14 }}
-              env:
-                {{- include "gm.serviceEnv" (dict "root" $root "service" "identity") | nindent 16 }}
-                {{- include "gm.databaseEnv" (dict "service" "identity" "role" "system" "env" "DATABASE_SYSTEM_URL") | nindent 16 }}
-              resources:
-                requests: {cpu: 20m, memory: 96Mi}
-                limits: {memory: 256Mi}
+# Writes the authorization tuples of the facts of identity.events.v1 that a command did not write.
+{{ include "workload.deployment" (dict "root" . "name" "identity-consumer" "container" "consumer" "image" "identity" "command" (list "php" "bin/console" "events:consume") "gracePeriod" 30 "replicas" $identity.consumer.replicas "env" (list $env $system $kafka | join "\n") "resources" $identity.consumer.resources) }}
+---
+# Starts the workflows that the commands asked for while it holds its leader lock on the system role; the others wait.
+{{ include "workload.deployment" (dict "root" . "name" "identity-starter" "container" "starter" "image" "identity-worker" "command" (list "php" "bin/console" "workflows:start-pending") "gracePeriod" 30 "replicas" $identity.starter.replicas "env" (list $service $system (include "gm.temporalEnv" .) | join "\n") "resources" $identity.starter.resources) }}
+---
+# Runs the workflows and activities of the task queue identity.
+{{ include "workload.deployment" (dict "root" . "name" "identity-worker" "container" "worker" "image" "identity-worker" "port" 2114 "probes" (include "gm.temporalWorkerProbes" .) "gracePeriod" 40 "replicas" $identity.worker.replicas "env" (list $env (include "gm.temporalWorkerEnv" .) | join "\n") "resources" $identity.worker.resources) }}
+---
+# Repairs the authorization tuples from the rows of identity.
+{{ include "workload.cronJob" (dict "root" . "name" "identity-reconcile" "container" "reconcile" "image" "identity" "command" (list "php" "bin/console" "identity:authz:reconcile") "schedule" $identity.reconcile.schedule "env" (list $env $system (include "gm.oneSeriesEnv" .) | join "\n") "resources" .Values.jobs.resources) }}
+---
+# Deletes the idempotency keys past their retention with the answers they recorded, the recorded activities past theirs
+# and what the infrastructure tables keep of deleted tenants, as the system role.
+{{ include "workload.cronJob" (dict "root" . "name" "identity-idempotency-purge" "container" "purge" "image" "identity" "command" (include "gm.commands" (list "idempotency:purge" "activities:purge" "identity:tenants:purge") | fromJsonArray) "schedule" $identity.idempotencyPurge.schedule "env" (list $service $system | join "\n") "resources" .Values.jobs.resources) }}
