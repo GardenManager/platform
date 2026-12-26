@@ -9,7 +9,8 @@
 # A first bake call builds the base images that the services name as `target:` contexts into the local image store, a
 # second one the services, each base as the `docker-image://` context of its image; the builder needs the docker driver.
 # --cache=gha reads the GitHub Actions cache, one scope per service and per base image, and --cache=gha-write also
-# writes the scope of each service and base image it names; both need the ACTIONS_* variables of a runner.
+# writes the scope of each service and base image it names, but not of a prod worker; both need the ACTIONS_*
+# variables of a runner.
 # --cache=local:<dir> and --cache=local-write:<dir> do the same with the directory <dir>/<scope>.
 
 set -u
@@ -146,6 +147,7 @@ build_bases() {
 
 build_others() {
     set --
+    read_scopes=''
     for service in $others; do
         if [ "$target" = prod ]; then
             stage=prod
@@ -167,13 +169,16 @@ build_others() {
 $links
 EOF
         scope=$service${target:+-$target}
-        # The layers of a prod worker are those of its service and one of files.
+        # The layers of a prod worker are those of its service and one of files, so it reads that scope and writes none.
         read_scope=$scope
         if [ "$target" = prod ]; then read_scope=${service%-worker}-prod; fi
         from=$(cache_from "$read_scope")
-        if [ -n "$from" ]; then set -- "$@" --set "*.cache-from+=$from"; fi
+        if [ -n "$from" ] && ! contains "$read_scopes" "$read_scope"; then
+            read_scopes="$read_scopes $read_scope"
+            set -- "$@" --set "*.cache-from+=$from"
+        fi
         to=$(cache_to "$scope")
-        if [ -n "$to" ]; then set -- "$@" --set "$service.cache-to=$to"; fi
+        if [ -n "$to" ] && [ "$scope" = "$read_scope" ]; then set -- "$@" --set "$service.cache-to=$to"; fi
     done
     # shellcheck disable=SC2086
     bake "$@" $others
