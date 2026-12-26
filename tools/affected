@@ -185,10 +185,10 @@ classify() {
             turn_on test-chart ;;
     esac
     # The database check installs the chart with the prod images of the services, runs their migrations and bootstraps
-    # OpenFGA and Temporal with the image of cell-bootstrap.
+    # OpenFGA and Temporal with the image of cell-bootstrap. No other check gives the clients of both a key and a certificate.
     case $1 in
         docker/cell-bootstrap/* | docker/openfga/Dockerfile | docker/openfga/apply.sh | docker/temporal/namespace.sh | \
-        contracts/authz/* | deploy/* | tests/databases/* | docker/postgres/* | apps/identity/migrations/* | \
+        contracts/authz/* | packages/platform-authz/* | packages/platform-temporal/* | apps/*/.rr.yaml | deploy/* | tests/databases/* | docker/postgres/* | apps/identity/migrations/* | \
         apps/audit/migrations/* | apps/notification/migrations/* | tools/build) turn_on test-databases ;;
     esac
     # The edge check reads the routers of web, the services and the template, and the metrics of Traefik behind the

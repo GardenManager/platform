@@ -178,6 +178,9 @@ docker/openfga/mutants.jq' \
     expect 'so does the script that creates the namespace of Temporal, with the checks of development that run it' \
         'docker/temporal/namespace.sh' \
         '' 'cross-cutting test-isolation test-temporal test-workflow-start test-tenant-provisioning test-tenant-lifecycle test-identity-events test-obs test-conformance test-e2e test-new-service test-databases'
+    expect 'the client of OpenFGA runs the database check, the only one whose OpenFGA asks for a key' \
+        'packages/platform-authz/src/OpenFgaClient.php' \
+        "$ALL_PROJECTS" 'cross-cutting test-isolation test-new-service test-databases'
     expect 'the guard of the authz profile runs the checks of make doctor and make up' \
         'docker/require-authz.sh' \
         '' 'cross-cutting test-isolation test-edge test-new-service'
@@ -207,7 +210,7 @@ docker/openfga/mutants.jq' \
         '' 'cross-cutting test-isolation test-workflow-replay'
     expect 'a service whose worker is removed runs the replay check, whose histories it may leave behind' \
         'apps/notification/.rr.yaml' \
-        'apps/notification' 'cross-cutting test-isolation test-notification test-identity-events test-e2e test-workflow-replay'
+        'apps/notification' 'cross-cutting test-isolation test-notification test-identity-events test-e2e test-workflow-replay test-databases'
     expect 'the replay check runs itself' \
         'tests/workflow-replay/check.sh' \
         '' 'cross-cutting test-isolation test-workflow-replay'
@@ -292,7 +295,7 @@ check_checks() {
         'apps/identity' 'cross-cutting test-isolation test-new-service test-login test-obs test-conformance test-e2e test-identity-events test-chart test-temporal test-workflow-start test-tenant-provisioning test-tenant-lifecycle test-workflow-replay'
     expect 'the RoadRunner configuration of a worker runs the chart check, whose probes ask its status address' \
         'apps/audit/.rr.yaml' \
-        'apps/audit' 'cross-cutting test-isolation test-audit-consumer test-audit-partitions test-conformance test-e2e test-chart test-temporal test-tenant-lifecycle test-workflow-replay'
+        'apps/audit' 'cross-cutting test-isolation test-audit-consumer test-audit-partitions test-conformance test-e2e test-chart test-temporal test-tenant-lifecycle test-workflow-replay test-databases'
     expect 'the environment defaults run every project and check' \
         '.env.dist' \
         "$ALL_PROJECTS" "$CHECKS"
