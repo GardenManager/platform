@@ -235,9 +235,9 @@ section_dependencies() {
 printf '\n== Dependencies\n'
 # What each dependency installs, by the modes of the pooled cell with every dependency installed.
 kinds_of() { printf '%s\n' "$2" | grep -E "$1"; }
-stores='^(Cluster|ExternalSecret .*-db-(owner|app|system)|Kafka|KafkaNodePool|KafkaTopic|StatefulSet|NetworkPolicy|Service (redis|otel-collector)|ExternalSecret redis-credentials|VTSingle|ConfigMap|Deployment otel-collector|IngressRoute traces)( |$)'
+stores='^(Cluster|Database|ObjectStore|ScheduledBackup|ExternalSecret (.*-db-(owner|app|system)|postgresql-backup)|Kafka|KafkaNodePool|KafkaTopic|StatefulSet|NetworkPolicy|Service (redis|otel-collector)|ExternalSecret redis-credentials|VTSingle|ConfigMap (otel-collector|grafana-datasource-traces)|Deployment otel-collector|IngressRoute traces)( |$)'
 expect 'installed dependencies create their resources' \
-    'Cluster ConfigMap Deployment ExternalSecret IngressRoute Kafka KafkaNodePool KafkaTopic NetworkPolicy Service StatefulSet VTSingle' \
+    'Cluster ConfigMap Database Deployment ExternalSecret IngressRoute Kafka KafkaNodePool KafkaTopic NetworkPolicy ObjectStore ScheduledBackup Service StatefulSet VTSingle' \
     "$(kinds_of "$stores" "$(kinds "$installed")" | cut -d ' ' -f 1 | sort -u | paste -s -d ' ' -)"
 expect 'expected ones create none, and nothing else goes with them' \
     "$(kinds_of "$stores" "$(kinds "$installed")")" "$(only_in "$(kinds "$installed")" "$(kinds "$expected")")"
@@ -356,7 +356,7 @@ expect 'the starter and the workers reach Temporal in the namespace of the cell,
     "$(printf 'Deployment audit-worker example-pooled\nDeployment identity-starter example-pooled\nDeployment identity-worker example-pooled')" \
     "$(environment "$manifests" TEMPORAL_NAMESPACE | sort)"
 expect 'the processes with a leader lock hold it on a direct connection of the system role' \
-    "$(printf 'audit-relay audit-db-rw:5432\nidentity-relay identity-db-rw:5432\nidentity-starter identity-db-rw:5432')" \
+    "$(printf 'audit-relay postgresql-rw:5432\nidentity-relay postgresql-rw:5432\nidentity-starter postgresql-rw:5432')" \
     "$(environment "$manifests" DATABASE_SYSTEM_URL | sed -n 's/^Deployment \([a-z]*-\(relay\|starter\)\) .*_system:[^@]*@\([^/]*\).*/\1 \3/p' | sort)"
 expect 'the servers and the Temporal workers have the three probes' \
     "$(cat << 'END'
@@ -474,19 +474,56 @@ expect 'the VMRules are those of the files of docker/vmalert/rules' \
 
 section_databases() {
 printf '\n== Databases\n'
-expect 'over the network only the roles of each service reach its database, and nothing reaches postgres or template1' \
-    "$(printf 'audit-db host audit audit_owner,audit_app,audit_system all scram-sha-256|host all all all reject\nidentity-db host identity identity_owner,identity_app,identity_system all scram-sha-256|host all all all reject\nnotification-db host notification notification_owner,notification_app,notification_system all scram-sha-256|host all all all reject')" \
-    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .metadata.name + " " + (.spec.postgresql.pg_hba | join("|"))' | sort)"
-expect 'a restart of each database cuts the open sessions after 15 s' \
-    '15
-15
-15' "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .spec.smartShutdownTimeout')"
-expect 'app is subject to row-level security and system bypasses it, in each database' \
-    "$(printf 'audit_app false\naudit_system true\nidentity_app false\nidentity_system true\nnotification_app false\nnotification_system true')" \
-    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .spec.managed.roles[] | .name + " " + (.bypassrls | tostring)' | sort)"
-expect 'the owner of each database is the role of its initdb' \
-    "$(printf 'audit audit_owner\nidentity identity_owner\nnotification notification_owner')" \
-    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster") | .spec.bootstrap.initdb.database + " " + .spec.bootstrap.initdb.owner' | sort)"
+cluster() { printf '%s\n' "$1" | yq -N "select(.kind == \"Cluster\") | $2"; }
+expect 'one cluster holds a database for each service, which its owner role owns and which stays when its resource goes' \
+    "$(printf 'postgresql audit audit_owner retain\npostgresql identity identity_owner retain\npostgresql notification notification_owner retain')" \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Database") | .spec.cluster.name + " " + .spec.name + " " + .spec.owner + " " + .spec.databaseReclaimPolicy' | sort)"
+expect 'over the network only the roles of each service reach its database, with TLS, and nothing reaches another one' \
+    'hostssl identity identity_owner,identity_app,identity_system all scram-sha-256
+hostssl audit audit_owner,audit_app,audit_system all scram-sha-256
+hostssl notification notification_owner,notification_app,notification_system all scram-sha-256
+host all all all reject' \
+    "$(cluster "$manifests" '.spec.postgresql.pg_hba[]')"
+expect 'a restart waits 15 s for the open sessions' 15 "$(cluster "$manifests" .spec.smartShutdownTimeout)"
+expect 'only the system roles bypass row-level security, and each role has the password of its Secret' \
+    "$(for service in audit identity notification; do for role in app owner system; do
+        printf '%s_%s %s %s-db-%s\n' $service $role "$([ $role = system ] && echo true || echo false)" $service $role
+    done; done)" \
+    "$(cluster "$manifests" '.spec.managed.roles[] | .name + " " + (.bypassrls | tostring) + " " + .passwordSecret.name' | sort)"
+expect 'a commit waits for a standby where there is one' \
+    '{"method":"any","number":1,"dataDurability":"preferred"} null' \
+    "$(cluster "$manifests" '.spec.postgresql.synchronous | @json') $(cluster "$dedicated" '.spec.postgresql.synchronous | @json')"
+expect 'Argo CD never deletes the cluster' 'Prune=false' "$(cluster "$manifests" '.metadata.annotations["argocd.argoproj.io/sync-options"]')"
+for rendered in "$manifests" "$expected"; do
+    host=$([ "$rendered" = "$manifests" ] && echo postgresql-rw || echo pg.stores.svc)
+    expect "each migration job first sets the privileges as the owner, at $host" \
+        "$(for service in audit identity notification; do echo "$host $service ${service}_owner --set=service=$service"; done)" \
+        "$(printf '%s\n' "$rendered" | yq -N 'select(.kind == "Job") | .spec.template.spec.initContainers[] | (.env | map({"key": .name, "value": .value}) | from_entries) as $env | $env.PGHOST + " " + $env.PGDATABASE + " " + $env.PGUSER + " " + (.command[] | select(test("--set=service")))' | sort)"
+done
+expect 'with those of development' \
+    "$(cat docker/postgres/privileges.sql)" \
+    "$(printf '%s\n' "$expected" | yq -N 'select(.kind == "ConfigMap" and .metadata.name == "postgresql-privileges") | .data["privileges.sql"]')"
+
+expect 'no backup is made by default' \
+    '' "$(printf '%s\n' "$dedicated" | yq -N '(select(.kind == "ObjectStore" or .kind == "ScheduledBackup") | .kind), (select(.kind == "Cluster") | .spec.plugins[].name)')"
+expect 'backup.enabled archives the write-ahead log and makes base backups in the store of the cell, below the name of the cluster' \
+    's3://example-backups/example-pooled https://s3.cell.example.test 30d postgresql-backup
+barman-cloud.cloudnative-pg.io true postgresql-backup postgresql
+postgresql 0 30 1 * * * plugin barman-cloud.cloudnative-pg.io true' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "ObjectStore") | .spec.configuration.destinationPath + " " + .spec.configuration.endpointURL + " " + .spec.retentionPolicy + " " + .spec.configuration.s3Credentials.accessKeyId.name')
+$(cluster "$manifests" '.spec.plugins[] | .name + " " + (.isWALArchiver | tostring) + " " + .parameters.barmanObjectName + " " + .parameters.serverName')
+$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "ScheduledBackup") | .spec.cluster.name + " " + .spec.schedule + " " + .spec.method + " " + .spec.pluginConfiguration.name + " " + (.spec.immediate | tostring)')"
+restored=$(render --set postgresql.installed.name=postgresql-2,postgresql.installed.recovery.from=postgresql,postgresql.installed.recovery.targetTime=2027-01-31T12:00:00Z)
+expect 'recovery.from starts a new cluster from the backups of another one, which the services then reach' \
+    'postgresql-2 {"recovery":{"source":"postgresql","recoveryTarget":{"targetTime":"2027-01-31T12:00:00Z"}}} postgresql postgresql postgresql-2
+postgresql-2-rw' \
+    "$(cluster "$restored" '.metadata.name + " " + (.spec.bootstrap | @json) + " " + .spec.externalClusters[0].name + " " + .spec.externalClusters[0].plugin.parameters.serverName + " " + .spec.plugins[0].parameters.serverName')
+$(environment "$restored" DATABASE_URL | sed 's|.*@\([^:]*\):.*|\1|' | sort -u)"
+refuses 'a backup requires its store' 'postgresql.installed.backup.destinationPath is required' --set postgresql.installed.backup.destinationPath=
+refuses 'and the access to it' 'externalSecrets.backupAccessKeyId.key is required' --set externalSecrets.backupAccessKeyId.key=
+refuses 'a restore requires the store of the backups' 'set its enabled to true' --set postgresql.installed.recovery.from=postgresql-1,postgresql.installed.backup.enabled=false
+refuses 'a cluster is never restored into its own backups' 'must be another cluster than postgresql.installed.name' --set postgresql.installed.recovery.from=postgresql
+refuses 'a time to go back to requires the cluster to restore' 'needs postgresql.installed.recovery.from' --set postgresql.installed.recovery.targetTime=2027-01-31T12:00:00Z
 expect 'only the migrations and the partition job read the passwords of the owners' \
     "$(printf 'CronJob audit-partitions\nJob audit-migrate\nJob audit-partitions-sync\nJob identity-migrate\nJob notification-migrate')" \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.. | select(has("secretKeyRef")) | .secretKeyRef.name | test("-db-owner$")) | .kind + " " + .metadata.name' | sort -u)"
@@ -645,7 +682,7 @@ notification-migrate Sync' \
 wave() { printf '%s\n' "$installed" | yq -N "select($1) | .metadata.annotations[\"argocd.argoproj.io/sync-wave\"]" | sort -n; }
 migrations=$(wave '.kind == "Job" and (.metadata.name | test("-migrate$"))' | tail -n 1)
 workloads=$(printf '%s\n' "$installed" | yq -N 'select(.kind == "Deployment" and (.metadata.name | test("^(web|identity|audit|notification)")) or .kind == "CronJob") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | head -n 1)
-stores=$(printf '%s\n' "$installed" | yq -N 'select(.kind == "Cluster" or .kind == "Kafka" or .kind == "KafkaTopic" or .kind == "ExternalSecret" or .kind == "StatefulSet") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | tail -n 1)
+stores=$(printf '%s\n' "$installed" | yq -N 'select(.kind == "Cluster" or .kind == "Kafka" or .kind == "KafkaTopic" or .kind == "ExternalSecret" or .kind == "StatefulSet" or .kind == "Database" or .kind == "ObjectStore") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | tail -n 1)
 if [ "$stores" -lt "$migrations" ] && [ "$migrations" -lt "$workloads" ]; then
     ok "the databases, Kafka and the secrets (wave $stores) come before the migrations ($migrations), and these before the workloads ($workloads)"
 else

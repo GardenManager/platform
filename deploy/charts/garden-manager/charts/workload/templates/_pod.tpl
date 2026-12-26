@@ -21,7 +21,8 @@ securityContext:
 {{- end }}
 
 {{/* The pod of a workload with its one container: dict with root, name, container, image, env as YAML and resources; and
-optionally command as a list, port, probes as YAML, gracePeriod in seconds and restartPolicy. */}}
+optionally command as a list, port, probes as YAML, gracePeriod in seconds, restartPolicy, and initContainers and volumes
+as YAML. */}}
 {{- define "workload.pod" -}}
 metadata:
   labels:
@@ -34,6 +35,10 @@ spec:
   terminationGracePeriodSeconds: {{ . }}
   {{- end }}
   {{- include "workload.podSecurity" . | nindent 2 }}
+  {{- with .initContainers }}
+  initContainers:
+    {{- . | trim | nindent 4 }}
+  {{- end }}
   containers:
     - name: {{ .container }}
       image: {{ include "workload.image" . | quote }}
@@ -53,4 +58,8 @@ spec:
       {{- end }}
       resources:
         {{- toYaml .resources | nindent 8 }}
+  {{- with .volumes }}
+  volumes:
+    {{- . | trim | nindent 4 }}
+  {{- end }}
 {{- end }}

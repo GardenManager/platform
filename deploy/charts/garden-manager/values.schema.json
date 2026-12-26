@@ -523,6 +523,12 @@
         "redisPassword": {
           "$ref": "#/$defs/storeItem"
         },
+        "backupAccessKeyId": {
+          "$ref": "#/$defs/storeItem"
+        },
+        "backupSecretAccessKey": {
+          "$ref": "#/$defs/storeItem"
+        },
         "smtpUsername": {
           "$ref": "#/$defs/storeItem"
         },
@@ -544,12 +550,15 @@
             "expected"
           ]
         },
+        "image": {
+          "type": "string"
+        },
         "installed": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "image": {
-              "type": "string"
+            "name": {
+              "$ref": "#/$defs/clusterName"
             },
             "instances": {
               "type": "integer",
@@ -560,6 +569,66 @@
             },
             "size": {
               "$ref": "#/$defs/quantity"
+            },
+            "resources": {
+              "$ref": "#/$defs/resources"
+            },
+            "parameters": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "backup": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "destinationPath": {
+                  "type": "string",
+                  "pattern": "^$|^s3://[^/ ]+(/[^/ ]+)*$",
+                  "description": "A bucket of S3 with an optional folder, without a slash at the end"
+                },
+                "endpointUrl": {
+                  "$ref": "#/$defs/url"
+                },
+                "region": {
+                  "type": "string"
+                },
+                "schedule": {
+                  "type": "string",
+                  "pattern": "^\\S+( \\S+){5}$",
+                  "description": "A schedule of cron with seconds first"
+                },
+                "retention": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*[dwm]$",
+                  "description": "A number of days, weeks or months, such as 30d"
+                }
+              }
+            },
+            "recovery": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "from": {
+                  "anyOf": [
+                    {
+                      "const": ""
+                    },
+                    {
+                      "$ref": "#/$defs/clusterName"
+                    }
+                  ]
+                },
+                "targetTime": {
+                  "type": "string",
+                  "pattern": "^$|^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+                  "description": "A time of RFC 3339"
+                }
+              }
             }
           }
         },
@@ -929,6 +998,12 @@
           "type": "string"
         }
       }
+    },
+    "clusterName": {
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^[a-z]([a-z0-9-]*[a-z0-9])?$",
+      "description": "A name of a Kubernetes resource"
     }
   }
 }

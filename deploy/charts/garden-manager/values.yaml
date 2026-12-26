@@ -185,6 +185,9 @@ externalSecrets:
   oidcClientSecret: {key: "", property: ""}
   # Required with redis.mode expected and no redis.expected.secretName.
   redisPassword: {key: "", property: ""}
+  # Required with postgresql.installed.backup.enabled.
+  backupAccessKeyId: {key: "", property: ""}
+  backupSecretAccessKey: {key: "", property: ""}
   smtpUsername: {key: "", property: ""}
   smtpPassword: {key: "", property: ""}
   notificationPrivateKey: {key: "", property: ""}
@@ -193,13 +196,44 @@ externalSecrets:
 # expected, where it exists already and the chart takes the settings below expected; the other settings are ignored.
 
 postgresql:
-  # installed: a cluster of CloudNativePG for each service.
+  # installed: one cluster of CloudNativePG with a database for each service.
   mode: installed
+  # The image of the installed cluster; in both modes its psql sets the privileges of the roles before the migrations.
+  image: ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie@sha256:03e8e8594880bd73b261e6caa9da385adda269b61f1ca9dd94f53e4d1b03c57e
   installed:
-    image: ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie@sha256:03e8e8594880bd73b261e6caa9da385adda269b61f1ca9dd94f53e4d1b03c57e
+    # The name of the cluster and of its folder in the object store of the backups; a restore takes another one.
+    name: postgresql
+    # With more than one, a commit waits for a standby while one is there.
     instances: 1
     storageClass: ""
-    size: 2Gi
+    size: 5Gi
+    # The memory limit must exceed shared_buffers, 128MB by default, with the memory of the connections.
+    resources:
+      requests: {cpu: 100m, memory: 512Mi}
+      limits: {memory: 2Gi}
+    # Parameters of PostgreSQL, as texts.
+    parameters:
+      max_connections: "200"
+    # The write-ahead log, archived as it is written, and a base backup at each time of the schedule, in an S3 object
+    # store. Needs the Barman Cloud plugin of CloudNativePG in the cluster.
+    backup:
+      enabled: false
+      # Required: such as s3://bucket/cell; the cluster writes below <its name>/ there.
+      destinationPath: ""
+      # Empty is AWS.
+      endpointUrl: ""
+      region: us-east-1
+      # Seconds first, in UTC.
+      schedule: "0 30 1 * * *"
+      # How far back a restore can go, in days, weeks or months.
+      retention: 30d
+    # A new cluster starts from the backups of another one below backup.destinationPath instead of empty. An existing
+    # cluster ignores it.
+    recovery:
+      # The name of that cluster; empty starts empty.
+      from: ""
+      # The time to go back to, such as 2027-01-31T12:00:00Z; empty is the end of its write-ahead log.
+      targetTime: ""
   # One server with a database for each service, its owner, app and system roles and their privileges, reached directly:
   # the relays and the starter hold a session-level lock, which a pooler in transaction mode loses.
   expected:

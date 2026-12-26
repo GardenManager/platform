@@ -18,25 +18,35 @@
 {{ .Values.web.tls.secretName | default "web-tls" }}
 {{- end }}
 
+{{/* The databases of the cell, each with the roles <name>_owner, <name>_app and <name>_system: a JSON list. */}}
+{{- define "gm.databases" -}}
+{{- list "identity" "audit" "notification" | toJson -}}
+{{- end }}
+
+{{/* Where a role of the database of a service connects, as JSON with host, port and secretName: dict with root, service and
+role. Always the primary itself, never a pooler: the relays and the starter hold a session-level lock. */}}
+{{- define "gm.database" -}}
+{{- $postgresql := .root.Values.postgresql -}}
+{{- if include "gm.installed" (dict "root" .root "name" "postgresql") -}}
+{{- dict "host" (printf "%s-rw" $postgresql.installed.name) "port" 5432 "secretName" (printf "%s-db-%s" .service .role) | toJson -}}
+{{- else -}}
+{{- $host := include "gm.expected" (dict "root" .root "name" "postgresql" "setting" "host") -}}
+{{- $path := printf "postgresql.expected.secretNames.%s.%s" .service .role -}}
+{{- $secret := required (printf "%s is required with postgresql.mode expected" $path) (index $postgresql.expected.secretNames .service .role) -}}
+{{- dict "host" $host "port" $postgresql.expected.port "secretName" $secret | toJson -}}
+{{- end -}}
+{{- end }}
+
 {{/* The connection URL of a role of the database of a service: dict with root, service, role and the env name. */}}
 {{- define "gm.databaseEnv" -}}
-{{- $host := printf "%s-db-rw" .service -}}
-{{- $port := 5432 -}}
-{{- $secret := printf "%s-db-%s" .service .role -}}
-{{- if not (include "gm.installed" (dict "root" .root "name" "postgresql")) -}}
-{{- $expected := .root.Values.postgresql.expected -}}
-{{- $host = include "gm.expected" (dict "root" .root "name" "postgresql" "setting" "host") -}}
-{{- $port = $expected.port -}}
-{{- $path := printf "postgresql.expected.secretNames.%s.%s" .service .role -}}
-{{- $secret = required (printf "%s is required with postgresql.mode expected" $path) (index $expected.secretNames .service .role) -}}
-{{- end -}}
+{{- $database := include "gm.database" . | fromJson -}}
 - name: {{ .env }}_PASSWORD
   valueFrom:
     secretKeyRef:
-      name: {{ $secret | quote }}
+      name: {{ $database.secretName | quote }}
       key: password
 - name: {{ .env }}
-  value: postgresql://{{ .service }}_{{ .role }}:$({{ .env }}_PASSWORD)@{{ $host }}:{{ $port }}/{{ .service }}?serverVersion=19.0&charset=utf8
+  value: postgresql://{{ .service }}_{{ .role }}:$({{ .env }}_PASSWORD)@{{ $database.host }}:{{ $database.port }}/{{ .service }}?serverVersion=19.0&charset=utf8
 {{- end }}
 
 {{/* Where the Redis of the cell is, as JSON with host, port, database and secretName: the root context. Traefik reaches it
