@@ -1,7 +1,7 @@
 #!/bin/sh
 # Creates the databases and roles named in SERVICE_DATABASES and TEST_DATABASES, or brings them back in line:
-# role attributes, settings and memberships, and the privileges on the databases, their public schema,
-# the owner's default privileges and the large-object functions. Tables and functions of the migrations are left alone.
+# role attributes, settings and memberships, the privileges of privileges.sql, which the chart applies too, and those
+# on the large-object functions. Tables and functions of the migrations are left alone.
 # Every statement is idempotent: postgres-init runs it at every start.
 
 set -eu
@@ -44,6 +44,8 @@ WHERE pg_get_userbyid(member) IN (SELECT name FROM service_role)
 SQL
 }
 
+PRIVILEGES=$(dirname "$0")/privileges.sql
+
 # reset_database <database>: no privileges on it but its owner's, run in the postgres database.
 RESET_DATABASE=$(cat <<'SQL'
 SELECT DISTINCT format('REVOKE ALL ON DATABASE %I FROM %s CASCADE', datname,
@@ -62,45 +64,13 @@ SELECT format('CREATE DATABASE %I OWNER %I', :'db', :'owner')
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db')
 \gexec
 SQL
-    admin --dbname=postgres --single-transaction --set=db="$1" --set=prefix="$2" <<SQL
-\\set owner :prefix '_owner'
-\\set app :prefix '_app'
-\\set system :prefix '_system'
-ALTER DATABASE :"db" OWNER TO :"owner";
-$RESET_DATABASE
-GRANT ALL ON DATABASE :"db" TO :"owner";
-GRANT CONNECT ON DATABASE :"db" TO :"app", :"system";
-SQL
-    admin --dbname="$1" --single-transaction --set=prefix="$2" <<'SQL'
-\set owner :prefix '_owner'
-\set app :prefix '_app'
-\set system :prefix '_system'
+    admin --dbname="$1" --single-transaction --set=service="$2" --set=owner="${2}_owner" \
+        --set=privileges="$PRIVILEGES" <<'SQL'
+ALTER DATABASE :"DBNAME" OWNER TO :"owner";
 ALTER SCHEMA public OWNER TO pg_database_owner;
-SELECT DISTINCT format('REVOKE ALL ON SCHEMA public FROM %s CASCADE',
-    CASE acl.grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(acl.grantee)) END)
-FROM pg_namespace, aclexplode(nspacl) AS acl
-WHERE nspname = 'public' AND acl.grantee <> nspowner
-\gexec
-REVOKE ALL ON SCHEMA public FROM PUBLIC CASCADE;
-GRANT USAGE ON SCHEMA public TO :"app", :"system";
-SELECT DISTINCT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I%s REVOKE ALL ON %s FROM %s CASCADE',
-    :'owner',
-    CASE defaclnamespace WHEN 0 THEN '' ELSE ' IN SCHEMA ' || quote_ident(nspname) END,
-    CASE defaclobjtype
-        WHEN 'r' THEN 'TABLES' WHEN 'S' THEN 'SEQUENCES' WHEN 'f' THEN 'FUNCTIONS'
-        WHEN 'T' THEN 'TYPES' WHEN 'n' THEN 'SCHEMAS' WHEN 'L' THEN 'LARGE OBJECTS'
-    END,
-    CASE acl.grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(acl.grantee)) END)
-FROM pg_default_acl
-LEFT JOIN pg_namespace ON pg_namespace.oid = defaclnamespace
-CROSS JOIN LATERAL aclexplode(defaclacl) AS acl
-WHERE defaclrole = :'owner'::regrole AND acl.grantee <> defaclrole
-\gexec
-ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA public
-    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"app", :"system";
-ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA public
-    GRANT USAGE, SELECT ON SEQUENCES TO :"app", :"system";
-ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+SET LOCAL ROLE :"owner";
+\i :privileges
+RESET ROLE;
 SELECT DISTINCT format('REVOKE ALL ON FUNCTION %s FROM %s CASCADE', pg_proc.oid::regprocedure,
     CASE acl.grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(acl.grantee)) END)
 FROM pg_proc
