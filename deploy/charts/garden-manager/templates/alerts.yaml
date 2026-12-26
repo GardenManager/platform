@@ -15,11 +15,7 @@
 apiVersion: operator.victoriametrics.com/v1beta1
 kind: VMRule
 metadata:
-  name: {{ $name }}
-  labels:
-    {{- include "gm.labels" (dict "root" $ "name" $name) | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" 2 | nindent 4 }}
+  {{- include "workload.metadata" (dict "root" $ "name" $name "wave" 2) | nindent 2 }}
 spec:
   groups:
     {{- toYaml $rules.groups | nindent 4 }}

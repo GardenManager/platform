@@ -1,0 +1,934 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "The settings of a Garden Manager cell",
+  "description": "The shape of the values. An empty text stands for a setting that is not given; the templates refuse to render without the required ones and name them.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": {
+      "type": "object"
+    },
+    "workload": {
+      "type": "object"
+    },
+    "cell": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^$|^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+          "description": "A label of Kubernetes"
+        },
+        "mode": {
+          "enum": [
+            "",
+            "pooled",
+            "dedicated"
+          ]
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "A UUID in lowercase"
+        },
+        "selfSignup": {
+          "type": "boolean"
+        },
+        "groupClaim": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "mappings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "tenant": {
+                    "$ref": "#/$defs/ulid"
+                  },
+                  "group": {
+                    "$ref": "#/$defs/ulid"
+                  }
+                },
+                "required": [
+                  "value",
+                  "tenant",
+                  "group"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "registry": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string",
+          "pattern": "^$|^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$"
+        },
+        "pullPolicy": {
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        }
+      }
+    },
+    "interim": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allTenantsActive": {
+          "type": "boolean"
+        }
+      }
+    },
+    "routing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "traefik",
+            "gateway"
+          ]
+        },
+        "traefik": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "entryPoints": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            },
+            "tracesEntryPoints": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "gateway": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "className": {
+              "type": "string"
+            },
+            "port": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "tracesPort": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "maximum": 65535
+            }
+          }
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rateLimit": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requestsPerSecond": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "burst": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    "web": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "$ref": "#/$defs/host"
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "secretName": {
+              "type": "string"
+            },
+            "clusterIssuer": {
+              "type": "string"
+            }
+          }
+        },
+        "contentSecurityPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "reportOnly": {
+              "type": "boolean"
+            }
+          }
+        },
+        "rateLimits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "loginStarts": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "loginCallbacks": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "invitationPages": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "logouts": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "grafanaUrl": {
+          "$ref": "#/$defs/url"
+        },
+        "resources": {
+          "$ref": "#/$defs/resources"
+        }
+      }
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicas": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "invitationEmails": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "perUserAndHour": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "perTenantAndDay": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "rateLimits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "invitationTokens": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "invitationRequests": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "logins": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "logouts": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "tenantSwitches": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "resources": {
+          "$ref": "#/$defs/resources"
+        },
+        "relay": {
+          "$ref": "#/$defs/process"
+        },
+        "consumer": {
+          "$ref": "#/$defs/process"
+        },
+        "starter": {
+          "$ref": "#/$defs/process"
+        },
+        "worker": {
+          "$ref": "#/$defs/process"
+        },
+        "idempotencyPurge": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "schedule": {
+              "$ref": "#/$defs/schedule"
+            }
+          }
+        },
+        "reconcile": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "schedule": {
+              "$ref": "#/$defs/schedule"
+            }
+          }
+        }
+      }
+    },
+    "audit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicas": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resources": {
+          "$ref": "#/$defs/resources"
+        },
+        "relay": {
+          "$ref": "#/$defs/process"
+        },
+        "consumer": {
+          "$ref": "#/$defs/process"
+        },
+        "worker": {
+          "$ref": "#/$defs/process"
+        },
+        "partitions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "schedule": {
+              "$ref": "#/$defs/schedule"
+            },
+            "monthsAhead": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "retentionMonths": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            }
+          }
+        },
+        "replay": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "schedule": {
+              "$ref": "#/$defs/schedule"
+            }
+          }
+        },
+        "purge": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "schedule": {
+              "$ref": "#/$defs/schedule"
+            }
+          }
+        }
+      }
+    },
+    "notification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicas": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resources": {
+          "$ref": "#/$defs/resources"
+        },
+        "consumer": {
+          "$ref": "#/$defs/process"
+        },
+        "publicKey": {
+          "type": "string",
+          "pattern": "^$|^[A-Za-z0-9+/]{43}=$",
+          "description": "32 bytes in base64"
+        }
+      }
+    },
+    "jobs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "resources": {
+          "$ref": "#/$defs/resources"
+        },
+        "migrationResources": {
+          "$ref": "#/$defs/resources"
+        }
+      }
+    },
+    "mailer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "$ref": "#/$defs/host"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "from": {
+          "type": "string"
+        }
+      }
+    },
+    "oidc": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "discoveryUrl": {
+          "$ref": "#/$defs/url"
+        },
+        "issuer": {
+          "$ref": "#/$defs/url"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "audiences": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "subjectClaim": {
+          "type": "string",
+          "minLength": 1
+        },
+        "accessTokenHandler": {
+          "enum": [
+            "oidc",
+            "oidc_user_info"
+          ]
+        },
+        "serviceClients": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "The name of a service"
+          }
+        }
+      }
+    },
+    "externalSecrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "store": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "ClusterSecretStore",
+                "SecretStore"
+              ]
+            },
+            "name": {
+              "type": "string"
+            }
+          }
+        },
+        "oidcClientSecret": {
+          "$ref": "#/$defs/storeItem"
+        },
+        "redisPassword": {
+          "$ref": "#/$defs/storeItem"
+        },
+        "smtpUsername": {
+          "$ref": "#/$defs/storeItem"
+        },
+        "smtpPassword": {
+          "$ref": "#/$defs/storeItem"
+        },
+        "notificationPrivateKey": {
+          "$ref": "#/$defs/storeItem"
+        }
+      }
+    },
+    "postgresql": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "installed",
+            "expected"
+          ]
+        },
+        "installed": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "type": "string"
+            },
+            "instances": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "storageClass": {
+              "type": "string"
+            },
+            "size": {
+              "$ref": "#/$defs/quantity"
+            }
+          }
+        },
+        "expected": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "host": {
+              "$ref": "#/$defs/host"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "secretNames": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "identity": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "owner": {
+                      "type": "string"
+                    },
+                    "app": {
+                      "type": "string"
+                    },
+                    "system": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "audit": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "owner": {
+                      "type": "string"
+                    },
+                    "app": {
+                      "type": "string"
+                    },
+                    "system": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "notification": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "owner": {
+                      "type": "string"
+                    },
+                    "app": {
+                      "type": "string"
+                    },
+                    "system": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "kafka": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "installed",
+            "expected"
+          ]
+        },
+        "installed": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "type": "string"
+            },
+            "replicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "storageClass": {
+              "type": "string"
+            },
+            "size": {
+              "$ref": "#/$defs/quantity"
+            }
+          }
+        },
+        "expected": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "brokers": {
+              "type": "string",
+              "pattern": "^$|^[^:,/ ]+:[0-9]+(,[^:,/ ]+:[0-9]+)*$",
+              "description": "host:port joined by commas"
+            }
+          }
+        }
+      }
+    },
+    "redis": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "installed",
+            "expected"
+          ]
+        },
+        "installed": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "type": "string"
+            },
+            "traefikNamespace": {
+              "type": "string",
+              "minLength": 1
+            },
+            "storageClass": {
+              "type": "string"
+            },
+            "size": {
+              "$ref": "#/$defs/quantity"
+            }
+          }
+        },
+        "expected": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "host": {
+              "$ref": "#/$defs/host"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "database": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "secretName": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "openfga": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "installed",
+            "expected"
+          ]
+        },
+        "expected": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "apiUrl": {
+              "$ref": "#/$defs/url"
+            },
+            "storeId": {
+              "$ref": "#/$defs/optionalUlid"
+            },
+            "modelId": {
+              "$ref": "#/$defs/optionalUlid"
+            }
+          }
+        }
+      }
+    },
+    "temporal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "installed",
+            "expected"
+          ]
+        },
+        "expected": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "address": {
+              "type": "string",
+              "pattern": "^$|^[^:/ ]+:[0-9]+$",
+              "description": "host:port"
+            },
+            "namespace": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "installed",
+            "expected"
+          ]
+        },
+        "installed": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "collector": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "image": {
+                  "type": "string"
+                },
+                "metricsEndpoint": {
+                  "$ref": "#/$defs/url"
+                }
+              }
+            },
+            "traces": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "image": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "repository": {
+                      "type": "string"
+                    },
+                    "tag": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "retention": {
+                  "type": "string"
+                },
+                "host": {
+                  "$ref": "#/$defs/host"
+                },
+                "storageClass": {
+                  "type": "string"
+                },
+                "size": {
+                  "$ref": "#/$defs/quantity"
+                }
+              }
+            },
+            "grafanaDatasourceUid": {
+              "type": "string"
+            }
+          }
+        },
+        "expected": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "endpoint": {
+              "$ref": "#/$defs/url"
+            },
+            "grafanaDatasourceUid": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "alerts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "url": {
+      "type": "string",
+      "pattern": "^$|^https?://[^/?# ]+[^? ]*$",
+      "description": "An http or https URL"
+    },
+    "host": {
+      "type": "string",
+      "pattern": "^$|^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$",
+      "description": "A host name or address, without a scheme or port"
+    },
+    "ulid": {
+      "type": "string",
+      "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+      "description": "A ULID in canonical form"
+    },
+    "optionalUlid": {
+      "type": "string",
+      "pattern": "^$|^[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+      "description": "A ULID in canonical form"
+    },
+    "schedule": {
+      "type": "string",
+      "pattern": "^\\S+( \\S+){4}$",
+      "description": "A schedule of cron"
+    },
+    "quantity": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?[kKMGTP]i?$",
+      "description": "A quantity of Kubernetes, such as 5Gi"
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requests": {
+          "type": "object"
+        },
+        "limits": {
+          "type": "object"
+        }
+      }
+    },
+    "process": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicas": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "resources": {
+          "$ref": "#/$defs/resources"
+        }
+      }
+    },
+    "storeItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "property": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

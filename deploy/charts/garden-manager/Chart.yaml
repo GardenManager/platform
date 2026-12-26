@@ -1,5 +1,9 @@
 apiVersion: v2
 name: garden-manager
-description: The first vertical slice of a Garden Manager cell, web, identity and audit with their workers, on PostgreSQL of CloudNativePG and Kafka of Strimzi.
+description: A Garden Manager cell, web, identity, audit and notification with their relays, consumers, Temporal workers and jobs, and the dependencies that it installs or expects.
 type: application
-version: 0.1.0
+version: 0.2.0
+dependencies:
+  # In charts/workload.
+  - name: workload
+    version: 0.1.0

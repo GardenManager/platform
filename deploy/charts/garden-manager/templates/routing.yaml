@@ -1,0 +1,183 @@
+{{- $root := . -}}
+{{- $web := .Values.web -}}
+{{- $host := required "web.host is required" $web.host -}}
+{{- $redis := include "gm.redis" . | fromJson -}}
+{{- $limit := .Values.edge.rateLimit -}}
+{{- $traces := dict -}}
+{{- if include "gm.installed" (dict "root" . "name" "telemetry") -}}
+{{- $traces = .Values.telemetry.installed.traces -}}
+{{- end -}}
+{{- $annotations := "" -}}
+{{- with .Values.routing.annotations -}}
+{{- $annotations = toYaml . -}}
+{{- end -}}
+{{- if not $web.tls.secretName }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  {{- include "workload.metadata" (dict "root" $root "name" "web" "wave" -2) | nindent 2 }}
+spec:
+  secretName: web-tls
+  dnsNames:
+    - {{ $host }}
+    {{- with $traces.host }}
+    - {{ . }}
+    {{- end }}
+  issuerRef:
+    kind: ClusterIssuer
+    name: {{ required "web.tls.clusterIssuer is required without web.tls.secretName" $web.tls.clusterIssuer }}
+{{- end }}
+---
+# The Traefik of the cluster counts the requests of a client in the Redis of the cell, one count for all its instances.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  {{- include "workload.metadata" (dict "root" $root "name" "web" "resource" "client-limit" "wave" 1) | nindent 2 }}
+spec:
+  rateLimit:
+    average: {{ $limit.requestsPerSecond }}
+    period: 1s
+    burst: {{ $limit.burst }}
+    sourceCriterion:
+      ipStrategy:
+        ipv6Subnet: 64
+    redis:
+      endpoints: ["{{ $redis.host }}:{{ $redis.port }}"]
+      db: {{ $redis.database }}
+      secret: {{ $redis.secretName }}
+      dialTimeout: 500ms
+      readTimeout: 1s
+      writeTimeout: 1s
+{{- if eq .Values.routing.kind "traefik" }}
+---
+# A request from a browser starts a new trace: web does not continue a trace context it sends.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  {{- include "workload.metadata" (dict "root" $root "name" "web" "resource" "web-new-trace" "wave" 1) | nindent 2 }}
+spec:
+  headers:
+    customRequestHeaders:
+      traceparent: ""
+      tracestate: ""
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  {{- include "workload.metadata" (dict "root" $root "name" "web" "wave" 1 "annotations" $annotations) | nindent 2 }}
+spec:
+  entryPoints:
+    {{- toYaml .Values.routing.traefik.entryPoints | nindent 4 }}
+  routes:
+    # A link with a secret, such as that of an invitation, carries it as `token`: no access log and no trace holds it.
+    - kind: Rule
+      match: Host(`{{ $host }}`) && QueryRegexp(`token`, `.`)
+      observability:
+        accessLogs: false
+        tracing: false
+      middlewares:
+        - name: client-limit
+        - name: web-new-trace
+      services:
+        - name: web
+          port: http
+    - kind: Rule
+      match: Host(`{{ $host }}`)
+      middlewares:
+        - name: client-limit
+        - name: web-new-trace
+      services:
+        - name: web
+          port: http
+  tls:
+    secretName: {{ include "gm.tlsSecret" $root }}
+{{- with $traces.host }}
+{{- $entryPoints := $root.Values.routing.traefik.tracesEntryPoints }}
+{{- if not $entryPoints }}
+{{- fail "routing.traefik.tracesEntryPoints is required with telemetry.installed.traces.host: entry points of the cluster's network only" }}
+{{- end }}
+---
+# The Jaeger query API, for the trace check of the end-to-end runner, without authentication.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  {{- include "workload.metadata" (dict "root" $root "name" "traces" "wave" 1 "annotations" $annotations) | nindent 2 }}
+spec:
+  entryPoints:
+    {{- toYaml $entryPoints | nindent 4 }}
+  routes:
+    - kind: Rule
+      match: Host(`{{ . }}`) && PathPrefix(`/select/jaeger/`)
+      services:
+        - name: vtsingle-traces
+          port: 10428
+  tls:
+    secretName: {{ include "gm.tlsSecret" $root }}
+{{- end }}
+{{- else }}
+{{- $gateway := .Values.routing.gateway }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  {{- include "workload.metadata" (dict "root" $root "name" "web" "wave" 1 "annotations" $annotations) | nindent 2 }}
+spec:
+  gatewayClassName: {{ required "routing.gateway.className is required with routing.kind gateway" $gateway.className }}
+  listeners:
+    - name: web
+      protocol: HTTPS
+      port: {{ required "routing.gateway.port is required with routing.kind gateway" $gateway.port }}
+      hostname: {{ $host }}
+      tls:
+        certificateRefs:
+          - name: {{ include "gm.tlsSecret" $root }}
+    {{- with $traces.host }}
+    # The cluster's network only: the API behind it has no authentication.
+    - name: traces
+      protocol: HTTPS
+      port: {{ required "routing.gateway.tracesPort is required with telemetry.installed.traces.host: a port that only the cluster's network reaches" $gateway.tracesPort }}
+      hostname: {{ . }}
+      tls:
+        certificateRefs:
+          - name: {{ include "gm.tlsSecret" $root }}
+    {{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  {{- include "workload.metadata" (dict "root" $root "name" "web" "wave" 1 "annotations" $annotations) | nindent 2 }}
+spec:
+  parentRefs:
+    - {name: web, sectionName: web}
+  hostnames:
+    - {{ $host }}
+  rules:
+    - filters:
+        # The Gateway API has no limit of its own; this one needs Traefik as the gateway, with its CRD provider.
+        - type: ExtensionRef
+          extensionRef: {group: traefik.io, kind: Middleware, name: client-limit}
+        # A request from a browser starts a new trace: web does not continue a trace context it sends.
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: [traceparent, tracestate]
+      backendRefs:
+        - {name: web, port: 8080}
+{{- with $traces.host }}
+---
+# The Jaeger query API, for the trace check of the end-to-end runner, without authentication.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  {{- include "workload.metadata" (dict "root" $root "name" "traces" "wave" 1 "annotations" $annotations) | nindent 2 }}
+spec:
+  parentRefs:
+    - {name: web, sectionName: traces}
+  hostnames:
+    - {{ . }}
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /select/jaeger}
+      backendRefs:
+        - {name: vtsingle-traces, port: 10428}
+{{- end }}
+{{- end }}

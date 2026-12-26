@@ -176,10 +176,12 @@ classify() {
     esac
     # The chart renders its topics from the Kafka catalog and its rules from those of vmalert, and its Collector adds up
     # metrics as the one of development does. Its check also requests the routes of web in the development stack and
-    # compares the rate limits of the cell with those of the Symfony .env files and of the development Traefik.
+    # compares the rate limits of the cell with those of the Symfony .env files and of the development Traefik, and its
+    # Temporal workers with the Compose file of identity and the .rr.yaml of each service.
     case $1 in
         deploy/* | tests/chart/* | contracts/events/topics.csv | docker/vmalert/rules/* | docker/otel-collector/* | \
-        apps/web/compose.yaml | apps/web/.env | apps/identity/.env | docker/traefik/dynamic/client-limit.yaml) \
+        apps/web/compose.yaml | apps/web/.env | apps/identity/.env | apps/identity/compose.yaml | \
+        apps/identity/.rr.yaml | apps/audit/.rr.yaml | docker/traefik/dynamic/client-limit.yaml) \
             turn_on test-chart ;;
     esac
     # The edge check reads the routers of web, the services and the template, and the metrics of Traefik behind the

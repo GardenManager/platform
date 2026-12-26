@@ -433,11 +433,11 @@ test-qa: .env ## Check the QA toolchain against the passing and failing fixtures
 	@$(QA_RUN) sh tests/qa/check-qa.sh
 
 .PHONY: test-chart
-test-chart: ## Lint the chart of deploy/charts with Helm of Argo CD's version and the values of the cell of tests/chart, validate its manifests against their schemas, and check its topics, alerts, database roles, sync order, certificate, container security, the start of its Collector without a deprecation and required settings
+test-chart: ## Lint the chart of deploy/charts with Helm of Argo CD's version and the values of its pooled and dedicated example, validate its manifests in every mode of its routes and dependencies against their schemas, and check its routes, dependencies, processes, topics, alerts, database roles, sync order, certificate, container security, the start of its Collector without a deprecation and the values it refuses
 	@sh tests/chart/check.sh
 
 .PHONY: publish-images
-publish-images: .env ## Build the prod images of web, identity, audit and notification and push them as <registry>/<name>:<tag>; registry= and tag= are required, the registry needs a docker login, and cache=gha or cache=gha-write works on a runner only
+publish-images: .env ## Build the prod images of web, identity, audit and notification and of the Temporal workers identity-worker and audit-worker and push them as <registry>/<name>:<tag>; registry= and tag= are required, the registry needs a docker login, and cache=gha or cache=gha-write works on a runner only
 	$(if $(registry),,$(error registry= is required, such as ghcr.io/gardenmanager))
 	$(if $(tag),,$(error tag= is required, such as the commit of main))
 	@sh tools/publish-images $(if $(cache),--cache=$(cache)) '$(registry)' '$(tag)'

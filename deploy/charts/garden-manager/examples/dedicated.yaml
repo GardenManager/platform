@@ -1,0 +1,74 @@
+# A dedicated cell: one customer, whose users come by invitation, with the provider of that customer, a Redis of its own,
+# routes of the Gateway API and one of each process.
+# No real cluster: every host, id and key is an example. The mail server, the store and the provider are the cell's own.
+
+cell:
+  name: example-dedicated
+  mode: dedicated
+  namespace: 2b7e9a10-4c6d-4f38-8a51-9d0c3e7f6b24
+  selfSignup: false
+
+images:
+  # A commit of main.
+  tag: 0123456789abcdef0123456789abcdef01234567
+
+routing:
+  kind: gateway
+  gateway:
+    className: traefik
+    port: 8443
+
+web:
+  host: garden.customer.example.test
+
+audit:
+  partitions:
+    retentionMonths: 24
+
+notification:
+  publicKey: t3+hjv+kzGeEFuBhsP+Q1pYIiAVhDCq3FmolMUZ91HY=
+
+mailer:
+  host: smtp.customer.example.test
+  from: Garden Manager <no-reply@customer.example.test>
+
+oidc:
+  discoveryUrl: https://login.customer.example.test/.well-known/openid-configuration
+  issuer: https://login.customer.example.test
+  clientId: garden-manager
+
+externalSecrets:
+  store:
+    name: customer-store
+  oidcClientSecret: {key: oidc-clients, property: garden-manager}
+  smtpUsername: {key: smtp, property: username}
+  smtpPassword: {key: smtp, property: password}
+  notificationPrivateKey: {key: notification, property: private-key}
+
+postgresql:
+  mode: installed
+
+kafka:
+  mode: installed
+
+redis:
+  mode: installed
+
+openfga:
+  mode: expected
+  expected:
+    apiUrl: http://openfga.customer-openfga.svc:8080
+    storeId: 01JF3Q7X8Y9Z0A1B2C3D4E5F6J
+    modelId: 01JF3Q7X8Y9Z0A1B2C3D4E5F6K
+
+temporal:
+  mode: expected
+  expected:
+    address: temporal-frontend.customer-temporal.svc:7233
+    namespace: example-dedicated
+
+telemetry:
+  mode: installed
+  installed:
+    collector:
+      metricsEndpoint: http://metrics.monitoring.svc:8480/insert/0/opentelemetry/v1/metrics

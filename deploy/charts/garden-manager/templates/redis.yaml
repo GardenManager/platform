@@ -1,0 +1,98 @@
+{{- if include "gm.installed" (dict "root" . "name" "redis") -}}
+{{- $redis := .Values.redis.installed -}}
+# The sessions, caches, locks and rate limits of the cell. Each key of a session or a limit expires, so a full memory drops
+# the expiring keys that were used least recently.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "redis" "wave" -2) | nindent 2 }}
+spec:
+  serviceName: redis
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "workload.selector" (dict "root" . "name" "redis") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "workload.selector" (dict "root" . "name" "redis") | nindent 8 }}
+    spec:
+      {{- include "workload.podSecurity" . | nindent 6 }}
+      containers:
+        - name: valkey
+          image: {{ $redis.image }}
+          args:
+            - valkey-server
+            - --requirepass
+            - $(REDIS_PASSWORD)
+            - --appendonly
+            - "yes"
+            - --save
+            - ""
+            - --maxmemory
+            - 256mb
+            - --maxmemory-policy
+            - volatile-lru
+          ports:
+            - {name: redis, containerPort: 6379}
+          {{- include "workload.containerSecurity" . | nindent 10 }}
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: redis-credentials, key: password}
+            # Of valkey-cli in the probe.
+            - name: REDISCLI_AUTH
+              value: $(REDIS_PASSWORD)
+          livenessProbe:
+            tcpSocket: {port: redis}
+            periodSeconds: 10
+          readinessProbe:
+            exec:
+              command: [sh, -c, "valkey-cli ping | grep -q PONG"]
+            periodSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /data}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {memory: 512Mi}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $redis.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $redis.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "redis" "wave" -2) | nindent 2 }}
+spec:
+  selector:
+    {{- include "workload.selector" (dict "root" . "name" "redis") | nindent 4 }}
+  ports:
+    - {name: redis, port: 6379, targetPort: redis}
+---
+# The pods of the cell, and Traefik, which counts the requests of a client there.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "redis" "wave" -2) | nindent 2 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "workload.selector" (dict "root" . "name" "redis") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $redis.traefikNamespace }}
+      ports:
+        - {protocol: TCP, port: redis}
+{{- end }}

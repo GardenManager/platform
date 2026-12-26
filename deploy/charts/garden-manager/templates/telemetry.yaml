@@ -38,7 +38,7 @@ exporters:
       batch:
         flush_timeout: 200ms
   otlp_http/victoriametrics:
-    metrics_endpoint: {{ required "telemetry.collector.metricsEndpoint is required" .Values.telemetry.collector.metricsEndpoint }}
+    metrics_endpoint: {{ required "telemetry.installed.collector.metricsEndpoint is required with telemetry.mode installed" .Values.telemetry.installed.collector.metricsEndpoint }}
     retry_on_failure: *retry
     sending_queue: *queue
 service:
@@ -53,16 +53,13 @@ service:
       exporters: [otlp_http/victoriametrics]
 {{- end }}
 {{- $root := . -}}
-{{- $telemetry := .Values.telemetry -}}
+{{- if include "gm.installed" (dict "root" . "name" "telemetry") -}}
+{{- $telemetry := .Values.telemetry.installed -}}
 # The VictoriaTraces of the cell, run by the VictoriaMetrics operator of the cluster.
 apiVersion: operator.victoriametrics.com/v1
 kind: VTSingle
 metadata:
-  name: traces
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" "traces") | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" -2 | nindent 4 }}
+  {{- include "workload.metadata" (dict "root" $root "name" "traces" "wave" -2) | nindent 2 }}
 spec:
   image:
     repository: {{ $telemetry.traces.image.repository }}
@@ -83,11 +80,7 @@ spec:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: otel-collector
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" "otel-collector") | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" -2 | nindent 4 }}
+  {{- include "workload.metadata" (dict "root" $root "name" "otel-collector" "wave" -2) | nindent 2 }}
 data:
   config.yaml: |
     {{- include "gm.collectorConfig" . | nindent 4 }}
@@ -95,11 +88,7 @@ data:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: otel-collector
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" "otel-collector") | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" -2 | nindent 4 }}
+  {{- include "workload.metadata" (dict "root" $root "name" "otel-collector" "wave" -2) | nindent 2 }}
 spec:
   # The Collector adds up the deltas of the request workers: two of them would write two sums to one series.
   replicas: 1
@@ -107,22 +96,22 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      {{- include "gm.selector" (dict "root" $root "name" "otel-collector") | nindent 6 }}
+      {{- include "workload.selector" (dict "root" $root "name" "otel-collector") | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "gm.selector" (dict "root" $root "name" "otel-collector") | nindent 8 }}
+        {{- include "workload.selector" (dict "root" $root "name" "otel-collector") | nindent 8 }}
       annotations:
         checksum/config: {{ include "gm.collectorConfig" . | sha256sum | trunc 16 }}
     spec:
-      {{- include "gm.podSecurity" . | nindent 6 }}
+      {{- include "workload.podSecurity" . | nindent 6 }}
       containers:
         - name: collector
           image: {{ $telemetry.collector.image }}
           args: [--config=/etc/otelcol/config.yaml]
           ports:
             - {name: otlp-http, containerPort: 4318}
-          {{- include "gm.containerSecurity" . | nindent 10 }}
+          {{- include "workload.containerSecurity" . | nindent 10 }}
           volumeMounts:
             - {name: config, mountPath: /etc/otelcol, readOnly: true}
           resources:
@@ -136,17 +125,13 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: otel-collector
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" "otel-collector") | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" -2 | nindent 4 }}
+  {{- include "workload.metadata" (dict "root" $root "name" "otel-collector" "wave" -2) | nindent 2 }}
 spec:
   selector:
-    {{- include "gm.selector" (dict "root" $root "name" "otel-collector") | nindent 4 }}
+    {{- include "workload.selector" (dict "root" $root "name" "otel-collector") | nindent 4 }}
   ports:
     - {name: otlp-http, port: 4318, targetPort: otlp-http}
-{{- with $telemetry.traces.grafanaDatasourceUid }}
+{{- with $telemetry.grafanaDatasourceUid }}
 ---
 # A data source of the Grafana whose sidecar loads ConfigMaps labelled grafana_datasource from every namespace.
 apiVersion: v1
@@ -155,9 +140,9 @@ metadata:
   name: grafana-datasource-traces
   labels:
     grafana_datasource: "1"
-    {{- include "gm.labels" (dict "root" $root "name" "traces") | nindent 4 }}
+    {{- include "workload.labels" (dict "root" $root "name" "traces") | nindent 4 }}
   annotations:
-    {{- include "gm.wave" -2 | nindent 4 }}
+    {{- include "workload.wave" -2 | nindent 4 }}
 data:
   garden-manager-traces.yaml: |
     apiVersion: 1
@@ -169,32 +154,4 @@ data:
         url: http://vtsingle-traces.{{ $root.Release.Namespace }}.svc:10428/select/jaeger
         editable: false
 {{- end }}
-{{- with $telemetry.traces.host }}
-{{- if not $telemetry.traces.entryPoints }}
-{{- fail "telemetry.traces.entryPoints is required with telemetry.traces.host: entry points of the cluster's network only" }}
-{{- end }}
----
-# The Jaeger query API, for the trace check of the end-to-end runner, without authentication.
-apiVersion: traefik.io/v1alpha1
-kind: IngressRoute
-metadata:
-  name: traces
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" "traces") | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" 1 | nindent 4 }}
-    {{- with $root.Values.routeAnnotations }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
-spec:
-  entryPoints:
-    {{- toYaml $telemetry.traces.entryPoints | nindent 4 }}
-  routes:
-    - kind: Rule
-      match: Host(`{{ . }}`) && PathPrefix(`/select/jaeger/`)
-      services:
-        - name: vtsingle-traces
-          port: 10428
-  tls:
-    secretName: {{ include "gm.tlsSecret" $root }}
 {{- end }}

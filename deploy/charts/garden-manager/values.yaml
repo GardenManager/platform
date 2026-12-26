@@ -1,10 +1,15 @@
-# The settings of a cell; the values file of the cell gives those marked required.
+# The settings of a cell; the values file of the cell gives those marked required. examples/ holds a pooled and a
+# dedicated cell, and values.schema.json refuses an unknown setting or a value of the wrong shape.
 
 cell:
-  # Required: the deployment.environment.name of the telemetry.
+  # Required: the id of the cell, the deployment.environment.name of its telemetry and a label of every resource.
   name: ""
+  # Required: pooled, a cell of many customers, or dedicated, the cell of one, which is invite-only. It changes no size
+  # and no number of replicas.
+  mode: ""
   # Required: the UUID that every principal id derives from; never change it once users signed in.
   namespace: ""
+  # Whether a user with a verified email may sign up without an invitation; a dedicated cell has to set false.
   selfSignup: true
   # The groups of the tenants follow a claim of the access tokens at each login.
   groupClaim:
@@ -24,6 +29,26 @@ images:
 interim:
   allTenantsActive: false
 
+# How requests from outside reach web, the only service with a route.
+routing:
+  # traefik renders the resources of Traefik, gateway a Gateway of the cell with its routes. Both need Traefik, for the
+  # limit of a client.
+  kind: traefik
+  traefik:
+    # The entry points of web.
+    entryPoints: [websecure]
+    # Required with telemetry.installed.traces.host: the entry points of the cluster's network only, as the API of the
+    # traces is not authenticated.
+    tracesEntryPoints: []
+  gateway:
+    className: traefik
+    # Required with kind gateway: the port of an entry point of Traefik as its container listens on it, such as 8443.
+    port: null
+    # Required with telemetry.installed.traces.host: that of an entry point of the cluster's network only.
+    tracesPort: null
+  # The annotations of the routes, and of the Gateway, such as the target that external-dns publishes for their hosts.
+  annotations: {}
+
 edge:
   # The requests that one client may send through the Traefik of the cluster: a second on average, and at once. A client
   # is the peer of its connection to Traefik, or the /64 network of an IPv6 one, whatever X-Forwarded-For says.
@@ -36,9 +61,8 @@ web:
   host: ""
   replicas: 1
   workers: 4
-  entryPoints: [websecure]
   tls:
-    # A TLS Secret of the namespace for web.host and telemetry.traces.host, such as a reflected wildcard; empty issues
+    # A TLS Secret of the namespace for web.host and the host of the traces, such as a reflected wildcard; empty issues
     # the certificate web-tls from clusterIssuer.
     secretName: ""
     clusterIssuer: letsencrypt-production
@@ -61,7 +85,6 @@ web:
 identity:
   replicas: 1
   workers: 4
-  relayReplicas: 1
   # The invitation emails, new and sent again, that a user sends in all of their tenants, and a tenant.
   invitationEmails:
     perUserAndHour: 20
@@ -74,35 +97,64 @@ identity:
     logins: 30
     logouts: 30
     tenantSwitches: 30
-  idempotencyPurge:
-    # The purge of the idempotency keys past their 24 hours.
-    schedule: "7 * * * *"
   resources: *php
+  # One relay publishes the outbox; more of them wait to take over.
+  relay: &process
+    replicas: 1
+    resources: &console
+      requests: {cpu: 20m, memory: 96Mi}
+      limits: {memory: 256Mi}
+  # The projector of the authorization tuples; more of them share the partitions of its topic.
+  consumer: *process
+  # One starter starts the workflows; more of them wait to take over.
+  starter: *process
+  # The Temporal worker: a process for the workflows and two for the activities in each pod.
+  worker: &worker
+    replicas: 1
+    resources: *php
+  idempotencyPurge:
+    # The purge of the idempotency keys past their 24 hours, of the recorded activities and of deleted tenants.
+    schedule: "7 * * * *"
+  reconcile:
+    # The repair of the authorization tuples from the rows.
+    schedule: "27 3 * * *"
 
 audit:
   replicas: 1
   workers: 4
-  relayReplicas: 1
-  consumerReplicas: 1
+  resources: *php
+  relay: *process
+  # More consumers share the partitions of the topic of the audit events.
+  consumer: *process
+  worker: *worker
   partitions:
     schedule: "17 * * * *"
     monthsAhead: 3
     # Required: the months a partition of the audit log is kept after its end; a drop is irreversible.
-    retentionMonths: ""
+    retentionMonths: null
   replay:
     # The replay of the audit events dead-lettered for a month without a partition, after the partition job.
     schedule: "47 * * * *"
-  resources: *php
+  purge:
+    # The purge of the recorded activities and of the deleted tenants without an entry.
+    schedule: "37 * * * *"
 
 notification:
   replicas: 1
   # The HTTP server answers the health endpoints only.
   workers: 1
-  # The consumer sends the emails; more replicas share the partitions of its topic.
-  consumerReplicas: 1
+  resources: *php
+  # The consumer sends the emails; more of them share the partitions of its topic.
+  consumer: *process
   # Required: the public key of externalSecrets.notificationPrivateKey, both X25519 keys of 32 bytes in base64.
   publicKey: ""
-  resources: *php
+
+# The jobs of every service, and the migrations.
+jobs:
+  resources: *console
+  migrationResources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
 
 # The mail server of the cell, reached with TLS only: implicit on port 465, STARTTLS on any other.
 mailer:
@@ -112,14 +164,13 @@ mailer:
   # Required: the sender of every email, such as Garden Manager <no-reply@example.com>.
   from: ""
 
-# The annotations of the IngressRoutes of the cell, such as the target that external-dns publishes for their hosts.
-routeAnnotations: {}
-
 oidc:
   # Required: the settings of ADR-020.
   discoveryUrl: ""
   issuer: ""
   clientId: ""
+  # The clients whose tokens identity and audit take for those of a user; empty is clientId alone.
+  audiences: []
   subjectClaim: sub
   accessTokenHandler: oidc
   # The clients whose tokens name a service and not a user, such as {service-identity: identity}. No service of the chart
@@ -132,47 +183,112 @@ externalSecrets:
     name: ""
   # The items of the store; each is a key and a property.
   oidcClientSecret: {key: "", property: ""}
+  # Required with redis.mode expected and no redis.expected.secretName.
   redisPassword: {key: "", property: ""}
   smtpUsername: {key: "", property: ""}
   smtpPassword: {key: "", property: ""}
   notificationPrivateKey: {key: "", property: ""}
 
-redis:
-  host: ""
-  port: 6379
-  database: 0
+# The dependencies. The mode of each is installed, where the chart creates it from the settings below installed, or
+# expected, where it exists already and the chart takes the settings below expected; the other settings are ignored.
 
 postgresql:
-  image: ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie@sha256:03e8e8594880bd73b261e6caa9da385adda269b61f1ca9dd94f53e4d1b03c57e
-  instances: 1
-  storageClass: ""
-  size: 2Gi
+  # installed: a cluster of CloudNativePG for each service.
+  mode: installed
+  installed:
+    image: ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie@sha256:03e8e8594880bd73b261e6caa9da385adda269b61f1ca9dd94f53e4d1b03c57e
+    instances: 1
+    storageClass: ""
+    size: 2Gi
+  # One server with a database for each service, its owner, app and system roles and their privileges, reached directly:
+  # the relays and the starter hold a session-level lock, which a pooler in transaction mode loses.
+  expected:
+    # Required.
+    host: ""
+    port: 5432
+    # Required: the Secrets of the namespace with the password of each role under the key password, safe in a URL.
+    secretNames:
+      identity: {owner: "", app: "", system: ""}
+      audit: {owner: "", app: "", system: ""}
+      notification: {owner: "", app: "", system: ""}
 
 kafka:
-  version: 4.3.2
-  replicas: 1
-  storageClass: ""
-  size: 5Gi
-
-telemetry:
-  collector:
-    image: otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
-    # Required: the OTLP/HTTP metrics endpoint of VictoriaMetrics.
-    metricsEndpoint: ""
-  traces:
-    # The VictoriaTraces of the cell, created by the VictoriaMetrics operator.
-    image:
-      repository: victoriametrics/victoria-traces
-      tag: v0.13.0
-    retention: 7d
+  # installed: a cluster of Strimzi with the topics of the event contracts.
+  mode: installed
+  installed:
+    version: 4.3.2
+    replicas: 1
     storageClass: ""
     size: 5Gi
-    # The host of the Jaeger query API, for the trace check of the end-to-end runner; empty routes none.
+  # A cluster with the topics of the event contracts, reached without TLS or credentials, which the clients do not support
+  # yet.
+  expected:
+    # Required: the bootstrap servers, host:port joined by commas.
+    brokers: ""
+
+redis:
+  # installed: one Valkey.
+  mode: expected
+  installed:
+    image: valkey/valkey:9.2.2-trixie@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+    storageClass: ""
+    size: 1Gi
+    # The namespace of the Traefik that counts the requests of a client there.
+    traefikNamespace: traefik
+  expected:
+    # Required: a name that Traefik resolves from its own namespace too.
     host: ""
-    # Required with host: the entry points of the cluster's network only, as the API is not authenticated.
-    entryPoints: []
+    port: 6379
+    database: 0
+    # A Secret of the namespace with username, default for a Redis without users, and password, safe in a URL; empty
+    # creates it from externalSecrets.redisPassword.
+    secretName: ""
+
+openfga:
+  # The chart does not install it yet.
+  mode: expected
+  # A server without authentication, which the client does not support yet, and a store with the model of contracts/authz.
+  expected:
+    # Required.
+    apiUrl: ""
+    storeId: ""
+    modelId: ""
+
+temporal:
+  # The chart does not install it yet.
+  mode: expected
+  # A server without TLS or credentials, which the clients do not support yet.
+  expected:
+    # Required: host:port of the frontend.
+    address: ""
+    # Required: a namespace of the cell alone.
+    namespace: ""
+
+telemetry:
+  # installed: a Collector and a VictoriaTraces of the cell.
+  mode: installed
+  installed:
+    collector:
+      image: otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
+      # Required: the OTLP/HTTP metrics endpoint of VictoriaMetrics.
+      metricsEndpoint: ""
+    traces:
+      # The VictoriaTraces of the cell, created by the VictoriaMetrics operator.
+      image:
+        repository: victoriametrics/victoria-traces
+        tag: v0.13.0
+      retention: 7d
+      storageClass: ""
+      size: 5Gi
+      # The host of the Jaeger query API, for the trace check of the end-to-end runner; empty routes none.
+      host: ""
     # The data source of the Grafana that discovers labelled ConfigMaps; empty creates none.
     grafanaDatasourceUid: gm-victoria-traces
+  expected:
+    # Required: the OTLP/HTTP endpoint of a Collector that adds up the deltas of the request workers, as that of the chart.
+    endpoint: ""
+    # The Jaeger data source of the Grafana at web.grafanaUrl; empty links no trace.
+    grafanaDatasourceUid: ""
 
 alerts:
   enabled: true

@@ -1,16 +1,21 @@
 #!/bin/sh
-# make test-chart: lints the chart of deploy/charts with the values of a cell of no real cluster, tests/chart/cell.yaml,
-# validates what it renders against the schemas of their kinds, and checks the contract of the chart: the topics of
-# contracts/events/topics.csv, the alerts of docker/vmalert/rules, the roles of the databases and of the replay of the
-# audit dead letters, the order of migrations, partition job, workloads and alerts, the certificate of the routes, the
-# containers' security, the start of the Collector without a deprecation, its sums of the deltas of the request
-# workers, the limit of a client at Traefik, its access log for a link with a token and the settings it refuses to
-# render without.
+# make test-chart: lints the chart of deploy/charts with the values of its examples, a pooled and a dedicated cell of no
+# real cluster, validates what it renders in each mode of its routes and dependencies against the schemas of their
+# kinds, and checks the contract of the chart: the values it refuses; the routes of Traefik and of the Gateway API; what
+# each dependency installs and what it requires when it is expected; the processes, their images, probes and disruption
+# budgets; the topics of contracts/events/topics.csv, the alerts of docker/vmalert/rules, the roles of the databases and
+# of the replay of the audit dead letters, the order of migrations, partition job, workloads and alerts, the certificate
+# of the routes, the containers' security, the start of the Collector without a deprecation, its sums of the deltas of
+# the request workers, the limit of a client at Traefik and its access log for a link with a token.
 # kubeconform downloads the schemas from GitHub and runs again, with waits of 225 s in all, while a download
 # fails.
+# The sections run at the same time and print one after another.
 # Helm, at the version Argo CD renders with, kubeconform, yq, the Collector and Traefik run in containers. Run from the
 # repository root.
 set -u
+
+# One order of sort and comm on every machine.
+export LC_ALL=C
 
 HELM=alpine/helm:4.3.2@sha256:a3b9d617c0c30a6c488cebb429c4ba83995a26dc2184599af5fd408a361b2e67
 KUBECONFORM=ghcr.io/yannh/kubeconform:v0.7.0@sha256:85dbef6b4b312b99133decc9c6fc9495e9fc5f92293d4ff3b7e1b30f5611823c
@@ -20,33 +25,57 @@ TRAEFIK=$(sed -n 's/^    image: \(traefik:.*\)$/\1/p' compose.yaml)
 # The JSON schemas of the custom resources, at a fixed commit of the catalog.
 CRDS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/c8d113b36f975e6aa942b34a80a2074d242dea08/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 CHART=deploy/charts/garden-manager
-VALUES=tests/chart/cell.yaml
-TAG=0123456789abcdef0123456789abcdef01234567
+VALUES=$CHART/examples/pooled.yaml
+DEDICATED=$CHART/examples/dedicated.yaml
+TAG=$(sed -n 's/^  tag: //p' "$VALUES")
+# Every dependency expected, with its endpoint and secrets.
+EXPECTED='--set postgresql.mode=expected,postgresql.expected.host=pg.stores.svc'
+for service in identity audit notification; do
+    for role in owner app system; do
+        EXPECTED="$EXPECTED --set postgresql.expected.secretNames.$service.$role=pg-$service-$role"
+    done
+done
+EXPECTED="$EXPECTED --set kafka.mode=expected,kafka.expected.brokers=kafka.stores.svc:9092"
+EXPECTED="$EXPECTED --set redis.mode=expected,redis.expected.host=redis.stores.svc,redis.expected.secretName=stores-redis"
+EXPECTED="$EXPECTED --set telemetry.mode=expected,telemetry.expected.endpoint=http://collector.telemetry.svc:4318"
 # The seconds to wait before each further download of the schemas, shared by every validation.
 waits='15 30 60 120'
 # The Docker network of kubeconform, the default one when empty.
 network=
-schemas=$(mktemp -d)
-trap 'rm -rf "$schemas"' EXIT
+work=$(mktemp -d)
+schemas=$work/schemas
+mkdir "$schemas"
+collector=gm-chart-collector-$$
+traefik=gm-chart-traefik-$$
+cleanup() {
+    trap '' HUP INT TERM
+    # shellcheck disable=SC2046
+    kill $(jobs -p) 2> /dev/null
+    docker rm --force "$tools-helm" "$tools-yq" "$collector" "$traefik-cell" "$traefik-development" > /dev/null 2>&1
+    rm -rf "$work"
+}
+trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-failures=0
 ok() { printf 'ok    %s\n' "$*"; }
-fail() { printf 'FAIL  %s\n' "$*"; failures=$((failures + 1)); }
+fail() { printf 'FAIL  %s\n' "$*"; }
 
+# Helm and yq each run in one container, as a start for every call would take most of the time.
+tools=gm-chart-tools-$$
+start() { docker run --detach --rm --init --name "$tools-$1" --entrypoint sleep -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/repo:ro" -w /repo "$2" infinity > /dev/null; }
 run() {
-    image=$1
+    tool=$1
     shift
-    docker run --rm -i -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/repo:ro" -w /repo "$image" "$@"
+    docker exec -i "$tools-$tool" "$tool" "$@"
 }
 # helm [arguments]: Helm with its exit status, without its warning about the links of files/.
 helm() {
     helm_status=0
-    helm_output=$(run "$HELM" "$@" 2>&1) || helm_status=$?
+    helm_output=$(run helm "$@" 2>&1) || helm_status=$?
     printf '%s\n' "$helm_output" | grep -v 'found symbolic link in path'
     return "$helm_status"
 }
-yq() { run "$YQ" "$@"; }
+yq() { run yq "$@"; }
 
 # validate <manifests>: checks the manifests against their schemas, with the report in $output; tries again after each of
 # $waits only while a schema fails to download and no manifest is invalid.
@@ -67,11 +96,11 @@ validate() {
     done
 }
 
-# render [helm arguments]: the manifests of the chart for the cell; Helm's errors go to the standard error.
+# render [helm arguments]: the manifests of the chart for the pooled cell; Helm's errors go to the standard error.
 render() {
-    render_errors=$(mktemp)
+    render_errors=$(mktemp "$work/errors.XXXXXX")
     render_status=0
-    run "$HELM" template garden-manager "$CHART" --namespace garden-manager --values "$VALUES" --set images.tag="$TAG" "$@" 2> "$render_errors" || render_status=$?
+    run helm template garden-manager "$CHART" --namespace garden-manager --values "$VALUES" "$@" 2> "$render_errors" || render_status=$?
     grep -v 'found symbolic link in path' "$render_errors" >&2
     rm -f "$render_errors"
     return "$render_status"
@@ -87,33 +116,259 @@ expect() {
     fi
 }
 
-# The cell issues its certificate, or names the TLS Secret of its namespace, such as a reflected wildcard.
-for tls in issued existing; do
-    printf '\n== Cell with an %s certificate\n' "$tls"
-    set -- --set images.tag="$TAG"
-    [ "$tls" = existing ] && set -- "$@" --set web.tls.secretName=wildcard-tls
-    if output=$(helm lint --strict "$CHART" --values "$VALUES" "$@"); then
-        ok 'helm lint --strict'
+# refuses <description> <expected message> [helm arguments]: the chart refuses to render, with the message.
+refuses() {
+    refuses_what=$1
+    refuses_message=$2
+    shift 2
+    if refuses_output=$(render "$@" 2>&1); then
+        fail "$refuses_what"
+    elif printf '%s\n' "$refuses_output" | grep -qF -- "$refuses_message"; then
+        ok "$refuses_what: $refuses_message"
     else
-        fail 'helm lint --strict'
-        printf '%s\n' "$output" | sed 's/^/      /'
+        fail "$refuses_what, with the message: $refuses_message"
+        printf '%s\n' "$refuses_output" | tail -n 3 | sed 's/^/      /'
     fi
-    if ! rendered=$(render "$@"); then
-        fail 'the chart renders'
-    elif validate "$rendered"; then
-        ok "the manifests match their schemas: $(printf '%s\n' "$output" | tail -n 1)"
+}
+# kinds <manifests>: the kind and name of each manifest, sorted.
+kinds() { printf '%s\n' "$1" | yq -N 'select(.kind != null) | .kind + " " + .metadata.name' | sort; }
+# only_in <first> <second>: the lines of the first list that the second lacks.
+only_in() {
+    printf '%s\n' "$1" > "$work/first.$section"
+    printf '%s\n' "$2" > "$work/second.$section"
+    comm -23 "$work/first.$section" "$work/second.$section"
+}
+# environment <manifests> <variable>: the variable of every container that has it, as "<kind> <name> <value>".
+environment() {
+    printf '%s\n' "$1" | yq -N "select(.kind == \"Deployment\" or .kind == \"Job\" or .kind == \"CronJob\") | (.kind + \" \" + .metadata.name) as \$of | (.spec.template // .spec.jobTemplate.spec.template) | .spec.containers[0].env[] | select(.name == \"$2\") | \$of + \" \" + (.value // .valueFrom.secretKeyRef.name)"
+}
+
+section_examples() {
+printf '\n== Examples\n'
+for example in pooled dedicated; do
+    if output=$(helm lint --strict "$CHART" --values "$CHART/examples/$example.yaml"); then
+        ok "helm lint --strict of the $example cell"
     else
-        fail 'the manifests match their schemas'
+        fail "helm lint --strict of the $example cell"
         printf '%s\n' "$output" | sed 's/^/      /'
     fi
 done
+}
 
-if ! manifests=$(render); then
-    fail 'the chart renders'
-    exit 1
+section_settings() {
+printf '\n== Settings\n'
+expect 'audit keeps every tenant closed without the interim setting, and opens them with it' \
+    'false true' \
+    "$(environment "$manifests" INTERIM_ALL_TENANTS_ACTIVE | cut -d ' ' -f 3) $(render --set interim.allTenantsActive=true | yq -N '.. | select(has("env")) | .env[] | select(.name == "INTERIM_ALL_TENANTS_ACTIVE") | .value')"
+expect 'the chart closes it by default' \
+    'false' "$(yq '.interim.allTenantsActive | tostring' "$CHART/values.yaml")"
+expect 'browsers enforce the Content Security Policy of web, and only report it with the setting' \
+    'false true' \
+    "$(for values in false true; do
+        render --set "web.contentSecurityPolicy.reportOnly=$values" | yq -N 'select(.kind == "Deployment" and .metadata.name == "web") | .spec.template.spec.containers[0].env[] | select(.name == "CSP_REPORT_ONLY") | .value'
+    done | paste -s -d ' ' -)"
+expect 'the chart enforces it by default' \
+    'false' "$(yq '.web.contentSecurityPolicy.reportOnly | tostring' "$CHART/values.yaml")"
+for required in images.tag cell.name cell.mode cell.namespace web.host oidc.issuer oidc.clientId mailer.host mailer.from externalSecrets.smtpPassword.key notification.publicKey externalSecrets.notificationPrivateKey.key; do
+    refuses "the chart refuses to render without $required" "$required is required" --set "$required="
+done
+refuses 'the chart refuses to render without a retention' 'audit.partitions.retentionMonths is required' --set audit.partitions.retentionMonths=null
+refuses 'the chart refuses a dedicated cell with self sign-up' 'cell.mode dedicated: such a cell is invite-only' --set cell.mode=dedicated
+refuses 'the chart refuses an unknown mode of a cell' "'/cell/mode': value must be one of '', 'pooled', 'dedicated'" --set cell.mode=shared
+refuses 'the chart refuses a setting it does not know' "additional properties 'relayReplicas' not allowed" --set identity.relayReplicas=2
+refuses 'the chart refuses a text as a number' "'/web/replicas': got string, want integer" --set-string web.replicas=two
+if helm lint --strict "$CHART" --values "$VALUES" --set images.tag= > /dev/null; then
+    fail 'helm lint fails on values the chart refuses'
+else
+    ok 'helm lint fails on values the chart refuses'
 fi
+expect 'the mode and the name of the cell are labels of every resource' \
+    'example-dedicated dedicated' \
+    "$(printf '%s\n' "$dedicated" | yq -N 'select(.kind != null) | .metadata.labels | .["garden-manager/cell"] + " " + .["garden-manager/cell-mode"]' | sort -u)"
+expect 'the users of a pooled cell may sign up, those of a dedicated one come by invitation' \
+    'true false' \
+    "$(for rendered in "$manifests" "$dedicated"; do environment "$rendered" SELF_SIGNUP | cut -d ' ' -f 3 | sort -u; done | paste -s -d ' ' -)"
+}
 
-printf '\n== Schemas\n'
+section_routing() {
+printf '\n== Routes\n'
+traefik_routes='IngressRoute traces
+IngressRoute web
+Middleware web-new-trace'
+gateway_routes='Gateway web
+HTTPRoute traces
+HTTPRoute web'
+expect 'routing.kind traefik renders the resources of Traefik in place of those of the Gateway API' \
+    "$traefik_routes" "$(only_in "$(kinds "$manifests")" "$(kinds "$gateway")")"
+expect 'routing.kind gateway renders those of the Gateway API in place of those of Traefik' \
+    "$gateway_routes" "$(only_in "$(kinds "$gateway")" "$(kinds "$manifests")")"
+# The manifests but the routes, in a fixed form.
+without_routes() { printf '%s\n' "$1" | yq -N -o=json -I=0 'select(.kind != null and .kind != "IngressRoute" and .kind != "Gateway" and .kind != "HTTPRoute" and (.kind != "Middleware" or .metadata.name != "web-new-trace")) | sort_keys(..)' | sort; }
+expect 'and changes nothing else' "$(without_routes "$manifests")" "$(without_routes "$gateway")"
+expect 'the Gateway ends TLS for each host at its port with the certificate of the cell' \
+    'traefik web HTTPS 8443 app.cell.example.test web-tls
+traefik traces HTTPS 9443 traces.cell.example.test web-tls' \
+    "$(printf '%s\n' "$gateway" | yq -N 'select(.kind == "Gateway") | .spec.gatewayClassName as $class | .spec.listeners[] | $class + " " + .name + " " + .protocol + " " + .port + " " + .hostname + " " + .tls.certificateRefs[0].name')"
+expect 'its route of web limits a client and drops the trace context of the browser' \
+    '["app.cell.example.test"] web [{"type":"ExtensionRef","extensionRef":{"group":"traefik.io","kind":"Middleware","name":"client-limit"}},{"type":"RequestHeaderModifier","requestHeaderModifier":{"remove":["traceparent","tracestate"]}}] web 8080' \
+    "$(printf '%s\n' "$gateway" | yq -N 'select(.kind == "HTTPRoute" and .metadata.name == "web") | (.spec.hostnames | @json) + " " + .spec.parentRefs[0].sectionName + " " + (.spec.rules[0].filters | @json) + " " + .spec.rules[0].backendRefs[0].name + " " + .spec.rules[0].backendRefs[0].port')"
+for kind in traefik gateway; do
+    rendered=$(render --set routing.kind=$kind --set routing.gateway.port=8443 --set telemetry.installed.traces.host=)
+    expect "only web has a route of $kind without a host for the traces" 'web' \
+        "$(printf '%s\n' "$rendered" | yq -N '(select(.kind == "IngressRoute") | .spec.routes[].services[].name), (select(.kind == "HTTPRoute") | .spec.rules[].backendRefs[].name)' | sort -u)"
+done
+expect 'no Service is reachable from outside but through a route' \
+    '' "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Service" and (.spec.type // "ClusterIP") != "ClusterIP") | .metadata.name')"
+refuses 'the Traefik route of the traces requires its entry points' 'routing.traefik.tracesEntryPoints is required' --set routing.traefik.tracesEntryPoints=null
+refuses 'a Gateway requires its port' 'routing.gateway.port is required with routing.kind gateway' --set routing.kind=gateway
+refuses 'a Gateway requires the port of the traces' 'routing.gateway.tracesPort is required' --set routing.kind=gateway,routing.gateway.port=8443
+refuses 'the chart refuses another kind of route' "'/routing/kind': value must be one of 'traefik', 'gateway'" --set routing.kind=ingress
+expect 'nothing of a service mesh is rendered' \
+    '' "$(printf '%s\n' "$manifests" "$dedicated" "$expected" | grep -v '^ *#' | grep -iE 'istio|ambient|hbone|cilium|sidecar')"
+}
+
+section_dependencies() {
+printf '\n== Dependencies\n'
+installed=$(render --set redis.mode=installed --set routing.kind=traefik)
+# What each dependency installs, by the modes of the pooled cell with every dependency installed.
+kinds_of() { printf '%s\n' "$2" | grep -E "$1"; }
+stores='^(Cluster|ExternalSecret .*-db-(owner|app|system)|Kafka|KafkaNodePool|KafkaTopic|StatefulSet|NetworkPolicy|Service (redis|otel-collector)|ExternalSecret redis-credentials|VTSingle|ConfigMap|Deployment otel-collector|IngressRoute traces)( |$)'
+expect 'installed dependencies create their resources' \
+    'Cluster ConfigMap Deployment ExternalSecret IngressRoute Kafka KafkaNodePool KafkaTopic NetworkPolicy Service StatefulSet VTSingle' \
+    "$(kinds_of "$stores" "$(kinds "$installed")" | cut -d ' ' -f 1 | sort -u | paste -s -d ' ' -)"
+expect 'expected ones create none, and nothing else goes with them' \
+    "$(kinds_of "$stores" "$(kinds "$installed")")" "$(only_in "$(kinds "$installed")" "$(kinds "$expected")")"
+expect 'nor does anything come in their place' '' "$(only_in "$(kinds "$expected")" "$(kinds "$installed")")"
+expect 'the services reach the expected ones only' \
+    'http://collector.telemetry.svc:4318
+kafka.stores.svc:9092
+redis://:$(REDIS_PASSWORD)@redis.stores.svc:6379/5
+stores-redis' \
+    "$(for variable in OTEL_EXPORTER_OTLP_ENDPOINT KAFKA_BROKERS REDIS_URL REDIS_PASSWORD; do environment "$expected" "$variable" | cut -d ' ' -f 3; done | sort -u)"
+expect 'each role of each service connects to the expected PostgreSQL with its own Secret' \
+    'audit_app pg-audit-app
+audit_owner pg-audit-owner
+audit_system pg-audit-system
+identity_app pg-identity-app
+identity_owner pg-identity-owner
+identity_system pg-identity-system
+notification_app pg-notification-app
+notification_owner pg-notification-owner
+notification_system pg-notification-system' \
+    "$(for variable in DATABASE_URL DATABASE_SYSTEM_URL; do
+        environment "$expected" "$variable" | sed 's|^\([^ ]* [^ ]*\) postgresql://\([a-z_]*\):[^@]*@pg.stores.svc:5432/.*|\1 \2|' | sort > "$work/roles"
+        environment "$expected" "${variable}_PASSWORD" | sort > "$work/secrets"
+        paste -d ' ' "$work/roles" "$work/secrets" | cut -d ' ' -f 3,6
+    done | sort -u)"
+expect 'Traefik counts the requests of a client in the expected Redis' \
+    'redis.stores.svc:6379 5 stores-redis' \
+    "$(printf '%s\n' "$expected" | yq -N 'select(.kind == "Middleware" and .metadata.name == "client-limit") | .spec.rateLimit.redis | .endpoints[0] + " " + .db + " " + .secret')"
+expect 'the Redis of the chart is reached by the pods of the cell and by Traefik, which finds it from its namespace' \
+    'redis.garden-manager.svc:6379 0 redis-credentials [{"podSelector":{}},{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"traefik"}}}]' \
+    "$(printf '%s\n' "$installed" | yq -N 'select(.kind == "Middleware" and .metadata.name == "client-limit") | .spec.rateLimit.redis | .endpoints[0] + " " + .db + " " + .secret') $(printf '%s\n' "$installed" | yq -N 'select(.kind == "NetworkPolicy") | .spec.ingress[0].from | @json')"
+expect 'its password is generated once' \
+    'CreatedOnce gm-password' \
+    "$(printf '%s\n' "$installed" | yq -N 'select(.kind == "ExternalSecret" and .metadata.name == "redis-credentials") | .spec.refreshPolicy + " " + .spec.dataFrom[0].sourceRef.generatorRef.name')"
+# requires <dependency> <setting> [helm arguments]: the expected dependency requires the setting.
+requires() {
+    dependency=$1
+    setting=$2
+    shift 2
+    refuses "an expected $dependency requires $setting" "$dependency.expected.$setting is required" \
+        --set "$dependency.mode=expected" "$@" --set "$dependency.expected.$setting="
+}
+requires postgresql host
+# shellcheck disable=SC2086
+requires postgresql secretNames.identity.owner $EXPECTED
+requires kafka brokers
+requires redis host
+requires telemetry endpoint
+requires openfga apiUrl
+requires openfga storeId
+requires openfga modelId
+requires temporal address
+requires temporal namespace
+refuses 'an expected Redis requires a Secret or the item of its password' 'externalSecrets.redisPassword.key is required' --set externalSecrets.redisPassword.key=
+refuses 'an installed telemetry requires where its metrics go' 'telemetry.installed.collector.metricsEndpoint is required' --set telemetry.installed.collector.metricsEndpoint=
+for dependency in openfga temporal; do
+    refuses "the chart does not install $dependency yet" "$dependency.mode installed: the chart does not install it yet" --set "$dependency.mode=installed"
+done
+}
+
+section_processes() {
+printf '\n== Processes\n'
+expect 'the cell runs every process with its image' \
+    "$(cat << END
+audit audit
+audit-consumer audit php bin/console events:consume
+audit-relay audit php bin/console outbox:relay
+audit-worker audit-worker
+identity identity
+identity-consumer identity php bin/console events:consume
+identity-relay identity php bin/console outbox:relay
+identity-starter identity-worker php bin/console workflows:start-pending
+identity-worker identity-worker
+notification notification
+notification-consumer notification php bin/console events:consume
+otel-collector -
+web web
+END
+)" \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment") | .metadata.name + " " + (.spec.template.spec.containers[0] | (.image | select(test("gardenmanager")) | sub(".*/(.*):.*", "${1}")) // "-") + (.spec.template.spec.containers[0].command | select(. != null) | " " + join(" "))' | sort)"
+expect 'and every job at its time' \
+    "$(cat << 'END'
+audit-partitions 17 * * * * php bin/console audit:partitions:maintain
+audit-purge 37 * * * * sh -c status=0; php bin/console activities:purge || status=1; php bin/console audit:deleted-tenants:purge || status=1; exit $status
+audit-replay 47 * * * * php bin/console audit:dead-letters:replay
+identity-idempotency-purge 7 * * * * sh -c status=0; php bin/console idempotency:purge || status=1; php bin/console activities:purge || status=1; php bin/console identity:tenants:purge || status=1; exit $status
+identity-reconcile 27 3 * * * php bin/console identity:authz:reconcile
+END
+)" \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "CronJob") | .metadata.name + " " + .spec.schedule + " " + (.spec.jobTemplate.spec.template.spec.containers[0].command | join(" "))' | sort)"
+expect 'the processes that check permissions or write tuples know the store of OpenFGA, and no other' \
+    "$(printf 'CronJob identity-reconcile\nDeployment audit\nDeployment identity\nDeployment identity-consumer\nDeployment identity-worker')" \
+    "$(environment "$manifests" OPENFGA_STORE_ID | cut -d ' ' -f 1,2 | sort)"
+expect 'the starter and the workers reach Temporal in the namespace of the cell, and nothing else does' \
+    "$(printf 'Deployment audit-worker example-pooled\nDeployment identity-starter example-pooled\nDeployment identity-worker example-pooled')" \
+    "$(environment "$manifests" TEMPORAL_NAMESPACE | sort)"
+expect 'the processes with a leader lock hold it on a direct connection of the system role' \
+    "$(printf 'audit-relay audit-db-rw:5432\nidentity-relay identity-db-rw:5432\nidentity-starter identity-db-rw:5432')" \
+    "$(environment "$manifests" DATABASE_SYSTEM_URL | sed -n 's/^Deployment \([a-z]*-\(relay\|starter\)\) .*_system:[^@]*@\([^/]*\).*/\1 \3/p' | sort)"
+expect 'the servers and the Temporal workers have the three probes' \
+    "$(cat << 'END'
+audit /health/live /health/live /health/ready
+audit-worker /health?plugin=temporal /health?plugin=temporal /ready?plugin=temporal
+identity /health/live /health/live /health/ready
+identity-worker /health?plugin=temporal /health?plugin=temporal /ready?plugin=temporal
+notification /health/live /health/live /health/ready
+web /health/live /health/live /health/ready
+END
+)" \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment") | .metadata.name as $name | .spec.template.spec.containers[0] | select(.readinessProbe) | $name + " " + .startupProbe.httpGet.path + " " + .livenessProbe.httpGet.path + " " + .readinessProbe.httpGet.path' | sort)"
+# The status address of RoadRunner of each worker.
+for service in identity audit; do
+    expect "the probes of $service-worker ask the status address of its .rr.yaml" \
+        "$(yq '.status.address | sub(".*:", "")' "apps/$service/.rr.yaml")" \
+        "$(printf '%s\n' "$manifests" | yq -N "select(.kind == \"Deployment\" and .metadata.name == \"$service-worker\") | .spec.template.spec.containers[0].ports[0].containerPort")"
+done
+expect 'the Temporal workers export as those of development do' \
+    "$(yq -o=json -I=0 '.services.identity-worker.environment | with_entries(select(.key | test("^OTEL_"))) | sort_keys(.)' apps/identity/compose.yaml)" \
+    "$(printf '%s\n' "$manifests" | yq -o=json -I=0 'select(.kind == "Deployment" and .metadata.name == "identity-worker") | .spec.template.spec.containers[0].env | map(select(.name | test("^OTEL_(PHP_DETECTORS|EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE|BSP_|BLRP_)"))) | map({"key": .name, "value": .value}) | from_entries | sort_keys(.)')"
+budgets() { printf '%s\n' "$1" | yq -N 'select(.kind == "PodDisruptionBudget") | .metadata.name + " " + .spec.maxUnavailable + " " + .spec.selector.matchLabels["app.kubernetes.io/name"]' | sort; }
+expect 'a drain takes one pod at a time of every process with more than one' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .spec.replicas > 1) | .metadata.name + " 1 " + .metadata.name' | sort)" "$(budgets "$manifests")"
+expect 'and is not held up by a process with one' '' "$(budgets "$dedicated")"
+}
+
+section_schemas() {
+printf '\n== Manifests\n'
+all=$(printf '%s\n---\n' "$manifests" "$dedicated" "$expected" "$gateway" "$existing")
+if validate "$all"; then
+    ok "the manifests of the examples and of every mode match their schemas: $(printf '%s\n' "$output" | tail -n 1)"
+else
+    fail 'the manifests of the examples and of every mode match their schemas'
+    printf '%s\n' "$output" | sed 's/^/      /'
+fi
 # refused <description> <expected report> <manifests>
 refused() {
     if validate "$3"; then
@@ -165,18 +420,22 @@ fi
 waits=
 network=none
 refused 'schemas that never download fail the check' 'failed downloading schema at ' "$topic"
+}
 
+section_kafka() {
 printf '\n== Kafka\n'
-expected=$(tail -n +2 contracts/events/topics.csv | grep -v '^$' | sort)
+catalog=$(tail -n +2 contracts/events/topics.csv | grep -v '^$' | sort)
 actual=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "KafkaTopic") | .spec.topicName + "," + (.spec.partitions | tostring) + "," + (.spec.config["retention.ms"] | tostring) + "," + (.spec.config["segment.ms"] | tostring) + "," + .spec.config["cleanup.policy"]' | sort)
 expect 'every topic of contracts/events/topics.csv is a KafkaTopic with its partitions, retention, segment time and cleanup policy' \
-    "$expected" "$actual"
+    "$catalog" "$actual"
 expect 'only the pods of the namespace of the cell reach the listener of Kafka' \
     '{"name":"plain","peers":[{"podSelector":{}}]}' \
     "$(printf '%s\n' "$manifests" | yq -o=json -I=0 'select(.kind == "Kafka") | .spec.kafka.listeners[] | {"name": .name, "peers": .networkPolicyPeers}')"
 expect 'every topic belongs to the Kafka cluster of the cell' \
     'kafka' "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "KafkaTopic") | .metadata.labels["strimzi.io/cluster"]' | sort -u)"
+}
 
+section_alerts() {
 printf '\n== Alerts\n'
 for rules in docker/vmalert/rules/*.yaml; do
     name=$(basename "$rules" .yaml)
@@ -187,7 +446,9 @@ done
 expect 'the VMRules are those of the files of docker/vmalert/rules' \
     "$(for rules in docker/vmalert/rules/*.yaml; do basename "$rules" .yaml; done | sort)" \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "VMRule") | .metadata.name' | sort)"
+}
 
+section_databases() {
 printf '\n== Databases\n'
 expect 'over the network only the roles of each service reach its database, and nothing reaches postgres or template1' \
     "$(printf 'audit-db host audit audit_owner,audit_app,audit_system all scram-sha-256|host all all all reject\nidentity-db host identity identity_owner,identity_app,identity_system all scram-sha-256|host all all all reject\nnotification-db host notification notification_owner,notification_app,notification_system all scram-sha-256|host all all all reject')" \
@@ -208,7 +469,7 @@ expect 'only the migrations and the partition job read the passwords of the owne
 
 expect 'the purge of the idempotency keys of identity runs every hour and connects as the system role' \
     "$(printf '7 * * * *\nDATABASE_SYSTEM_URL_PASSWORD=identity-db-system')" \
-    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "CronJob" and .metadata.name == "identity-idempotency-purge") | .spec.schedule, (.spec.jobTemplate.spec.template.spec.containers[] | select(.command[2] == "idempotency:purge") | .env[] | select(.name == "DATABASE_SYSTEM_URL_PASSWORD") | .name + "=" + .valueFrom.secretKeyRef.name)')"
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "CronJob" and .metadata.name == "identity-idempotency-purge") | (.spec.schedule, (.spec.jobTemplate.spec.template.spec.containers[0].env[] | select(.name == "DATABASE_SYSTEM_URL_PASSWORD") | .name + "=" + .valueFrom.secretKeyRef.name))')"
 expect 'the replay of the audit dead letters connects as the app role, reaches Kafka, keeps the retention of the partition job and exports the counts of each run' \
     "$(printf 'AUDIT_RETENTION_MONTHS=12\nDATABASE_URL_PASSWORD=audit-db-app\nKAFKA_BROKERS=kafka-kafka-bootstrap:9092\nOTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta')" \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "CronJob" and .metadata.name == "audit-replay") | .spec.jobTemplate.spec.template.spec.containers[].env[] | select(.name == "DATABASE_URL_PASSWORD" or .name == "KAFKA_BROKERS" or .name == "AUDIT_RETENTION_MONTHS" or .name == "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE") | .name + "=" + (.value // .valueFrom.secretKeyRef.name)' | sort)"
@@ -217,7 +478,9 @@ for service in identity audit; do
     expect "$service sends its standard reads to Kafka" 'kafka-kafka-bootstrap:9092' \
         "$(printf '%s\n' "$manifests" | yq -N "select(.kind == \"Deployment\" and .metadata.name == \"$service\") | .spec.template.spec.containers[].env[] | select(.name == \"KAFKA_BROKERS\") | .value")"
 done
+}
 
+section_email() {
 printf '\n== Email\n'
 expect 'the consumer of notification connects as the app role, reaches Kafka and takes the credentials of the mail server from their secret' \
     "$(printf 'DATABASE_SYSTEM_URL_PASSWORD=notification-db-system\nDATABASE_URL_PASSWORD=notification-db-app\nKAFKA_BROKERS=kafka-kafka-bootstrap:9092\nMAILER_FROM=Garden Manager <no-reply@cell.example.test>\nMAILER_PASSWORD=notification-mailer\nMAILER_USERNAME=notification-mailer')" \
@@ -240,7 +503,9 @@ expect 'the variables of the URL come before it, as Kubernetes expands only thos
 expect 'the user and the password of the store go into the URL escaped' \
     '{{ .username | urlquery | replace "+" "%20" }} {{ .password | urlquery | replace "+" "%20" }} smtp username,smtp password' \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "ExternalSecret" and .metadata.name == "notification-mailer") | .spec.target.template.data.username + " " + .spec.target.template.data.password + " " + ([.spec.data[] | .remoteRef.key + " " + .remoteRef.property] | join(","))')"
+}
 
+section_limits() {
 printf '\n== Rate limits\n'
 # The limits that the container of the app $1 gets, sorted.
 limits_of() {
@@ -252,15 +517,11 @@ expect 'identity gets the limits of a user, those of its Symfony .env' \
     "$(grep -E '^[A-Z_]+_PER_USER_AND_MINUTE=' apps/identity/.env | sort)" "$(limits_of identity)"
 
 for limit in web.rateLimits.loginStarts identity.rateLimits.logouts edge.rateLimit.requestsPerSecond edge.rateLimit.burst; do
-    if output=$(render --set "$limit=0" 2>&1); then
-        fail "the chart refuses 0 as $limit"
-    elif printf '%s\n' "$output" | grep -qF "$limit must be at least 1"; then
-        ok "the chart refuses 0 as $limit"
-    else
-        fail "the chart refuses 0 as $limit, naming it"
-    fi
+    refuses "the chart refuses 0 as $limit" "'/$(printf '%s' "$limit" | tr . /)': minimum: got 0, want 1" --set "$limit=0"
 done
+}
 
+section_edge() {
 printf '\n== Limit of one client at the edge\n'
 client_limit() { yq -o=json -I=0 'select(.kind == "Middleware" and .metadata.name == "client-limit") | .spec.rateLimit | sort_keys(..)'; }
 expect 'Traefik limits a client as in the development stack, and counts in the Redis of the cell' \
@@ -274,7 +535,9 @@ expect 'a cell sets its rate and burst' \
 expect 'Traefik signs in to Redis as its default user with the password of the store' \
     'default {{ .password }} redis password' \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "ExternalSecret" and .spec.target.name == "redis-credentials") | .spec.target.template.data.username + " " + .spec.target.template.data.password + " " + .spec.data[0].remoteRef.key + " " + .spec.data[0].remoteRef.property')"
+}
 
+section_invitations() {
 printf '\n== Invitations\n'
 expect 'identity knows the address of web, the public key of notification and the limits of the emails' \
     "$(printf 'INVITATION_EMAILS_PER_TENANT_AND_DAY=100\nINVITATION_EMAILS_PER_USER_AND_HOUR=20\nNOTIFICATION_PUBLIC_KEY=%s\nWEB_BASE_URL=https://app.cell.example.test' "$(yq '.notification.publicKey' "$VALUES")")" \
@@ -282,7 +545,9 @@ expect 'identity knows the address of web, the public key of notification and th
 expect 'only the consumer of notification holds the private key' \
     'notification-consumer' \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.. | select(has("secretKeyRef")) | .secretKeyRef.name == "notification-private-key") | .metadata.name' | sort -u)"
+}
 
+section_clients() {
 printf '\n== Service clients\n'
 service_clients() { yq -N 'select(.kind == "Deployment" and (.metadata.name == "identity" or .metadata.name == "audit")) | .metadata.name + " " + (.spec.template.spec.containers[].env[] | select(.name == "OIDC_SERVICE_CLIENTS") | .value)' | sort; }
 expect 'identity and audit accept the token of no service by default' \
@@ -291,17 +556,15 @@ expect 'identity and audit accept the token of no service by default' \
 expect 'identity and audit get the clients of the services' \
     "$(printf 'audit gm-audit=audit,gm-identity=identity\nidentity gm-audit=audit,gm-identity=identity')" \
     "$(render --set oidc.serviceClients.gm-identity=identity --set oidc.serviceClients.gm-audit=audit | service_clients)"
-if render --set oidc.serviceClients.gm-audit=Audit > /dev/null 2>&1; then
-    fail 'the chart refuses a service client without a service name'
-else
-    ok 'the chart refuses a service client without a service name'
-fi
-if render --set oidc.serviceClients.garden-manager=audit > /dev/null 2>&1; then
-    fail 'the chart refuses the client of web as that of a service'
-else
-    ok 'the chart refuses the client of web as that of a service'
-fi
+refuses 'the chart refuses a service client without a service name' "'/oidc/serviceClients/gm-audit'" --set oidc.serviceClients.gm-audit=Audit
+refuses 'the chart refuses the client of web as that of a service' 'is oidc.clientId, whose tokens name users' --set oidc.serviceClients.garden-manager=audit
+audiences() { environment "$1" OIDC_AUDIENCES | sort -u -k3 | cut -d ' ' -f 3; }
+expect 'identity and audit take the tokens of the client of web, or of the audiences of the cell' \
+    'garden-manager web,mobile' \
+    "$(audiences "$manifests") $(audiences "$(render --set 'oidc.audiences={web,mobile}')")"
+}
 
+section_claim() {
 printf '\n== Group claim\n'
 group_claim() { yq -N 'select(.kind == "Deployment" and .metadata.name == "identity") | .spec.template.spec.containers[].env[] | select(.name | test("^GROUP_CLAIM_")) | .name + "=" + .value'; }
 expect 'the groups of the tenants follow no claim by default' \
@@ -311,43 +574,41 @@ MAPPING='cell.groupClaim.mappings[0]'
 expect 'identity gets the mappings of the cell as JSON' \
     "$(printf 'GROUP_CLAIM_ENABLED=true\nGROUP_CLAIM_NAME=roles\nGROUP_CLAIM_MAPPINGS=[{"group":"01JF3Q7X8Y9Z0A1B2C3D4E5G3C","tenant":"01ARZ3NDEKTSV4RRFFQ69G5FAV","value":"$$(PLOTS) $$$$ \"north\""}]')" \
     "$(render --set cell.groupClaim.enabled=true --set cell.groupClaim.name=roles --set "$MAPPING.value=\$(PLOTS) \$\$ \"north\"" --set "$MAPPING.tenant=01ARZ3NDEKTSV4RRFFQ69G5FAV" --set "$MAPPING.group=01JF3Q7X8Y9Z0A1B2C3D4E5G3C" | group_claim)"
-for wrong in "$MAPPING.value=:$MAPPING.value is required" "$MAPPING.tenant=north:$MAPPING.tenant is not a ULID" "$MAPPING.group=:$MAPPING.group is not a ULID"; do
-    if output=$(run "$HELM" template garden-manager "$CHART" --values "$VALUES" --set images.tag="$TAG" --set "$MAPPING.value=plots" --set "$MAPPING.tenant=01ARZ3NDEKTSV4RRFFQ69G5FAV" --set "$MAPPING.group=01JF3Q7X8Y9Z0A1B2C3D4E5G3C" --set "${wrong%%:*}" 2>&1); then
-        fail "the chart refuses ${wrong%%:*}"
-    elif printf '%s\n' "$output" | grep -qF "${wrong#*:}"; then
-        ok "the chart refuses ${wrong%%:*}: ${wrong#*:}"
-    else
-        fail "the chart refuses ${wrong%%:*}, naming it"
-        printf '%s\n' "$output" | tail -n 3 | sed 's/^/      /'
-    fi
-done
+claim() { refuses "$1" "$2" --set "$MAPPING.value=plots" --set "$MAPPING.tenant=01ARZ3NDEKTSV4RRFFQ69G5FAV" --set "$MAPPING.group=01JF3Q7X8Y9Z0A1B2C3D4E5G3C" --set "$3"; }
+claim 'the chart refuses a mapping without a value' "'/cell/groupClaim/mappings/0/value'" "$MAPPING.value="
+claim 'the chart refuses a tenant that is no ULID' "'/cell/groupClaim/mappings/0/tenant'" "$MAPPING.tenant=north"
+claim 'the chart refuses a mapping without a group' "'/cell/groupClaim/mappings/0/group'" "$MAPPING.group="
+}
 
-# secret_links <routers>: starts Traefik with an access log and the routers of web as a JSON object, and prints the
+section_links() {
+printf '\n== Links with a token\n'
+# secret_links <routers> <host> <name>: starts Traefik with an access log and the routers of web as a JSON object, and prints the
 # paths it logs of requests with and without a token; an empty log says that nothing was routed.
 secret_links() {
-    routers=$(mktemp)
-    chmod 644 "$routers"
+    routers=$work/routers.$3
     printf '{"http":{"routers":%s,"services":{"web":{"loadBalancer":{"servers":[{"url":"http://127.0.0.1:1"}]}}}}}' "$1" > "$routers"
-    traefik=gm-chart-traefik-$$
-    docker run --detach --name "$traefik" --volume "$routers:/routers.yaml:ro" "$TRAEFIK" \
-        --providers.file.filename=/routers.yaml --entrypoints.web.address=:80 --ping --accesslog --accesslog.format=json > /dev/null
-    for _ in $(seq 1 30); do
-        docker exec "$traefik" traefik healthcheck --ping > /dev/null 2>&1 && break
-        sleep 1
+    chmod 644 "$routers"
+    docker run --detach --name "$traefik-$3" --volume "$routers:/routers.yaml:ro" "$TRAEFIK" \
+        --providers.file.filename=/routers.yaml --entrypoints.web.address=:80 --accesslog --accesslog.format=json > /dev/null
+    # Traefik answers 404, and logs it, until it has read the routers; then 502, as nothing listens behind them.
+    for _ in $(seq 1 60); do
+        docker exec "$traefik-$3" wget -q -O /dev/null --header "Host: $2" http://127.0.0.1/wait 2>&1 | grep -q ' 502 ' && break
+        sleep 0.5
     done
     for path in '/plain' '/invitation?token=SECRET1' '/invitation?lang=en&token=SECRET2' '/invitation?%74oken=SECRET3' '/invitation?token=&token=SECRET4' '/invitation?token='; do
-        docker exec "$traefik" wget -q -O /dev/null --header "Host: $2" "http://127.0.0.1$path" > /dev/null 2>&1
+        docker exec "$traefik-$3" wget -q -O /dev/null --header "Host: $2" "http://127.0.0.1$path" > /dev/null 2>&1
     done
-    docker logs "$traefik" 2>&1 | grep -o '"RequestPath":"[^"]*"\|SECRET[0-9]'
-    docker rm --force "$traefik" > /dev/null 2>&1
-    rm -f "$routers"
+    docker logs "$traefik-$3" 2>&1 | grep -v '"RequestPath":"/wait"' | grep -o '"RequestPath":"[^"]*"\|SECRET[0-9]'
+    docker rm --force "$traefik-$3" > /dev/null 2>&1
 }
 logged=$(printf '"RequestPath":"/plain"\n"RequestPath":"/invitation?token="')
 expect 'Traefik logs no request of web with a token in a cell' "$logged" \
-    "$(secret_links "$(printf '%s\n' "$manifests" | yq -o=json -I=0 'select(.kind == "IngressRoute" and .metadata.name == "web") | .spec.routes | map({"rule": .match, "service": "web"} + ({"observability": .observability} | select(.observability != null) // {})) | to_entries | map({"key": "web" + (.key | tostring), "value": .value}) | from_entries')" app.cell.example.test)"
+    "$(secret_links "$(printf '%s\n' "$manifests" | yq -o=json -I=0 'select(.kind == "IngressRoute" and .metadata.name == "web") | .spec.routes | map({"rule": .match, "service": "web"} + ({"observability": .observability} | select(.observability != null) // {})) | to_entries | map({"key": "web" + (.key | tostring), "value": .value}) | from_entries')" app.cell.example.test cell)"
 expect 'nor in the development stack' "$logged" \
-    "$(secret_links "$(yq -o=json -I=0 '.services.web.labels | {"web": {"rule": .["traefik.http.routers.web.rule"], "service": "web"}, "web-secret": {"rule": .["traefik.http.routers.web-secret.rule"], "service": "web", "observability": {"accessLogs": .["traefik.http.routers.web-secret.observability.accesslogs"] == "true", "tracing": .["traefik.http.routers.web-secret.observability.tracing"] == "true"}}}' apps/web/compose.yaml)" app.gm.localtest.me)"
+    "$(secret_links "$(yq -o=json -I=0 '.services.web.labels | {"web": {"rule": .["traefik.http.routers.web.rule"], "service": "web"}, "web-secret": {"rule": .["traefik.http.routers.web-secret.rule"], "service": "web", "observability": {"accessLogs": .["traefik.http.routers.web-secret.observability.accesslogs"] == "true", "tracing": .["traefik.http.routers.web-secret.observability.tracing"] == "true"}}}' apps/web/compose.yaml)" app.gm.localtest.me development)"
+}
 
+section_order() {
 printf '\n== Order\n'
 expect 'the migrations and a run of the partition job are hooks of every sync' \
     'audit-migrate Sync
@@ -358,20 +619,22 @@ notification-migrate Sync' \
 wave() { printf '%s\n' "$manifests" | yq -N "select($1) | .metadata.annotations[\"argocd.argoproj.io/sync-wave\"]" | sort -n; }
 migrations=$(wave '.kind == "Job" and (.metadata.name | test("-migrate$"))' | tail -n 1)
 workloads=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and (.metadata.name | test("^(web|identity|audit|notification)")) or .kind == "CronJob") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | head -n 1)
-stores=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster" or .kind == "Kafka" or .kind == "KafkaTopic" or .kind == "ExternalSecret") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | tail -n 1)
+stores=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Cluster" or .kind == "Kafka" or .kind == "KafkaTopic" or .kind == "ExternalSecret" or .kind == "StatefulSet") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | tail -n 1)
 if [ "$stores" -lt "$migrations" ] && [ "$migrations" -lt "$workloads" ]; then
     ok "the databases, Kafka and the secrets (wave $stores) come before the migrations ($migrations), and these before the workloads ($workloads)"
 else
     fail "the databases, Kafka and the secrets (wave $stores) come before the migrations ($migrations), and these before the workloads ($workloads)"
 fi
-partitions=$(wave '.metadata.name == "audit-partitions-sync"')
+partition_job=$(wave '.metadata.name == "audit-partitions-sync"')
 alerts=$(wave '.kind == "VMRule"' | head -n 1)
-if [ "$migrations" -lt "$partitions" ] && [ "$partitions" -lt "$alerts" ]; then
-    ok "the partition job of the sync (wave $partitions) runs after the migrations ($migrations) and before the alerts ($alerts)"
+if [ "$migrations" -lt "$partition_job" ] && [ "$partition_job" -lt "$alerts" ]; then
+    ok "the partition job of the sync (wave $partition_job) runs after the migrations ($migrations) and before the alerts ($alerts)"
 else
-    fail "the partition job of the sync (wave $partitions) runs after the migrations ($migrations) and before the alerts ($alerts)"
+    fail "the partition job of the sync (wave $partition_job) runs after the migrations ($migrations) and before the alerts ($alerts)"
 fi
+}
 
+section_certificate() {
 printf '\n== Certificate\n'
 expect 'without a TLS Secret, the cell issues one certificate for web and the traces route from its issuer' \
     'web-tls app.cell.example.test,traces.cell.example.test letsencrypt-production' \
@@ -380,12 +643,13 @@ expect 'the routes of web and the traces present it' \
     'traces web-tls
 web web-tls' \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "IngressRoute") | .metadata.name + " " + .spec.tls.secretName' | sort)"
-existing=$(render --set web.tls.secretName=wildcard-tls)
 expect 'with a TLS Secret, the cell issues no certificate and both routes present that Secret' \
     'traces wildcard-tls
 web wildcard-tls' \
     "$(printf '%s\n' "$existing" | yq -N 'select(.kind == "Certificate" or .kind == "IngressRoute") | .metadata.name + " " + (.spec.tls.secretName // .kind)' | sort)"
+}
 
+section_containers() {
 printf '\n== Containers\n'
 expect 'every pod of the chart runs as the user of the images, not as root' \
     'true 10001' \
@@ -400,12 +664,14 @@ expect 'every container and every pod of an operator asks for memory and has a m
         (select(.kind == "Cluster" or .kind == "KafkaNodePool" or .kind == "VTSingle") | select(.spec.resources.requests.memory == null or .spec.resources.limits.memory == null) | .kind + " " + .metadata.name),
         (select(.kind == "Kafka") | select(.spec.entityOperator.topicOperator.resources.requests.memory == null or .spec.entityOperator.topicOperator.resources.limits.memory == null) | .metadata.name + " topic operator")')"
 expect 'every container of the apps runs the image of the tag of the cell' \
-    "$(printf 'ghcr.io/gardenmanager/audit:%s\nghcr.io/gardenmanager/identity:%s\nghcr.io/gardenmanager/notification:%s\nghcr.io/gardenmanager/web:%s' "$TAG" "$TAG" "$TAG" "$TAG")" \
+    "$(printf 'ghcr.io/gardenmanager/audit-worker:%s\nghcr.io/gardenmanager/audit:%s\nghcr.io/gardenmanager/identity-worker:%s\nghcr.io/gardenmanager/identity:%s\nghcr.io/gardenmanager/notification:%s\nghcr.io/gardenmanager/web:%s' "$TAG" "$TAG" "$TAG" "$TAG" "$TAG" "$TAG")" \
     "$(printf '%s\n' "$manifests" | yq -N '.. | select(has("containers")) | .containers[].image | select(test("gardenmanager"))' | sort -u)"
+}
 
+section_collector() {
 printf '\n== Collector\n'
 # The Collector of the cell, started with the image, arguments and configuration that the chart renders for it.
-collector_config=$(mktemp)
+collector_config=$work/collector.yaml
 chmod 644 "$collector_config"
 printf '%s\n' "$manifests" | yq -N 'select(.kind == "ConfigMap" and .metadata.name == "otel-collector") | .data["config.yaml"]' > "$collector_config"
 collector_pod=$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .metadata.name == "otel-collector") | .spec.template.spec.containers[0] | .image + " " + .volumeMounts[0].mountPath + " " + (.args | join(" "))')
@@ -413,8 +679,6 @@ collector_image=${collector_pod%% *}
 collector_args=${collector_pod#* }
 collector_mount=${collector_args%% *}
 collector_args=${collector_args#* }
-collector=gm-chart-collector-$$
-trap 'docker rm --force "$collector" "gm-chart-traefik-$$" > /dev/null 2>&1; rm -rf "$collector_config" "$schemas"' EXIT
 collector_log=''
 # shellcheck disable=SC2086
 if docker run --detach --name "$collector" --volume "$collector_config:$collector_mount/config.yaml:ro" "$collector_image" $collector_args > /dev/null; then
@@ -440,44 +704,45 @@ expect 'the Collector adds up the deltas of the request workers as the one of de
 expect 'no two Collectors run at the same time, whose sums would mix in one series' \
     '1 Recreate' \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .metadata.name == "otel-collector") | .spec.replicas + " " + .spec.strategy.type')"
+}
 
-printf '\n== Settings\n'
-defaults=$(render --set interim.allTenantsActive=false)
-expect 'without the interim setting, audit keeps every tenant closed' \
-    'false' \
-    "$(printf '%s\n' "$defaults" | yq -N '.. | select(has("env")) | .env[] | select(.name == "INTERIM_ALL_TENANTS_ACTIVE") | .value' | sort -u)"
-expect 'the chart closes it by default' \
-    'false' "$(yq '.interim.allTenantsActive | tostring' "$CHART/values.yaml")"
-expect 'browsers enforce the Content Security Policy of web, and only report it with the setting' \
-    'false true' \
-    "$(for values in false true; do
-        render --set "web.contentSecurityPolicy.reportOnly=$values" | yq -N 'select(.kind == "Deployment" and .metadata.name == "web") | .spec.template.spec.containers[0].env[] | select(.name == "CSP_REPORT_ONLY") | .value'
-    done | paste -s -d ' ' -)"
-expect 'the chart enforces it by default' \
-    'false' "$(yq '.web.contentSecurityPolicy.reportOnly | tostring' "$CHART/values.yaml")"
-for required in images.tag web.host oidc.issuer cell.namespace audit.partitions.retentionMonths telemetry.traces.entryPoints mailer.host mailer.from externalSecrets.smtpPassword.key notification.publicKey externalSecrets.notificationPrivateKey.key; do
-    if output=$(run "$HELM" template garden-manager "$CHART" --values "$VALUES" --set images.tag="$TAG" --set "$required=" 2>&1); then
-        fail "the chart refuses to render without $required"
-    elif printf '%s\n' "$output" | grep -qF "$required is required"; then
-        ok "the chart refuses to render without $required"
-    else
-        fail "the chart refuses to render without $required, naming it"
-        printf '%s\n' "$output" | tail -n 3 | sed 's/^/      /'
+start helm "$HELM" && start yq "$YQ" || exit 1
+
+# The renders that several sections read, at the same time.
+render > "$work/manifests" &
+renders=$!
+(VALUES=$DEDICATED && render) > "$work/dedicated" &
+renders="$renders $!"
+# shellcheck disable=SC2086
+render $EXPECTED > "$work/expected" &
+renders="$renders $!"
+render --set routing.kind=gateway --set routing.gateway.port=8443 --set routing.gateway.tracesPort=9443 > "$work/gateway" &
+renders="$renders $!"
+render --set web.tls.secretName=wildcard-tls > "$work/existing" &
+renders="$renders $!"
+for render in $renders; do
+    if ! wait "$render"; then
+        fail 'the chart renders the examples and every mode'
+        exit 1
     fi
 done
+manifests=$(cat "$work/manifests")
+dedicated=$(cat "$work/dedicated")
+expected=$(cat "$work/expected")
+gateway=$(cat "$work/gateway")
+existing=$(cat "$work/existing")
 
-if helm lint --strict "$CHART" --values "$VALUES" --set images.tag= > /dev/null; then
-    fail 'helm lint fails on values the chart refuses'
-else
-    ok 'helm lint fails on values the chart refuses'
-fi
-if render --set images.tag= > /dev/null 2>&1; then
-    fail 'the render fails on values the chart refuses'
-else
-    ok 'the render fails on values the chart refuses'
-fi
+SECTIONS='examples settings routing dependencies processes schemas kafka alerts databases email limits edge invitations clients claim links order certificate containers collector'
+for section in $SECTIONS; do
+    "section_$section" > "$work/$section.out" 2>&1 &
+done
+wait
+for section in $SECTIONS; do
+    cat "$work/$section.out"
+done
 
 printf '\n'
+failures=$(cat "$work"/*.out | grep -c '^FAIL')
 if [ "$failures" -gt 0 ]; then
     echo "$failures check(s) failed."
     exit 1

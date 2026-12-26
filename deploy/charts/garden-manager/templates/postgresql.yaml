@@ -1,5 +1,6 @@
 {{- $root := . -}}
-{{- $pg := .Values.postgresql -}}
+{{- if include "gm.installed" (dict "root" . "name" "postgresql") -}}
+{{- $pg := .Values.postgresql.installed -}}
 {{- range $index, $service := list "identity" "audit" "notification" }}
 {{- if $index }}
 ---
@@ -10,11 +11,7 @@
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
-  name: {{ $service }}-db
-  labels:
-    {{- include "gm.labels" (dict "root" $root "name" (printf "%s-db" $service)) | nindent 4 }}
-  annotations:
-    {{- include "gm.wave" -2 | nindent 4 }}
+  {{- include "workload.metadata" (dict "root" $root "name" (printf "%s-db" $service) "wave" -2) | nindent 2 }}
 spec:
   instances: {{ $pg.instances }}
   imageName: {{ $pg.image }}
@@ -68,4 +65,5 @@ spec:
         bypassrls: true
         passwordSecret:
           name: {{ $service }}-db-system
+{{- end }}
 {{- end }}
