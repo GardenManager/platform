@@ -2862,6 +2862,7 @@ Verified with Argo CD 3.6.4 on K3s 1.36.7, which `make test-databases` pins:
 - RoadRunner 3.5.1 has no setting that turns TLS off once `.rr.yaml` has a `tls` section, so the chart gives it as `-o temporal.tls.…` options. It loads the certificate of the client again for each connection, and the CA at its start only.
 - **External Secrets 2.15.0 replaces an edited Secret** of an `ExternalSecret` with `refreshPolicy: CreatedOnce`: a password written by hand was another generated one within 8 s. So a generated secret changes only by deleting it.
 - A `PodDisruptionBudget` whose selector matches the completed pod of a Job allows no disruption, `jobs.batch does not implement the scale subresource`. The migration of OpenFGA has the labels of its server, so the budget leaves out every pod with `batch.kubernetes.io/job-name`.
+- The UI of Temporal reads its port from `TEMPORAL_UI_PORT`, which Kubernetes sets to `tcp://…` in every pod beside a Service `temporal-ui`; `enableServiceLinks: false` keeps it out. Seen when a whole cell was installed.
 - The UI of Temporal 2.61 checks the signature, the client and the expiry of the ID token at each call when OIDC is configured, and does not start without the provider. Read in its source.
 - Helm 4.3.2 warns about `openfga-server.postgresql.image`, a value of the PostgreSQL chart that the chart of OpenFGA carries and that stays off.
 

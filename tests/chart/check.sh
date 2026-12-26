@@ -911,6 +911,8 @@ expect 'the UI of Temporal signs its users in at the provider and only reads' \
 TEMPORAL_AUTH_ENABLED=true
 TEMPORAL_DISABLE_WRITE_ACTIONS=true' \
     "$(of "$manifests" '.kind == "Deployment" and .metadata.name == "temporal-ui"' '.spec.template.spec.containers[0].env[] | select(.name | test("AUTH_ENABLED|WRITE|CALLBACK")) | .name + "=" + .value' | sort)"
+expect 'without the variables of its Service, one of which it would read as its port' 'false' \
+    "$(of "$manifests" '.kind == "Deployment" and .metadata.name == "temporal-ui"' '.spec.template.spec.enableServiceLinks')"
 expect 'and does not run without a host' '' "$(render --set temporal.installed.ui.host= | yq -N 'select(.metadata.name | test("^temporal-ui")) | .kind')"
 refuses 'the UI requires a client of the provider' 'temporal.installed.ui.oidc.clientId is required' --set temporal.installed.ui.oidc.clientId=
 refuses 'with its secret' 'externalSecrets.temporalUiClientSecret.key is required' --set externalSecrets.temporalUiClientSecret.key=

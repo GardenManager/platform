@@ -127,6 +127,8 @@ spec:
       labels:
         {{- include "workload.selector" (dict "root" . "name" "temporal-ui") | nindent 8 }}
     spec:
+      # The Service temporal-ui would give the variable TEMPORAL_UI_PORT, which the server reads as its port.
+      enableServiceLinks: false
       {{- include "workload.podSecurity" . | nindent 6 }}
       containers:
         - name: ui
