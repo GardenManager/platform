@@ -8,7 +8,7 @@ export OPENFGA_IDS_FILE=/tmp/openfga.env
 
 # Connections that OpenFGA refuses while it starts.
 i=0
-until curl --silent --fail --output /dev/null "$FGA_API_URL/healthz"; do
+until curl --silent --fail --max-time 5 --output /dev/null "$FGA_API_URL/healthz"; do
     i=$((i + 1))
     if [ "$i" -ge 60 ]; then
         echo "OpenFGA at $FGA_API_URL does not answer" >&2
@@ -23,7 +23,7 @@ sh /bootstrap/apply.sh
 namespace=$(cat "$account/namespace")
 jq -n --arg store "$OPENFGA_STORE_ID" --arg model "$OPENFGA_MODEL_ID" \
     '{apiVersion: "v1", kind: "ConfigMap", metadata: {name: "openfga-store"}, data: {storeId: $store, modelId: $model}}' |
-    curl --silent --show-error --fail-with-body --output /tmp/answer --cacert "$account/ca.crt" \
+    curl --silent --show-error --fail-with-body --max-time 30 --output /tmp/answer --cacert "$account/ca.crt" \
         --header "Authorization: Bearer $(cat "$account/token")" --header 'Content-Type: application/apply-patch+yaml' \
         --request PATCH --data-binary @- \
         "https://kubernetes.default.svc/api/v1/namespaces/$namespace/configmaps/openfga-store?fieldManager=cell-bootstrap&force=true" || {
