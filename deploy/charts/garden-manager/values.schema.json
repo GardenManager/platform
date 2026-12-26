@@ -606,6 +606,9 @@
                   "type": "string",
                   "pattern": "^[1-9][0-9]*[dwm]$",
                   "description": "A number of days, weeks or months, such as 30d"
+                },
+                "resources": {
+                  "$ref": "#/$defs/resources"
                 }
               }
             },

@@ -29,7 +29,7 @@ apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
   # Argo CD never deletes a cluster that the values no longer name: its volumes go with it.
-  {{- include "workload.metadata" (dict "root" . "name" "postgresql" "resource" $pg.name "wave" -2 "annotations" "argocd.argoproj.io/sync-options: Prune=false") | nindent 2 }}
+  {{- include "workload.metadata" (dict "root" . "name" "postgresql" "resource" ($pg.name | quote) "wave" -2 "annotations" "argocd.argoproj.io/sync-options: Prune=false") | nindent 2 }}
 spec:
   instances: {{ $pg.instances }}
   imageName: {{ .Values.postgresql.image | quote }}
@@ -62,7 +62,7 @@ spec:
   bootstrap:
     {{- if $pg.recovery.from }}
     recovery:
-      source: {{ $pg.recovery.from }}
+      source: {{ $pg.recovery.from | quote }}
       {{- with $pg.recovery.targetTime }}
       recoveryTarget:
         targetTime: {{ . | quote }}
@@ -93,26 +93,28 @@ spec:
       isWALArchiver: true
       parameters:
         barmanObjectName: postgresql-backup
-        serverName: {{ $pg.name }}
+        serverName: {{ $pg.name | quote }}
   {{- end }}
   {{- with $pg.recovery.from }}
   externalClusters:
-    - name: {{ . }}
+    - name: {{ . | quote }}
       plugin:
         name: {{ $plugin }}
         parameters:
           barmanObjectName: postgresql-backup
-          serverName: {{ . }}
+          serverName: {{ . | quote }}
   {{- end }}
 {{- range $service := $databases }}
 ---
+# Only the primary of its cluster lets a deleted Database go, so after a restore Argo CD prunes the earlier ones last: the
+# services do not wait for a cluster that is down.
 apiVersion: postgresql.cnpg.io/v1
 kind: Database
 metadata:
-  {{- include "workload.metadata" (dict "root" $root "name" "postgresql" "resource" (printf "%s-%s" $pg.name $service) "wave" -1) | nindent 2 }}
+  {{- include "workload.metadata" (dict "root" $root "name" "postgresql" "resource" (printf "%s-%s" $pg.name $service) "wave" -1 "annotations" "argocd.argoproj.io/sync-options: PruneLast=true") | nindent 2 }}
 spec:
   cluster:
-    name: {{ $pg.name }}
+    name: {{ $pg.name | quote }}
   name: {{ $service }}
   owner: {{ $service }}_owner
   # The data stays when the resource goes.
@@ -125,7 +127,11 @@ kind: ObjectStore
 metadata:
   {{- include "workload.metadata" (dict "root" . "name" "postgresql" "resource" "postgresql-backup" "wave" -3) | nindent 2 }}
 spec:
-  retentionPolicy: {{ $backup.retention }}
+  retentionPolicy: {{ $backup.retention | quote }}
+  # The container of the plugin in each instance.
+  instanceSidecarConfiguration:
+    resources:
+      {{- toYaml $backup.resources | nindent 6 }}
   configuration:
     destinationPath: {{ required "postgresql.installed.backup.destinationPath is required with postgresql.installed.backup.enabled" $backup.destinationPath | quote }}
     {{- with $backup.endpointUrl }}
@@ -143,10 +149,10 @@ spec:
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
 metadata:
-  {{- include "workload.metadata" (dict "root" . "name" "postgresql" "resource" $pg.name "wave" -1) | nindent 2 }}
+  {{- include "workload.metadata" (dict "root" . "name" "postgresql" "resource" ($pg.name | quote) "wave" -1) | nindent 2 }}
 spec:
   cluster:
-    name: {{ $pg.name }}
+    name: {{ $pg.name | quote }}
   schedule: {{ $backup.schedule | quote }}
   # A write-ahead log without a base backup restores nothing.
   immediate: true

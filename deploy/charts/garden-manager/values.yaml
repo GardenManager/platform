@@ -227,6 +227,10 @@ postgresql:
       schedule: "0 30 1 * * *"
       # How far back a restore can go, in days, weeks or months.
       retention: 30d
+      # Of the container that archives and backs up beside each instance.
+      resources:
+        requests: {cpu: 20m, memory: 128Mi}
+        limits: {memory: 512Mi}
     # A new cluster starts from the backups of another one below backup.destinationPath instead of empty. An existing
     # cluster ignores it.
     recovery:

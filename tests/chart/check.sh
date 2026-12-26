@@ -228,7 +228,7 @@ refuses 'a Gateway requires its port' 'routing.gateway.port is required with rou
 refuses 'a Gateway requires the port of the traces' 'routing.gateway.tracesPort is required' --set routing.kind=gateway,routing.gateway.port=8443
 refuses 'the chart refuses another kind of route' "'/routing/kind': value must be one of 'traefik', 'gateway'" --set routing.kind=ingress
 expect 'nothing of a service mesh is rendered' \
-    '' "$(printf '%s\n' "$manifests" "$dedicated" "$expected" | grep -v '^ *#' | grep -iE 'istio|ambient|hbone|cilium|sidecar')"
+    '' "$(printf '%s\n' "$manifests" "$dedicated" "$expected" | grep -v -e '^ *#' -e instanceSidecarConfiguration | grep -iE 'istio|ambient|hbone|cilium|sidecar')"
 }
 
 section_dependencies() {
@@ -493,7 +493,9 @@ expect 'only the system roles bypass row-level security, and each role has the p
 expect 'a commit waits for a standby where there is one' \
     '{"method":"any","number":1,"dataDurability":"preferred"} null' \
     "$(cluster "$manifests" '.spec.postgresql.synchronous | @json') $(cluster "$dedicated" '.spec.postgresql.synchronous | @json')"
-expect 'Argo CD never deletes the cluster' 'Prune=false' "$(cluster "$manifests" '.metadata.annotations["argocd.argoproj.io/sync-options"]')"
+expect 'Argo CD never deletes the cluster, and a Database only after everything else' \
+    'Prune=false PruneLast=true' \
+    "$(cluster "$manifests" '.metadata.annotations["argocd.argoproj.io/sync-options"]') $(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Database") | .metadata.annotations["argocd.argoproj.io/sync-options"]' | sort -u)"
 for rendered in "$manifests" "$expected"; do
     host=$([ "$rendered" = "$manifests" ] && echo postgresql-rw || echo pg.stores.svc)
     expect "each migration job first sets the privileges as the owner, at $host" \
@@ -726,6 +728,7 @@ expect 'every container and every pod of an operator asks for memory and has a m
     "$(printf '%s\n' "$installed" | yq -N '
         (.. | select(has("containers")) | .containers[] | select(.resources.requests.memory == null or .resources.limits.memory == null) | .name),
         (select(.kind == "Cluster" or .kind == "KafkaNodePool" or .kind == "VTSingle") | select(.spec.resources.requests.memory == null or .spec.resources.limits.memory == null) | .kind + " " + .metadata.name),
+        (select(.kind == "ObjectStore") | select(.spec.instanceSidecarConfiguration.resources.requests.memory == null or .spec.instanceSidecarConfiguration.resources.limits.memory == null) | .kind + " " + .metadata.name),
         (select(.kind == "Kafka") | select(.spec.entityOperator.topicOperator.resources.requests.memory == null or .spec.entityOperator.topicOperator.resources.limits.memory == null) | .metadata.name + " topic operator")')"
 expect 'every container of the apps runs the image of the tag of the cell' \
     "$(printf 'ghcr.io/gardenmanager/audit-worker:%s\nghcr.io/gardenmanager/audit:%s\nghcr.io/gardenmanager/identity-worker:%s\nghcr.io/gardenmanager/identity:%s\nghcr.io/gardenmanager/notification:%s\nghcr.io/gardenmanager/web:%s' "$TAG" "$TAG" "$TAG" "$TAG" "$TAG" "$TAG")" \
@@ -787,7 +790,7 @@ renders="$renders $!"
 render --set redis.mode=installed > "$work/installed" &
 renders="$renders $!"
 # Texts that YAML would read as numbers and booleans.
-render --set-string cell.name=123,images.tag=1e3,oidc.clientId=456,web.host=789,web.tls.clusterIssuer=1,externalSecrets.store.name=2,externalSecrets.redisPassword.key=3,externalSecrets.redisPassword.property=true,externalSecrets.oidcClientSecret.key=4,externalSecrets.oidcClientSecret.property=null1,externalSecrets.smtpUsername.key=5,externalSecrets.smtpPassword.key=6,externalSecrets.notificationPrivateKey.key=7,postgresql.installed.storageClass=8,kafka.installed.storageClass=9,telemetry.installed.traces.storageClass=10,telemetry.installed.traces.host=11 > "$work/digits" &
+render --set-string cell.name=123,images.tag=1e3,oidc.clientId=456,web.host=789,web.tls.clusterIssuer=1,externalSecrets.store.name=2,externalSecrets.redisPassword.key=3,externalSecrets.redisPassword.property=true,externalSecrets.oidcClientSecret.key=4,externalSecrets.oidcClientSecret.property=null1,externalSecrets.smtpUsername.key=5,externalSecrets.smtpPassword.key=6,externalSecrets.notificationPrivateKey.key=7,postgresql.installed.name=true,postgresql.installed.storageClass=8,kafka.installed.storageClass=9,telemetry.installed.traces.storageClass=10,telemetry.installed.traces.host=11 > "$work/digits" &
 renders="$renders $!"
 for render in $renders; do
     if ! wait "$render"; then
