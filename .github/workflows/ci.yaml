@@ -48,6 +48,7 @@ jobs:
       test-rls: ${{ steps.affected.outputs.test-rls }}
       test-isolation: ${{ steps.affected.outputs.test-isolation }}
       test-chart: ${{ steps.affected.outputs.test-chart }}
+      test-databases: ${{ steps.affected.outputs.test-databases }}
       fga-test: ${{ steps.affected.outputs.fga-test }}
       test-authz: ${{ steps.affected.outputs.test-authz }}
       test-temporal: ${{ steps.affected.outputs.test-temporal }}
@@ -458,6 +459,21 @@ jobs:
           persist-credentials: false
       - run: make test-chart
 
+  test-databases:
+    name: test-databases
+    needs: plan
+    if: needs.plan.outputs.test-databases == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          composer: none
+      - run: make test-databases cache=gha
+
   fga-test:
     name: fga-test
     needs: plan
@@ -642,7 +658,7 @@ jobs:
   # The required check. A skipped job counts as passed; a failed or cancelled one fails it.
   ci:
     name: ci
-    needs: [plan, cross-cutting, project, test-images, test-build-cache, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-notification, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, fga-test, test-authz, test-temporal, test-workflow-start, test-tenant-provisioning, test-tenant-lifecycle, test-workflow-replay, publish-images, cache, test-ci, conventions]
+    needs: [plan, cross-cutting, project, test-images, test-build-cache, test-edge, test-new-service, test-qa, test-infra, test-kafka, test-relay, test-consumer, test-identity-events, test-audit-consumer, test-audit-partitions, test-notification, test-events, test-login, test-obs, test-conformance, test-assets, test-e2e, test-isolation, test-rls, test-chart, test-databases, fga-test, test-authz, test-temporal, test-workflow-start, test-tenant-provisioning, test-tenant-lifecycle, test-workflow-replay, publish-images, cache, test-ci, conventions]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

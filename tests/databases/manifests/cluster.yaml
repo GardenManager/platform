@@ -1,0 +1,84 @@
+# What a cluster gives a cell and this check does not run: the kinds of Traefik, a store of secrets with fixed test values,
+# and a Garage as the object store of the backups.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: ingressroutes.traefik.io}
+spec:
+  group: traefik.io
+  scope: Namespaced
+  names: {kind: IngressRoute, plural: ingressroutes}
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema: {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: middlewares.traefik.io}
+spec:
+  group: traefik.io
+  scope: Namespaced
+  names: {kind: Middleware, plural: middlewares}
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema: {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata: {name: test}
+spec:
+  provider:
+    fake:
+      data:
+        - {key: test, value: '{"value": "test"}'}
+        # The key that the check imports into Garage.
+        - {key: backup, value: '{"id": "GK0123456789abcdef01234567", "secret": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}'}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: garage}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: garage, namespace: garage}
+data:
+  garage.toml: |
+    metadata_dir = "/data/meta"
+    data_dir = "/data/data"
+    db_engine = "sqlite"
+    replication_factor = 1
+    rpc_bind_addr = "[::]:3901"
+    rpc_secret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    [s3_api]
+    s3_region = "us-east-1"
+    api_bind_addr = "[::]:3900"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: garage, namespace: garage}
+spec:
+  selector: {matchLabels: {app: garage}}
+  template:
+    metadata: {labels: {app: garage}}
+    spec:
+      containers:
+        - name: garage
+          image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
+          ports: [{containerPort: 3900}]
+          readinessProbe: {tcpSocket: {port: 3900}, periodSeconds: 1}
+          volumeMounts:
+            - {name: config, mountPath: /etc/garage.toml, subPath: garage.toml}
+            - {name: data, mountPath: /data}
+      volumes:
+        - {name: config, configMap: {name: garage}}
+        - {name: data, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: garage, namespace: garage}
+spec:
+  selector: {app: garage}
+  ports: [{port: 3900}]

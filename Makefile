@@ -432,6 +432,12 @@ test-assets: .env $(ROOT_CA) ## Check that no Node.js project exists, start web-
 test-qa: .env ## Check the QA toolchain against the passing and failing fixtures in tests/qa
 	@$(QA_RUN) sh tests/qa/check-qa.sh
 
+.PHONY: test-databases
+test-databases: .env ## Install the chart with Argo CD and CloudNativePG in a throwaway K3s container and check the databases of the cell: the roles and their privileges, the audit log and row-level security as the app role, the leader lock and the standby, a sync without changes, a pending and a failing migration, and a backup restored to a point in time; cache=gha reads the GitHub Actions cache
+	$(if $(filter-out gha,$(cache)),$(error Unknown cache "$(cache)". Caches: gha))
+	@$(MAKE) --no-print-directory build service="identity audit notification" target=prod cache=$(cache)
+	@sh tests/databases/check.sh
+
 .PHONY: test-chart
 test-chart: ## Lint the chart of deploy/charts with Helm of Argo CD's version and the values of its pooled and dedicated example, validate its manifests in every mode of its routes and dependencies against their schemas, and check its routes, dependencies, processes, topics, alerts, database roles, sync order, certificate, container security, the start of its Collector without a deprecation and the values it refuses
 	@sh tests/chart/check.sh

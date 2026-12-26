@@ -1,0 +1,30 @@
+# Argo CD's server, which does not run here, creates this project otherwise.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: default, namespace: argocd}
+spec:
+  sourceRepos: ["*"]
+  destinations: [{server: "*", namespace: "*"}]
+  clusterResourceWhitelist: [{group: "*", kind: "*"}]
+---
+# The Application of the cell as the runbook asks for it, but without automated sync: the check starts each sync.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cell
+  namespace: argocd
+  annotations:
+    # The defaults that the webhooks of the operators write are no difference then.
+    argocd.argoproj.io/compare-options: ServerSideDiff=true
+spec:
+  project: default
+  source:
+    repoURL: file:///repository
+    targetRevision: main
+    path: deploy/charts/garden-manager
+    helm:
+      releaseName: garden-manager
+      valueFiles: [/cell.yaml, /change.yaml]
+  destination: {server: https://kubernetes.default.svc, namespace: cell}
+  syncPolicy:
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
