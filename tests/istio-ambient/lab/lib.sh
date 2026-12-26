@@ -16,6 +16,16 @@ export REGISTRIES='docker.io=https://registry-1.docker.io ghcr.io=https://ghcr.i
 log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
 now() { date +%s%3N; }
 
+# fetch <url> <sha256> <name>: a download into the cache, which keeps no broken one.
+fetch() {
+    local url=$1 sum=$2 file=/cache/$3
+    if ! echo "$sum  $file" | sha256sum --check --status 2>/dev/null; then
+        curl --fail --silent --show-error --location --retry 3 "$url" --output "$file.part"
+        echo "$sum  $file.part" | sha256sum --check --status || { echo "$url: wrong checksum" >&2; return 1; }
+        mv "$file.part" "$file"
+    fi
+}
+
 node_ssh() {
     local node=$1
     shift

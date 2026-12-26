@@ -9,21 +9,21 @@ client() {
 }
 client_status() { client "$1" "$2" "${3:-/}" --output /dev/null --write-out '%{http_code}' || true; }
 
-# call <namespace> <workload> <url>: the status the workload gets, 000 without an answer. The images of the cell have PHP
-# only, the others Python.
+# call <namespace> <workload> <url>: the status the workload gets, 000 without an answer and no-exec when it could not
+# ask. The images of the cell have PHP only, the others Python.
 call() {
     local namespace=$1 workload=$2 url=$3
     if [ "$namespace" = cell ]; then
         # shellcheck disable=SC2016
         kubectl -n cell exec "$workload" -- php -r '
             @file_get_contents($argv[1], false, stream_context_create(["http" => ["timeout" => 3, "ignore_errors" => true]]));
-            echo explode(" ", http_get_last_response_headers()[0] ?? "- 000")[1];' "$url" 2>/dev/null || echo 000
+            echo explode(" ", http_get_last_response_headers()[0] ?? "- 000")[1];' "$url" 2>/dev/null || echo no-exec
     else
         kubectl -n "$namespace" exec "$workload" -- python -c '
 import sys, urllib.request, urllib.error
 try: print(urllib.request.urlopen(sys.argv[1], timeout=3).status, end="")
 except urllib.error.HTTPError as error: print(error.code, end="")
-except Exception: print("000", end="")' "$url" 2>/dev/null || echo 000
+except Exception: print("000", end="")' "$url" 2>/dev/null || echo no-exec
     fi
 }
 
@@ -51,27 +51,24 @@ for (pod, name), at in open_.items():
 print(longest[sys.argv[2]] if sys.argv[2] else ", ".join(f"{name} {longest[name]} ms ({count[name]}x)" for name in sorted(longest)))' "$since" "$path"
 }
 
-restarts() { kubectl get pods -A -o json | jq -r '[.items[].status.containerStatuses[]?.restartCount] | add'; }
-pod_uids() { kubectl get pods -A -o json | jq -r '.items[] | select(.status.phase == "Running") | "\(.metadata.namespace)/\(.metadata.name) \(.metadata.uid)"' | sort; }
-
-# mesh_connections <seconds> <grep pattern>: the connections that ztunnel logged.
-mesh_connections() { kubectl -n istio-system logs -l app=ztunnel --since="$1s" --tail=-1 --max-log-requests 9 | grep 'connection complete' | grep -E "$2"; }
+# Every running pod with its identity and the restarts of its containers.
+pod_states() { kubectl get pods -A -o json | jq -r '.items[] | select(.status.phase == "Running") | "\(.metadata.namespace)/\(.metadata.name) \(.metadata.uid) \([.status.containerStatuses[]?.restartCount] | add)"' | sort; }
 
 audit_count() {
     kubectl -n cell exec audit-db-1 -c postgres -- psql -U postgres -d audit -Atc 'SELECT count(*) FROM cell_audit_entry' 2>/dev/null
 }
 
 # application_event [seconds]: writes an event through identity and waits until audit recorded it, over PostgreSQL and
-# Kafka.
+# Kafka. 1 when identity could not write it, 2 when it did not arrive.
 application_event() {
     local before after deadline=$((SECONDS + ${1:-30}))
-    before=$(audit_count)
+    before=$(audit_count) && [ -n "$before" ] || return 1
     kubectl -n cell exec identity-db-1 -c postgres -- psql -U postgres -d identity -qc \
         "UPDATE cell_bootstrap SET expires_at = now() - interval '1 hour'" > /dev/null 2>&1 || true
     if [ "$before" = 0 ]; then set --; else set -- --reissue; fi
     kubectl -n cell exec deployment/identity -- php bin/console identity:cell:bootstrap "$@" > /dev/null 2>&1 || return 1
     until after=$(audit_count) && [ "$after" -gt "$before" ]; do
-        [ $SECONDS -lt $deadline ] || return 1
+        [ $SECONDS -lt $deadline ] || return 2
         sleep 1
     done
 }

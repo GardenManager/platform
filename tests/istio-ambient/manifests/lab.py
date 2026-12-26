@@ -89,17 +89,23 @@ class Held:
 
 
 def watch(name, kind, target):
+    # An outage lasts from the start of the first call that fails, or that takes a second, to the end of the first that
+    # succeeds: no timeout covers a name lookup, which may hang and then answer.
     call = Held() if kind == "held" else new_connection
     down = None
     while True:
+        began = int(time.time() * 1000)
         try:
             call(target)
+            if not down and int(time.time() * 1000) - began >= 1000:
+                down = began
+                say(name, "down", "slow")
             if down:
                 say(name, "up", int(time.time() * 1000) - down)
                 down = None
         except Exception as error:
             if not down:
-                down = int(time.time() * 1000)
+                down = began
                 say(name, "down", repr(error)[:120])
         time.sleep(0.2)
 

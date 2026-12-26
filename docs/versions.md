@@ -2864,7 +2864,7 @@ Spike `GM-115`, on 2026-12-26: Istio 1.32.2 in ambient mode on Cilium 1.20.5 and
 
 Decisions of the owner:
 
-- **No mesh on the real cluster for now.** It comes up again once a cell holds real data and the chart gives each service a service account of its own, a label on its pods that joins them to the mesh, and databases and Kafka that stay out.
+- **No mesh on the real cluster for now.** It comes up again once a cell holds real data and the chart gives each service a service account of its own, a label on its pods that joins them to the mesh, and databases, a Redis of the cell and Kafka that stay out.
 - **Traefik stays outside.** `web` takes plain connections on its port, and a network policy lets only Traefik and the probes in; the calls between the services use mutual TLS. Turned down: Traefik in the mesh, which makes the ingress of every application of the cluster depend on ztunnel, and a gateway of Istio behind Traefik, where the hop from Traefik stays plain all the same, or beside it, which loses the middlewares of Traefik.
 - **`bpf.masquerade`** is decided at that time, from a new measurement.
 - **The spike.** Virtual machines in one container rather than K3s in containers, whose Cilium would load its programs into the kernel of the host; the published images of the services in small manifests rather than the chart, which has no OpenFGA and Temporal yet; a target that runs by hand rather than a CI job.
@@ -2874,11 +2874,11 @@ Decisions of the owner:
 `cni.exclusive: false`, `socketLB.hostNamespaceOnly: true` and `bpf.masquerade: false`.
 
 - `cilium upgrade` changes the ConfigMap only. No agent restarts, so nothing is in force until the DaemonSet rolls, and then node by node at whatever restarts an agent first.
-- While an agent restarts with the changed `hostNamespaceOnly`, the pods of its node open no connection to the address of a service, DNS included, for about 8 to 13 s. A restart of the agents without a changed setting costs at most a second. Open connections survive, and the router keeps its routes through graceful restart, but 0 to 11 % of the new connections of clients outside were reset during a rollout. No other pod restarts.
+- While an agent restarts with the changed `hostNamespaceOnly`, the pods of its node open no connection to the address of a service, DNS included, for about 8 to 13 s. A restart of the agents without a changed setting caused no outage of a second. Open connections survive, and the router keeps its routes through graceful restart, but 0 to 11 % of the new connections of clients outside were reset during a rollout. No other pod restarts.
 - `bpf.masquerade: false` also moves the routing on the host from eBPF to the stack (`Host: Legacy` in `cilium-dbg status`). Its effect on the throughput was not measured.
 - `cilium upgrade --helm-values` merges onto the stored release: the earlier values file, which has no `socketLB`, leaves `hostNamespaceOnly: true` in place. A rollback spells it out.
 - With `bpf.masquerade: true` the probes of pods in the mesh fail, while their traffic passes. `AMBIENT_ENABLE_HOST_PROBE_LOCAL_ROUTE=true` on `istio-cni`, experimental and off by default since 1.32.2, repairs them.
-- With `cni.exclusive: true` and a running mesh Cilium throws the plugin of Istio out of `05-cilium.conflist`, Istio writes it back, and its node agents lose their readiness (the last *seen once*).
+- With `cni.exclusive: true` and a running mesh Cilium throws the plugin of Istio out of `05-cilium.conflist`, Istio then writes it back, and its node agents lose their readiness (both *seen once*).
 
 ### Policies
 
@@ -2886,12 +2886,12 @@ Decisions of the owner:
 - A rule for port 15008 opens every port of the pod to that peer, since Cilium sees the tunnel only. Ports are then a matter of an `AuthorizationPolicy`.
 - `AuthorizationPolicy` of layer 4 tells `web`, `identity`, `audit` and `notification` apart by service account, in one namespace, and exempts the probes. The chart sets no service account, so all pods of a cell would share one identity.
 - Services join one at a time through the label `istio.io/dataplane-mode: ambient` on their pods, without a namespace each. A pod that joins or leaves while it runs loses its open connections (*seen once*); a label in the pod template replaces it instead.
-- The label on the namespace of a cell also catches its databases and Kafka. The network policy that Strimzi creates has no rule for port 15008, so Kafka goes silent while the `Kafka` and its pod report that they are ready. With STRICT, Strimzi and CloudNativePG, which stay outside, lose their pods as well (*seen once*). `istio.io/dataplane-mode: none` keeps the pods out, through `inheritedMetadata` of the `Cluster` and the pod template of the `Kafka`.
+- The label on the namespace of a cell also catches its databases and Kafka. The network policy that Strimzi creates has no rule for port 15008, so Kafka goes silent while the `Kafka` and its pod report that they are ready; with such a rule it answers. The Redis of the chart has a network policy without that rule too, which was not tried. With STRICT, Strimzi and CloudNativePG, which stay outside, lose their pods as well (*seen once*). `istio.io/dataplane-mode: none` keeps the pods out, through `inheritedMetadata` of the `Cluster` and the pod template of the `Kafka`.
 - PostgreSQL, Kafka and Temporal outside the mesh serve pods inside it.
 
 ### Traefik
 
-- In the mesh it works, passes the address of the client on, also that of the PROXY protocol, and with `nativeLB`. STRICT on its namespace drops every client.
+- The label on its namespace takes the running pods in; a call through Traefik failed or waited for 1.2 s then. In the mesh it works, passes the address of the client on, also that of the PROXY protocol, and with `nativeLB`. STRICT on its namespace drops every client.
 - Without ztunnel, Traefik in the mesh reaches no application, those outside the mesh included.
 - A gateway of Istio behind Traefik appends the address of Traefik to `X-Forwarded-For`. One beside it keeps an `X-Forwarded-For` that the client made up, which Traefik drops.
 
@@ -2907,13 +2907,13 @@ The parts of the mesh took, almost idle, about 50 MiB for `istiod`, and on each 
 ### Failures
 
 - Without the node agent `istio-cni` no new pod starts on the node, in the mesh or outside.
-- A rollout of ztunnel costs no new connection, but closes the open ones of the mesh.
+- A rollout of ztunnel causes no outage of a second for new connections, but closes the open ones of the mesh.
 - Pods that are still in the mesh when Istio is removed are cut off until they are replaced.
 - A worker of the services whose database connection breaks within a transaction, as when ztunnel goes away, may answer 500 from then on, with `There is already an active transaction` (*seen once*). It is a fault of the application, not of the mesh, and `/health/ready` keeps the pod out of its service until a restart.
 
 ### Rollback
 
-The policies go first, then the labels, then Istio, then the Cilium settings with every key spelled out and a rollout of the agents, then a restart of every workload that holds a connection to a service.
+The policies go first, then the labels, then Istio with its custom resource definitions, those of the Gateway API included unless something else uses them, then the Cilium settings with every key spelled out and a rollout of the agents, then a restart of every workload that holds a connection to a service.
 
 | Step done, since the start | Time |
 |---|---|
@@ -2922,10 +2922,9 @@ The policies go first, then the labels, then Istio, then the Cilium settings wit
 | The Cilium settings are back and the agents rolled | 117 s |
 | The workloads are restarted and the application works as before | 147 s |
 
-An earlier run on the same machine under load took 200 s. A cluster with more workloads takes longer for the last step.
+Four runs took 147 to 200 s, the longest on a loaded machine. A cluster with more workloads takes longer for the last step.
 
-
-- The last step reaches beyond the mesh: a connection that any pod opened to the address of a service while `hostNamespaceOnly` was on hangs once it is off, because Cilium no longer translates it. `audit-consumer`, which has no TCP keepalive on its database connection, was still waiting after four minutes (*seen once*); nothing was lost, since the outbox and Kafka kept the events.
+The last step reaches beyond the mesh: a connection that any pod opened to the address of a service while `hostNamespaceOnly` was on hangs once it is off, because Cilium no longer translates it. `audit-consumer`, which has no TCP keepalive on its database connection, was still waiting after four minutes (*seen once*); nothing was lost, since the outbox and Kafka kept the events.
 
 ## Host tooling
 

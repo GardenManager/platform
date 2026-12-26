@@ -5,15 +5,6 @@
 # shellcheck source=/dev/null
 . "$(dirname "$0")/lib.sh"
 
-fetch() {
-    local url=$1 sum=$2 file=/cache/$3
-    if ! echo "$sum  $file" | sha256sum --check --status 2>/dev/null; then
-        curl --fail --silent --show-error --location --retry 3 "$url" --output "$file.part"
-        echo "$sum  $file.part" | sha256sum --check --status || { echo "$url: wrong checksum" >&2; return 1; }
-        mv "$file.part" "$file"
-    fi
-}
-
 log 'Downloads'
 mkdir -p /lab/bin /lab/log
 fetch "https://cloud-images.ubuntu.com/releases/noble/$UBUNTU_RELEASE/ubuntu-24.04-server-cloudimg-amd64.img" "$UBUNTU_SHA256" ubuntu.img &
@@ -118,7 +109,7 @@ NET
     qemu-img create -q -f qcow2 -b /cache/ubuntu.img -F qcow2 "$dir/disk.qcow2" 40G
     ip tuntap add "tap$n" mode tap
     ip link set "tap$n" master br0 up
-    qemu-system-x86_64 -name "node-$n" -enable-kvm -cpu host -smp "${NODE_CPUS:-3}" -m "${NODE_MEMORY:-4096}" -display none -daemonize \
+    qemu-system-x86_64 -name "node-$n" -enable-kvm -cpu host -smp 3 -m 4096 -display none -daemonize \
         -drive "file=$dir/disk.qcow2,if=virtio,cache=unsafe,discard=unmap" -drive "file=$dir/seed.iso,if=virtio,format=raw,readonly=on" \
         -netdev "tap,id=nic,ifname=tap$n,script=no,downscript=no" -device "virtio-net-pci,netdev=nic,mac=52:54:00:90:00:1$n" \
         -device virtio-rng-pci -serial "file:/lab/log/node-$n.log" -pidfile "$dir/pid"

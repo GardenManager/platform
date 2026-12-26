@@ -1,4 +1,4 @@
-# The policies of the namespace `guarded`; a check applies one by its name.
+# Network policies; a check applies one by its name.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: deny-ingress, namespace: guarded}
@@ -48,3 +48,11 @@ spec:
   podSelector: {matchLabels: {app: client}}
   policyTypes: [Egress]
   egress: [{to: [{podSelector: {matchLabels: {app: echo}}}], ports: [{port: 15008}]}]
+---
+# What the network policy that Strimzi creates lacks for a Kafka in the mesh.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: kafka-hbone, namespace: cell}
+spec:
+  podSelector: {matchLabels: {strimzi.io/name: kafka-kafka}}
+  ingress: [{from: [{podSelector: {}}], ports: [{port: 15008}]}]

@@ -11,33 +11,32 @@ istio_chart() {
 }
 
 mesh_install() {
-    helm repo add istio https://blob.istio.io/istio-release/charts > /dev/null
-    [ -s "/cache/gateway-api-$GATEWAY_API_VERSION.yaml" ] || curl --fail --silent --location --retry 3 \
-        "https://github.com/kubernetes-sigs/gateway-api/releases/download/$GATEWAY_API_VERSION/standard-install.yaml" \
-        --output "/cache/gateway-api-$GATEWAY_API_VERSION.yaml"
-    kubectl apply --server-side --force-conflicts -f "/cache/gateway-api-$GATEWAY_API_VERSION.yaml" > /dev/null
-    istio_chart istio-base base --set defaultRevision=default
-    istio_chart istiod istiod
-    istio_chart istio-cni cni "$@"
-    istio_chart ztunnel ztunnel
+    kubectl get crd -o name | sort > /lab/crds-before
+    helm repo add istio https://blob.istio.io/istio-release/charts > /dev/null \
+        && fetch "https://github.com/kubernetes-sigs/gateway-api/releases/download/$GATEWAY_API_VERSION/standard-install.yaml" "$GATEWAY_API_SHA256" gateway-api.yaml \
+        && kubectl apply --server-side --force-conflicts -f /cache/gateway-api.yaml > /dev/null \
+        && istio_chart istio-base base --set defaultRevision=default \
+        && istio_chart istiod istiod \
+        && istio_chart istio-cni cni "$@" \
+        && istio_chart ztunnel ztunnel
 }
 
 # The order matters: pods leave the mesh before the node agent that would take them out goes away.
 mesh_remove() {
     local release
     for release in ztunnel istio-cni istiod istio-base; do
-        helm uninstall "$release" --namespace istio-system --wait > /dev/null 2>&1 || true
+        helm uninstall "$release" --namespace istio-system --wait > /dev/null || return 1
     done
-    kubectl delete namespace istio-system --wait=true > /dev/null 2>&1 || true
-    kubectl get crd -o name | grep istio.io | xargs -r kubectl delete > /dev/null
+    kubectl delete namespace istio-system --wait=true > /dev/null || return 1
+    new_crds | xargs -r kubectl delete > /dev/null
 }
+# The custom resource definitions that came with Istio, those of the Gateway API included.
+new_crds() { kubectl get crd -o name | sort | comm -13 /lab/crds-before -; }
 
-# cilium_apply <values file>: what the playbook of a cluster like ours runs, then the seconds until every agent runs it.
+# cilium_apply <values file>: what the playbook of a cluster like ours runs, which restarts no agent.
 cilium_apply() {
     cilium upgrade --version "$CILIUM_VERSION" --helm-values "$1" --wait > /lab/log/cilium-upgrade.log 2>&1 \
         || { tail -20 /lab/log/cilium-upgrade.log >&2; return 1; }
-    kubectl -n kube-system rollout status daemonset/cilium --timeout=10m > /dev/null
-    cilium status --wait --wait-duration=5m > /lab/log/cilium-status.log 2>&1
 }
 
 enrol() { kubectl label namespace "$1" istio.io/dataplane-mode=ambient --overwrite > /dev/null; }
