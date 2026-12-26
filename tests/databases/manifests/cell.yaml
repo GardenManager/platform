@@ -32,6 +32,8 @@ externalSecrets:
   backupSecretAccessKey: {key: backup, property: secret}
 kafka: {mode: expected, expected: {brokers: "kafka.example.test:9092"}}
 redis: {mode: installed}
+# That of the second cell.
+temporal: {installed: {clientNamespaces: [second]}}
 telemetry: {mode: expected, expected: {endpoint: "http://collector.example.test:4318"}}
 alerts: {enabled: false}
 scrapes: {enabled: false}

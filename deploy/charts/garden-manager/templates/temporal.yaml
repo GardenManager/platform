@@ -1,8 +1,12 @@
 {{- $root := . -}}
 {{- if include "gm.installed" (dict "root" . "name" "temporal") -}}
 {{- $server := (index .Values "temporal-server").server -}}
-{{- if and (not (include "gm.installed" (dict "root" . "name" "postgresql"))) (hasPrefix "postgresql-primary:" $server.config.persistence.datastores.default.sql.connectAddr) }}
-{{- fail "postgresql.mode expected has no database for the installed Temporal: set connectAddr, user and existingSecret of both datastores of temporal-server.server.config.persistence, or temporal.mode to expected" }}
+{{- if not (include "gm.installed" (dict "root" . "name" "postgresql")) }}
+{{- range $name, $store := $server.config.persistence.datastores }}
+{{- if or (hasPrefix "postgresql-primary:" $store.sql.connectAddr) (eq $store.sql.existingSecret "temporal-db") }}
+{{- fail (printf "postgresql.mode expected has no database for the installed Temporal: set connectAddr, user and existingSecret of temporal-server.server.config.persistence.datastores.%s.sql, or temporal.mode to expected" $name) }}
+{{- end }}
+{{- end }}
 {{- end }}
 # The CA of the cell for Temporal: the frontend lets in who has a certificate of it.
 apiVersion: cert-manager.io/v1
@@ -28,7 +32,8 @@ spec:
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
-  {{- include "workload.metadata" (dict "root" . "name" "temporal" "resource" "temporal-ca" "wave" -3) | nindent 2 }}
+  # After the wave of its Secret, without which it is degraded, and with it the sync.
+  {{- include "workload.metadata" (dict "root" . "name" "temporal" "resource" "temporal-ca" "wave" -2) | nindent 2 }}
 spec:
   ca:
     secretName: temporal-ca
@@ -60,7 +65,7 @@ spec:
   privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
   issuerRef: {kind: Issuer, name: temporal-ca}
 ---
-# Only the clients of the cell reach the frontend, only Temporal its other ports, and everything the metrics.
+# Only the clients of the cell, and the namespaces that the values name, reach the frontend, only Temporal its other ports, and everything the metrics.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -80,6 +85,11 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "workload.selector" (dict "root" $root "name" $client) | nindent 14 }}
+        {{- end }}
+        {{- range .Values.temporal.installed.clientNamespaces }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . | quote }}
         {{- end }}
       ports:
         - {protocol: TCP, port: 7233}

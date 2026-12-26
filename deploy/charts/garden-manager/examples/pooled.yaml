@@ -72,7 +72,7 @@ postgresql:
       requests: {cpu: 500m, memory: 2Gi}
       limits: {memory: 4Gi}
     parameters:
-      max_connections: "200"
+      max_connections: "400"
       shared_buffers: 1GB
     backup:
       enabled: true

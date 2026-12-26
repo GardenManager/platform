@@ -303,6 +303,9 @@ temporal:
   # In both modes a job of every sync creates the namespace unless it exists.
   mode: installed
   installed:
+    # The namespaces whose pods may reach the frontend too, such as that of a cell that expects this Temporal. They need a
+    # certificate of its CA all the same.
+    clientNamespaces: []
     ui:
       # The host of the web UI, which only reads; empty runs none. Its route takes routing.traefik.internalEntryPoints or
       # the port routing.gateway.internalPort.
@@ -451,19 +454,20 @@ temporal-server:
     deploymentAnnotations: {argocd.argoproj.io/sync-wave: "1"}
     # As that of openfga-server.
     podAnnotations: {garden-manager/postgresql: postgresql}
-    metrics: {annotations: {enabled: false}}
     resources: *server
     securityContext: *podSecurity
-    frontend: {containerSecurityContext: *containerSecurity, podDisruptionBudget: {maxUnavailable: 1}}
+    # The VMPodScrape of this chart scrapes them.
+    frontend: {metrics: &noAnnotations {annotations: {enabled: false}}, containerSecurityContext: *containerSecurity, podDisruptionBudget: {maxUnavailable: 1}}
     history:
+      metrics: *noAnnotations
       containerSecurityContext: *containerSecurity
       podDisruptionBudget: {maxUnavailable: 1}
       # It keeps a cache for each shard.
       resources:
         requests: {cpu: 50m, memory: 256Mi}
         limits: {memory: 1Gi}
-    matching: {containerSecurityContext: *containerSecurity, podDisruptionBudget: {maxUnavailable: 1}}
-    worker: {containerSecurityContext: *containerSecurity, podDisruptionBudget: {maxUnavailable: 1}}
+    matching: {metrics: *noAnnotations, containerSecurityContext: *containerSecurity, podDisruptionBudget: {maxUnavailable: 1}}
+    worker: {metrics: *noAnnotations, containerSecurityContext: *containerSecurity, podDisruptionBudget: {maxUnavailable: 1}}
     additionalEnv:
       # The certificates let the clients in, and nothing tells them apart.
       - {name: TEMPORAL_ALLOW_NO_AUTH, value: "true"}

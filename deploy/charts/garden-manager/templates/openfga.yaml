@@ -14,6 +14,9 @@ spec:
   selector:
     matchLabels:
       {{- include "workload.selector" (dict "root" . "name" "openfga") | nindent 6 }}
+    # The pod of the migration has the same labels, and a budget cannot count a Job.
+    matchExpressions:
+      - {key: batch.kubernetes.io/job-name, operator: DoesNotExist}
 {{- end }}
 {{- if .Values.scrapes.enabled }}
 ---

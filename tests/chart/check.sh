@@ -186,9 +186,9 @@ if helm lint --strict "$CHART" --values "$VALUES" --set cell.mode=shared > /dev/
 else
     ok 'helm lint fails on values that the schema refuses'
 fi
-expect 'the mode and the name of the cell are labels of every resource' \
-    'example-dedicated dedicated' \
-    "$(printf '%s\n' "$dedicated" | yq -N 'select(.kind != null) | .metadata.labels | .["garden-manager/cell"] + " " + .["garden-manager/cell-mode"]' | sort -u)"
+labels() { printf '%s\n' "$1" | yq -N 'select(.kind != null and (.metadata.labels["helm.sh/chart"] | test("^(openfga|temporal)-server-") | not)) | .metadata.labels | .["garden-manager/cell"] + " " + .["garden-manager/cell-mode"]' | sort -u; }
+expect 'the mode and the name of the cell are labels of every resource but those of the official charts' \
+    'example-dedicated dedicated example-pooled pooled' "$(labels "$dedicated") $(labels "$manifests")"
 expect 'the users of a pooled cell may sign up, those of a dedicated one come by invitation' \
     'true false' \
     "$(for rendered in "$manifests" "$dedicated"; do environment "$rendered" SELF_SIGNUP | cut -d ' ' -f 3 | sort -u; done | paste -s -d ' ' -)"
@@ -322,7 +322,7 @@ for dependency in openfga temporal; do
     refuses 'and one that is off with it' "$dependency.mode installed: set $dependency-server.enabled to true" --set "$dependency-server.enabled=false"
 done
 refuses 'an installed OpenFGA requires a database on an expected PostgreSQL' 'set openfga-server.datastore.existingSecret' --set postgresql.mode=expected,postgresql.expected.host=pg,temporal.mode=expected,temporal-server.enabled=false
-refuses 'as an installed Temporal does' 'set connectAddr, user and existingSecret of both datastores' --set postgresql.mode=expected,postgresql.expected.host=pg,openfga-server.datastore.existingSecret=own
+refuses 'as an installed Temporal does for each of its datastores' 'temporal-server.server.config.persistence.datastores.visibility.sql' --set temporal-server.server.config.persistence.datastores.default.sql.connectAddr=pg:5432,temporal-server.server.config.persistence.datastores.default.sql.existingSecret=own --set postgresql.mode=expected,postgresql.expected.host=pg,openfga-server.datastore.existingSecret=own
 }
 
 section_processes() {
@@ -411,6 +411,9 @@ expect 'the Temporal workers export as those of development do' \
 budgets() { printf '%s\n' "$1" | yq -N 'select(.kind == "PodDisruptionBudget") | .metadata.name + " " + .spec.maxUnavailable + " " + .spec.selector.matchLabels["app.kubernetes.io/name"] + "-" + (.spec.selector.matchLabels["app.kubernetes.io/component"] // "")' | sed 's/-pdb / /; s/-$//' | sort; }
 expect 'a drain takes one pod at a time of every process with more than one' \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .spec.replicas > 1) | .metadata.name + " 1 " + .metadata.name' | sort)" "$(budgets "$manifests")"
+expect 'the budget of OpenFGA leaves out the pod of its migration, which it cannot count' \
+    'batch.kubernetes.io/job-name DoesNotExist' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "PodDisruptionBudget" and .metadata.name == "openfga") | .spec.selector.matchExpressions[] | .key + " " + .operator')"
 expect 'and is not held up by a process with one' '' "$(budgets "$dedicated")"
 }
 
@@ -894,6 +897,10 @@ expect 'only its clients reach the frontend of Temporal, only Temporal its other
 identity-starter,identity-worker,audit-worker,cell-bootstrap,temporal-ui 7233
 everything metrics' \
     "$(of "$manifests" '.kind == "NetworkPolicy" and .metadata.name == "temporal"' '.spec.ingress[] | ((.from // []) | map(.podSelector.matchLabels["app.kubernetes.io/name"]) | join(",") | select(. != "") // "everything") + " " + ((.ports // []) | map(.port) | join(",") | select(. != "") // "all")')"
+expect 'and the namespaces that the values name, with a certificate all the same' '[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"second"}}}]' \
+    "$(render --set 'temporal.installed.clientNamespaces={second}' | yq -N 'select(.kind == "NetworkPolicy" and .metadata.name == "temporal") | .spec.ingress[1].from | map(select(has("namespaceSelector"))) | @json')"
+expect 'no pod asks for a scrape by annotation, which the VMPodScrapes would double, but OpenFGA, whose chart always does' 'openfga' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .spec.template.metadata.annotations["prometheus.io/scrape"] == "true") | .metadata.name')"
 expect 'the bootstrap may write the one ConfigMap of the ids, and no other pod has a token for the API of Kubernetes with rights' \
     'configmaps openfga-store get,patch cell-bootstrap' \
     "$(of "$manifests" '.kind == "Role"' '.rules[] | (.resources | join(",")) + " " + (.resourceNames | join(",")) + " " + (.verbs | join(","))') $(of "$manifests" '.kind == "RoleBinding"' '.subjects | map(.name) | join(",")')"

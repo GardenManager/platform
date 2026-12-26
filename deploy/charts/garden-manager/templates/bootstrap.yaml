@@ -37,6 +37,8 @@ metadata:
   {{- include "workload.metadata" (dict "root" . "name" "cell-bootstrap" "wave" 2 "annotations" "argocd.argoproj.io/hook: Sync\nargocd.argoproj.io/hook-delete-policy: BeforeHookCreation") | nindent 2 }}
 spec:
   backoffLimit: 6
+  # With an address that does not answer, the sync fails and does not hang.
+  activeDeadlineSeconds: 600
   template:
     metadata:
       labels:
