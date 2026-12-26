@@ -246,7 +246,7 @@ classify() {
         tests/obs/* | docker/otel-collector/* | docker/vmalert/* | docker/grafana/*) turn_on test-obs ;;
         tests/assets/*) turn_on test-assets ;;
         tests/e2e/*) turn_on test-e2e ;;
-        tests/isolation/* | tests/ci/* | tests/kafka-client/* | tests/authz-bench/* | tests/events/* | tests/chart/* | \
+        tests/isolation/* | tests/ci/* | tests/kafka-client/* | tests/authz-bench/* | tests/istio-ambient/* | tests/events/* | tests/chart/* | \
         tests/databases/* | tests/build-cache/* | deploy/*) ;;
         # The settings of the routers, such as the limit of a client, reach every check that goes through Traefik.
         docker/traefik/dynamic/*)

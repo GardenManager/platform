@@ -205,7 +205,7 @@ Lift the workaround or add the set when:
 | OpenFGA | 1.23.1 | Image `openfga/openfga:v1.23.1`, pinned by digest, with a PostgreSQL 19.0 of its own. Modular models (schema 1.2) need no flag. No official PHP SDK: `packages/platform-authz` is the client. See [Authorization](#authorization) |
 | OpenFGA CLI | 0.9.0 | `fga` from the image `openfga/cli:v0.9.0`, pinned by digest, in [docker/openfga/Dockerfile](../docker/openfga/Dockerfile) on `alpine:3.25.1` (pinned by digest) with jq 1.8.2 and yq 4.54.1 (`yq-go`) from Alpine |
 | Authentik | 2026.11.0 | Image `ghcr.io/goauthentik/server:2026.11.0`, pinned by digest, with a PostgreSQL 18.7 of its own; see [Authentik](#authentik). No Redis since 2025.10. Issuer is per provider unless issuer mode is global |
-| Istio | 1.32 | Ambient mode is GA. See Confluence for the Cilium prerequisites |
+| Istio | 1.32.2 | Ambient mode is GA. Not on any cluster: the owner decided on 2026-12-26 against it for now, see [Istio ambient on Cilium](#istio-ambient-on-cilium). Supports Kubernetes 1.33 to 1.37. The charts are at `https://blob.istio.io/istio-release/charts`; the project behind `gcr.io/istio-release` is deleted |
 | VictoriaTraces | 0.13.0 | Not GA; storage format not frozen. See [Observability](#observability) |
 | Traefik | 3.8.1 | Image `traefik:v3.8.1`, pinned by digest. Configured by command-line flags only: Traefik reads its static configuration from one source, and the flags can take `COMPOSE_PROJECT_NAME` |
 | mkcert | 1.4.4 | No official container image. `make certs` uses the host's binary, or builds [docker/mkcert/Dockerfile](../docker/mkcert/Dockerfile) with `go install filippo.io/mkcert@v1.4.4` on `golang:1.27.5-alpine` (pinned by digest) into a 7 MB image from scratch. The Go checksum database verifies the source, so no per-architecture binary and checksum are needed; arm64 was not built |
@@ -2858,6 +2858,75 @@ The implementing session chose: `Prune=false` on the `Cluster`, so that a change
 
 On the homelab, the first sync of a clean namespace took about 2 minutes, in one pass. A chart commit rolled out within 5 minutes, at the next poll of Argo CD, without a command: the sync took 27 s.
 
+## Istio ambient on Cilium
+
+Spike `GM-115`, on 2026-12-26: Istio 1.32.2 in ambient mode on Cilium 1.20.5 and K3s v1.36.7+k3s1, on a throwaway cluster of three Ubuntu 24.04 nodes (kernel 6.8) with the Cilium values, the BGP peering and the Traefik of a cluster configured like ours. `make spike-istio-ambient` builds it, pins the findings below as assertions, but for those marked *seen once*, and removes it; no real cluster was touched. The Confluence page [Service Mesh](https://irrigation-controller.atlassian.net/wiki/spaces/GM/pages/4522004) has the plan of a rollout.
+
+Decisions of the owner:
+
+- **No mesh on the real cluster for now.** It comes up again once a cell holds real data and the chart gives each service a service account of its own, a label on its pods that joins them to the mesh, and databases and Kafka that stay out.
+- **Traefik stays outside.** `web` takes plain connections on its port, and a network policy lets only Traefik and the probes in; the calls between the services use mutual TLS. Turned down: Traefik in the mesh, which makes the ingress of every application of the cluster depend on ztunnel, and a gateway of Istio behind Traefik, where the hop from Traefik stays plain all the same, or beside it, which loses the middlewares of Traefik.
+- **`bpf.masquerade`** is decided at that time, from a new measurement.
+- **The spike.** Virtual machines in one container rather than K3s in containers, whose Cilium would load its programs into the kernel of the host; the published images of the services in small manifests rather than the chart, which has no OpenFGA and Temporal yet; a target that runs by hand rather than a CI job.
+
+### The Cilium settings
+
+`cni.exclusive: false`, `socketLB.hostNamespaceOnly: true` and `bpf.masquerade: false`.
+
+- `cilium upgrade` changes the ConfigMap only. No agent restarts, so nothing is in force until the DaemonSet rolls, and then node by node at whatever restarts an agent first.
+- While an agent restarts with the changed `hostNamespaceOnly`, the pods of its node open no connection to the address of a service, DNS included, for about 8 to 13 s. A restart of the agents without a changed setting costs at most a second. Open connections survive, and the router keeps its routes through graceful restart, but 0 to 11 % of the new connections of clients outside were reset during a rollout. No other pod restarts.
+- `bpf.masquerade: false` also moves the routing on the host from eBPF to the stack (`Host: Legacy` in `cilium-dbg status`). Its effect on the throughput was not measured.
+- `cilium upgrade --helm-values` merges onto the stored release: the earlier values file, which has no `socketLB`, leaves `hostNamespaceOnly: true` in place. A rollback spells it out.
+- With `bpf.masquerade: true` the probes of pods in the mesh fail, while their traffic passes. `AMBIENT_ENABLE_HOST_PROBE_LOCAL_ROUTE=true` on `istio-cni`, experimental and off by default since 1.32.2, repairs them.
+- With `cni.exclusive: true` and a running mesh Cilium throws the plugin of Istio out of `05-cilium.conflist`, Istio writes it back, and its node agents lose their readiness (the last *seen once*).
+
+### Policies
+
+- Under network policies that deny ingress, the probes of a pod in the mesh come from `169.254.7.127`, which Cilium takes for `world`. A rule for `169.254.7.127/32` and one for port 15008 are enough for the probes and the traffic; policies that deny egress need port 15008 as well.
+- A rule for port 15008 opens every port of the pod to that peer, since Cilium sees the tunnel only. Ports are then a matter of an `AuthorizationPolicy`.
+- `AuthorizationPolicy` of layer 4 tells `web`, `identity`, `audit` and `notification` apart by service account, in one namespace, and exempts the probes. The chart sets no service account, so all pods of a cell would share one identity.
+- Services join one at a time through the label `istio.io/dataplane-mode: ambient` on their pods, without a namespace each. A pod that joins or leaves while it runs loses its open connections (*seen once*); a label in the pod template replaces it instead.
+- The label on the namespace of a cell also catches its databases and Kafka. The network policy that Strimzi creates has no rule for port 15008, so Kafka goes silent while the `Kafka` and its pod report that they are ready. With STRICT, Strimzi and CloudNativePG, which stay outside, lose their pods as well (*seen once*). `istio.io/dataplane-mode: none` keeps the pods out, through `inheritedMetadata` of the `Cluster` and the pod template of the `Kafka`.
+- PostgreSQL, Kafka and Temporal outside the mesh serve pods inside it.
+
+### Traefik
+
+- In the mesh it works, passes the address of the client on, also that of the PROXY protocol, and with `nativeLB`. STRICT on its namespace drops every client.
+- Without ztunnel, Traefik in the mesh reaches no application, those outside the mesh included.
+- A gateway of Istio behind Traefik appends the address of Traefik to `X-Forwarded-For`. One beside it keeps an `X-Forwarded-For` that the client made up, which Traefik drops.
+
+| Path, 400 requests on one connection | p50 | p95 |
+|---|---|---|
+| Traefik outside, to a pod in the mesh, plain | 1.6 ms | 2.7 ms |
+| Traefik in the mesh, to a pod in the mesh | 2.0 ms | 2.8 ms |
+| The gateway beside Traefik, to a pod in the mesh | 1.8 ms | 2.5 ms |
+| Traefik in the mesh, the gateway, a pod in the mesh | 3.2 ms | 5.5 ms |
+
+The parts of the mesh took, almost idle, about 50 MiB for `istiod`, and on each node 6 MiB for ztunnel and 20 to 40 MiB for `istio-cni`; a replica of the gateway took 29 MiB.
+
+### Failures
+
+- Without the node agent `istio-cni` no new pod starts on the node, in the mesh or outside.
+- A rollout of ztunnel costs no new connection, but closes the open ones of the mesh.
+- Pods that are still in the mesh when Istio is removed are cut off until they are replaced.
+- A worker of the services whose database connection breaks within a transaction, as when ztunnel goes away, may answer 500 from then on, with `There is already an active transaction` (*seen once*). It is a fault of the application, not of the mesh, and `/health/ready` keeps the pod out of its service until a restart.
+
+### Rollback
+
+The policies go first, then the labels, then Istio, then the Cilium settings with every key spelled out and a rollout of the agents, then a restart of every workload that holds a connection to a service.
+
+| Step done, since the start | Time |
+|---|---|
+| The application works with its pods out of the mesh | 9 s |
+| Istio is removed | 43 s |
+| The Cilium settings are back and the agents rolled | 117 s |
+| The workloads are restarted and the application works as before | 147 s |
+
+An earlier run on the same machine under load took 200 s. A cluster with more workloads takes longer for the last step.
+
+
+- The last step reaches beyond the mesh: a connection that any pod opened to the address of a service while `hostNamespaceOnly` was on hangs once it is off, because Cilium no longer translates it. `audit-consumer`, which has no TCP keepalive on its database connection, was still waiting after four minutes (*seen once*); nothing was lost, since the outbox and Kafka kept the events.
+
 ## Host tooling
 
 The only software the host needs. The Makefile relies on `docker compose up --wait` and on `--profile '*'`.
@@ -2874,4 +2943,3 @@ The only software the host needs. The Makefile relies on `docker compose up --wa
 These were not confirmed from an official source and must be checked by the story that first depends on them:
 
 - PostGIS support for PostgreSQL 19
-- Traefik enrolled in an Istio ambient mesh

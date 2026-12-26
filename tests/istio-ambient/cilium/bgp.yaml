@@ -1,0 +1,47 @@
+apiVersion: cilium.io/v2
+kind: CiliumBGPAdvertisement
+metadata:
+  name: loadbalancer-services
+  labels: {bgp.cilium.io/advertise: loadbalancer-services}
+spec:
+  advertisements:
+    - advertisementType: Service
+      service: {addresses: [LoadBalancerIP]}
+      selector:
+        matchLabels: {bgp.cilium.io/advertise-service: default}
+---
+apiVersion: cilium.io/v2
+kind: CiliumBGPClusterConfig
+metadata: {name: router}
+spec:
+  nodeSelector:
+    matchLabels: {node-role.kubernetes.io/control-plane: "true"}
+  bgpInstances:
+    - name: "64513"
+      localASN: 64513
+      peers:
+        - name: router-64512
+          peerASN: 64512
+          peerAddress: 10.90.0.1
+          peerConfigRef: {name: peer-config}
+---
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata: {name: default-bgp-ip-pool}
+spec:
+  blocks:
+    - cidr: 10.91.0.0/24
+  serviceSelector:
+    matchLabels: {bgp.cilium.io/ip-pool: default}
+---
+apiVersion: cilium.io/v2
+kind: CiliumBGPPeerConfig
+metadata: {name: peer-config}
+spec:
+  authSecretRef: bgp-peer-password
+  gracefulRestart: {enabled: true}
+  families:
+    - afi: ipv4
+      safi: unicast
+      advertisements:
+        matchLabels: {bgp.cilium.io/advertise: loadbalancer-services}

@@ -1,0 +1,19 @@
+# The Cilium values of a cluster configured like ours, before the mesh.
+k8sServiceHost: "127.0.0.1"
+k8sServicePort: "6443"
+upgradeCompatibility: "1.18"
+kubeProxyReplacement: true
+bpf:
+  masquerade: true
+ipam:
+  mode: kubernetes
+bgpControlPlane:
+  enabled: true
+  secretsNamespace:
+    name: cilium-secrets
+cni:
+  exclusive: true
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 1

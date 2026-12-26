@@ -1,0 +1,52 @@
+# The fallback: a gateway of Istio in front of web, behind Traefik (gateway-behind) and beside it with an address of its
+# own (gateway-beside).
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: gateway-behind, namespace: cell, annotations: {networking.istio.io/service-type: ClusterIP}}
+spec:
+  gatewayClassName: istio
+  listeners: [{name: http, port: 80, protocol: HTTP, allowedRoutes: {namespaces: {from: All}}}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: gateway-beside, namespace: cell}
+spec:
+  gatewayClassName: istio
+  addresses: [{type: IPAddress, value: 10.91.0.40}]
+  infrastructure: {labels: {bgp.cilium.io/ip-pool: default, bgp.cilium.io/advertise-service: default}}
+  listeners: [{name: http, port: 80, protocol: HTTP, allowedRoutes: {namespaces: {from: All}}}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: web, namespace: cell}
+spec:
+  parentRefs: [{name: gateway-behind}, {name: gateway-beside}]
+  hostnames: [gw.lab.test]
+  rules: [{backendRefs: [{name: web, port: 8080}]}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: echo, namespace: guarded}
+spec:
+  parentRefs: [{name: gateway-behind, namespace: cell}, {name: gateway-beside, namespace: cell}]
+  hostnames: [gwecho.lab.test]
+  rules: [{backendRefs: [{name: echo, port: 8080}]}]
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: {name: gateway, namespace: cell}
+spec:
+  entryPoints: [web]
+  routes:
+    - kind: Rule
+      match: Host(`gw.lab.test`) || Host(`gwecho.lab.test`)
+      services: [{name: gateway-behind-istio, port: 80}]
+---
+# The policy of web with the gateways as its callers.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata: {name: web-gateway, namespace: cell}
+spec:
+  selector: {matchLabels: {app: web}}
+  action: ALLOW
+  rules: [{from: [{source: {principals: [cluster.local/ns/cell/sa/gateway-behind-istio, cluster.local/ns/cell/sa/gateway-beside-istio]}}]}]
