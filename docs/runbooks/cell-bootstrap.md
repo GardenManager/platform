@@ -30,7 +30,7 @@ Each principal has five attempts in a fixed one-minute window across replicas. O
 
 The authenticated operator with a verified email may create an organization through `POST /identity/v1/organizations` even with `SELF_SIGNUP=false`. This does not enable personal sign-up or grant tenant permissions. Until the authorization integration is available, the production permission checker denies the follow-up organization read. The resulting 403 rolls back the entire request, so no organization is created. The bootstrap endpoint itself needs no OpenFGA permission.
 
-The operator reads the [audit log of the cell](../conventions/audit.md#the-audit-log-of-the-cell) with `GET /audit/v1/cell/audit-entries` on the API host and their bearer access token. Nobody else can. It needs OpenFGA, which the chart does not run yet, so until then a cell answers 503.
+The operator reads the [audit log of the cell](../conventions/audit.md#the-audit-log-of-the-cell) with `GET /audit/v1/cell/audit-entries` on the API host and their bearer access token. Nobody else can. It needs OpenFGA: without it the cell answers 503.
 
 ## Verify
 

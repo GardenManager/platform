@@ -1,25 +1,77 @@
 # Deploy a cell
 
-The thin chart of the first slice, [deploy/charts/garden-manager](../../deploy/charts/garden-manager), deploys `web`, `identity`, `audit` and `notification` with their workers into one namespace. The cluster must already run Argo CD, Traefik, cert-manager, CloudNativePG, External Secrets, the VictoriaMetrics operator, the Strimzi operator and a Redis.
+The umbrella chart [deploy/charts/garden-manager](../../deploy/charts/garden-manager) deploys a whole cell into one namespace: `web`, `identity`, `audit` and `notification` with their relays, consumers, Temporal workers and jobs, and the dependencies that the cell does not have yet. The cluster must already run Argo CD, Traefik, cert-manager and External Secrets, and the operators and servers that [the modes of the dependencies](#dependencies) name.
+
+The chart has not been installed on a cluster in this form: `make test-chart` lints it, renders it and validates the manifests. The first installation, with the slice test, comes with GM-108.
 
 The GitOps repository of the cluster holds what is specific to a cell: its Argo CD Application, its values and its OIDC client at the provider. The Application takes the chart from `main` of this repository and the values from that repository. For `homelab`, the owner's cluster, that repository is the owner's home-ops.
+
+## Pooled and dedicated cells
+
+A cell is one values file. [values.yaml](../../deploy/charts/garden-manager/values.yaml) documents every setting, and two examples of no real cluster are the place to start:
+
+| Example | Cell | Shows |
+|---|---|---|
+| [pooled.yaml](../../deploy/charts/garden-manager/examples/pooled.yaml) | Many customers, who sign up themselves | Two or more of each process, routes of Traefik, the Redis of the cluster |
+| [dedicated.yaml](../../deploy/charts/garden-manager/examples/dedicated.yaml) | One customer, whose users come by invitation, with the provider of that customer | One of each process, routes of the Gateway API, a Redis of its own |
+
+- `cell.mode` is required. `dedicated` refuses `cell.selfSignup: true`; a pooled cell may set it to `false` too. The mode changes no size and no number of replicas: what runs is what the values say. It is a label of every resource, `garden-manager/cell-mode`, beside the name of the cell, `garden-manager/cell`.
+- The chart refuses a setting it does not know, a value of the wrong shape and a missing setting, and names it. Render a values file before it goes to the cluster:
+
+  ```bash
+  docker run --rm -v "$PWD:/repo:ro" -w /repo alpine/helm:4.3.2 template garden-manager deploy/charts/garden-manager --namespace <cell> --values <file below the repository>
+  ```
+
+## Dependencies
+
+Each dependency has a `mode`: `installed`, where the chart creates it from the settings below `installed`, or `expected`, where it exists already and the values below `expected` say where. A mode takes effect alone: the chart renders nothing of an expected dependency and ignores the settings of the other mode. A change from one mode to the other moves no data, and Argo CD deletes what the chart no longer renders, with its data.
+
+| Dependency | `installed` | `expected` |
+|---|---|---|
+| `postgresql` | A cluster of CloudNativePG for each service. Needs its operator | One server with the databases `identity`, `audit` and `notification`, each with its owner, app and system roles and the privileges of [init.sh](../../docker/postgres/init.sh); `host`, `port`, and in `secretNames` a Secret with the key `password` for each role. Never a pooler: the relays and the starter hold a session-level lock |
+| `kafka` | One KRaft node of Strimzi with every topic. Needs its operator | `brokers`, of a cluster with every topic of [topics.csv](../../contracts/events/topics.csv), without TLS or credentials, which the clients do not send yet |
+| `redis` | One Valkey with a volume and a generated password, open to the pods of the cell and to the namespace of Traefik, `traefikNamespace` | `host`, `port`, `database`, and the password, see [Redis](#what-the-cell-provides). The default |
+| `openfga` | Not yet | `apiUrl`, and `storeId` and `modelId` of a store with the model of [contracts/authz](../../contracts/authz), without authentication, which the client does not support yet |
+| `temporal` | Not yet | `address` and a `namespace` of the cell alone, without TLS or credentials |
+| `telemetry` | A Collector and a VictoriaTraces of the cell. Needs the VictoriaMetrics operator | `endpoint`, the OTLP/HTTP address of a Collector that adds up deltas as that of the chart does, and `grafanaDatasourceUid`, the Jaeger data source that the trace links open |
+
+The passwords go into a URL as they are, so they must hold no character that a URL escapes.
+
+- **A restart of the installed Redis** makes the cell unavailable for the time it takes: `web` finds no session, and Traefik answers 500. The sessions are in its append-only file and survive. When its 256 MB are full, it drops the expiring keys that were used least recently, such as idle sessions.
+- **A changed model of OpenFGA** has another id: write it to the store, then change `openfga.expected.modelId`, which restarts the processes that ask it.
 
 ## What the chart creates
 
 | Wave | Resources |
 |---|---|
-| -3 | The `Password` generator and the `ExternalSecret`s. The passwords of the database roles, the app secrets and the token key of `web` are generated once in the cluster. The OIDC client secret, the Redis password and the user and password of the mail server come from the store of the cluster |
-| -2 | A CloudNativePG `Cluster` per service, the `Kafka` cluster with its node pool, the `VTSingle` of the traces, the Collector, the Grafana data source, and the certificate of `web` unless `web.tls.secretName` names a Secret |
+| -3 | The `Password` generator and the `ExternalSecret`s. The passwords of the database roles, the app secrets and the token key of `web` are generated once in the cluster. The OIDC client secret, the password of an expected Redis, the private key of `notification` and the user and password of the mail server come from the store of the cluster |
+| -2 | A CloudNativePG `Cluster` per service, the `Kafka` cluster with its node pool, the Valkey, the `VTSingle` of the traces, the Collector, the Grafana data source, and the certificate of `web` unless `web.tls.secretName` names a Secret |
 | -1 | A `KafkaTopic` for every topic of [contracts/events/topics.csv](../../contracts/events/topics.csv) |
 | 0 | The migrations of `identity`, `audit` and `notification`, as Argo CD hooks of every sync, run as the `owner` role |
-| 1 | The deployments, the services, the partition job of `audit` with a run of it as a hook of every sync, the replay of the dead letters of `audit`, and the IngressRoutes |
-| 2 | The alerts and recording rules: a `VMRule` for each file of [docker/vmalert/rules](../../docker/vmalert/rules), `audit`, `outbox`, `consumer` and `authz`, for the vmalert of the cluster |
+| 1 | The deployments with their disruption budgets, the services, the CronJobs with a run of the partition job of `audit` as a hook of every sync, and the routes |
+| 2 | The alerts and recording rules: a `VMRule` for each file of [docker/vmalert/rules](../../docker/vmalert/rules), `audit`, `outbox`, `consumer`, `workflow` and `authz`, for the vmalert of the cluster |
+
+The table lists what the chart creates with every dependency installed. The processes are:
+
+| Process | What it does | More replicas |
+|---|---|---|
+| `web`, `identity`, `audit`, `notification` | Serve HTTP; only `web` has a route | Share the requests |
+| `identity-relay`, `audit-relay` | Publish the outbox to Kafka | Wait for the leader lock |
+| `identity-consumer` | Writes authorization tuples from the events | Share the partitions |
+| `audit-consumer`, `notification-consumer` | Record the audit events, send the emails | Share the partitions |
+| `identity-starter` | Starts the workflows that commands asked for | Wait for the leader lock |
+| `identity-worker`, `audit-worker` | Run the workflows and activities | Share the task queue |
+| `identity-reconcile`, every night | Repairs the tuples of OpenFGA from the rows | |
+| `identity-idempotency-purge`, `audit-purge`, every hour | Delete what is past its retention | |
+| `audit-partitions`, `audit-replay`, every hour | Keep the partitions of the audit log and replay its dead letters | |
+
+The servers and the workers have probes. The relays, the consumers and the starter answer no request: they exit when they cannot go on, and Kubernetes starts them again; their alerts tell when they do no work. Each process with more than one replica has a PodDisruptionBudget that lets a drain of a node take one pod at a time.
 
 Argo CD applies a wave only once every resource of the waves before it is healthy. So the migrations finish before the new pods of a version start, and a new cell reports its partitions before its alerts read them.
 
 ## What the cell provides
 
-- **Strimzi.** An operator of the `kafka.strimzi.io/v1` API that runs the Kafka version of `kafka.version` and watches the namespace of the cell, or every namespace.
+- **Strimzi**, for an installed Kafka. An operator of the `kafka.strimzi.io/v1` API that runs the Kafka version of `kafka.installed.version` and watches the namespace of the cell, or every namespace.
 - **Provider.** An OIDC client of the settings of ADR-020 with these properties:
   - confidential;
   - the authorization code flow with refresh tokens;
@@ -31,7 +83,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
   - a stable UUID as the subject;
   - short-lived access tokens;
   - an `email` claim with `email_verified` true for the emails the cell trusts. Self sign-up refuses every other email.
-- **Store.** The client secret is where `externalSecrets.oidcClientSecret` points, and the Redis password is where `externalSecrets.redisPassword` points. The Redis password must be URL-safe.
+- **Store.** The client secret is where `externalSecrets.oidcClientSecret` points.
 - **Mail server.** An SMTP server that offers TLS, implicit on port 465 or STARTTLS on any other, and a sign-in. Its host and port are `mailer.host` and `mailer.port`, the sender of every email is `mailer.from`, and the user and the password are where `externalSecrets.smtpUsername` and `externalSecrets.smtpPassword` point. The server must accept `mailer.from` as the sender of that user.
 - **Key pair of `notification`.** `identity` seals the links of invitations with the public key `notification.publicKey`, and only `notification-consumer` opens them with the private key, where `externalSecrets.notificationPrivateKey` points. This prints a new pair:
 
@@ -40,13 +92,14 @@ Argo CD applies a wave only once every resource of the waves before it is health
   ```
 
   Put the private key into the store at once and keep it nowhere else. After a change of the pair, restart `notification-consumer` once the Secret `notification-private-key` is refreshed; the emails that were on their way are dead letters, and their invitations are sent again.
-- **Redis.** One server at one address, without Sentinel or Cluster, and a database index of its own. The services wait 0.5 s for a connect and 1 s for an answer, and use it again at the first request after an outage.
+- **Redis**, unless the chart installs it. One server at one address, without Sentinel or Cluster, and a database index of its own. Its password is where `externalSecrets.redisPassword` points, or in the Secret of the namespace that `redis.expected.secretName` names, with the keys `username`, `default` for a Redis without users, and `password`, which must be URL-safe. The services wait 0.5 s for a connect and 1 s for an answer, and use it again at the first request after an outage.
 - **Traefik.** Version 3.4 or later, with the CRD provider. It has to
-  - reach the Redis from its own namespace, under the name in `redis.host`, for the limit of a client: a network policy of the Redis lets it in;
+  - reach the Redis from its own namespace, under the name in `redis.expected.host`, for the limit of a client: a network policy of the Redis lets it in;
+  - with `routing.kind: gateway`, run the provider of the Gateway API besides that of its CRDs, see [Routes](#routes);
   - see the address of the client as the peer of its connection, such as with `externalTrafficPolicy: Local`;
   - export its metrics with the label of the router (`addRoutersLabels`) to VictoriaMetrics, or nobody sees the refused requests.
 - **VictoriaMetrics.** A `-dedup.minScrapeInterval` of at least `1ms`, up to the 60 s of the homelab. The Collector may write several sums of one counter with the same millisecond, which count as restarts of the counter without it.
-- **Network.** Entry points of the cluster's network only, in `telemetry.traces.entryPoints`, for the Jaeger API of the traces, which has no authentication. A CNI that enforces network policies: Kafka has no authentication, and the network policy that Strimzi creates for its listener lets in only the pods of the namespace of the cell. Every one of them can read the addresses of the invited on `notification.send-email.v1`, whose links are sealed, so a cell with real data sends no invitation until Kafka has users and access control lists.
+- **Network.** Entry points of the cluster's network only, in `routing.traefik.tracesEntryPoints`, or the port of one in `routing.gateway.tracesPort`, for the Jaeger API of the traces, which has no authentication. A CNI that enforces network policies: Kafka has no authentication, and the network policy that Strimzi creates for its listener lets in only the pods of the namespace of the cell. Every one of them can read the addresses of the invited on `notification.send-email.v1`, whose links are sealed, so a cell with real data sends no invitation until Kafka has users and access control lists.
 - **Argo CD Application.**
   - Automated sync with prune and self-heal, and `CreateNamespace`.
   - A retry with backoff. At a first sync the operators whose resources the chart creates may still be starting, and a parent Application waits for them only when Argo CD checks the health of Applications.
@@ -55,14 +108,14 @@ Argo CD applies a wave only once every resource of the waves before it is health
 
 ## First deployment
 
-1. **Images.** CI publishes `ghcr.io/gardenmanager/{web,identity,audit,notification}:<commit>` for every commit of `main`, and for a branch run by hand through `workflow_dispatch`. The packages must be public, or the cluster needs a pull secret.
+1. **Images.** CI publishes `ghcr.io/gardenmanager/{web,identity,audit,notification,identity-worker,audit-worker}:<commit>` for every commit of `main`, and for a branch run by hand through `workflow_dispatch`. The packages must be public, or the cluster needs a pull secret.
 2. **Cell.** Add the values of the cell, with `images.tag` set to that commit, to the GitOps repository of the cluster, together with the Application and the OIDC client.
 3. **Check.** Argo CD shows the Application Synced and Healthy. Then run the slice test against the cell, with a file of its runner settings:
 
    ```sh
    APP_URL=https://<web.host>
    PROVIDER_URL=https://<provider>
-   TRACES_URL=https://<telemetry.traces.host>/select/jaeger
+   TRACES_URL=https://<telemetry.installed.traces.host>/select/jaeger
    # false when the Grafana of the cell asks for a sign-in: the trace link is checked without opening it
    OPEN_TRACE_LINK=false
    ```
@@ -73,12 +126,12 @@ Argo CD applies a wave only once every resource of the waves before it is health
    PROVIDER_API_TOKEN="$(wl-paste --no-newline)" make test-e2e cell=<file>
    ```
 
-   It starts nothing locally and runs only `VerticalSliceTest`. The other tests use the development pages of `web` and the test users of the blueprints. The test creates a tenant, which needs a permission: until the chart runs OpenFGA, that request answers 503 and the test fails there.
+   It starts nothing locally and runs only `VerticalSliceTest`. The other tests use the development pages of `web` and the test users of the blueprints. The test creates a tenant, which needs OpenFGA for the permission and Temporal to become active.
 
 ## Roll out a version
 
 - **Chart.** Argo CD rolls out every change merged to `main` under `deploy/charts` without a command.
-- **New images.** A new version of the apps is a change of `images.tag` in the values of the cell. CI publishes the images of a commit of `main` even when its `ci` check fails, so first check that `ci` passed for the commit and that the registry holds the four images:
+- **New images.** A new version of the apps is a change of `images.tag` in the values of the cell. CI publishes the images of a commit of `main` even when its `ci` check fails, so first check that `ci` passed for the commit and that the registry holds the six images:
 
   ```sh
   gh api repos/GardenManager/platform/commits/<commit>/check-runs?check_name=ci --jq '.check_runs[].conclusion'
@@ -87,8 +140,8 @@ Argo CD applies a wave only once every resource of the waves before it is health
 
 ## Settings
 
-- **Permissions.** OpenFGA answers the permission checks of `identity` and `audit`. The chart runs no OpenFGA yet, so every request that requires a permission answers 503 until a later story of GM-7 adds it.
-- **New tenants.** A Temporal workflow of `identity` provisions them. The chart runs neither Temporal nor the starter and the worker of `identity` before GM-108, so a tenant that a sign-up creates stays `provisioning`, and its founder on the page that waits for it. Its start waits in `workflow_start` and goes through once they run. The CronJob `identity-idempotency-purge` has to run `activities:purge` as well from then on, or the records of the activities stay.
+- **Permissions.** OpenFGA answers the permission checks of `identity` and `audit`. While it is away, every request that requires a permission answers 503. The CronJob `identity-reconcile` writes the tuples of every row again, such as into a new store; run it by hand with `kubectl --namespace <cell> create job --from=cronjob/identity-reconcile reconcile-now`.
+- **New tenants.** A Temporal workflow of `identity` provisions them. While Temporal is away, a tenant that a sign-up creates stays `provisioning`, and its founder on the page that waits for it. Its start waits in `workflow_start` and goes through once Temporal is back. [Workflow starts](workflow-starts.md) and [Tenant provisioning](tenant-provisioning.md) handle the alerts.
 - **Service clients.** `oidc.serviceClients` maps the clients of the services at the provider to their names, such as `{service-audit: audit}`, so that `identity` and `audit` take their tokens for those of a service. It is empty by default, and a cell leaves it so: no service of the chart calls another one yet. Such a client is confidential, takes the client credentials grant only and gets signed JWT access tokens, also where those of the users are opaque. Nobody but the holder of its secret may get a token of it: Authentik also issues one for the app password of any user whom the policies of the application admit, so there the application needs a policy as in [services.yaml](../../docker/authentik/blueprints/services.yaml). [Service identities](../conventions/service-identities.md) describes the rest.
 - **Interim switch.**
   - `interim.allTenantsActive` turns on `INTERIM_ALL_TENANTS_ACTIVE` of `audit`.
@@ -107,9 +160,20 @@ Argo CD applies a wave only once every resource of the waves before it is health
 - **Database.** The relays hold their leader lock on the `-rw` service of the database, directly, without a pooler. With two relays of a service, the second waits for the lock. `outbox.leader` in VictoriaMetrics shows which relay holds it, and `OutboxLeaderMissing` fires when none does for a minute.
 - **Restart of a database.** A change of the resources or the image of a `Cluster` restarts its single instance. CloudNativePG first waits up to `smartShutdownTimeout`, 15 s in the chart, for the open sessions, and then cuts them: meanwhile new connections are refused and the readiness of the apps fails. The sync attempts fail while the `Cluster` is degraded, and the retry of the Application finishes the sync afterwards. The relays and the consumer reconnect by themselves.
 - **Collector.** It adds up what the threads of a request worker counted, so it runs as one replica with the strategy `Recreate`: a second one would write its own sums to the same series. When it restarts, its counters start from zero: a query misses what a rare counter counted next, unless its new sum is smaller than the one before by an eighth or more. An export that comes meanwhile is lost after about 0.5 s of retries of the SDK, which hold the worker after its response, once for the spans and once for the metrics of a request.
-- **Idempotency keys.** The CronJob `identity-idempotency-purge` deletes the keys of `identity` past their 24 hours, with the answers they recorded, at minute 7 of every hour (`identity.idempotencyPurge.schedule`). While it fails, those answers stay, with the names and addresses in them.
+- **Idempotency keys.** The CronJob `identity-idempotency-purge` deletes the keys of `identity` past their 24 hours, with the answers they recorded, at minute 7 of every hour (`identity.idempotencyPurge.schedule`), and then the recorded activities past their 30 days and what is left of deleted tenants. While it fails, those answers stay, with the names and addresses in them.
 - **Retention.** `audit.partitions.retentionMonths` has no default. Dropping a partition is irreversible. The replay of the dead letters of `audit`, the CronJob `audit-replay`, reads the same settings, so it never sends back an event of a month past the retention. [Audit partitions](audit-partitions.md#replay-the-dead-letters-of-a-missing-month) runs it by hand.
-- **TLS.** `web.tls.secretName` names a TLS Secret of the namespace that covers `web.host` and `telemetry.traces.host`, such as a reflected wildcard. Without it, the chart issues `web-tls` from `web.tls.clusterIssuer`.
+- **TLS.** `web.tls.secretName` names a TLS Secret of the namespace that covers `web.host` and `telemetry.installed.traces.host`, such as a reflected wildcard. Without it, the chart issues `web-tls` from `web.tls.clusterIssuer`.
+
+## Routes
+
+`routing.kind` says how requests from outside reach `web`, the only service with a route, and the Jaeger API of the traces when `telemetry.installed.traces.host` is set. Everything else that the chart renders stays the same.
+
+- **`traefik`**, the default: an `IngressRoute` for each host on the entry points of `routing.traefik.entryPoints` and `routing.traefik.tracesEntryPoints`.
+- **`gateway`**: a `Gateway` of the cell with a listener for each host, which ends TLS with the certificate of the cell, and an `HTTPRoute` for each, of the v1 API in its standard channel.
+  - The gateway has to be a Traefik whose providers of the Gateway API and of its CRDs both run: the Gateway API has no limit of a client, so the route of `web` takes the `Middleware` `client-limit` through an `ExtensionRef`. Another gateway refuses that filter.
+  - `routing.gateway.port` and `routing.gateway.tracesPort` are the ports on which the entry points listen in the container of Traefik, such as 8443, not those of its Service.
+  - **Log no query.** The link of an invitation carries its token in the query. An `IngressRoute` keeps such a request out of the access log and the traces of Traefik; an `HTTPRoute` cannot. Before a cell uses these routes, turn the access log and the tracing of that Traefik off, or keep the query out of them.
+- `routing.annotations` go on every route, and on the `Gateway`.
 
 ## Follow a group claim
 
