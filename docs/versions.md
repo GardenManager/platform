@@ -2848,7 +2848,7 @@ Decided by the owner on 2026-12-26 for `GM-108`:
 - the UI of Temporal only with a host, behind the provider, on the network of the cluster and without write actions;
 - two pull requests: this one, and one for the whole cell with the slice test, which runs by hand and not in CI.
 
-The implementing session chose: the packages of the charts in the repository, so that a sync downloads nothing and their content is fixed, which `Chart.lock` does not do; the aliases `openfga-server` and `temporal-server`; a ConfigMap for the ids whose data is not in Git, so that the job needs the right to change one ConfigMap only; the store named after the cell; the workloads two sync waves later; `internalEntryPoints` and `internalPort` in place of the settings of the traces, since the UI uses them too; 15 connections for each process of Temporal and for OpenFGA; the 512 shards of the chart, which cannot change later; one restart annotation that names the database cluster.
+The implementing session chose: the packages of the charts in the repository, so that a sync downloads nothing and their content is fixed, which `Chart.lock` does not do; the aliases `openfga-server` and `temporal-server`; a ConfigMap for the ids whose data is not in Git, so that the job needs the right to change one ConfigMap only; the store named after the cell; the workloads two sync waves later; `internalEntryPoints` and `internalPort` in place of the settings of the traces, since the UI uses them too; 15 connections for each process of Temporal and for OpenFGA; the 512 shards of the chart, which cannot change later; `clientNamespaces` for a Temporal that cells share; one restart annotation that names the database cluster.
 
 Verified with Argo CD 3.6.4 on K3s 1.36.7, which `make test-databases` pins:
 
@@ -2860,6 +2860,8 @@ Verified with Argo CD 3.6.4 on K3s 1.36.7, which `make test-databases` pins:
 - `postgres12_pgx` and OpenFGA connect with TLS to the CloudNativePG cluster on PostgreSQL 19.0, without checking its certificate, as the services do. The role owns its database, which is enough for `btree_gin`.
 - The chart of Temporal wires the certificate of the frontend, but not the one with which the system workers of the server call it: `server.config.tls.systemWorker`.
 - RoadRunner 3.5.1 has no setting that turns TLS off once `.rr.yaml` has a `tls` section, so the chart gives it as `-o temporal.tls.…` options. It loads the certificate of the client again for each connection, and the CA at its start only.
+- **External Secrets 2.15.0 replaces an edited Secret** of an `ExternalSecret` with `refreshPolicy: CreatedOnce`: a password written by hand was another generated one within 8 s. So a generated secret changes only by deleting it.
+- A `PodDisruptionBudget` whose selector matches the completed pod of a Job allows no disruption, `jobs.batch does not implement the scale subresource`. The migration of OpenFGA has the labels of its server, so the budget leaves out every pod with `batch.kubernetes.io/job-name`.
 - The UI of Temporal 2.61 checks the signature, the client and the expiry of the ID token at each call when OIDC is configured, and does not start without the provider. Read in its source.
 - Helm 4.3.2 warns about `openfga-server.postgresql.image`, a value of the PostgreSQL chart that the chart of OpenFGA carries and that stays off.
 
