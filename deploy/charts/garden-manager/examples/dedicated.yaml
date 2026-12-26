@@ -1,5 +1,5 @@
 # A dedicated cell: one customer, whose users come by invitation, with the provider of that customer, a Redis of its own,
-# routes of the Gateway API and one of each process.
+# routes of the Gateway API, one of each process, and the OpenFGA and Temporal that the cells of the cluster share.
 # No real cluster: every host, id and key is an example. The mail server, the store and the provider are the cell's own.
 
 cell:
@@ -59,15 +59,21 @@ redis:
 openfga:
   mode: expected
   expected:
-    apiUrl: http://openfga.customer-openfga.svc:8080
-    storeId: 01JF3Q7X8Y9Z0A1B2C3D4E5F6J
-    modelId: 01JF3Q7X8Y9Z0A1B2C3D4E5F6K
+    apiUrl: http://openfga.openfga.svc:8080
+    secretName: shared-openfga
+
+openfga-server:
+  enabled: false
 
 temporal:
   mode: expected
   expected:
-    address: temporal-frontend.customer-temporal.svc:7233
+    address: temporal-frontend.temporal.svc:7233
     namespace: example-dedicated
+    tlsSecretName: shared-temporal
+
+temporal-server:
+  enabled: false
 
 telemetry:
   mode: installed

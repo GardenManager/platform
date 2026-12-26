@@ -37,10 +37,11 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service_c
 
 /**
  * Wires one OpenFgaClient per worker, which keeps its connections, with the settings of OPENFGA_API_URL,
- * OPENFGA_STORE_ID and OPENFGA_MODEL_ID read at its first call, and OpenFgaPermissionChecker, which an application
- * aliases PermissionChecker to. The checker remembers its answers until kernel.reset and keeps the activity of each
- * principal in Valkey through the application's Redis service, and TupleStore, through which an application keeps the
- * tuples of its types in step with its data. A check or a write that OpenFGA cannot answer is a 503 problem.
+ * OPENFGA_STORE_ID, OPENFGA_MODEL_ID and, for a server that asks for a key, OPENFGA_API_TOKEN read at its first call,
+ * and OpenFgaPermissionChecker, which an application aliases PermissionChecker to. The checker remembers its answers
+ * until kernel.reset and keeps the activity of each principal in Valkey through the application's Redis service, and
+ * TupleStore, through which an application keeps the tuples of its types in step with its data. A check or a write that
+ * OpenFGA cannot answer is a 503 problem.
  *
  * TenantMembership of platform-tenancy is CheckedTenantMembership: the membership gate asks the PermissionChecker for
  * the relation can_view_tenant of the tenant.
@@ -72,7 +73,8 @@ final class PlatformAuthzBundle extends AbstractBundle
         $services = $container->services();
         $services->set(self::HTTP_CLIENT, HttpClientInterface::class)->factory(HttpClient::create(...));
         $services->set(OpenFgaSettings::class)
-            ->args(['%env(OPENFGA_API_URL)%', '%env(OPENFGA_STORE_ID)%', '%env(OPENFGA_MODEL_ID)%']);
+            ->args(['%env(OPENFGA_API_URL)%', '%env(OPENFGA_STORE_ID)%', '%env(OPENFGA_MODEL_ID)%'])
+            ->arg('$apiToken', '%env(default::OPENFGA_API_TOKEN)%');
         $services->set(OpenFgaClient::class)->args([service(self::HTTP_CLIENT), service(OpenFgaSettings::class)]);
         $services->set(CheckMemo::class)->tag('kernel.reset', ['method' => 'reset']);
         $services->set(ValkeyPrincipalActivity::class)->args([service('Redis')]);

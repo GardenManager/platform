@@ -3,7 +3,7 @@
 # tools/build [--target=prod [--registry=<registry> --tag=<tag>]] [--cache=<cache>] [service ...]
 # Without services it builds every service. --target=prod builds the prod image of the services under apps/,
 # every one of them without services, as <project>-<name>-prod, and for <name>-worker the image of the Temporal worker of
-# <name>, the target worker of its Dockerfile; with --registry and --tag, BuildKit pushes each as
+# <name>, the target worker of its Dockerfile, and cell-bootstrap, which only the chart runs; with --registry and --tag, BuildKit pushes each as
 # <registry>/<name>:<tag> instead, from the one output of the image, the manifests of an image by digest and only its
 # index by the tag.
 # A first bake call builds the base images that the services name as `target:` contexts into the local image store, a
@@ -64,8 +64,8 @@ if [ "$target" = prod ]; then
     config=$(compose config) || exit 1
     project=$(printf '%s\n' "$config" | sed -n '1s/^name: //p')
     for service in $services; do
-        if [ ! -f "apps/${service%-worker}/composer.json" ]; then
-            echo "target=prod builds the services under apps/ and their workers only: $service" >&2
+        if [ ! -f "apps/${service%-worker}/composer.json" ] && [ "$service" != cell-bootstrap ]; then
+            echo "target=prod builds the services under apps/, their workers and cell-bootstrap only: $service" >&2
             exit 2
         fi
     done

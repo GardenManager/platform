@@ -1,0 +1,185 @@
+{{- $root := . -}}
+{{- if include "gm.installed" (dict "root" . "name" "temporal") -}}
+{{- $server := (index .Values "temporal-server").server -}}
+{{- if not (include "gm.installed" (dict "root" . "name" "postgresql")) }}
+{{- range $name, $store := $server.config.persistence.datastores }}
+{{- if or (hasPrefix "postgresql-primary:" $store.sql.connectAddr) (eq $store.sql.existingSecret "temporal-db") }}
+{{- fail (printf "postgresql.mode expected has no database for the installed Temporal: set connectAddr, user and existingSecret of temporal-server.server.config.persistence.datastores.%s.sql, or temporal.mode to expected" $name) }}
+{{- end }}
+{{- end }}
+{{- end }}
+# The CA of the cell for Temporal: the frontend lets in who has a certificate of it.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "temporal" "resource" "temporal-self-signed" "wave" -3) | nindent 2 }}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "temporal" "resource" "temporal-ca" "wave" -3) | nindent 2 }}
+spec:
+  secretName: temporal-ca
+  isCA: true
+  commonName: temporal-ca
+  # The workers read the CA at their start only, so it outlives them.
+  duration: 87600h
+  privateKey: {algorithm: ECDSA, size: 256}
+  issuerRef: {kind: Issuer, name: temporal-self-signed}
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  # After the wave of its Secret, without which it is degraded, and with it the sync.
+  {{- include "workload.metadata" (dict "root" . "name" "temporal" "resource" "temporal-ca" "wave" -2) | nindent 2 }}
+spec:
+  ca:
+    secretName: temporal-ca
+---
+# Of the server, whose system workers are clients of the frontend with it.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "temporal" "resource" "temporal-server-tls" "wave" -2) | nindent 2 }}
+spec:
+  secretName: temporal-server-tls
+  dnsNames:
+    - temporal-frontend
+    # For the clients of another namespace, such as a cell that shares this server.
+    - temporal-frontend.{{ .Release.Namespace }}.svc
+  usages: [digital signature, server auth, client auth]
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  issuerRef: {kind: Issuer, name: temporal-ca}
+---
+# Of the starter, the workers, the job cell-bootstrap and the UI.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "temporal" "resource" "temporal-client-tls" "wave" -2) | nindent 2 }}
+spec:
+  secretName: temporal-client-tls
+  commonName: temporal-client
+  usages: [digital signature, client auth]
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  issuerRef: {kind: Issuer, name: temporal-ca}
+---
+# Only the clients of the cell, and the namespaces that the values name, reach the frontend, only Temporal its other ports, and everything the metrics.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "temporal" "wave" -2) | nindent 2 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "workload.selector" (dict "root" . "name" "temporal") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "workload.selector" (dict "root" . "name" "temporal") | nindent 14 }}
+    - from:
+        {{- range $client := list "identity-starter" "identity-worker" "audit-worker" "cell-bootstrap" "temporal-ui" }}
+        - podSelector:
+            matchLabels:
+              {{- include "workload.selector" (dict "root" $root "name" $client) | nindent 14 }}
+        {{- end }}
+        {{- range .Values.temporal.installed.clientNamespaces }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . | quote }}
+        {{- end }}
+      ports:
+        - {protocol: TCP, port: 7233}
+    - ports:
+        - {protocol: TCP, port: metrics}
+{{- if .Values.scrapes.enabled }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "temporal" "wave" 1) | nindent 2 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "workload.selector" (dict "root" . "name" "temporal") | nindent 6 }}
+  podMetricsEndpoints:
+    - {port: metrics, path: /metrics}
+{{- end }}
+{{- $ui := .Values.temporal.installed.ui }}
+{{- if $ui.host }}
+{{- $issuer := $ui.oidc.issuer }}
+---
+# Lets in whom the provider lets into its client, checks the ID token at each call and only reads.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "temporal-ui" "wave" 3) | nindent 2 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "workload.selector" (dict "root" . "name" "temporal-ui") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "workload.selector" (dict "root" . "name" "temporal-ui") | nindent 8 }}
+    spec:
+      # The Service temporal-ui would give the variable TEMPORAL_UI_PORT, which the server reads as its port.
+      enableServiceLinks: false
+      {{- include "workload.podSecurity" . | nindent 6 }}
+      containers:
+        - name: ui
+          image: {{ $ui.image | quote }}
+          ports:
+            - {name: http, containerPort: 8080}
+          {{- include "workload.containerSecurity" . | nindent 10 }}
+          env:
+            - {name: TEMPORAL_ADDRESS, value: "temporal-frontend:7233"}
+            - {name: TEMPORAL_DEFAULT_NAMESPACE, value: garden-manager}
+            - {name: TEMPORAL_CORS_ORIGINS, value: {{ printf "https://%s" $ui.host | quote }}}
+            - {name: TEMPORAL_DISABLE_NEWS_FETCH, value: "true"}
+            - {name: TEMPORAL_DISABLE_WRITE_ACTIONS, value: "true"}
+            - {name: TEMPORAL_TLS_CA, value: /etc/temporal-tls/ca.crt}
+            - {name: TEMPORAL_TLS_CERT, value: /etc/temporal-tls/tls.crt}
+            - {name: TEMPORAL_TLS_KEY, value: /etc/temporal-tls/tls.key}
+            - {name: TEMPORAL_TLS_SERVER_NAME, value: temporal-frontend}
+            - {name: TEMPORAL_TLS_ENABLE_HOST_VERIFICATION, value: "true"}
+            - {name: TEMPORAL_AUTH_ENABLED, value: "true"}
+            - {name: TEMPORAL_AUTH_PROVIDER_URL, value: {{ required "temporal.installed.ui.oidc.providerUrl is required with temporal.installed.ui.host" $ui.oidc.providerUrl | quote }}}
+            {{- with $issuer }}
+            - {name: TEMPORAL_AUTH_ISSUER_URL, value: {{ . | quote }}}
+            {{- end }}
+            - {name: TEMPORAL_AUTH_CLIENT_ID, value: {{ required "temporal.installed.ui.oidc.clientId is required with temporal.installed.ui.host" $ui.oidc.clientId | quote }}}
+            - name: TEMPORAL_AUTH_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: {name: temporal-ui-oidc-client, key: secret}
+            - {name: TEMPORAL_AUTH_CALLBACK_URL, value: {{ printf "https://%s/auth/sso/callback" $ui.host | quote }}}
+            - {name: TEMPORAL_AUTH_SCOPES, value: "openid,profile,email"}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          volumeMounts:
+            {{- include "gm.temporalVolumeMounts" . | nindent 12 }}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+      volumes:
+        {{- include "gm.temporalVolumes" . | nindent 8 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "temporal-ui" "wave" 3) | nindent 2 }}
+spec:
+  selector:
+    {{- include "workload.selector" (dict "root" . "name" "temporal-ui") | nindent 4 }}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+{{- end }}
+{{- end }}

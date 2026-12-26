@@ -39,7 +39,8 @@ final class TemporalWorkflowService implements WorkflowService, ResetInterface
     private ?ServiceClientInterface $service = null;
 
     /**
-     * @param int                                     $timeout milliseconds a start may take, connecting included
+     * @param int                                     $timeout     milliseconds a start may take, connecting included
+     * @param ClientCertificate|null                  $certificate null for a server without TLS
      * @param Closure(): ServiceClientInterface|null $connect
      */
     public function __construct(
@@ -47,6 +48,7 @@ final class TemporalWorkflowService implements WorkflowService, ResetInterface
         string $namespace,
         private readonly int $timeout,
         private readonly LoggerInterface $logger,
+        private readonly ?ClientCertificate $certificate = null,
         private readonly ?Closure $connect = null,
     ) {
         if ('' === $address || '' === $namespace) {
@@ -61,7 +63,11 @@ final class TemporalWorkflowService implements WorkflowService, ResetInterface
         if ('' === $start->workflowType) {
             throw new StartRefused(self::status(StatusCode::INVALID_ARGUMENT), new InvalidArgumentException('A workflow needs a type.'));
         }
-        $this->service ??= null === $this->connect ? ServiceClient::create($this->address) : ($this->connect)();
+        $this->service ??= match (true) {
+            null !== $this->connect => ($this->connect)(),
+            null !== $this->certificate => ServiceClient::createSSL($this->address, ...$this->certificate->read()),
+            default => ServiceClient::create($this->address),
+        };
         $client = WorkflowClient::create(
             $this->service,
             new ClientOptions()->withNamespace($this->namespace),

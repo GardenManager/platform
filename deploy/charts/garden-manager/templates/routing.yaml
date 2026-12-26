@@ -7,6 +7,10 @@
 {{- if include "gm.installed" (dict "root" . "name" "telemetry") -}}
 {{- $traces = .Values.telemetry.installed.traces -}}
 {{- end -}}
+{{- $ui := dict -}}
+{{- if include "gm.installed" (dict "root" . "name" "temporal") -}}
+{{- $ui = .Values.temporal.installed.ui -}}
+{{- end -}}
 {{- $annotations := "" -}}
 {{- with .Values.routing.annotations -}}
 {{- $annotations = toYaml . -}}
@@ -20,8 +24,8 @@ spec:
   secretName: web-tls
   dnsNames:
     - {{ $host | quote }}
-    {{- with $traces.host }}
-    - {{ . | quote }}
+    {{- range $internal := compact (list $traces.host $ui.host) }}
+    - {{ $internal | quote }}
     {{- end }}
   issuerRef:
     kind: ClusterIssuer
@@ -32,7 +36,7 @@ spec:
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
-  {{- include "workload.metadata" (dict "root" $root "name" "web" "resource" "client-limit" "wave" 1) | nindent 2 }}
+  {{- include "workload.metadata" (dict "root" $root "name" "web" "resource" "client-limit" "wave" 3) | nindent 2 }}
 spec:
   rateLimit:
     average: {{ $limit.requestsPerSecond }}
@@ -54,7 +58,7 @@ spec:
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
-  {{- include "workload.metadata" (dict "root" $root "name" "web" "resource" "web-new-trace" "wave" 1) | nindent 2 }}
+  {{- include "workload.metadata" (dict "root" $root "name" "web" "resource" "web-new-trace" "wave" 3) | nindent 2 }}
 spec:
   headers:
     customRequestHeaders:
@@ -64,7 +68,7 @@ spec:
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
-  {{- include "workload.metadata" (dict "root" $root "name" "web" "wave" 1 "annotations" $annotations) | nindent 2 }}
+  {{- include "workload.metadata" (dict "root" $root "name" "web" "wave" 3 "annotations" $annotations) | nindent 2 }}
 spec:
   entryPoints:
     {{- toYaml .Values.routing.traefik.entryPoints | nindent 4 }}
@@ -91,17 +95,17 @@ spec:
           port: http
   tls:
     secretName: {{ include "gm.tlsSecret" $root | quote }}
-{{- with $traces.host }}
-{{- $entryPoints := $root.Values.routing.traefik.tracesEntryPoints }}
-{{- if not $entryPoints }}
-{{- fail "routing.traefik.tracesEntryPoints is required with telemetry.installed.traces.host: entry points of the cluster's network only" }}
+{{- $entryPoints := $root.Values.routing.traefik.internalEntryPoints }}
+{{- if and (or $traces.host $ui.host) (not $entryPoints) }}
+{{- fail "routing.traefik.internalEntryPoints is required with telemetry.installed.traces.host or temporal.installed.ui.host: entry points of the cluster's network only" }}
 {{- end }}
+{{- with $traces.host }}
 ---
 # The Jaeger query API, for the trace check of the end-to-end runner, without authentication.
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
-  {{- include "workload.metadata" (dict "root" $root "name" "traces" "wave" 1 "annotations" $annotations) | nindent 2 }}
+  {{- include "workload.metadata" (dict "root" $root "name" "traces" "wave" 3 "annotations" $annotations) | nindent 2 }}
 spec:
   entryPoints:
     {{- toYaml $entryPoints | nindent 4 }}
@@ -114,13 +118,32 @@ spec:
   tls:
     secretName: {{ include "gm.tlsSecret" $root | quote }}
 {{- end }}
+{{- with $ui.host }}
+---
+# The web UI of Temporal, which signs its users in itself.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  {{- include "workload.metadata" (dict "root" $root "name" "temporal-ui" "wave" 3 "annotations" $annotations) | nindent 2 }}
+spec:
+  entryPoints:
+    {{- toYaml $entryPoints | nindent 4 }}
+  routes:
+    - kind: Rule
+      match: Host(`{{ . }}`)
+      services:
+        - name: temporal-ui
+          port: http
+  tls:
+    secretName: {{ include "gm.tlsSecret" $root | quote }}
+{{- end }}
 {{- else }}
 {{- $gateway := .Values.routing.gateway }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
-  {{- include "workload.metadata" (dict "root" $root "name" "web" "wave" 1 "annotations" $annotations) | nindent 2 }}
+  {{- include "workload.metadata" (dict "root" $root "name" "web" "wave" 3 "annotations" $annotations) | nindent 2 }}
 spec:
   gatewayClassName: {{ required "routing.gateway.className is required with routing.kind gateway" $gateway.className | quote }}
   listeners:
@@ -131,21 +154,23 @@ spec:
       tls:
         certificateRefs:
           - name: {{ include "gm.tlsSecret" $root | quote }}
-    {{- with $traces.host }}
-    # The cluster's network only: the API behind it has no authentication.
-    - name: traces
+    # The cluster's network only: the API of the traces has no authentication.
+    {{- range $listener, $internal := dict "traces" $traces.host "temporal-ui" $ui.host }}
+    {{- if $internal }}
+    - name: {{ $listener }}
       protocol: HTTPS
-      port: {{ required "routing.gateway.tracesPort is required with telemetry.installed.traces.host: a port that only the cluster's network reaches" $gateway.tracesPort }}
-      hostname: {{ . | quote }}
+      port: {{ required "routing.gateway.internalPort is required with telemetry.installed.traces.host or temporal.installed.ui.host: a port that only the cluster's network reaches" $gateway.internalPort }}
+      hostname: {{ $internal | quote }}
       tls:
         certificateRefs:
           - name: {{ include "gm.tlsSecret" $root | quote }}
+    {{- end }}
     {{- end }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  {{- include "workload.metadata" (dict "root" $root "name" "web" "wave" 1 "annotations" $annotations) | nindent 2 }}
+  {{- include "workload.metadata" (dict "root" $root "name" "web" "wave" 3 "annotations" $annotations) | nindent 2 }}
 spec:
   parentRefs:
     - {name: web, sectionName: web}
@@ -168,7 +193,7 @@ spec:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  {{- include "workload.metadata" (dict "root" $root "name" "traces" "wave" 1 "annotations" $annotations) | nindent 2 }}
+  {{- include "workload.metadata" (dict "root" $root "name" "traces" "wave" 3 "annotations" $annotations) | nindent 2 }}
 spec:
   parentRefs:
     - {name: web, sectionName: traces}
@@ -179,5 +204,21 @@ spec:
         - path: {type: PathPrefix, value: /select/jaeger}
       backendRefs:
         - {name: vtsingle-traces, port: 10428}
+{{- end }}
+{{- with $ui.host }}
+---
+# The web UI of Temporal, which signs its users in itself.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  {{- include "workload.metadata" (dict "root" $root "name" "temporal-ui" "wave" 3 "annotations" $annotations) | nindent 2 }}
+spec:
+  parentRefs:
+    - {name: web, sectionName: temporal-ui}
+  hostnames:
+    - {{ . | quote }}
+  rules:
+    - backendRefs:
+        - {name: temporal-ui, port: 8080}
 {{- end }}
 {{- end }}

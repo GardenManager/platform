@@ -3,3 +3,7 @@ platform_temporal:
     starter:
         address: '%env(TEMPORAL_ADDRESS)%'
         namespace: '%env(TEMPORAL_NAMESPACE)%'
+        tls:
+            ca: '%env(TEMPORAL_TLS_SERVER_CA_CERT_PATH)%'
+            certificate: '%env(TEMPORAL_TLS_CLIENT_CERT_PATH)%'
+            key: '%env(TEMPORAL_TLS_CLIENT_KEY_PATH)%'

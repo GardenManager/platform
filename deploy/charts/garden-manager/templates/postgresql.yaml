@@ -1,5 +1,6 @@
 {{- $root := . -}}
 {{- $databases := include "gm.databases" . | fromJsonArray -}}
+{{- $servers := include "gm.serverDatabases" . | fromJson -}}
 # What each migration job runs first, as the owner of the database.
 apiVersion: v1
 kind: ConfigMap
@@ -24,7 +25,7 @@ data:
 {{- end }}
 ---
 # The databases of the services with the roles of docker/postgres/init.sh: the owner runs the migrations, app is subject
-# to row-level security, system bypasses it.
+# to row-level security, system bypasses it. Those of the installed OpenFGA and Temporal have one role.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -53,10 +54,14 @@ spec:
       number: 1
       dataDurability: preferred
     {{- end }}
-    # Over the network, with TLS, only the roles of a service reach its database, and nothing reaches another one.
+    # Over the network, with TLS, only the roles of a service reach its database, only OpenFGA and Temporal theirs, and
+    # nothing reaches another one.
     pg_hba:
       {{- range $service := $databases }}
       - hostssl {{ $service }} {{ $service }}_owner,{{ $service }}_app,{{ $service }}_system all scram-sha-256
+      {{- end }}
+      {{- range $role, $names := $servers }}
+      - hostssl {{ join "," $names }} {{ $role }} all scram-sha-256
       {{- end }}
       - host all all all reject
   bootstrap:
@@ -87,6 +92,14 @@ spec:
           name: {{ $service }}-db-{{ $role }}
       {{- end }}
       {{- end }}
+      {{- range $role, $names := $servers }}
+      - name: {{ $role }}
+        ensure: present
+        login: true
+        inherit: true
+        passwordSecret:
+          name: {{ $role }}-db
+      {{- end }}
   {{- if $backup.enabled }}
   plugins:
     - name: {{ $plugin }}
@@ -104,21 +117,49 @@ spec:
           barmanObjectName: postgresql-backup
           serverName: {{ . | quote }}
   {{- end }}
+{{- $owners := dict -}}
 {{- range $service := $databases }}
+{{- $_ := set $owners $service (printf "%s_owner" $service) }}
+{{- end }}
+{{- range $role, $names := $servers }}
+{{- range $name := $names }}
+{{- $_ := set $owners $name $role }}
+{{- end }}
+{{- end }}
+{{- range $name, $owner := $owners }}
 ---
 # Only the primary of its cluster lets a deleted Database go, so after a restore Argo CD prunes the earlier ones last: the
 # services do not wait for a cluster that is down.
 apiVersion: postgresql.cnpg.io/v1
 kind: Database
 metadata:
-  {{- include "workload.metadata" (dict "root" $root "name" "postgresql" "resource" (printf "%s-%s" $pg.name $service) "wave" -1 "annotations" "argocd.argoproj.io/sync-options: PruneLast=true") | nindent 2 }}
+  {{- include "workload.metadata" (dict "root" $root "name" "postgresql" "resource" (printf "%s-%s" $pg.name ($name | replace "_" "-")) "wave" -1 "annotations" "argocd.argoproj.io/sync-options: PruneLast=true") | nindent 2 }}
 spec:
   cluster:
     name: {{ $pg.name | quote }}
-  name: {{ $service }}
-  owner: {{ $service }}_owner
+  name: {{ $name }}
+  owner: {{ $owner }}
   # The data stays when the resource goes.
   databaseReclaimPolicy: retain
+{{- end }}
+{{- if $servers }}
+{{- range $setting, $annotations := dict "openfga-server.podAnnotations" (index .Values "openfga-server").podAnnotations "temporal-server.server.podAnnotations" (index .Values "temporal-server").server.podAnnotations }}
+{{- if and (hasKey $servers (regexFind "^[a-z]+" $setting)) (ne $pg.name (index $annotations "garden-manager/postgresql")) }}
+{{- fail (printf "postgresql.installed.name %s: set garden-manager/postgresql of %s to it, which restarts the pods that are connected to the earlier cluster" $pg.name $setting) }}
+{{- end }}
+{{- end }}
+---
+# The primary under a name that a restore keeps, for the installed OpenFGA and Temporal, whose charts take a fixed one.
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "postgresql" "resource" "postgresql-primary" "wave" -2) | nindent 2 }}
+spec:
+  selector:
+    cnpg.io/cluster: {{ $pg.name | quote }}
+    cnpg.io/instanceRole: primary
+  ports:
+    - {name: postgres, port: 5432, targetPort: 5432}
 {{- end }}
 {{- if $backup.enabled }}
 ---

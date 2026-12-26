@@ -13,7 +13,7 @@
 {{ include "workload.deployment" (dict "root" . "name" "audit-consumer" "container" "consumer" "image" "audit" "command" (list "php" "bin/console" "events:consume") "gracePeriod" 30 "replicas" $audit.consumer.replicas "env" (list $service $system $kafka | join "\n") "resources" $audit.consumer.resources) }}
 ---
 # Runs the activities of the task queue audit, the step of audit in the deletion of a tenant.
-{{ include "workload.deployment" (dict "root" . "name" "audit-worker" "container" "worker" "image" "audit-worker" "port" 2114 "probes" (include "gm.temporalWorkerProbes" .) "gracePeriod" 40 "replicas" $audit.worker.replicas "env" (list $service (include "gm.temporalWorkerEnv" .) | join "\n") "resources" $audit.worker.resources) }}
+{{ include "workload.deployment" (dict "root" . "name" "audit-worker" "container" "worker" "image" "audit-worker" "command" (include "gm.temporalWorkerCommand" . | fromJsonArray) "port" 2114 "probes" (include "gm.temporalWorkerProbes" .) "gracePeriod" 40 "replicas" $audit.worker.replicas "env" (list $service (include "gm.temporalWorkerEnv" .) | join "\n") "resources" $audit.worker.resources "volumes" (include "gm.temporalVolumes" .) "volumeMounts" (include "gm.temporalVolumeMounts" .)) }}
 ---
 {{- $job := dict "root" . "name" "audit-partitions" "container" "partitions" "image" "audit" "command" (list "php" "bin/console" "audit:partitions:maintain") "env" (list (include "gm.serviceEnv" (dict "root" . "service" "audit" "role" "owner")) $partitions | join "\n") "resources" .Values.jobs.resources }}
 # Keeps the partitions of the audit log ahead and drops those past the retention; its schedule must stay shorter than
@@ -21,7 +21,7 @@
 {{ include "workload.cronJob" (merge (dict "schedule" $audit.partitions.schedule) $job) }}
 ---
 # The same run as a hook of every sync, after the migrations and before the alerts.
-{{ include "workload.syncJob" (merge (dict "resource" "audit-partitions-sync" "wave" 1 "backoffLimit" 2) $job) }}
+{{ include "workload.syncJob" (merge (dict "resource" "audit-partitions-sync" "wave" 3 "backoffLimit" 2) $job) }}
 ---
 # Sends the audit events dead-lettered for a month without a partition back to their topic once the month has one, as
 # the app role. Each run is a process of its own, whose counters start from zero: it exports deltas, which the Collector

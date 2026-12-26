@@ -1,11 +1,11 @@
 #!/bin/sh
-# Creates the store garden-manager in the OpenFGA at $FGA_API_URL unless it exists, writes the model of a model
-# directory, by default /contracts/authz, unless it is the latest model of the store already, and writes the API URL
-# and the ids of the store and the model to $OPENFGA_IDS_FILE: apply.sh [<directory>]
+# Creates the store $OPENFGA_STORE, by default garden-manager, in the OpenFGA at $FGA_API_URL unless it exists, writes the
+# model of a model directory, by default /contracts/authz, unless it is the latest model of the store already, and writes
+# the API URL and the ids of the store and the model to $OPENFGA_IDS_FILE: apply.sh [<directory>]
 set -eu
 
 source=${1:-/contracts/authz}
-name=garden-manager
+name=${OPENFGA_STORE:-garden-manager}
 
 # The CLI retries an API it cannot reach without end.
 fga() { timeout 30 /usr/local/bin/fga "$@"; }
@@ -49,4 +49,4 @@ fi
 printf 'OPENFGA_API_URL=%s\nOPENFGA_STORE_ID=%s\nOPENFGA_MODEL_ID=%s\n' "$FGA_API_URL" "$store" "$model" \
     > "$OPENFGA_IDS_FILE.tmp"
 mv "$OPENFGA_IDS_FILE.tmp" "$OPENFGA_IDS_FILE"
-echo "Wrote the ids to var/openfga/${OPENFGA_IDS_FILE##*/}" >&2
+echo "Wrote the ids to ${OPENFGA_IDS_FILE##*/}" >&2

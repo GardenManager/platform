@@ -8,6 +8,7 @@
 #             provision every new tenant
 #   obs       VictoriaMetrics, vmalert and vmalert-tool for the unit tests of its rules, VictoriaLogs, VictoriaTraces,
 #             Grafana
+#   cell      The image of cell-bootstrap, which only the chart of a cell runs; nothing here starts
 
 include:
   - path: apps/web/compose.yaml
@@ -582,6 +583,18 @@ services:
         target: /var/openfga
         bind:
           create_host_path: false
+
+  # The image of the job cell-bootstrap of deploy/charts, which development does not run.
+  cell-bootstrap:
+    build:
+      context: .
+      dockerfile: docker/cell-bootstrap/Dockerfile
+      target: prod
+      additional_contexts:
+        fga: service:fga
+    # Of its own, as `up` would build it with any other.
+    profiles: [cell]
+    scale: 0
 
   # The datastore of Temporal, outside the role model of the services' PostgreSQL.
   temporal-postgres:

@@ -184,9 +184,11 @@ classify() {
         apps/identity/.rr.yaml | apps/audit/.rr.yaml | docker/traefik/dynamic/client-limit.yaml) \
             turn_on test-chart ;;
     esac
-    # The database check installs the chart with the prod images of the services and runs their migrations.
+    # The database check installs the chart with the prod images of the services, runs their migrations and bootstraps
+    # OpenFGA and Temporal with the image of cell-bootstrap. No other check gives the clients of both a key and a certificate.
     case $1 in
-        deploy/* | tests/databases/* | docker/postgres/* | apps/identity/migrations/* | \
+        docker/cell-bootstrap/* | docker/openfga/Dockerfile | docker/openfga/apply.sh | docker/temporal/namespace.sh | \
+        contracts/authz/* | packages/platform-authz/* | packages/platform-temporal/* | apps/*/.rr.yaml | deploy/* | tests/databases/* | docker/postgres/* | apps/identity/migrations/* | \
         apps/audit/migrations/* | apps/notification/migrations/* | tools/build) turn_on test-databases ;;
     esac
     # The edge check reads the routers of web, the services and the template, and the metrics of Traefik behind the
@@ -247,7 +249,7 @@ classify() {
         tests/assets/*) turn_on test-assets ;;
         tests/e2e/*) turn_on test-e2e ;;
         tests/isolation/* | tests/ci/* | tests/kafka-client/* | tests/authz-bench/* | tests/istio-ambient/* | tests/events/* | tests/chart/* | \
-        tests/databases/* | tests/build-cache/* | deploy/*) ;;
+        tests/databases/* | tests/build-cache/* | docker/cell-bootstrap/* | deploy/*) ;;
         # The settings of the routers, such as the limit of a client, reach every check that goes through Traefik.
         docker/traefik/dynamic/*)
             turn_on test-edge test-new-service test-identity-events test-login test-obs test-conformance test-e2e

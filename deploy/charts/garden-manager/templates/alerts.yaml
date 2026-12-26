@@ -15,7 +15,7 @@
 apiVersion: operator.victoriametrics.com/v1beta1
 kind: VMRule
 metadata:
-  {{- include "workload.metadata" (dict "root" $ "name" $name "wave" 2) | nindent 2 }}
+  {{- include "workload.metadata" (dict "root" $ "name" $name "wave" 4) | nindent 2 }}
 spec:
   groups:
     {{- toYaml $rules.groups | nindent 4 }}

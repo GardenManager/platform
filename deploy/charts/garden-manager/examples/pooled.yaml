@@ -14,7 +14,7 @@ images:
 routing:
   kind: traefik
   traefik:
-    tracesEntryPoints: [internal]
+    internalEntryPoints: [internal]
   annotations:
     external-dns.alpha.kubernetes.io/target: 192.0.2.30
 
@@ -60,6 +60,7 @@ externalSecrets:
   smtpUsername: {key: smtp, property: username}
   smtpPassword: {key: smtp, property: password}
   notificationPrivateKey: {key: notification, property: private-key}
+  temporalUiClientSecret: {key: oidc-clients, property: temporal-ui}
 
 postgresql:
   mode: installed
@@ -71,7 +72,7 @@ postgresql:
       requests: {cpu: 500m, memory: 2Gi}
       limits: {memory: 4Gi}
     parameters:
-      max_connections: "200"
+      max_connections: "400"
       shared_buffers: 1GB
     backup:
       enabled: true
@@ -91,17 +92,24 @@ redis:
     database: 5
 
 openfga:
-  mode: expected
-  expected:
-    apiUrl: http://openfga.openfga.svc:8080
-    storeId: 01JF3Q7X8Y9Z0A1B2C3D4E5F6G
-    modelId: 01JF3Q7X8Y9Z0A1B2C3D4E5F6H
+  mode: installed
+
+openfga-server:
+  replicaCount: 2
 
 temporal:
-  mode: expected
-  expected:
-    address: temporal-frontend.temporal.svc:7233
-    namespace: example-pooled
+  mode: installed
+  installed:
+    ui:
+      host: temporal.cell.example.test
+      oidc:
+        providerUrl: https://auth.cell.example.test/temporal
+        issuer: https://auth.cell.example.test/temporal/
+        clientId: temporal-ui
+
+temporal-server:
+  server:
+    replicaCount: 2
 
 telemetry:
   mode: installed

@@ -27,7 +27,7 @@ use Symfony\Contracts\Service\ResetInterface;
 #[CoversClass(PlatformAuthzBundle::class)]
 final class PlatformAuthzBundleTest extends TestCase
 {
-    private const array SETTINGS = ['OPENFGA_API_URL', 'OPENFGA_STORE_ID', 'OPENFGA_MODEL_ID'];
+    private const array SETTINGS = ['OPENFGA_API_URL', 'OPENFGA_STORE_ID', 'OPENFGA_MODEL_ID', 'OPENFGA_API_TOKEN'];
 
     private ?TestKernel $kernel = null;
     private ?OpenFgaSettings $store = null;
@@ -56,10 +56,12 @@ final class PlatformAuthzBundleTest extends TestCase
         $_SERVER['OPENFGA_API_URL'] = $this->store->apiUrl;
         $_SERVER['OPENFGA_STORE_ID'] = $this->store->storeId;
         $_SERVER['OPENFGA_MODEL_ID'] = $this->store->modelId;
+        $_SERVER['OPENFGA_API_TOKEN'] = 'preshared-key';
         $container = $this->boot();
         $tenant = new ObjectReference('tenant', new Ulid());
         $client = $container->get(OpenFgaClient::class);
         self::assertInstanceOf(OpenFgaClient::class, $client);
+        self::assertSame('preshared-key', $client->settings->apiToken);
         $client->write([new TupleKey((string) $this->alice, 'member', (string) $tenant)]);
         $checker = $container->get(OpenFgaPermissionChecker::class);
         self::assertInstanceOf(OpenFgaPermissionChecker::class, $checker);
