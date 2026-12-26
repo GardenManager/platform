@@ -734,6 +734,10 @@ schemas=$(wave '.metadata.name | test("^(openfga-migrate|temporal-schema-.*)$")'
 bootstrap=$(wave '.kind == "Job" and .metadata.name == "cell-bootstrap"')
 expect 'the schemas of OpenFGA and Temporal come before their servers, then the bootstrap, then the workloads' \
     "0 1 2 3" "$schemas $servers $bootstrap $workloads"
+expect 'the issuer of the certificates of Temporal comes after the wave of its CA, without which it fails the sync' '-3 -2' \
+    "$(wave '.kind == "Certificate" and .metadata.name == "temporal-ca"') $(wave '.kind == "Issuer" and .metadata.name == "temporal-ca"')"
+expect 'the bootstrap ends when OpenFGA does not answer' 600 \
+    "$(printf '%s\n' "$installed" | yq -N 'select(.kind == "Job" and .metadata.name == "cell-bootstrap") | .spec.activeDeadlineSeconds')"
 partition_job=$(wave '.metadata.name == "audit-partitions-sync"')
 alerts=$(wave '.kind == "VMRule"' | head -n 1)
 if [ "$migrations" -lt "$partition_job" ] && [ "$partition_job" -lt "$alerts" ]; then
