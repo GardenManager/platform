@@ -2777,14 +2777,19 @@ For GM-93 the owner chose a thin Helm chart of the vertical slice, `deploy/chart
 | Helm | 4.3.2 | Image `alpine/helm:4.3.2`, pinned by digest, for `make test-chart` only: the version that Argo CD 3.6.4 of the homelab renders with |
 | kubeconform | 0.7.0 | Image `ghcr.io/yannh/kubeconform:v0.7.0`, pinned by digest. The schemas of the custom resources come from the [datreeio CRDs catalog](https://github.com/datreeio/CRDs-catalog) at commit `c8d113b`, those of Kubernetes from the `master` of its default location. See [Schema downloads](#schema-downloads) |
 | yq | 4.50.1 | Image `mikefarah/yq:4.50.1`, pinned by digest |
-| CloudNativePG PostgreSQL | 19.0 | Image `ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie`, pinned by digest. A cluster per service, with the role model of development |
+| CloudNativePG PostgreSQL | 19.0 | Image `ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie`, pinned by digest. One cluster of the cell, with the role model of development; its psql sets the privileges before the migrations. See [Databases of a cell](#databases-of-a-cell) |
+| CloudNativePG | 1.30.2 | Helm chart 0.29.2, that of the homelab, for `make test-databases`. 1.31.0 is out |
+| Barman Cloud plugin | 0.16.0 | Helm chart 0.9.0, for `make test-databases`; it needs CloudNativePG 1.30 and cert-manager |
+| K3s | 1.36.7 | Image `rancher/k3s:v1.36.7-k3s1`, pinned by digest, for `make test-databases` only: the version of the homelab |
+| Argo CD, External Secrets, cert-manager | 3.6.4, 2.15.0, 1.21.3 | Helm charts 10.20.4, 2.15.0 and v1.21.3, those of the homelab, for `make test-databases` |
+| Garage | 2.6.0 | Image `dxflrs/garage:v2.6.0`, pinned by digest, the object store of `make test-databases` |
 
 Decisions of the owner:
 
 - **Authorization.** Until OpenFGA (GM-102) and the tenant statuses (GM-107) exist, an explicit interim switch, off by default, lets every check pass with a warning per check, and makes `audit` take every tenant for active. Only a cell without real data turns it on.
 - **Images.** The `publish-images` job, the only one with `packages: write`, pushes the prod images of every commit of `main` to the public `ghcr.io/gardenmanager`, tagged with the commit. The values of a cell pin the tag, so a new version is a commit of the GitOps repository.
 - **Traces.** Until GM-110 the cell runs a Collector and a `VTSingle` of its own and pushes its metrics to the VictoriaMetrics of the cluster. The runner of the end-to-end test reads the Jaeger API on a route of the cluster's network only. The trace link of `web` points at the owner's Grafana, which the test checks without opening (`OPEN_TRACE_LINK=false`).
-- **Databases.** The cell runs its own CloudNativePG clusters, not the shared PostgreSQL 17 of the homelab, for PostgreSQL 19 and the three roles of each database. The homelab cell has no backups.
+- **Databases.** The cell runs its own CloudNativePG, not the shared PostgreSQL 17 of the homelab, for PostgreSQL 19 and the three roles of each database. The homelab cell has no backups.
 - **Provider.** The homelab cell has no group gate at Authentik. Its end-to-end runner gets a short-lived API token per run, from a role that may only create users and, through Authentik's initial permissions, set the password of and delete the users it created.
 
 ### The chart of a whole cell
@@ -2807,6 +2812,28 @@ The implementing session chose: the names of the settings; the JSON schema for t
 - RoadRunner 3.5.1 answers `/ready?plugin=temporal` and `/health?plugin=temporal` with 200 about 3 s after the start, and still does while Temporal is away, so its probes restart no worker in an outage. The prod image of `audit-worker` ran so as user 10001 without capabilities, took about 150 MiB idle, and stopped with 0 within 6 s of SIGTERM.
 - Valkey 9.2.2 runs as user 10001 on a volume of that group, and `valkey-cli ping` exits with 0 without the password, so the probe reads the answer.
 - `docker run` for each call of Helm and yq made `make test-chart` take 100 s and more; one running container of each and `docker exec`, with the sections at the same time, take about 30 s.
+
+### Databases of a cell
+
+Decided by the owner on 2026-12-26 for `GM-103`:
+
+- one CloudNativePG cluster per cell with a `Database` for each service, over a cluster per service: fewer pods and volumes, one backup, and a restore that brings every database to the same time; a restart or a failure then meets every service;
+- backups with the Barman Cloud plugin, over the support inside CloudNativePG, which 1.31 is the last release to have, and over a nightly `pg_dump`;
+- the privileges and the migrations at every sync, over a job per version: a sync without changes starts the jobs, which run no migration, and takes back a privilege that somebody changed by hand;
+- a synchronous standby with `dataDurability: preferred` in a cluster of more than one instance, over `required`, which stops every write without a standby, and over none;
+- the restore from the values of the cell, over a manifest by hand;
+- no Pooler for now;
+- the checks on a K3s of one node in a container, in CI too, rather than on the virtual machines of the mesh spike.
+
+The implementing session chose: `Prune=false` on the `Cluster`, so that a changed name or mode never deletes data; TLS as a condition of `pg_hba`; `max_connections` 200; a restore into a cluster of another name, whose folder in the object store is its name; one file for the privileges, `docker/postgres/privileges.sql`, for development and the chart.
+
+- CloudNativePG 1.30 manages the attributes and passwords of roles (`managed.roles`, continuously), and of a `Database` the owner, extensions, schemas and foreign data wrappers, but no privilege. 1.31 adds `permissions` for a database and a schema, which it applies when the resource changes only; default privileges stay outside. The owner of a database may set all of them itself, also on the schema `public`, which belongs to `pg_database_owner`. Only the revocation of `lo_create()`, `lo_creat()` and `lo_from_bytea()` needs a superuser: `postInitTemplateSQL` does it in `template1`, and a `Database` copies it.
+- `initdb` always creates an application database, `app` when none is named. It stays empty, and `pg_hba` keeps every role out. The default queries of the metrics exporter run there, so the revocation of `CONNECT` in the databases of the services does not touch them.
+- `spec.cluster` of a `Database` is immutable, so its name holds that of the cluster and a restore creates new ones.
+- With `ServerSideDiff=true` Argo CD 3.6.4 shows no difference for the `Cluster`, the `Database`s and the `ExternalSecret`s after a sync, without any `ignoreDifferences`.
+- Argo CD 3.6.4 knows the health of a `Cluster` and a `Database`, not of a `DatabaseRole`, the resource for a single role that is new in 1.30.
+- K3s in a container on a host without `br_netfilter`: pods on one node reach a service, but its answer crosses the bridge without the translation of kube-proxy and is dropped, so DNS times out. `--kube-proxy-arg=masquerade-all=true` sends it back through the node.
+- Argo CD reads a `file://` repository from a volume of its repository server. Its server creates the project `default`, so without the server a manifest has to.
 
 ### Surprises
 
