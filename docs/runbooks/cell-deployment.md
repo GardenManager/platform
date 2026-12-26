@@ -169,7 +169,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
 One CloudNativePG `Cluster`, named by `postgresql.installed.name`, holds a database for each service. The operator keeps the roles as the chart declares them; the migration jobs bring the privileges back in line at every sync, and run a migration only when one is pending.
 
 - **Size.** `instances`, `size`, `resources` and `parameters` are of the whole cluster. A dedicated cell starts with one instance; a pooled one takes three, so that a failed node costs a failover and not a restore. `size` can only grow.
-- **Standbys.** With more than one instance a commit waits until a standby has it, so a failover loses no confirmed change. While no standby is there, the primary goes on without one.
+- **Standbys.** With more than one instance a commit waits until one standby has it, so the loss of the primary alone loses no confirmed change. Two cases still can: the primary fails together with the standby that had the change, and the primary fails after it went on alone, because no standby was there.
 - **Connections.** Every process connects directly. `max_connections` is 200; count the `workers` of each server, three for each Temporal worker and two for each other process, once more for the pods of a rollout, before you raise the replicas far.
 - **A failing migration** fails the sync after about ten minutes of retries. The earlier version runs on. Read `kubectl --namespace <cell> logs job/<service>-migrate`, then set `images.tag` back or forward. A migration that the job applied before stays applied, so the earlier version has to run with it.
 - **Delete a cell.** The `Cluster` goes with its Application, with every volume. Its backups stay in the object store, also past their retention, until you delete them there.
@@ -179,7 +179,7 @@ One CloudNativePG `Cluster`, named by `postgresql.installed.name`, holds a datab
 `postgresql.installed.backup` archives the write-ahead log as it is written, a segment after five minutes at the latest, and makes a base backup when it is turned on and at each time of `schedule`. It needs:
 
 - the [Barman Cloud plugin](https://cloudnative-pg.io/plugin-barman-cloud/) in the namespace of the operator, 0.16 with CloudNativePG 1.30 or later;
-- a bucket of an S3 object store, `destinationPath` and `endpointUrl`, which no other cell writes to under the same path;
+- a bucket of an S3 object store, `destinationPath` and `endpointUrl`, which no other cell writes to under the same path. The name of a cluster works once there: CloudNativePG archives nothing into the folder of an earlier one, so a cell that is installed again takes another `name` or path, or the folder is deleted first;
 - the access to it, where `externalSecrets.backupAccessKeyId` and `externalSecrets.backupSecretAccessKey` point.
 
 The files are not encrypted by the chart and hold the data of every tenant: give the bucket encryption and an access of its own. A change that turns backups on restarts the instances, which get the container of the plugin. Look after them:
@@ -206,9 +206,9 @@ A restore makes a new cluster of another name from the backups; it never writes 
          targetTime: "2027-01-31T12:00:00Z"
    ```
 
-3. Argo CD creates the new cluster, waits until it is healthy, runs the migrations on it and rolls the services over to it. Until then they use the earlier one, if it still runs.
+3. Argo CD creates the new cluster, waits until it is healthy, runs the migrations on it and rolls the services over to it. Until then they use the earlier one, if it still runs. If it does not, the sync goes on after the services run and waits for step 5.
 4. Repair the authorization tuples from the restored rows, since OpenFGA is not restored with them: `kubectl --namespace <cell> create job --from=cronjob/identity-reconcile reconcile-now`.
-5. Check the cell, then delete the earlier cluster, which Argo CD leaves and shows as the one difference: `kubectl --namespace <cell> delete cluster.postgresql.cnpg.io postgresql`. Its backups stay in the store.
+5. Check the cell, then delete the earlier cluster, which Argo CD leaves: `kubectl --namespace <cell> delete cluster.postgresql.cnpg.io postgresql`. Its backups stay in the store.
 
 - The new cluster has its own folder in the store, and a base backup of its own at once. `recovery` has no effect on it any more, and may stay in the values.
 - In a new namespace, as after the loss of the cluster, the generated passwords are new, and the operator sets them on the restored roles.
