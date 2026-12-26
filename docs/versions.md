@@ -200,9 +200,9 @@ Lift the workaround or add the set when:
 | Apache Kafka | 4.3.2 | [JVM image](https://kafka.apache.org/43/getting-started/docker/) `apache/kafka:4.3.2`, pinned by digest. KRaft only. The Kafka of a cell runs the same version through Strimzi |
 | Kafbat UI | 1.5.1 | [Image](https://github.com/kafbat/kafka-ui/releases/tag/v1.5.1) `ghcr.io/kafbat/kafka-ui:v1.5.1`, pinned by digest. [Read-only mode](https://ui.docs.kafbat.io/configuration/misc-configuration-properties) in development |
 | Strimzi | 1.4.0 | The operator of the cluster, not of the chart: the homelab runs chart 1.4.0 in `messaging`, watching every namespace. Needs Kubernetes 1.32+; v1 CRDs only. Runs Kafka 4.3.0 to 4.4.0; 1.3.1 ran 4.2.0 to 4.3.2 |
-| Temporal server | 1.33.0 | Images `temporalio/server:1.33.0` and `temporalio/admin-tools:1.33.0`, pinned by digest, on a PostgreSQL 19.0 of its own; see [Temporal workers](#temporal-workers). Helm chart 1.10.0 runs 1.33.0, chart 1.9.0 runs 1.32.3; schema setup uses Helm hooks. The chart was not tried |
-| Temporal UI | 2.61.0 | Image `temporalio/ui:2.61.0`, pinned by digest |
-| OpenFGA | 1.23.1 | Image `openfga/openfga:v1.23.1`, pinned by digest, with a PostgreSQL 19.0 of its own. Modular models (schema 1.2) need no flag. No official PHP SDK: `packages/platform-authz` is the client. See [Authorization](#authorization) |
+| Temporal server | 1.33.0 | Images `temporalio/server:1.33.0` and `temporalio/admin-tools:1.33.0`, pinned by digest, on a PostgreSQL 19.0 of its own; see [Temporal workers](#temporal-workers). A cell takes the same images through the official Helm chart 1.10.0, see [OpenFGA and Temporal of a cell](#openfga-and-temporal-of-a-cell); chart 1.9.0 runs 1.32.3 |
+| Temporal UI | 2.61.0 | Image `temporalio/ui:2.61.0`, pinned by digest, in development and in a cell |
+| OpenFGA | 1.23.1 | Image `openfga/openfga:v1.23.1`, pinned by digest, with a PostgreSQL 19.0 of its own; a cell takes it through the official Helm chart 0.4.4. Modular models (schema 1.2) need no flag. No official PHP SDK: `packages/platform-authz` is the client. See [Authorization](#authorization) |
 | OpenFGA CLI | 0.9.0 | `fga` from the image `openfga/cli:v0.9.0`, pinned by digest, in [docker/openfga/Dockerfile](../docker/openfga/Dockerfile) on `alpine:3.25.1` (pinned by digest) with jq 1.8.2 and yq 4.54.1 (`yq-go`) from Alpine |
 | Authentik | 2026.11.0 | Image `ghcr.io/goauthentik/server:2026.11.0`, pinned by digest, with a PostgreSQL 18.7 of its own; see [Authentik](#authentik). No Redis since 2025.10. Issuer is per provider unless issuer mode is global |
 | Istio | 1.32.2 | Ambient mode is GA. Not on any cluster: the owner decided on 2026-12-26 against it for now, see [Istio ambient on Cilium](#istio-ambient-on-cilium). Supports Kubernetes 1.33 to 1.37. The charts are at `https://blob.istio.io/istio-release/charts`; the project behind `gcr.io/istio-release` is deleted |
@@ -2778,6 +2778,7 @@ For GM-93 the owner chose a thin Helm chart of the vertical slice, `deploy/chart
 | kubeconform | 0.7.0 | Image `ghcr.io/yannh/kubeconform:v0.7.0`, pinned by digest. The schemas of the custom resources come from the [datreeio CRDs catalog](https://github.com/datreeio/CRDs-catalog) at commit `c8d113b`, those of Kubernetes from the `master` of its default location. See [Schema downloads](#schema-downloads) |
 | yq | 4.50.1 | Image `mikefarah/yq:4.50.1`, pinned by digest |
 | CloudNativePG PostgreSQL | 19.0 | Image `ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie`, pinned by digest. One cluster of the cell, with the role model of development; its psql sets the privileges before the migrations. See [Databases of a cell](#databases-of-a-cell) |
+| OpenFGA, Temporal | 0.4.4, 1.10.0 | The official Helm charts, in `deploy/charts/garden-manager/charts`; 1.9.0 of Temporal for `make test-databases`. See [OpenFGA and Temporal of a cell](#openfga-and-temporal-of-a-cell) |
 | CloudNativePG | 1.30.2 | Helm chart 0.29.2, that of the homelab, for `make test-databases`. 1.31.0 is out |
 | Barman Cloud plugin | 0.16.0 | Helm chart 0.9.0, for `make test-databases`; it needs CloudNativePG 1.30 and cert-manager |
 | K3s | 1.36.7 | Image `rancher/k3s:v1.36.7-k3s1`, pinned by digest, for `make test-databases` only: the version of the homelab |
@@ -2835,6 +2836,43 @@ The implementing session chose: `Prune=false` on the `Cluster`, so that a change
 - Argo CD 3.6.4 knows the health of a `Cluster` and a `Database`, not of a `DatabaseRole`, the resource for a single role that is new in 1.30.
 - K3s in a container on a host without `br_netfilter`: pods on one node reach a service, but its answer crosses the bridge without the translation of kube-proxy and is dropped, so DNS times out. `--kube-proxy-arg=masquerade-all=true` sends it back through the node.
 - Argo CD reads a `file://` repository from a volume of its repository server. Its server creates the project `default`, so without the server a manifest has to.
+
+### OpenFGA and Temporal of a cell
+
+Decided by the owner on 2026-12-26 for `GM-108`:
+
+- the official Helm charts, over templates of our own, and Temporal 1.10.0 instead of the 1.9 of the story, since it runs the server of development;
+- a preshared key for OpenFGA, over tokens of the provider, which would make every permission check depend on it; in a cell only, not in development;
+- mutual TLS and a network policy for Temporal, over the policy alone or an authorizer with tokens;
+- the store, the model and the namespace come from a job of this story rather than of GM-112, in an image of its own with the scripts of development, over a console command of `identity`;
+- the UI of Temporal only with a host, behind the provider, on the network of the cluster and without write actions;
+- two pull requests: this one, and one for the whole cell with the slice test, which runs by hand and not in CI.
+
+The implementing session chose: the packages of the charts in the repository, so that a sync downloads nothing and their content is fixed, which `Chart.lock` does not do; the aliases `openfga-server` and `temporal-server`; a ConfigMap for the ids whose data is not in Git, so that the job needs the right to change one ConfigMap only; the store named after the cell; the workloads two sync waves later; `internalEntryPoints` and `internalPort` in place of the settings of the traces, since the UI uses them too; 15 connections for each process of Temporal and for OpenFGA; the 512 shards of the chart, which cannot change later; one restart annotation that names the database cluster.
+
+Verified with Argo CD 3.6.4 on K3s 1.36.7, which `make test-databases` pins:
+
+- **The hooks of Helm do not hold.** Read from the charts, and the reason why the way below was taken without trying them: Argo CD maps `pre-install` to `PreSync`, so the schema job of Temporal would run before the `Cluster` of the same Application exists, and `post-install` to `PostSync`, which waits for a healthy OpenFGA, which waits for the migration. Both charts let the job take other annotations: `argocd.argoproj.io/hook: Sync` with a wave after the `Database`s and before the servers. `schema.useHelmHooks: false` turns the hooks of Temporal off, and a `null` in `values.yaml` removes each hook annotation of OpenFGA.
+- **The jobs run at every sync and change nothing when the schema is current.** The versions and the number of recorded updates stay the same.
+- **A new version of the Temporal chart** brings the schema up first. From 1.9.0 to 1.10.0 the schema of the visibility store goes from 1.14 to 1.15; it was there 9 s before the first pod of the new server.
+- **No difference from Git** after a sync, the ConfigMap that the job fills included, with `ServerSideDiff=true`. Argo CD does not create the pods of `helm test` that both charts render.
+- Temporal 1.32 and 1.33 do not start as a user that their image does not know: `user: Current requires cgo or $USER set in environment`. `USER` in the environment of the pods is enough.
+- `postgres12_pgx` and OpenFGA connect with TLS to the CloudNativePG cluster on PostgreSQL 19.0, without checking its certificate, as the services do. The role owns its database, which is enough for `btree_gin`.
+- The chart of Temporal wires the certificate of the frontend, but not the one with which the system workers of the server call it: `server.config.tls.systemWorker`.
+- RoadRunner 3.5.1 has no setting that turns TLS off once `.rr.yaml` has a `tls` section, so the chart gives it as `-o temporal.tls.…` options. It loads the certificate of the client again for each connection, and the CA at its start only.
+- The UI of Temporal 2.61 checks the signature, the client and the expiry of the ID token at each call when OIDC is configured, and does not start without the provider. Read in its source.
+- Helm 4.3.2 warns about `openfga-server.postgresql.image`, a value of the PostgreSQL chart that the chart of OpenFGA carries and that stays off.
+
+| Measured, idle, one replica of each | |
+|---|---|
+| Memory of `temporal-history` with 512 shards | 201 MiB |
+| Of the frontend, matching and worker processes of Temporal | 42 to 47 MiB each |
+| Of OpenFGA | 16 MiB |
+| Connections of Temporal and of OpenFGA | 25 of at most 60, and 1 of at most 15 |
+
+The K3s of the check enforces no network policy. The one of Temporal was tried by hand on 2026-12-26 in a K3s whose bridge isolates its ports, so that the traffic between pods passes iptables: with pods that carry the labels of the chart, the starter, both workers, the bootstrap and the UI reach port 7233 and no other of Temporal but the metrics, `web` and `identity` only the metrics, and Temporal every port of its own.
+
+Not tried: a renewed certificate and a changed key.
 
 ### Surprises
 
