@@ -55,6 +55,8 @@ externalSecrets:
     name: cell-store
   oidcClientSecret: {key: oidc-clients, property: garden-manager}
   redisPassword: {key: redis, property: password}
+  backupAccessKeyId: {key: backups, property: access-key-id}
+  backupSecretAccessKey: {key: backups, property: secret-access-key}
   smtpUsername: {key: smtp, property: username}
   smtpPassword: {key: smtp, property: password}
   notificationPrivateKey: {key: notification, property: private-key}
@@ -64,7 +66,17 @@ postgresql:
   installed:
     instances: 3
     storageClass: standard
-    size: 20Gi
+    size: 50Gi
+    resources:
+      requests: {cpu: 500m, memory: 2Gi}
+      limits: {memory: 4Gi}
+    parameters:
+      max_connections: "200"
+      shared_buffers: 1GB
+    backup:
+      enabled: true
+      destinationPath: s3://example-backups/example-pooled
+      endpointUrl: https://s3.cell.example.test
 
 kafka:
   mode: installed

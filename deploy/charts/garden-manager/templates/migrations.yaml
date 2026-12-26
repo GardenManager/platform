@@ -1,7 +1,30 @@
 {{- $root := . -}}
-{{- range $service := list "identity" "audit" "notification" }}
+{{- range $service := include "gm.databases" . | fromJsonArray }}
 ---
-# A hook of every sync, after the databases and before the workloads of the next wave, as the owner role.
+# A hook of every sync, after the databases and before the workloads of the next wave, as the owner role: it brings the
+# privileges back in line, then applies the pending migrations.
 {{- $env := include (ternary "gm.databaseServiceEnv" "gm.serviceEnv" (eq $service "notification")) (dict "root" $root "service" $service "role" "owner") }}
-{{ include "workload.syncJob" (dict "root" $root "name" (printf "%s-migrate" $service) "container" "migrate" "image" $service "command" (list "php" "bin/console" "doctrine:migrations:migrate" "--no-interaction" "--allow-no-migration") "wave" 0 "backoffLimit" 6 "env" (list $env "- name: OTEL_SDK_DISABLED\n  value: \"true\"\n- name: LOG_LEVEL\n  value: warning" | join "\n") "resources" $root.Values.jobs.migrationResources) }}
+{{ include "workload.syncJob" (dict "root" $root "name" (printf "%s-migrate" $service) "container" "migrate" "image" $service "command" (list "php" "bin/console" "doctrine:migrations:migrate" "--no-interaction" "--allow-no-migration") "wave" 0 "backoffLimit" 6 "env" (list $env "- name: OTEL_SDK_DISABLED\n  value: \"true\"\n- name: LOG_LEVEL\n  value: warning" | join "\n") "resources" $root.Values.jobs.migrationResources "initContainers" (include "gm.privilegesContainer" (dict "root" $root "service" $service "role" "owner")) "volumes" "- name: privileges\n  configMap:\n    name: postgresql-privileges") }}
+{{- end }}
+{{- define "gm.privilegesContainer" -}}
+{{- $database := include "gm.database" . | fromJson -}}
+- name: privileges
+  image: {{ .root.Values.postgresql.image | quote }}
+  imagePullPolicy: {{ .root.Values.images.pullPolicy }}
+  command: [psql, --no-psqlrc, --quiet, --single-transaction, --set=ON_ERROR_STOP=1, --set=service={{ .service }}, --file=/privileges/privileges.sql]
+  {{- include "workload.containerSecurity" . | nindent 2 }}
+  env:
+    - {name: PGHOST, value: {{ $database.host | quote }}}
+    - {name: PGPORT, value: {{ $database.port | quote }}}
+    - {name: PGDATABASE, value: {{ .service }}}
+    - {name: PGUSER, value: {{ .service }}_{{ .role }}}
+    - name: PGPASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: {{ $database.secretName | quote }}
+          key: password
+  volumeMounts:
+    - {name: privileges, mountPath: /privileges, readOnly: true}
+  resources:
+    {{- toYaml .root.Values.jobs.migrationResources | nindent 4 }}
 {{- end }}

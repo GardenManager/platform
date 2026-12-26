@@ -2,7 +2,7 @@
 
 The umbrella chart [deploy/charts/garden-manager](../../deploy/charts/garden-manager) deploys a whole cell into one namespace: `web`, `identity`, `audit` and `notification` with their relays, consumers, Temporal workers and jobs, and the dependencies that the cell does not have yet. The cluster must already run Argo CD, Traefik, cert-manager and External Secrets, and the operators and servers that [the modes of the dependencies](#dependencies) name.
 
-The chart has not been installed on a cluster in this form: `make test-chart` lints it, renders it and validates the manifests. The first installation, with the slice test, comes with GM-108.
+`make test-chart` lints the chart, renders it and validates the manifests, and `make test-databases` installs it with Argo CD into a throwaway cluster to check its databases, without Kafka, OpenFGA and Temporal. The first installation of a whole cell, with the slice test, comes with GM-108.
 
 The GitOps repository of the cluster holds what is specific to a cell: its Argo CD Application, its values and its OIDC client at the provider. The Application takes the chart from `main` of this repository and the values from that repository. For `homelab`, the owner's cluster, that repository is the owner's home-ops.
 
@@ -24,11 +24,11 @@ A cell is one values file. [values.yaml](../../deploy/charts/garden-manager/valu
 
 ## Dependencies
 
-Each dependency has a `mode`: `installed`, where the chart creates it from the settings below `installed`, or `expected`, where it exists already and the values below `expected` say where. A mode takes effect alone: the chart renders nothing of an expected dependency and ignores the settings of the other mode. A change from one mode to the other moves no data, and Argo CD deletes what the chart no longer renders: the databases, Kafka, the Redis and the traces go with their volumes.
+Each dependency has a `mode`: `installed`, where the chart creates it from the settings below `installed`, or `expected`, where it exists already and the values below `expected` say where. A mode takes effect alone: the chart renders nothing of an expected dependency and ignores the settings of the other mode. A change from one mode to the other moves no data, and Argo CD deletes what the chart no longer renders: Kafka, the Redis and the traces go with their volumes. Only the database cluster stays until somebody deletes it.
 
 | Dependency | `installed` | `expected` |
 |---|---|---|
-| `postgresql` | A cluster of CloudNativePG for each service. Needs its operator | One server with the databases `identity`, `audit` and `notification`, each with its owner, app and system roles and the privileges of [init.sh](../../docker/postgres/init.sh); `host`, `port`, and in `secretNames` a Secret with the key `password` for each role. Never a pooler: the relays and the starter hold a session-level lock |
+| `postgresql` | One cluster of CloudNativePG with a database for each service, see [Databases](#databases). Needs its operator, 1.30 or later, and for backups the Barman Cloud plugin | One server with the databases `identity`, `audit` and `notification`, each owned by its `<service>_owner`, with the roles `<service>_app` and `<service>_system`, the latter with `BYPASSRLS`; `host`, `port`, and in `secretNames` a Secret with the key `password` for each role. The migration jobs set the privileges of [privileges.sql](../../docker/postgres/privileges.sql) themselves; who runs the server revokes the three large-object functions of [init.sh](../../docker/postgres/init.sh), which needs a superuser, and keeps other roles out of the databases. Never a pooler: the relays and the starter hold a session-level lock |
 | `kafka` | One KRaft node of Strimzi with every topic. Needs its operator | `brokers`, of a cluster with every topic of [topics.csv](../../contracts/events/topics.csv), without TLS or credentials, which the clients do not send yet |
 | `redis` | One Valkey with a volume and a generated password, open to the pods of the cell and to the namespace of Traefik, `traefikNamespace` | `host`, `port`, `database`, and the password, see [Redis](#what-the-cell-provides). The default |
 | `openfga` | Not yet | `apiUrl`, and `storeId` and `modelId` of a store with the model of [contracts/authz](../../contracts/authz), without authentication, which the client does not support yet |
@@ -44,10 +44,10 @@ The passwords go into a URL as they are, so they must hold no character that a U
 
 | Wave | Resources |
 |---|---|
-| -3 | The `Password` generator and the `ExternalSecret`s. The passwords of the database roles, the app secrets and the token key of `web` are generated once in the cluster. The OIDC client secret, the password of an expected Redis, the private key of `notification` and the user and password of the mail server come from the store of the cluster |
-| -2 | A CloudNativePG `Cluster` per service, the `Kafka` cluster with its node pool, the Valkey, the `VTSingle` of the traces, the Collector, the Grafana data source, and the certificate of `web` unless `web.tls.secretName` names a Secret |
-| -1 | A `KafkaTopic` for every topic of [contracts/events/topics.csv](../../contracts/events/topics.csv) |
-| 0 | The migrations of `identity`, `audit` and `notification`, as Argo CD hooks of every sync, run as the `owner` role |
+| -3 | The `Password` generator and the `ExternalSecret`s. The passwords of the database roles, the app secrets and the token key of `web` are generated once in the cluster. The OIDC client secret, the password of an expected Redis, the private key of `notification`, the user and password of the mail server and the access to the store of the backups come from the store of the cluster. The `ObjectStore` of a cell with backups |
+| -2 | The CloudNativePG `Cluster` of the databases, the `Kafka` cluster with its node pool, the Valkey, the `VTSingle` of the traces, the Collector, the Grafana data source, and the certificate of `web` unless `web.tls.secretName` names a Secret |
+| -1 | A `KafkaTopic` for every topic of [contracts/events/topics.csv](../../contracts/events/topics.csv), a `Database` for each service, and the `ScheduledBackup` of a cell with backups |
+| 0 | The migrations of `identity`, `audit` and `notification`, as Argo CD hooks of every sync, run as the `owner` role after it set the privileges of the other two |
 | 1 | The deployments with their disruption budgets, the services, the CronJobs with a run of the partition job of `audit` as a hook of every sync, and the routes |
 | 2 | The alerts and recording rules: a `VMRule` for each file of [docker/vmalert/rules](../../docker/vmalert/rules), `audit`, `outbox`, `consumer`, `workflow` and `authz`, for the vmalert of the cluster |
 
@@ -103,7 +103,7 @@ Argo CD applies a wave only once every resource of the waves before it is health
 - **Argo CD Application.**
   - Automated sync with prune and self-heal, and `CreateNamespace`.
   - A retry with backoff. At a first sync the operators whose resources the chart creates may still be starting, and a parent Application waits for them only when Argo CD checks the health of Applications.
-  - `ignoreDifferences` for the defaults that External Secrets and CloudNativePG write into their resources.
+  - The annotation `argocd.argoproj.io/compare-options: ServerSideDiff=true`. Without it, Argo CD takes the defaults that the webhooks of External Secrets and CloudNativePG write into their resources for differences, and each needs an entry in `ignoreDifferences`, new ones with a new version of the operator.
 - **End-to-end runner.** A service account of the provider that may create users, and set the passwords of and delete the users it created; the runner touches no other user. In Authentik that is the global `add_user` and initial permissions of its role on the users it creates. It gets a short-lived API token for each run.
 
 ## First deployment
@@ -157,12 +157,62 @@ Argo CD applies a wave only once every resource of the waves before it is health
   - A router over the limit without an attack is a sign that the cluster hides the addresses of its clients.
   - While the Redis is away, Traefik answers 500 to every request of `web`.
 - **HSTS.** `web` sends `Strict-Transport-Security` for a year, for `web.host` only: a browser that visited it refuses plain HTTP and an invalid certificate of that host until then.
-- **Database.** The relays hold their leader lock on the `-rw` service of the database, directly, without a pooler. With two relays of a service, the second waits for the lock. `outbox.leader` in VictoriaMetrics shows which relay holds it, and `OutboxLeaderMissing` fires when none does for a minute.
-- **Restart of a database.** A change of the resources or the image of a `Cluster` restarts its single instance. CloudNativePG first waits up to `smartShutdownTimeout`, 15 s in the chart, for the open sessions, and then cuts them: meanwhile new connections are refused and the readiness of the apps fails. The sync attempts fail while the `Cluster` is degraded, and the retry of the Application finishes the sync afterwards. The relays and the consumer reconnect by themselves.
+- **Leader locks.** The relays hold their leader lock on the `-rw` service of the database cluster, directly, without a pooler. With two relays of a service, the second waits for the lock. `outbox.leader` in VictoriaMetrics shows which relay holds it, and `OutboxLeaderMissing` fires when none does for a minute.
+- **Restart of the databases.** A change of the resources, the image or some parameters of the `Cluster` restarts it, a standby first where there is one, and with a single instance every service is without its database meanwhile. CloudNativePG first waits up to `smartShutdownTimeout`, 15 s in the chart, for the open sessions, and then cuts them: meanwhile new connections are refused and the readiness of the apps fails. The sync attempts fail while the `Cluster` is degraded, and the retry of the Application finishes the sync afterwards. The relays and the consumer reconnect by themselves.
 - **Collector.** It adds up what the threads of a request worker counted, so it runs as one replica with the strategy `Recreate`: a second one would write its own sums to the same series. When it restarts, its counters start from zero: a query misses what a rare counter counted next, unless its new sum is smaller than the one before by an eighth or more. An export that comes meanwhile is lost after about 0.5 s of retries of the SDK, which hold the worker after its response, once for the spans and once for the metrics of a request.
 - **Idempotency keys.** The CronJob `identity-idempotency-purge` deletes the keys of `identity` past their 24 hours, with the answers they recorded, at minute 7 of every hour (`identity.idempotencyPurge.schedule`), and then the recorded activities past their 30 days and what is left of deleted tenants. While it fails, those answers stay, with the names and addresses in them.
 - **Retention.** `audit.partitions.retentionMonths` has no default. Dropping a partition is irreversible. The replay of the dead letters of `audit`, the CronJob `audit-replay`, reads the same settings, so it never sends back an event of a month past the retention. [Audit partitions](audit-partitions.md#replay-the-dead-letters-of-a-missing-month) runs it by hand.
 - **TLS.** `web.tls.secretName` names a TLS Secret of the namespace that covers `web.host` and `telemetry.installed.traces.host`, such as a reflected wildcard. Without it, the chart issues `web-tls` from `web.tls.clusterIssuer`.
+
+## Databases
+
+One CloudNativePG `Cluster`, named by `postgresql.installed.name`, holds a database for each service. The operator keeps the roles as the chart declares them; the migration jobs bring the privileges back in line at every sync, and run a migration only when one is pending.
+
+- **Size.** `instances`, `size`, `resources` and `parameters` are of the whole cluster. A dedicated cell starts with one instance; a pooled one takes three, so that a failed node costs a failover and not a restore. `size` can only grow.
+- **Standbys.** With more than one instance a commit waits until one standby has it, so the loss of the primary alone loses no confirmed change. Two cases still can: the primary fails together with the standby that had the change, and the primary fails after it went on alone, because no standby was there.
+- **Connections.** Every process connects directly. `max_connections` is 200; count the `workers` of each server, three for each Temporal worker and two for each other process, once more for the pods of a rollout, before you raise the replicas far.
+- **A failing migration** fails the sync after about ten minutes of retries. The earlier version runs on. Read `kubectl --namespace <cell> logs job/<service>-migrate`, then set `images.tag` back or forward. A migration that the job applied before stays applied, so the earlier version has to run with it.
+- **Delete a cell.** The `Cluster` goes with its Application, with every volume. Its backups stay in the object store, also past their retention, until you delete them there.
+
+### Back up
+
+`postgresql.installed.backup` archives the write-ahead log as it is written, a segment after five minutes at the latest, and makes a base backup when it is turned on and at each time of `schedule`. It needs:
+
+- the [Barman Cloud plugin](https://cloudnative-pg.io/plugin-barman-cloud/) in the namespace of the operator, 0.16 with CloudNativePG 1.30 or later;
+- a bucket of an S3 object store, `destinationPath` and `endpointUrl`, which no other cell writes to under the same path. The name of a cluster works once there: CloudNativePG archives nothing into the folder of an earlier one, so a cell that is installed again takes another `name` or path, or the folder is deleted first;
+- the access to it, where `externalSecrets.backupAccessKeyId` and `externalSecrets.backupSecretAccessKey` point.
+
+The files are not encrypted by the chart and hold the data of every tenant: give the bucket encryption and an access of its own. A change that turns backups on restarts the instances, which get the container of the plugin. Look after them:
+
+```bash
+kubectl --namespace <cell> get backups.postgresql.cnpg.io
+```
+
+`ContinuousArchiving` among the conditions of the `Cluster` is false while the write-ahead log cannot be archived. The log then stays on the volume and fills it.
+
+### Restore
+
+A restore makes a new cluster of another name from the backups; it never writes into an existing one. Everything the cell wrote after the time you go back to is lost, in all databases together.
+
+1. Pick the time, in the retention and after the first base backup, or none for the end of the archived log.
+2. Change the values: a new `name`, and in `recovery` the earlier name and the time. Leave `backup` as it is.
+
+   ```yaml
+   postgresql:
+     installed:
+       name: postgresql-2
+       recovery:
+         from: postgresql
+         targetTime: "2027-01-31T12:00:00Z"
+   ```
+
+3. Argo CD creates the new cluster, waits until it is healthy, runs the migrations on it and rolls the services over to it. Until then they use the earlier one, if it still runs. If it does not, the sync goes on after the services run and waits for step 5.
+4. Repair the authorization tuples from the restored rows, since OpenFGA is not restored with them: `kubectl --namespace <cell> create job --from=cronjob/identity-reconcile reconcile-now`.
+5. Check the cell, then delete the earlier cluster, which Argo CD leaves: `kubectl --namespace <cell> delete cluster.postgresql.cnpg.io postgresql`. Its backups stay in the store.
+
+- The new cluster has its own folder in the store, and a base backup of its own at once. `recovery` has no effect on it any more, and may stay in the values.
+- In a new namespace, as after the loss of the cluster, the generated passwords are new, and the operator sets them on the restored roles.
+- Kafka and Temporal are not restored either. An event that a consumer handled after the restored time is not delivered again, so what it wrote, such as an entry of the audit log, is lost; a workflow of a tenant created after that time fails, since its row is gone.
 
 ## Routes
 

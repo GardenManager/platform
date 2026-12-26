@@ -47,6 +47,8 @@ externalSecrets:
 
 postgresql:
   mode: installed
+  installed:
+    size: 10Gi
 
 kafka:
   mode: installed

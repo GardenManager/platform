@@ -1,69 +1,164 @@
 {{- $root := . -}}
+{{- $databases := include "gm.databases" . | fromJsonArray -}}
+# What each migration job runs first, as the owner of the database.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "postgresql" "resource" "postgresql-privileges" "wave" -2) | nindent 2 }}
+data:
+  privileges.sql: |
+    {{- .Files.Get "files/privileges.sql" | nindent 4 }}
 {{- if include "gm.installed" (dict "root" . "name" "postgresql") -}}
 {{- $pg := .Values.postgresql.installed -}}
-{{- range $index, $service := list "identity" "audit" "notification" }}
-{{- if $index }}
----
+{{- $backup := $pg.backup -}}
+{{- $plugin := "barman-cloud.cloudnative-pg.io" -}}
+{{- if $pg.recovery.from }}
+{{- if not $backup.enabled }}
+{{- fail "postgresql.installed.recovery.from reads the store of postgresql.installed.backup, set its enabled to true" }}
 {{- end }}
-# The database of {{ $service }} with the roles of docker/postgres/init.sh: the owner runs the migrations, app is
-# subject to row-level security, system bypasses it; app and system get row access through the owner's default
-# privileges.
+{{- if eq $pg.recovery.from $pg.name }}
+{{- fail "postgresql.installed.recovery.from must be another cluster than postgresql.installed.name, whose backups go to the same store" }}
+{{- end }}
+{{- else if $pg.recovery.targetTime }}
+{{- fail "postgresql.installed.recovery.targetTime needs postgresql.installed.recovery.from" }}
+{{- end }}
+---
+# The databases of the services with the roles of docker/postgres/init.sh: the owner runs the migrations, app is subject
+# to row-level security, system bypasses it.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
-  {{- include "workload.metadata" (dict "root" $root "name" (printf "%s-db" $service) "wave" -2) | nindent 2 }}
+  # Argo CD never deletes a cluster that the values no longer name: its volumes go with it.
+  {{- include "workload.metadata" (dict "root" . "name" "postgresql" "resource" ($pg.name | quote) "wave" -2 "annotations" "argocd.argoproj.io/sync-options: Prune=false") | nindent 2 }}
 spec:
   instances: {{ $pg.instances }}
-  imageName: {{ $pg.image | quote }}
+  imageName: {{ .Values.postgresql.image | quote }}
   # Seconds a restart waits for the open sessions before it cuts them; the clients reconnect by themselves.
   smartShutdownTimeout: 15
-  # The memory limit must exceed shared_buffers, 128 MB, with the memory of the connections.
   resources:
-    requests: {cpu: 50m, memory: 256Mi}
-    limits: {memory: 512Mi}
+    {{- toYaml $pg.resources | nindent 4 }}
   storage:
     size: {{ $pg.size | quote }}
     {{- with $pg.storageClass }}
     storageClass: {{ . | quote }}
     {{- end }}
   postgresql:
-    # Over the network, only the roles of the service reach its database, and nothing reaches postgres or template1.
+    {{- with $pg.parameters }}
+    parameters:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+    {{- if gt (int $pg.instances) 1 }}
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: preferred
+    {{- end }}
+    # Over the network, with TLS, only the roles of a service reach its database, and nothing reaches another one.
     pg_hba:
-      - host {{ $service }} {{ $service }}_owner,{{ $service }}_app,{{ $service }}_system all scram-sha-256
+      {{- range $service := $databases }}
+      - hostssl {{ $service }} {{ $service }}_owner,{{ $service }}_app,{{ $service }}_system all scram-sha-256
+      {{- end }}
       - host all all all reject
   bootstrap:
+    {{- if $pg.recovery.from }}
+    recovery:
+      source: {{ $pg.recovery.from | quote }}
+      {{- with $pg.recovery.targetTime }}
+      recoveryTarget:
+        targetTime: {{ . | quote }}
+      {{- end }}
+    {{- else }}
+    # The operator creates an empty database app of its own, which nothing reaches; those of the services are below.
     initdb:
-      database: {{ $service }}
-      owner: {{ $service }}_owner
-      secret:
-        name: {{ $service }}-db-owner
-      # The roles exist before the grants; the managed roles below give them login, password and attributes.
-      postInitApplicationSQL:
-        - CREATE ROLE {{ $service }}_app
-        - CREATE ROLE {{ $service }}_system
-        - REVOKE ALL ON DATABASE {{ $service }} FROM PUBLIC
-        - GRANT CONNECT ON DATABASE {{ $service }} TO {{ $service }}_app, {{ $service }}_system
-        - REVOKE ALL ON SCHEMA public FROM PUBLIC
-        - GRANT USAGE ON SCHEMA public TO {{ $service }}_app, {{ $service }}_system
-        - ALTER DEFAULT PRIVILEGES FOR ROLE {{ $service }}_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {{ $service }}_app, {{ $service }}_system
-        - ALTER DEFAULT PRIVILEGES FOR ROLE {{ $service }}_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO {{ $service }}_app, {{ $service }}_system
-        - ALTER DEFAULT PRIVILEGES FOR ROLE {{ $service }}_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC
+      # A Database starts as a copy of template1, and only a superuser may take these functions back.
+      postInitTemplateSQL:
         - REVOKE ALL ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea) FROM PUBLIC
+    {{- end }}
   managed:
     roles:
-      - name: {{ $service }}_app
+      {{- range $service := $databases }}
+      {{- range $role := list "owner" "app" "system" }}
+      - name: {{ $service }}_{{ $role }}
         ensure: present
         login: true
         inherit: true
-        bypassrls: false
+        bypassrls: {{ eq $role "system" }}
         passwordSecret:
-          name: {{ $service }}-db-app
-      - name: {{ $service }}_system
-        ensure: present
-        login: true
-        inherit: true
-        bypassrls: true
-        passwordSecret:
-          name: {{ $service }}-db-system
+          name: {{ $service }}-db-{{ $role }}
+      {{- end }}
+      {{- end }}
+  {{- if $backup.enabled }}
+  plugins:
+    - name: {{ $plugin }}
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: postgresql-backup
+        serverName: {{ $pg.name | quote }}
+  {{- end }}
+  {{- with $pg.recovery.from }}
+  externalClusters:
+    - name: {{ . | quote }}
+      plugin:
+        name: {{ $plugin }}
+        parameters:
+          barmanObjectName: postgresql-backup
+          serverName: {{ . | quote }}
+  {{- end }}
+{{- range $service := $databases }}
+---
+# Only the primary of its cluster lets a deleted Database go, so after a restore Argo CD prunes the earlier ones last: the
+# services do not wait for a cluster that is down.
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  {{- include "workload.metadata" (dict "root" $root "name" "postgresql" "resource" (printf "%s-%s" $pg.name $service) "wave" -1 "annotations" "argocd.argoproj.io/sync-options: PruneLast=true") | nindent 2 }}
+spec:
+  cluster:
+    name: {{ $pg.name | quote }}
+  name: {{ $service }}
+  owner: {{ $service }}_owner
+  # The data stays when the resource goes.
+  databaseReclaimPolicy: retain
+{{- end }}
+{{- if $backup.enabled }}
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "postgresql" "resource" "postgresql-backup" "wave" -3) | nindent 2 }}
+spec:
+  retentionPolicy: {{ $backup.retention | quote }}
+  # The container of the plugin in each instance.
+  instanceSidecarConfiguration:
+    resources:
+      {{- toYaml $backup.resources | nindent 6 }}
+  configuration:
+    destinationPath: {{ required "postgresql.installed.backup.destinationPath is required with postgresql.installed.backup.enabled" $backup.destinationPath | quote }}
+    {{- with $backup.endpointUrl }}
+    endpointURL: {{ . | quote }}
+    {{- end }}
+    s3Credentials:
+      accessKeyId: {name: postgresql-backup, key: accessKeyId}
+      secretAccessKey: {name: postgresql-backup, key: secretAccessKey}
+      region: {name: postgresql-backup, key: region}
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "postgresql" "resource" ($pg.name | quote) "wave" -1) | nindent 2 }}
+spec:
+  cluster:
+    name: {{ $pg.name | quote }}
+  schedule: {{ $backup.schedule | quote }}
+  # A write-ahead log without a base backup restores nothing.
+  immediate: true
+  backupOwnerReference: cluster
+  method: plugin
+  pluginConfiguration:
+    name: {{ $plugin }}
 {{- end }}
 {{- end }}

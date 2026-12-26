@@ -1,0 +1,44 @@
+# The cell of the check: its databases with the servers of identity, audit and notification and the relays of audit.
+# Nothing runs that needs Kafka, OpenFGA or Temporal; check.sh appends the settings that change.
+cell:
+  name: databases
+  mode: dedicated
+  namespace: 2b7e9a10-4c6d-4f38-8a51-9d0c3e7f6b24
+  selfSignup: false
+web: {host: cell.example.test, replicas: 0, tls: {secretName: none}}
+identity:
+  relay: {replicas: 0}
+  consumer: {replicas: 0}
+  starter: {replicas: 0}
+  worker: {replicas: 0}
+audit:
+  relay: {replicas: 2}
+  consumer: {replicas: 0}
+  worker: {replicas: 0}
+  partitions: {retentionMonths: 12}
+notification:
+  consumer: {replicas: 0}
+  publicKey: t3+hjv+kzGeEFuBhsP+Q1pYIiAVhDCq3FmolMUZ91HY=
+mailer: {host: smtp.example.test, from: no-reply@example.test}
+oidc:
+  discoveryUrl: https://login.example.test/.well-known/openid-configuration
+  issuer: https://login.example.test
+  clientId: garden-manager
+externalSecrets:
+  store: {name: test}
+  oidcClientSecret: &secret {key: test, property: value}
+  smtpUsername: *secret
+  smtpPassword: *secret
+  notificationPrivateKey: *secret
+  backupAccessKeyId: {key: backup, property: id}
+  backupSecretAccessKey: {key: backup, property: secret}
+kafka: {mode: expected, expected: {brokers: "kafka.example.test:9092"}}
+redis: {mode: installed}
+openfga:
+  expected:
+    apiUrl: http://openfga.example.test:8080
+    storeId: 01JF3Q7X8Y9Z0A1B2C3D4E5F6J
+    modelId: 01JF3Q7X8Y9Z0A1B2C3D4E5F6K
+temporal: {expected: {address: "temporal.example.test:7233", namespace: databases}}
+telemetry: {mode: expected, expected: {endpoint: "http://collector.example.test:4318"}}
+alerts: {enabled: false}

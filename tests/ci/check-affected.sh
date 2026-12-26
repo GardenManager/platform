@@ -6,7 +6,7 @@ set -u
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 fixtures="$root/tests/ci/fixtures"
 failures=0
-CHECKS='cross-cutting test-images test-build-cache test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-notification test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz test-temporal test-workflow-start test-tenant-provisioning test-tenant-lifecycle test-workflow-replay'
+CHECKS='cross-cutting test-images test-build-cache test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-notification test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart test-databases fga-test test-authz test-temporal test-workflow-start test-tenant-provisioning test-tenant-lifecycle test-workflow-replay'
 ALL_PROJECTS='apps/audit apps/identity apps/notification apps/web packages/platform-api packages/platform-audit packages/platform-cqrs packages/platform-messaging packages/platform-observability packages/platform-security packages/platform-unused tools'
 
 ok() { printf 'ok    %s\n' "$*"; }
@@ -239,7 +239,7 @@ tests/authz-bench/public/index.php' \
         "$ALL_PROJECTS" 'cross-cutting test-isolation test-qa test-e2e test-rls test-build-cache'
     expect 'tools/build runs the tools, every app and the image checks' \
         'tools/build' \
-        'apps/audit apps/identity apps/notification apps/web tools' 'cross-cutting test-isolation test-images test-new-service test-login test-obs test-conformance test-e2e test-assets test-rls test-build-cache test-temporal'
+        'apps/audit apps/identity apps/notification apps/web tools' 'cross-cutting test-isolation test-images test-new-service test-login test-obs test-conformance test-e2e test-assets test-rls test-build-cache test-databases test-temporal'
     expect 'the workflow runs everything' \
         '.github/workflows/ci.yaml' \
         "$ALL_PROJECTS" "$CHECKS"
@@ -250,15 +250,15 @@ tests/authz-bench/public/index.php' \
 
 check_checks() {
     echo '== Checks'
-    expect 'a migration of a service other than identity runs the schema guard' \
+    expect 'a migration of a service other than identity runs the schema guard and the databases of the chart' \
         'apps/audit/migrations/Version20261214000000.php' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-temporal test-tenant-lifecycle'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-databases test-temporal test-tenant-lifecycle'
     expect 'a migration in a new app runs the guard before the app is known' \
         'apps/next/migrations/Version20261214000000.php' \
         '' 'cross-cutting test-isolation test-rls'
     expect 'the migration rule takes precedence over the Markdown exclusion' \
         'apps/audit/migrations/README.md' \
-        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-temporal test-tenant-lifecycle'
+        'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-databases test-temporal test-tenant-lifecycle'
     expect 'Doctrine migration configuration runs the guard' \
         'apps/audit/config/packages/doctrine_migrations.yaml' \
         'apps/audit' 'cross-cutting test-isolation test-rls test-audit-consumer test-audit-partitions test-conformance test-e2e test-temporal test-tenant-lifecycle'
@@ -325,9 +325,9 @@ check_checks() {
     expect 'the generator runs the tools and the new-service check' \
         'tools/new-service' \
         'tools' 'cross-cutting test-isolation test-new-service'
-    expect 'PostgreSQL runs the infrastructure, new-service, relay, consumer and audit partitions checks and the browser suite' \
+    expect 'PostgreSQL runs the infrastructure, new-service, relay, consumer, audit partitions and chart database checks and the browser suite' \
         'docker/postgres/init.sh' \
-        '' 'cross-cutting test-isolation test-infra test-new-service test-rls test-relay test-consumer test-identity-events test-audit-consumer test-notification test-audit-partitions test-e2e test-workflow-start test-tenant-provisioning test-tenant-lifecycle'
+        '' 'cross-cutting test-isolation test-infra test-new-service test-rls test-relay test-consumer test-identity-events test-audit-consumer test-notification test-audit-partitions test-e2e test-workflow-start test-tenant-provisioning test-tenant-lifecycle test-databases'
     expect 'a QA fixture runs the QA toolchain check only' \
         'tests/qa/fixtures/valid/apps/demo/src/Kernel.php' \
         '' 'cross-cutting test-isolation test-qa'
@@ -352,13 +352,16 @@ check_checks() {
     expect 'a case of this check runs no project' \
         'tests/ci/fixtures/apps/web/composer.json' \
         '' 'cross-cutting test-isolation'
-    expect 'a deployment file runs no project but the chart check' \
+    expect 'a deployment file runs no project but the chart checks' \
         'deploy/charts/cell/values.yaml' \
-        '' 'cross-cutting test-isolation test-chart'
-    expect 'the chart and its examples run the chart check' \
+        '' 'cross-cutting test-isolation test-chart test-databases'
+    expect 'the chart and its examples run the chart checks' \
         'deploy/charts/garden-manager/values.yaml
 deploy/charts/garden-manager/examples/pooled.yaml' \
-        '' 'cross-cutting test-isolation test-chart'
+        '' 'cross-cutting test-isolation test-chart test-databases'
+    expect 'the database check of the chart runs itself' \
+        'tests/databases/check.sh' \
+        '' 'cross-cutting test-isolation test-databases'
     expect 'the chart check runs itself' \
         'tests/chart/check.sh' \
         '' 'cross-cutting test-isolation test-chart'

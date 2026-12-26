@@ -1,0 +1,18 @@
+# The values of the Argo CD chart: the controller and the repository server only, which reads the repository of the check
+# from the node.
+dex: {enabled: false}
+notifications: {enabled: false}
+applicationSet: {replicas: 0}
+server: {replicas: 0}
+configs:
+  params:
+    controller.repo.server.timeout.seconds: 120
+repoServer:
+  env:
+    - {name: GIT_CONFIG_COUNT, value: "1"}
+    - {name: GIT_CONFIG_KEY_0, value: safe.directory}
+    - {name: GIT_CONFIG_VALUE_0, value: "*"}
+  volumes:
+    - {name: repository, hostPath: {path: /repository, type: Directory}}
+  volumeMounts:
+    - {name: repository, mountPath: /repository, readOnly: true}
