@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the prod images of the chart of deploy/charts, the apps and their Temporal workers, and pushes each as <registry>/<name>:<tag>:
+# Builds the prod images of the chart of deploy/charts, the apps, their Temporal workers and the bootstrap of a cell, and pushes each as <registry>/<name>:<tag>:
 #   tools/publish-images [--cache=gha|gha-write] <registry> <tag>
 # The registry needs a docker login first.
 
@@ -8,7 +8,7 @@ set -eu
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
-IMAGES='web identity audit notification identity-worker audit-worker'
+IMAGES='web identity audit notification identity-worker audit-worker cell-bootstrap'
 
 usage() {
     echo 'usage: tools/publish-images [--cache=gha|gha-write] <registry> <tag>' >&2

@@ -161,17 +161,23 @@ tests/notification/compose.yaml' \
     expect 'the authorization model runs the model tests, the OpenFGA check, identity and audit and the new-service check, whose tests read its JSON, and the checks whose flows ask it' \
         'contracts/authz/identity.fga
 contracts/authz/fga.mod' \
-        'apps/audit apps/identity' 'cross-cutting test-isolation test-new-service fga-test test-authz test-tenant-provisioning test-tenant-lifecycle test-identity-events test-obs test-conformance test-e2e'
+        'apps/audit apps/identity' 'cross-cutting test-isolation test-new-service fga-test test-authz test-tenant-provisioning test-tenant-lifecycle test-identity-events test-obs test-conformance test-e2e test-databases'
     expect 'the JSON of the model runs the model tests, which hold it against the DSL, identity and audit and the checks whose flows ask the model' \
         'contracts/authz/model.json' \
-        'apps/audit apps/identity' 'cross-cutting test-isolation test-new-service fga-test test-authz test-tenant-provisioning test-tenant-lifecycle test-identity-events test-obs test-conformance test-e2e'
+        'apps/audit apps/identity' 'cross-cutting test-isolation test-new-service fga-test test-authz test-tenant-provisioning test-tenant-lifecycle test-identity-events test-obs test-conformance test-e2e test-databases'
     expect 'a model test runs the model tests, the OpenFGA check, identity and audit and the checks whose flows ask the model' \
         'contracts/authz/audit.fga.yaml' \
-        'apps/audit apps/identity' 'cross-cutting test-isolation test-new-service fga-test test-authz test-tenant-provisioning test-tenant-lifecycle test-identity-events test-obs test-conformance test-e2e'
+        'apps/audit apps/identity' 'cross-cutting test-isolation test-new-service fga-test test-authz test-tenant-provisioning test-tenant-lifecycle test-identity-events test-obs test-conformance test-e2e test-databases'
     expect 'the fga image and its scripts run the model tests, the OpenFGA check and the checks whose flows ask the model they apply' \
         'docker/openfga/Dockerfile
 docker/openfga/mutants.jq' \
-        '' 'cross-cutting test-isolation test-new-service fga-test test-authz test-tenant-provisioning test-tenant-lifecycle test-identity-events test-obs test-conformance test-e2e'
+        '' 'cross-cutting test-isolation test-new-service fga-test test-authz test-tenant-provisioning test-tenant-lifecycle test-identity-events test-obs test-conformance test-e2e test-databases'
+    expect 'the bootstrap of a cell runs the database check, which installs the chart with its image' \
+        'docker/cell-bootstrap/store.sh' \
+        '' 'cross-cutting test-isolation test-databases'
+    expect 'so does the script that creates the namespace of Temporal, with the checks of development that run it' \
+        'docker/temporal/namespace.sh' \
+        '' 'cross-cutting test-isolation test-temporal test-workflow-start test-tenant-provisioning test-tenant-lifecycle test-identity-events test-obs test-conformance test-e2e test-new-service test-databases'
     expect 'the guard of the authz profile runs the checks of make doctor and make up' \
         'docker/require-authz.sh' \
         '' 'cross-cutting test-isolation test-edge test-new-service'

@@ -1,0 +1,5 @@
+*
+!docker/cell-bootstrap/store.sh
+!docker/openfga/apply.sh
+!docker/temporal/namespace.sh
+!contracts/authz
