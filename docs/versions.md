@@ -2864,7 +2864,7 @@ Spike `GM-115`, on 2026-12-26: Istio 1.32.2 in ambient mode on Cilium 1.20.5 and
 
 Decisions of the owner:
 
-- **No mesh on the real cluster for now.** It comes up again once a cell holds real data and the chart gives each service a service account of its own, a label on its pods that joins them to the mesh, and databases, a Redis of the cell and Kafka that stay out.
+- **No mesh on the real cluster for now.** It comes up again once a cell holds real data and the chart gives each service a service account of its own, a label on its pods that joins them to the mesh, and databases and Kafka that stay out.
 - **Traefik stays outside.** `web` takes plain connections on its port, and a network policy lets only Traefik and the probes in; the calls between the services use mutual TLS. Turned down: Traefik in the mesh, which makes the ingress of every application of the cluster depend on ztunnel, and a gateway of Istio behind Traefik, where the hop from Traefik stays plain all the same, or beside it, which loses the middlewares of Traefik.
 - **`bpf.masquerade`** is decided at that time, from a new measurement.
 - **The spike.** Virtual machines in one container rather than K3s in containers, whose Cilium would load its programs into the kernel of the host; the published images of the services in small manifests rather than the chart, which has no OpenFGA and Temporal yet; a target that runs by hand rather than a CI job.
@@ -2886,23 +2886,23 @@ Decisions of the owner:
 - A rule for port 15008 opens every port of the pod to that peer, since Cilium sees the tunnel only. Ports are then a matter of an `AuthorizationPolicy`.
 - `AuthorizationPolicy` of layer 4 tells `web`, `identity`, `audit` and `notification` apart by service account, in one namespace, and exempts the probes. The chart sets no service account, so all pods of a cell would share one identity.
 - Services join one at a time through the label `istio.io/dataplane-mode: ambient` on their pods, without a namespace each. A pod that joins or leaves while it runs loses its open connections (*seen once*); a label in the pod template replaces it instead.
-- The label on the namespace of a cell also catches its databases and Kafka. The network policy that Strimzi creates has no rule for port 15008, so Kafka goes silent while the `Kafka` and its pod report that they are ready; with such a rule it answers. The Redis of the chart has a network policy without that rule too, which was not tried. With STRICT, Strimzi and CloudNativePG, which stay outside, lose their pods as well (*seen once*). `istio.io/dataplane-mode: none` keeps the pods out, through `inheritedMetadata` of the `Cluster` and the pod template of the `Kafka`.
+- The label on the namespace of a cell also catches its databases and Kafka. The network policy that Strimzi creates has no rule for port 15008, so Kafka goes silent while the `Kafka` and its pod report that they are ready; with such a rule it answers. The Redis of the chart has a network policy without that rule too, which was not tried; it should stay out as well. With STRICT, Strimzi and CloudNativePG, which stay outside, lose their pods as well (*seen once*). `istio.io/dataplane-mode: none` keeps the pods out, through `inheritedMetadata` of the `Cluster` and the pod template of the `Kafka`.
 - PostgreSQL, Kafka and Temporal outside the mesh serve pods inside it.
 
 ### Traefik
 
-- The label on its namespace takes the running pods in; a call through Traefik failed or waited for 1.2 s then. In the mesh it works, passes the address of the client on, also that of the PROXY protocol, and with `nativeLB`. STRICT on its namespace drops every client.
+- The label on its namespace takes the running pods in; a call through Traefik failed or waited for up to 1.2 s then. In the mesh it works, passes the address of the client on, also that of the PROXY protocol, and with `nativeLB`. STRICT on its namespace drops every client.
 - Without ztunnel, Traefik in the mesh reaches no application, those outside the mesh included.
 - A gateway of Istio behind Traefik appends the address of Traefik to `X-Forwarded-For`. One beside it keeps an `X-Forwarded-For` that the client made up, which Traefik drops.
 
 | Path, 400 requests on one connection | p50 | p95 |
 |---|---|---|
-| Traefik outside, to a pod in the mesh, plain | 1.6 ms | 2.7 ms |
+| Traefik outside, to a pod in the mesh, plain | 1.6 ms | 2.4 ms |
 | Traefik in the mesh, to a pod in the mesh | 2.0 ms | 2.8 ms |
 | The gateway beside Traefik, to a pod in the mesh | 1.8 ms | 2.5 ms |
-| Traefik in the mesh, the gateway, a pod in the mesh | 3.2 ms | 5.5 ms |
+| Traefik in the mesh, the gateway, a pod in the mesh | 2.7 ms | 4.7 ms |
 
-The parts of the mesh took, almost idle, about 50 MiB for `istiod`, and on each node 6 MiB for ztunnel and 20 to 40 MiB for `istio-cni`; a replica of the gateway took 29 MiB.
+The parts of the mesh took, almost idle, about 50 MiB for `istiod`, and on each node 6 MiB for ztunnel and 17 to 40 MiB for `istio-cni`; a replica of the gateway took 29 MiB.
 
 ### Failures
 
@@ -2917,12 +2917,12 @@ The policies go first, then the labels, then Istio with its custom resource defi
 
 | Step done, since the start | Time |
 |---|---|
-| The application works with its pods out of the mesh | 9 s |
-| Istio is removed | 43 s |
+| The application works with its pods out of the mesh | 8 s |
+| Istio is removed | 45 s |
 | The Cilium settings are back and the agents rolled | 117 s |
-| The workloads are restarted and the application works as before | 147 s |
+| The workloads are restarted and the application works as before | 153 s |
 
-Four runs took 147 to 200 s, the longest on a loaded machine. A cluster with more workloads takes longer for the last step.
+The runs took 147 to 200 s, the longest on a loaded machine. A cluster with more workloads takes longer for the last step.
 
 The last step reaches beyond the mesh: a connection that any pod opened to the address of a service while `hostNamespaceOnly` was on hangs once it is off, because Cilium no longer translates it. `audit-consumer`, which has no TCP keepalive on its database connection, was still waiting after four minutes (*seen once*); nothing was lost, since the outbox and Kafka kept the events.
 

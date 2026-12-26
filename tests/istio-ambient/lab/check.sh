@@ -63,6 +63,21 @@ cilium_roll() {
     # The outage of the pods on the last node.
     sleep 20
 }
+# Both fail as well when the cluster does not answer.
+only_cilium_changed() {
+    local states changed
+    states=$(pod_states)
+    [ -n "$states" ] || { echo 'no pods read'; return 1; }
+    changed=$(comm -13 /lab/pods-before - <<< "$states" | grep -v '^kube-system/cilium')
+    is "$changed" ''
+}
+istio_gone() {
+    local namespaces
+    namespaces=$(kubectl get namespaces -o name) || return 1
+    [ -n "$namespaces" ] || return 1
+    kubectl get crd > /dev/null || return 1
+    is "$(grep istio-system <<< "$namespaces")$(new_crds)" ''
+}
 chained() { local n; for n in $NODES; do node_ssh "$n" 'grep -q istio-cni /etc/cni/net.d/05-cilium.conflist && printf yes || printf no'; done; }
 xff() { client "$@" | jq -r .xff; }
 edge() { client_status 10.92.0.10 web.lab.test /health/ready; }
@@ -143,7 +158,7 @@ failed=$(grep -vc '^200 ' /lab/external.log)
 measured 'failed requests of clients outside' "$failed of $(wc -l < /lab/external.log)"
 check 'the router keeps the routes to every node' is "$(cut -d' ' -f2 /lab/external.log | sort -u)" 3
 check 'clients outside lose a few new connections at most' between "$((failed * 100 / $(wc -l < /lab/external.log)))" 0 20
-check 'no other pod restarts, nor a container of one' is "$(pod_states | comm -13 /lab/pods-before - | grep -v '^kube-system/cilium')" ''
+check 'no other pod restarts, nor a container of one' only_cilium_changed
 
 section 'Istio ambient'
 # The rollback needs open connections from after the switch.
@@ -159,7 +174,7 @@ since=$(now)
 cilium_roll
 check 'the chain survives a restart of the Cilium agents' becomes 30 yesyesyes chained
 measured 'longest outages of pods without a changed setting' "$(outages "$since")"
-check 'and that restart, without a changed setting, costs the pods far less' between "$(outages "$since" outside service)" 0 1500
+check 'and that restart, without a changed setting, causes no outage of a second' between "$(outages "$since" outside service)" 0 1000
 
 section 'Network policies that deny by default'
 enrol guarded
@@ -309,7 +324,7 @@ check 'the application works with the mesh off' eval 'becomes 30 200 edge && app
 measured 'the cell is out of the mesh' "$(($(now) - start)) ms"
 check 'Istio goes' mesh_remove
 measured 'Istio is removed' "$(($(now) - start)) ms"
-check 'with its namespace and every custom resource definition' is "$(kubectl get namespace istio-system -o name 2> /dev/null)$(new_crds)" ''
+check 'with its namespace and every custom resource definition' istio_gone
 check 'its plugin is gone from the configuration of Cilium' is "$(chained)" nonono
 check 'a namespace that was still enrolled is cut off' is "$(inside) $(from_outside)" '000 000'
 cilium_apply /spike/cilium/values.yaml
