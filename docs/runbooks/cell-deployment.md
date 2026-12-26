@@ -24,7 +24,7 @@ A cell is one values file. [values.yaml](../../deploy/charts/garden-manager/valu
 
 ## Dependencies
 
-Each dependency has a `mode`: `installed`, where the chart creates it from the settings below `installed`, or `expected`, where it exists already and the values below `expected` say where. A mode takes effect alone: the chart renders nothing of an expected dependency and ignores the settings of the other mode. A change from one mode to the other moves no data, and Argo CD deletes what the chart no longer renders, with its data.
+Each dependency has a `mode`: `installed`, where the chart creates it from the settings below `installed`, or `expected`, where it exists already and the values below `expected` say where. A mode takes effect alone: the chart renders nothing of an expected dependency and ignores the settings of the other mode. A change from one mode to the other moves no data, and Argo CD deletes what the chart no longer renders: the databases, Kafka, the Redis and the traces go with their volumes.
 
 | Dependency | `installed` | `expected` |
 |---|---|---|
