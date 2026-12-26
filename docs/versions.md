@@ -2820,7 +2820,7 @@ Decided by the owner on 2026-12-26 for `GM-103`:
 - one CloudNativePG cluster per cell with a `Database` for each service, over a cluster per service: fewer pods and volumes, one backup, and a restore that brings every database to the same time; a restart or a failure then meets every service;
 - backups with the Barman Cloud plugin, over the support inside CloudNativePG, which 1.31 is the last release to have, and over a nightly `pg_dump`;
 - the privileges and the migrations at every sync, over a job per version: a sync without changes starts the jobs, which run no migration, and takes back a privilege that somebody changed by hand;
-- a synchronous standby with `dataDurability: preferred` in a cluster of more than one instance, over `required`, which stops every write without a standby, and over none;
+- a synchronous standby with `dataDurability: preferred` in a cluster of more than one instance, over `required`, which stops every write without a standby, and over none; without `failoverQuorum`, which makes CloudNativePG refuse a failover that could lose a confirmed change and leaves the cell down instead;
 - the restore from the values of the cell, over a manifest by hand;
 - no Pooler for now;
 - the checks on a K3s of one node in a container, in CI too, rather than on the virtual machines of the mesh spike.
@@ -2831,7 +2831,6 @@ The implementing session chose: `Prune=false` on the `Cluster`, so that a change
 - `initdb` always creates an application database, `app` when none is named. It stays empty, and `pg_hba` keeps every role out. The default queries of the metrics exporter run there, so the revocation of `CONNECT` in the databases of the services does not touch them.
 - `spec.cluster` of a `Database` is immutable, so its name holds that of the cluster and a restore creates new ones. The finalizer of a `Database`, which it has with `retain` too, goes only through the primary of its cluster or with the `Cluster`. Argo CD waits for a pruned resource before its next wave, so with the earlier cluster down it would never reach the services: `PruneLast=true` prunes the `Database`s after every other wave.
 - The container of the Barman Cloud plugin takes its resources from `instanceSidecarConfiguration` of the `ObjectStore` and has none without it.
-- `failoverQuorum`, off here, makes CloudNativePG refuse a failover that could lose a confirmed change, at the cost of staying down.
 - With `ServerSideDiff=true` Argo CD 3.6.4 shows no difference for the `Cluster`, the `Database`s and the `ExternalSecret`s after a sync, without any `ignoreDifferences`.
 - Argo CD 3.6.4 knows the health of a `Cluster` and a `Database`, not of a `DatabaseRole`, the resource for a single role that is new in 1.30.
 - K3s in a container on a host without `br_netfilter`: pods on one node reach a service, but its answer crosses the bridge without the translation of kube-proxy and is dropped, so DNS times out. `--kube-proxy-arg=masquerade-all=true` sends it back through the node.
