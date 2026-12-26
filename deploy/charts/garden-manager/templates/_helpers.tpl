@@ -1,10 +1,14 @@
-{{/* The mode of a dependency, installed by the chart or expected in the cluster: dict with root and name. */}}
+{{/* The mode of a dependency, installed by the chart or expected in the cluster: dict with root and name. Helm turns an
+official chart on by a setting of its own, which has to agree. */}}
 {{- define "gm.installed" -}}
-{{- $mode := (index .root.Values .name).mode -}}
-{{- if and (eq $mode "installed") (has .name (list "openfga" "temporal")) -}}
-{{- fail (printf "%s.mode installed: the chart does not install it yet, set %s.mode to expected and give %s.expected" .name .name .name) -}}
+{{- $installed := eq (index .root.Values .name).mode "installed" -}}
+{{- if has .name (list "openfga" "temporal") -}}
+{{- $chart := printf "%s-server" .name -}}
+{{- if ne $installed (index .root.Values $chart).enabled -}}
+{{- fail (printf "%s.mode %s: set %s.enabled to %t" .name (index .root.Values .name).mode $chart $installed) -}}
 {{- end -}}
-{{- if eq $mode "installed" }}true{{ end -}}
+{{- end -}}
+{{- if $installed }}true{{ end -}}
 {{- end }}
 
 {{/* A setting that an expected dependency requires: dict with root, name and setting. */}}
@@ -21,6 +25,19 @@
 {{/* The databases of the cell, each with the roles <name>_owner, <name>_app and <name>_system: a JSON list. */}}
 {{- define "gm.databases" -}}
 {{- list "identity" "audit" "notification" | toJson -}}
+{{- end }}
+
+{{/* The databases of the installed OpenFGA and Temporal, whose one role owns them and has the name of the key: a JSON
+object, the root context. */}}
+{{- define "gm.serverDatabases" -}}
+{{- $databases := dict -}}
+{{- if include "gm.installed" (dict "root" . "name" "openfga") -}}
+{{- $_ := set $databases "openfga" (list "openfga") -}}
+{{- end -}}
+{{- if include "gm.installed" (dict "root" . "name" "temporal") -}}
+{{- $_ := set $databases "temporal" (list "temporal" "temporal_visibility") -}}
+{{- end -}}
+{{- $databases | toJson -}}
 {{- end }}
 
 {{/* Where a role of the database of a service connects, as JSON with host, port and secretName: dict with root, service and
@@ -80,26 +97,89 @@ from its own namespace. */}}
 {{- end }}
 {{- end }}
 
-{{/* For the processes that check permissions or write tuples: the root context. */}}
-{{- define "gm.openfgaEnv" -}}
-{{- if not (include "gm.installed" (dict "root" . "name" "openfga")) -}}
-- name: OPENFGA_API_URL
-  value: {{ include "gm.expected" (dict "root" . "name" "openfga" "setting" "apiUrl") | quote }}
-- name: OPENFGA_STORE_ID
-  value: {{ include "gm.expected" (dict "root" . "name" "openfga" "setting" "storeId") | quote }}
-- name: OPENFGA_MODEL_ID
-  value: {{ include "gm.expected" (dict "root" . "name" "openfga" "setting" "modelId") | quote }}
+{{/* Where OpenFGA is and the Secret with its preshared key, empty without authentication, as JSON with apiUrl and
+secretName: the root context. */}}
+{{- define "gm.openfga" -}}
+{{- if include "gm.installed" (dict "root" . "name" "openfga") -}}
+{{- dict "apiUrl" "http://openfga:8080" "secretName" "openfga-api-key" | toJson -}}
+{{- else -}}
+{{- dict "apiUrl" (include "gm.expected" (dict "root" . "name" "openfga" "setting" "apiUrl")) "secretName" .Values.openfga.expected.secretName | toJson -}}
 {{- end -}}
 {{- end }}
 
-{{/* For the workflow starter and the workers: the root context. */}}
-{{- define "gm.temporalEnv" -}}
-{{- if not (include "gm.installed" (dict "root" . "name" "temporal")) -}}
-- name: TEMPORAL_ADDRESS
-  value: {{ include "gm.expected" (dict "root" . "name" "temporal" "setting" "address") | quote }}
-- name: TEMPORAL_NAMESPACE
-  value: {{ include "gm.expected" (dict "root" . "name" "temporal" "setting" "namespace") | quote }}
+{{/* For the processes that check permissions or write tuples: the root context. The job cell-bootstrap wrote the ids. */}}
+{{- define "gm.openfgaEnv" -}}
+{{- $openfga := include "gm.openfga" . | fromJson -}}
+- name: OPENFGA_API_URL
+  value: {{ $openfga.apiUrl | quote }}
+- name: OPENFGA_STORE_ID
+  valueFrom:
+    configMapKeyRef: {name: openfga-store, key: storeId}
+- name: OPENFGA_MODEL_ID
+  valueFrom:
+    configMapKeyRef: {name: openfga-store, key: modelId}
+{{- with $openfga.secretName }}
+- name: OPENFGA_API_TOKEN
+  valueFrom:
+    secretKeyRef:
+      name: {{ . | quote }}
+      key: key
+{{- end }}
+{{- end }}
+
+{{/* Where Temporal is, as JSON with address, namespace and tlsSecretName, empty without TLS: the root context. */}}
+{{- define "gm.temporal" -}}
+{{- if include "gm.installed" (dict "root" . "name" "temporal") -}}
+{{- dict "address" "temporal-frontend:7233" "namespace" "garden-manager" "tlsSecretName" "temporal-client-tls" | toJson -}}
+{{- else -}}
+{{- $address := include "gm.expected" (dict "root" . "name" "temporal" "setting" "address") -}}
+{{- $namespace := include "gm.expected" (dict "root" . "name" "temporal" "setting" "namespace") -}}
+{{- dict "address" $address "namespace" $namespace "tlsSecretName" .Values.temporal.expected.tlsSecretName | toJson -}}
 {{- end -}}
+{{- end }}
+
+{{/* For the workflow starter, the workers and the CLI of the bootstrap: the root context. The files are those of
+gm.temporalVolumes. */}}
+{{- define "gm.temporalEnv" -}}
+{{- $temporal := include "gm.temporal" . | fromJson -}}
+- name: TEMPORAL_ADDRESS
+  value: {{ $temporal.address | quote }}
+- name: TEMPORAL_NAMESPACE
+  value: {{ $temporal.namespace | quote }}
+{{- if $temporal.tlsSecretName }}
+- name: TEMPORAL_TLS_SERVER_CA_CERT_PATH
+  value: /etc/temporal-tls/ca.crt
+- name: TEMPORAL_TLS_CLIENT_CERT_PATH
+  value: /etc/temporal-tls/tls.crt
+- name: TEMPORAL_TLS_CLIENT_KEY_PATH
+  value: /etc/temporal-tls/tls.key
+{{- end }}
+{{- end }}
+
+{{/* The certificate of the clients of Temporal, empty without TLS: the root context. */}}
+{{- define "gm.temporalVolumes" -}}
+{{- with (include "gm.temporal" . | fromJson).tlsSecretName -}}
+- name: temporal-tls
+  secret:
+    secretName: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- define "gm.temporalVolumeMounts" -}}
+{{- if (include "gm.temporal" . | fromJson).tlsSecretName -}}
+- {name: temporal-tls, mountPath: /etc/temporal-tls, readOnly: true}
+{{- end }}
+{{- end }}
+
+{{/* The command of a Temporal worker as a JSON list, that of its image with TLS: the root context. RoadRunner reads the
+certificate again for each connection. */}}
+{{- define "gm.temporalWorkerCommand" -}}
+{{- $command := list "rr" "serve" "--silent" -}}
+{{- if (include "gm.temporal" . | fromJson).tlsSecretName -}}
+{{- range $setting := list "root_ca=/etc/temporal-tls/ca.crt" "cert=/etc/temporal-tls/tls.crt" "key=/etc/temporal-tls/tls.key" -}}
+{{- $command = concat $command (list "-o" (printf "temporal.tls.%s" $setting)) -}}
+{{- end -}}
+{{- end -}}
+{{- $command | toJson -}}
 {{- end }}
 
 {{/* The OpenTelemetry settings of a container: dict with root and service. */}}

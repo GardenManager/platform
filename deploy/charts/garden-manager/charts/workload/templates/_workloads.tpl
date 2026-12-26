@@ -4,7 +4,7 @@ drain of a node takes one pod at a time. */}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  {{- include "workload.metadata" (merge (dict "wave" 1) .) | nindent 2 }}
+  {{- include "workload.metadata" (merge (dict "wave" 3) .) | nindent 2 }}
 spec:
   replicas: {{ .replicas }}
   selector:
@@ -17,7 +17,7 @@ spec:
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  {{- include "workload.metadata" (merge (dict "wave" 1) .) | nindent 2 }}
+  {{- include "workload.metadata" (merge (dict "wave" 3) .) | nindent 2 }}
 spec:
   maxUnavailable: 1
   selector:
@@ -34,7 +34,7 @@ workload.deployment. */}}
 apiVersion: v1
 kind: Service
 metadata:
-  {{- include "workload.metadata" (merge (dict "wave" 1) .) | nindent 2 }}
+  {{- include "workload.metadata" (merge (dict "wave" 3) .) | nindent 2 }}
 spec:
   selector:
     {{- include "workload.selector" . | nindent 4 }}
@@ -72,7 +72,7 @@ spec:
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  {{- include "workload.metadata" (merge (dict "wave" 1) .) | nindent 2 }}
+  {{- include "workload.metadata" (merge (dict "wave" 3) .) | nindent 2 }}
 spec:
   schedule: {{ .schedule | quote }}
   concurrencyPolicy: Forbid

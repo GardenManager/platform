@@ -37,6 +37,8 @@ for service in identity audit notification; do
 done
 EXPECTED="$EXPECTED --set kafka.mode=expected,kafka.expected.brokers=kafka.stores.svc:9092"
 EXPECTED="$EXPECTED --set redis.mode=expected,redis.expected.host=redis.stores.svc,redis.expected.secretName=stores-redis"
+EXPECTED="$EXPECTED --set openfga.mode=expected,openfga-server.enabled=false,openfga.expected.apiUrl=http://openfga.stores.svc:8080,openfga.expected.secretName=stores-openfga"
+EXPECTED="$EXPECTED --set temporal.mode=expected,temporal-server.enabled=false,temporal.expected.address=temporal.stores.svc:7233,temporal.expected.namespace=cell,temporal.expected.tlsSecretName=stores-temporal"
 EXPECTED="$EXPECTED --set telemetry.mode=expected,telemetry.expected.endpoint=http://collector.telemetry.svc:4318"
 # The seconds to wait before each further download of the schemas, shared by every validation.
 waits='15 30 60 120'
@@ -68,11 +70,12 @@ run() {
     shift
     docker exec -i "$tools-$tool" "$tool" "$@"
 }
-# helm [arguments]: Helm with its exit status, without its warning about the links of files/.
+# helm [arguments]: Helm with its exit status, without its warnings about the links of files/ and about a value of the
+# PostgreSQL that the chart of OpenFGA brings and this one leaves off.
 helm() {
     helm_status=0
     helm_output=$(run helm "$@" 2>&1) || helm_status=$?
-    printf '%s\n' "$helm_output" | grep -v 'found symbolic link in path'
+    printf '%s\n' "$helm_output" | grep -v -e 'found symbolic link in path' -e 'openfga-server.postgresql.image'
     return "$helm_status"
 }
 yq() { run yq "$@"; }
@@ -101,7 +104,7 @@ render() {
     render_errors=$(mktemp "$work/errors.XXXXXX")
     render_status=0
     run helm template garden-manager "$CHART" --namespace garden-manager --values "$VALUES" "$@" 2> "$render_errors" || render_status=$?
-    grep -v 'found symbolic link in path' "$render_errors" >&2
+    grep -v -e 'found symbolic link in path' -e 'openfga-server.postgresql.image' "$render_errors" >&2
     rm -f "$render_errors"
     return "$render_status"
 }
@@ -193,10 +196,12 @@ expect 'the users of a pooled cell may sign up, those of a dedicated one come by
 
 section_routing() {
 printf '\n== Routes\n'
-traefik_routes='IngressRoute traces
+traefik_routes='IngressRoute temporal-ui
+IngressRoute traces
 IngressRoute web
 Middleware web-new-trace'
 gateway_routes='Gateway web
+HTTPRoute temporal-ui
 HTTPRoute traces
 HTTPRoute web'
 expect 'routing.kind traefik renders the resources of Traefik in place of those of the Gateway API' \
@@ -208,6 +213,7 @@ without_routes() { printf '%s\n' "$1" | yq -N -o=json -I=0 'select(.kind != null
 expect 'and changes nothing else' "$(without_routes "$manifests")" "$(without_routes "$gateway")"
 expect 'the Gateway ends TLS for each host at its port with the certificate of the cell' \
     'traefik web HTTPS 8443 app.cell.example.test web-tls
+traefik temporal-ui HTTPS 9443 temporal.cell.example.test web-tls
 traefik traces HTTPS 9443 traces.cell.example.test web-tls' \
     "$(printf '%s\n' "$gateway" | yq -N 'select(.kind == "Gateway") | .spec.gatewayClassName as $class | .spec.listeners[] | $class + " " + .name + " " + .protocol + " " + .port + " " + .hostname + " " + .tls.certificateRefs[0].name')"
 expect 'its route of web limits a client and drops the trace context of the browser' \
@@ -216,16 +222,25 @@ expect 'its route of web limits a client and drops the trace context of the brow
 expect 'and that of the traces is on the listener of the cluster only' \
     '["traces.cell.example.test"] web traces /select/jaeger vtsingle-traces 10428' \
     "$(printf '%s\n' "$gateway" | yq -N 'select(.kind == "HTTPRoute" and .metadata.name == "traces") | (.spec.hostnames | @json) + " " + .spec.parentRefs[0].name + " " + .spec.parentRefs[0].sectionName + " " + .spec.rules[0].matches[0].path.value + " " + .spec.rules[0].backendRefs[0].name + " " + .spec.rules[0].backendRefs[0].port')"
+expect 'as is the one of the UI of Temporal' \
+    '["temporal.cell.example.test"] web temporal-ui temporal-ui 8080' \
+    "$(printf '%s\n' "$gateway" | yq -N 'select(.kind == "HTTPRoute" and .metadata.name == "temporal-ui") | (.spec.hostnames | @json) + " " + .spec.parentRefs[0].name + " " + .spec.parentRefs[0].sectionName + " " + .spec.rules[0].backendRefs[0].name + " " + .spec.rules[0].backendRefs[0].port')"
+expect 'the routes of Traefik to both are on the entry points of the cluster only' \
+    'temporal-ui internal
+traces internal
+web websecure' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "IngressRoute") | .metadata.name + " " + (.spec.entryPoints | join(","))' | sort)"
 for kind in traefik gateway; do
-    rendered=$(render --set routing.kind=$kind --set routing.gateway.port=8443 --set telemetry.installed.traces.host=)
-    expect "only web has a route of $kind without a host for the traces" 'web' \
+    rendered=$(render --set routing.kind=$kind --set routing.gateway.port=8443 --set telemetry.installed.traces.host=,temporal.installed.ui.host=)
+    expect "only web has a route of $kind without a host for the traces and the UI of Temporal" 'web' \
         "$(printf '%s\n' "$rendered" | yq -N '(select(.kind == "IngressRoute") | .spec.routes[].services[].name), (select(.kind == "HTTPRoute") | .spec.rules[].backendRefs[].name)' | sort -u)"
 done
 expect 'no Service is reachable from outside but through a route' \
     '' "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Service" and (.spec.type // "ClusterIP") != "ClusterIP") | .metadata.name')"
-refuses 'the Traefik route of the traces requires its entry points' 'routing.traefik.tracesEntryPoints is required' --set routing.traefik.tracesEntryPoints=null
+refuses 'the Traefik route of the traces requires its entry points' 'routing.traefik.internalEntryPoints is required' --set routing.traefik.internalEntryPoints=null
 refuses 'a Gateway requires its port' 'routing.gateway.port is required with routing.kind gateway' --set routing.kind=gateway
-refuses 'a Gateway requires the port of the traces' 'routing.gateway.tracesPort is required' --set routing.kind=gateway,routing.gateway.port=8443
+refuses 'a Gateway requires the port of the traces' 'routing.gateway.internalPort is required' --set routing.kind=gateway,routing.gateway.port=8443
+refuses 'as the Traefik route of the UI does its entry points' 'routing.traefik.internalEntryPoints is required' --set telemetry.installed.traces.host= --set routing.traefik.internalEntryPoints=null
 refuses 'the chart refuses another kind of route' "'/routing/kind': value must be one of 'traefik', 'gateway'" --set routing.kind=ingress
 expect 'nothing of a service mesh is rendered' \
     '' "$(printf '%s\n' "$manifests" "$dedicated" "$expected" | grep -v -e '^ *#' -e instanceSidecarConfiguration | grep -iE 'istio|ambient|hbone|cilium|sidecar')"
@@ -235,12 +250,14 @@ section_dependencies() {
 printf '\n== Dependencies\n'
 # What each dependency installs, by the modes of the pooled cell with every dependency installed.
 kinds_of() { printf '%s\n' "$2" | grep -E "$1"; }
-stores='^(Cluster|Database|ObjectStore|ScheduledBackup|ExternalSecret (.*-db-(owner|app|system)|postgresql-backup)|Kafka|KafkaNodePool|KafkaTopic|StatefulSet|NetworkPolicy|Service (redis|otel-collector)|ExternalSecret redis-credentials|VTSingle|ConfigMap (otel-collector|grafana-datasource-traces)|Deployment otel-collector|IngressRoute traces)( |$)'
+stores='^(Cluster|Database|ObjectStore|ScheduledBackup|ExternalSecret (.*-db-(owner|app|system)|postgresql-backup)|Kafka|KafkaNodePool|KafkaTopic|StatefulSet|NetworkPolicy|Service (redis|otel-collector|postgresql-primary)|ExternalSecret redis-credentials|VTSingle|ConfigMap (otel-collector|grafana-datasource-traces)|Deployment otel-collector|IngressRoute traces|[A-Za-z]* (openfga|temporal)(-.*)?)( |$)'
+# The ConfigMap of the bootstrap is there in both modes.
+stores_of() { kinds_of "$stores" "$1" | grep -vx 'ConfigMap openfga-store'; }
 expect 'installed dependencies create their resources' \
-    'Cluster ConfigMap Database Deployment ExternalSecret IngressRoute Kafka KafkaNodePool KafkaTopic NetworkPolicy ObjectStore ScheduledBackup Service StatefulSet VTSingle' \
-    "$(kinds_of "$stores" "$(kinds "$installed")" | cut -d ' ' -f 1 | sort -u | paste -s -d ' ' -)"
+    'Certificate Cluster ConfigMap Database Deployment ExternalSecret IngressRoute Issuer Job Kafka KafkaNodePool KafkaTopic NetworkPolicy ObjectStore Pod PodDisruptionBudget ScheduledBackup Service StatefulSet VMPodScrape VTSingle' \
+    "$(stores_of "$(kinds "$installed")" | cut -d ' ' -f 1 | sort -u | paste -s -d ' ' -)"
 expect 'expected ones create none, and nothing else goes with them' \
-    "$(kinds_of "$stores" "$(kinds "$installed")")" "$(only_in "$(kinds "$installed")" "$(kinds "$expected")")"
+    "$(stores_of "$(kinds "$installed")")" "$(only_in "$(kinds "$installed")" "$(kinds "$expected")")"
 expect 'nor does anything come in their place' '' "$(only_in "$(kinds "$expected")" "$(kinds "$installed")")"
 expect 'the services reach the expected ones only' \
     'http://collector.telemetry.svc:4318
@@ -268,7 +285,7 @@ expect 'Traefik counts the requests of a client in the expected Redis' \
     "$(printf '%s\n' "$expected" | yq -N 'select(.kind == "Middleware" and .metadata.name == "client-limit") | .spec.rateLimit.redis | .endpoints[0] + " " + .db + " " + .secret')"
 expect 'the Redis of the chart is reached by the pods of the cell and by Traefik, which finds it from its namespace' \
     'redis.garden-manager.svc:6379 0 redis-credentials [{"podSelector":{}},{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"traefik"}}}]' \
-    "$(printf '%s\n' "$installed" | yq -N 'select(.kind == "Middleware" and .metadata.name == "client-limit") | .spec.rateLimit.redis | .endpoints[0] + " " + .db + " " + .secret') $(printf '%s\n' "$installed" | yq -N 'select(.kind == "NetworkPolicy") | .spec.ingress[0].from | @json')"
+    "$(printf '%s\n' "$installed" | yq -N 'select(.kind == "Middleware" and .metadata.name == "client-limit") | .spec.rateLimit.redis | .endpoints[0] + " " + .db + " " + .secret') $(printf '%s\n' "$installed" | yq -N 'select(.kind == "NetworkPolicy" and .metadata.name == "redis") | .spec.ingress[0].from | @json')"
 # shellcheck disable=SC2016
 expect 'it asks for the password that the services send' \
     '--requirepass $(REDIS_PASSWORD) redis-credentials' \
@@ -284,22 +301,28 @@ requires() {
     refuses "an expected $dependency requires $setting" "$dependency.expected.$setting is required" \
         --set "$dependency.mode=expected" "$@" --set "$dependency.expected.$setting="
 }
-requires postgresql host
+# shellcheck disable=SC2086
+requires postgresql host $EXPECTED
 # shellcheck disable=SC2086
 requires postgresql secretNames.identity.owner $EXPECTED
 requires kafka brokers
 requires redis host
 requires telemetry endpoint
-requires openfga apiUrl
-requires openfga storeId
-requires openfga modelId
-requires temporal address
-requires temporal namespace
+# shellcheck disable=SC2086
+requires openfga apiUrl $EXPECTED
+# shellcheck disable=SC2086
+requires temporal address $EXPECTED
+# shellcheck disable=SC2086
+requires temporal namespace $EXPECTED
 refuses 'an expected Redis requires a Secret or the item of its password' 'externalSecrets.redisPassword.key is required' --set externalSecrets.redisPassword.key=
 refuses 'an installed telemetry requires where its metrics go' 'telemetry.installed.collector.metricsEndpoint is required' --set telemetry.installed.collector.metricsEndpoint=
 for dependency in openfga temporal; do
-    refuses "the chart does not install $dependency yet" "$dependency.mode installed: the chart does not install it yet" --set "$dependency.mode=installed"
+    refuses "the chart refuses an official chart of $dependency that is on without its mode" "$dependency.mode expected: set $dependency-server.enabled to false" \
+        --set "$dependency.mode=expected"
+    refuses 'and one that is off with it' "$dependency.mode installed: set $dependency-server.enabled to true" --set "$dependency-server.enabled=false"
 done
+refuses 'an installed OpenFGA requires a database on an expected PostgreSQL' 'set openfga-server.datastore.existingSecret' --set postgresql.mode=expected,postgresql.expected.host=pg,temporal.mode=expected,temporal-server.enabled=false
+refuses 'as an installed Temporal does' 'set connectAddr, user and existingSecret of both datastores' --set postgresql.mode=expected,postgresql.expected.host=pg,openfga-server.datastore.existingSecret=own
 }
 
 section_processes() {
@@ -309,15 +332,21 @@ expect 'the cell runs every process with its image' \
 audit audit
 audit-consumer audit php bin/console events:consume
 audit-relay audit php bin/console outbox:relay
-audit-worker audit-worker
+audit-worker audit-worker rr serve --silent -o temporal.tls.root_ca=/etc/temporal-tls/ca.crt -o temporal.tls.cert=/etc/temporal-tls/tls.crt -o temporal.tls.key=/etc/temporal-tls/tls.key
 identity identity
 identity-consumer identity php bin/console events:consume
 identity-relay identity php bin/console outbox:relay
 identity-starter identity-worker php bin/console workflows:start-pending
-identity-worker identity-worker
+identity-worker identity-worker rr serve --silent -o temporal.tls.root_ca=/etc/temporal-tls/ca.crt -o temporal.tls.cert=/etc/temporal-tls/tls.crt -o temporal.tls.key=/etc/temporal-tls/tls.key
 notification notification
 notification-consumer notification php bin/console events:consume
+openfga -
 otel-collector -
+temporal-frontend -
+temporal-history -
+temporal-matching -
+temporal-ui -
+temporal-worker -
 web web
 END
 )" \
@@ -353,7 +382,7 @@ END
 )" \
     "$(environment "$manifests" DATABASE_SYSTEM_URL | sed 's|postgresql://\([a-z]*\)_system:.*|\1|' | sort)"
 expect 'the starter and the workers reach Temporal in the namespace of the cell, and nothing else does' \
-    "$(printf 'Deployment audit-worker example-pooled\nDeployment identity-starter example-pooled\nDeployment identity-worker example-pooled')" \
+    "$(printf 'Deployment audit-worker garden-manager\nDeployment identity-starter garden-manager\nDeployment identity-worker garden-manager')" \
     "$(environment "$manifests" TEMPORAL_NAMESPACE | sort)"
 expect 'the processes with a leader lock hold it on a direct connection of the system role' \
     "$(printf 'audit-relay postgresql-rw:5432\nidentity-relay postgresql-rw:5432\nidentity-starter postgresql-rw:5432')" \
@@ -368,7 +397,7 @@ notification /health/live /health/live /health/ready
 web /health/live /health/live /health/ready
 END
 )" \
-    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment") | .metadata.name as $name | .spec.template.spec.containers[0] | select(.readinessProbe) | $name + " " + .startupProbe.httpGet.path + " " + .livenessProbe.httpGet.path + " " + .readinessProbe.httpGet.path' | sort)"
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment") | .metadata.name as $name | .spec.template.spec.containers[0] | select(.image | test("gardenmanager")) | select(.readinessProbe) | $name + " " + .startupProbe.httpGet.path + " " + .livenessProbe.httpGet.path + " " + .readinessProbe.httpGet.path' | sort)"
 # The status address of RoadRunner of each worker.
 for service in identity audit; do
     expect "the probes of $service-worker ask the status address of its .rr.yaml" \
@@ -378,7 +407,8 @@ done
 expect 'the Temporal workers export as those of development do' \
     "$(yq -o=json -I=0 '.services.identity-worker.environment | with_entries(select(.key | test("^OTEL_"))) | sort_keys(.)' apps/identity/compose.yaml)" \
     "$(printf '%s\n' "$manifests" | yq -o=json -I=0 'select(.kind == "Deployment" and .metadata.name == "identity-worker") | .spec.template.spec.containers[0].env | map(select(.name | test("^OTEL_(PHP_DETECTORS|EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE|BSP_|BLRP_)"))) | map({"key": .name, "value": .value}) | from_entries | sort_keys(.)')"
-budgets() { printf '%s\n' "$1" | yq -N 'select(.kind == "PodDisruptionBudget") | .metadata.name + " " + .spec.maxUnavailable + " " + .spec.selector.matchLabels["app.kubernetes.io/name"]' | sort; }
+# That of Temporal selects the pods of a process by their component.
+budgets() { printf '%s\n' "$1" | yq -N 'select(.kind == "PodDisruptionBudget") | .metadata.name + " " + .spec.maxUnavailable + " " + .spec.selector.matchLabels["app.kubernetes.io/name"] + "-" + (.spec.selector.matchLabels["app.kubernetes.io/component"] // "")' | sed 's/-pdb / /; s/-$//' | sort; }
 expect 'a drain takes one pod at a time of every process with more than one' \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Deployment" and .spec.replicas > 1) | .metadata.name + " 1 " + .metadata.name' | sort)" "$(budgets "$manifests")"
 expect 'and is not held up by a process with one' '' "$(budgets "$dedicated")"
@@ -475,21 +505,23 @@ expect 'the VMRules are those of the files of docker/vmalert/rules' \
 section_databases() {
 printf '\n== Databases\n'
 cluster() { printf '%s\n' "$1" | yq -N "select(.kind == \"Cluster\") | $2"; }
-expect 'one cluster holds a database for each service, which its owner role owns and which stays when its resource goes' \
-    "$(printf 'postgresql audit audit_owner retain\npostgresql identity identity_owner retain\npostgresql notification notification_owner retain')" \
+expect 'one cluster holds a database for each service, which its owner role owns, and those of OpenFGA and Temporal, and each stays when its resource goes' \
+    "$(printf 'postgresql audit audit_owner retain\npostgresql identity identity_owner retain\npostgresql notification notification_owner retain\npostgresql openfga openfga retain\npostgresql temporal temporal retain\npostgresql temporal_visibility temporal retain')" \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Database") | .spec.cluster.name + " " + .spec.name + " " + .spec.owner + " " + .spec.databaseReclaimPolicy' | sort)"
 expect 'over the network only the roles of each service reach its database, with TLS, and nothing reaches another one' \
     'hostssl identity identity_owner,identity_app,identity_system all scram-sha-256
 hostssl audit audit_owner,audit_app,audit_system all scram-sha-256
 hostssl notification notification_owner,notification_app,notification_system all scram-sha-256
+hostssl openfga openfga all scram-sha-256
+hostssl temporal,temporal_visibility temporal all scram-sha-256
 host all all all reject' \
     "$(cluster "$manifests" '.spec.postgresql.pg_hba[]')"
 expect 'a restart waits 15 s for the open sessions' 15 "$(cluster "$manifests" .spec.smartShutdownTimeout)"
 expect 'only the system roles bypass row-level security, and each role has the password of its Secret' \
     "$(for service in audit identity notification; do for role in app owner system; do
         printf '%s_%s %s %s-db-%s\n' $service $role "$([ $role = system ] && echo true || echo false)" $service $role
-    done; done)" \
-    "$(cluster "$manifests" '.spec.managed.roles[] | .name + " " + (.bypassrls | tostring) + " " + .passwordSecret.name' | sort)"
+    done; done; printf 'openfga false openfga-db\ntemporal false temporal-db')" \
+    "$(cluster "$manifests" '.spec.managed.roles[] | .name + " " + (.bypassrls // false | tostring) + " " + .passwordSecret.name' | sort)"
 expect 'a commit waits for a standby where there is one' \
     '{"method":"any","number":1,"dataDurability":"preferred"} null' \
     "$(cluster "$manifests" '.spec.postgresql.synchronous | @json') $(cluster "$dedicated" '.spec.postgresql.synchronous | @json')"
@@ -500,7 +532,7 @@ for rendered in "$manifests" "$expected"; do
     host=$([ "$rendered" = "$manifests" ] && echo postgresql-rw || echo pg.stores.svc)
     expect "each migration job first sets the privileges as the owner, at $host" \
         "$(for service in audit identity notification; do echo "$host $service ${service}_owner --set=service=$service"; done)" \
-        "$(printf '%s\n' "$rendered" | yq -N 'select(.kind == "Job") | .spec.template.spec.initContainers[] | (.env | map({"key": .name, "value": .value}) | from_entries) as $env | $env.PGHOST + " " + $env.PGDATABASE + " " + $env.PGUSER + " " + (.command[] | select(test("--set=service")))' | sort)"
+        "$(printf '%s\n' "$rendered" | yq -N 'select(.kind == "Job" and (.metadata.name | test("^(audit|identity|notification)-migrate$"))) | .spec.template.spec.initContainers[] | (.env | map({"key": .name, "value": .value}) | from_entries) as $env | $env.PGHOST + " " + $env.PGDATABASE + " " + $env.PGUSER + " " + (.command[] | select(test("--set=service")))' | sort)"
 done
 expect 'with those of development' \
     "$(cat docker/postgres/privileges.sql)" \
@@ -515,7 +547,8 @@ postgresql 0 30 1 * * * plugin barman-cloud.cloudnative-pg.io true' \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "ObjectStore") | .spec.configuration.destinationPath + " " + .spec.configuration.endpointURL + " " + .spec.retentionPolicy + " " + .spec.configuration.s3Credentials.accessKeyId.name')
 $(cluster "$manifests" '.spec.plugins[] | .name + " " + (.isWALArchiver | tostring) + " " + .parameters.barmanObjectName + " " + .parameters.serverName')
 $(printf '%s\n' "$manifests" | yq -N 'select(.kind == "ScheduledBackup") | .spec.cluster.name + " " + .spec.schedule + " " + .spec.method + " " + .spec.pluginConfiguration.name + " " + (.spec.immediate | tostring)')"
-restored=$(render --set postgresql.installed.name=postgresql-2,postgresql.installed.recovery.from=postgresql,postgresql.installed.recovery.targetTime=2027-01-31T12:00:00Z)
+refuses 'another cluster restarts OpenFGA and Temporal, which would stay connected to the earlier one' 'set garden-manager/postgresql of openfga-server.podAnnotations' --set postgresql.installed.name=postgresql-2
+restored=$(render --set-string 'openfga-server.podAnnotations.garden-manager/postgresql=postgresql-2,temporal-server.server.podAnnotations.garden-manager/postgresql=postgresql-2' --set postgresql.installed.name=postgresql-2,postgresql.installed.recovery.from=postgresql,postgresql.installed.recovery.targetTime=2027-01-31T12:00:00Z)
 expect 'recovery.from starts a new cluster from the backups of another one, which the services then reach' \
     'postgresql-2 {"recovery":{"source":"postgresql","recoveryTarget":{"targetTime":"2027-01-31T12:00:00Z"}}} postgresql postgresql postgresql-2
 postgresql-2-rw' \
@@ -675,12 +708,15 @@ expect 'nor in the development stack' "$logged" \
 
 section_order() {
 printf '\n== Order\n'
-expect 'the migrations and a run of the partition job are hooks of every sync' \
-    'audit-migrate Sync
-audit-partitions-sync Sync
-identity-migrate Sync
-notification-migrate Sync' \
-    "$(printf '%s\n' "$installed" | yq -N 'select(.kind == "Job") | .metadata.name + " " + .metadata.annotations["argocd.argoproj.io/hook"]' | sort)"
+expect 'the migrations, those of OpenFGA and Temporal, the bootstrap and a run of the partition job are hooks of every sync, in place of those of Helm' \
+    'audit-migrate Sync BeforeHookCreation
+audit-partitions-sync Sync BeforeHookCreation
+cell-bootstrap Sync BeforeHookCreation
+identity-migrate Sync BeforeHookCreation
+notification-migrate Sync BeforeHookCreation
+openfga-migrate Sync BeforeHookCreation
+temporal-schema-1-10-0-1 Sync BeforeHookCreation' \
+    "$(printf '%s\n' "$installed" | yq -N 'select(.kind == "Job") | .metadata.name + " " + .metadata.annotations["argocd.argoproj.io/hook"] + " " + .metadata.annotations["argocd.argoproj.io/hook-delete-policy"] + (.metadata.annotations["helm.sh/hook"] // "")' | sort)"
 wave() { printf '%s\n' "$installed" | yq -N "select($1) | .metadata.annotations[\"argocd.argoproj.io/sync-wave\"]" | sort -n; }
 migrations=$(wave '.kind == "Job" and (.metadata.name | test("-migrate$"))' | tail -n 1)
 workloads=$(printf '%s\n' "$installed" | yq -N 'select(.kind == "Deployment" and (.metadata.name | test("^(web|identity|audit|notification)")) or .kind == "CronJob") | .metadata.annotations["argocd.argoproj.io/sync-wave"]' | sort -n | head -n 1)
@@ -690,6 +726,11 @@ if [ "$stores" -lt "$migrations" ] && [ "$migrations" -lt "$workloads" ]; then
 else
     fail "the databases, Kafka and the secrets (wave $stores) come before the migrations ($migrations), and these before the workloads ($workloads)"
 fi
+servers=$(wave '.kind == "Deployment" and (.metadata.name | test("^(openfga|temporal-(frontend|history|matching|worker))$"))' | sort -u | paste -s -d ' ' -)
+schemas=$(wave '.metadata.name | test("^(openfga-migrate|temporal-schema-.*)$")' | sort -u | paste -s -d ' ' -)
+bootstrap=$(wave '.kind == "Job" and .metadata.name == "cell-bootstrap"')
+expect 'the schemas of OpenFGA and Temporal come before their servers, then the bootstrap, then the workloads' \
+    "0 1 2 3" "$schemas $servers $bootstrap $workloads"
 partition_job=$(wave '.metadata.name == "audit-partitions-sync"')
 alerts=$(wave '.kind == "VMRule"' | head -n 1)
 if [ "$migrations" -lt "$partition_job" ] && [ "$partition_job" -lt "$alerts" ]; then
@@ -701,25 +742,28 @@ fi
 
 section_certificate() {
 printf '\n== Certificate\n'
-expect 'without a TLS Secret, the cell issues one certificate for web and the traces route from its issuer' \
-    'web-tls app.cell.example.test,traces.cell.example.test letsencrypt-production' \
-    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Certificate") | .spec.secretName + " " + (.spec.dnsNames | join(",")) + " " + .spec.issuerRef.name')"
-expect 'the routes of web and the traces present it' \
-    'traces web-tls
+expect 'without a TLS Secret, the cell issues one certificate for the routes from its issuer' \
+    'web-tls app.cell.example.test,traces.cell.example.test,temporal.cell.example.test letsencrypt-production' \
+    "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "Certificate" and .metadata.name == "web") | .spec.secretName + " " + (.spec.dnsNames | join(",")) + " " + .spec.issuerRef.name')"
+expect 'every route presents it' \
+    'temporal-ui web-tls
+traces web-tls
 web web-tls' \
     "$(printf '%s\n' "$manifests" | yq -N 'select(.kind == "IngressRoute") | .metadata.name + " " + .spec.tls.secretName' | sort)"
-expect 'with a TLS Secret, the cell issues no certificate and both routes present that Secret' \
-    'traces wildcard-tls
+expect 'with a TLS Secret, the cell issues no certificate for them and every route presents that Secret' \
+    'temporal-ui wildcard-tls
+traces wildcard-tls
 web wildcard-tls' \
-    "$(printf '%s\n' "$existing" | yq -N 'select(.kind == "Certificate" or .kind == "IngressRoute") | .metadata.name + " " + (.spec.tls.secretName // .kind)' | sort)"
+    "$(printf '%s\n' "$existing" | yq -N 'select((.kind == "Certificate" and .metadata.name == "web") or .kind == "IngressRoute") | .metadata.name + " " + (.spec.tls.secretName // .kind)' | sort)"
 }
 
 section_containers() {
-# With every dependency that the chart installs.
 printf '\n== Containers\n'
+# With every dependency that the chart installs, without the pods of `helm test`, which Argo CD never creates.
+installed=$(printf '%s\n' "$installed" | yq 'select(.metadata.annotations["helm.sh/hook"] != "test")')
 expect 'every pod of the chart runs as the user of the images, not as root' \
     'true 10001' \
-    "$(printf '%s\n' "$installed" | yq -N '.. | select(has("containers")) | (.securityContext.runAsNonRoot | tostring) + " " + (.securityContext.runAsUser | tostring)' | sort -u)"
+    "$(printf '%s\n' "$installed" | yq -N '.. | select(has("containers")) | .securityContext as $pod | .containers[] | (.securityContext.runAsNonRoot // $pod.runAsNonRoot | tostring) + " " + (.securityContext.runAsUser // $pod.runAsUser | tostring)' | sort -u)"
 expect 'no container may gain privileges, and each drops every capability' \
     'false ALL' \
     "$(printf '%s\n' "$installed" | yq -N '.. | select(has("containers")) | .containers[] | (.securityContext.allowPrivilegeEscalation | tostring) + " " + (.securityContext.capabilities.drop | join(","))' | sort -u)"
@@ -731,7 +775,7 @@ expect 'every container and every pod of an operator asks for memory and has a m
         (select(.kind == "ObjectStore") | select(.spec.instanceSidecarConfiguration.resources.requests.memory == null or .spec.instanceSidecarConfiguration.resources.limits.memory == null) | .kind + " " + .metadata.name),
         (select(.kind == "Kafka") | select(.spec.entityOperator.topicOperator.resources.requests.memory == null or .spec.entityOperator.topicOperator.resources.limits.memory == null) | .metadata.name + " topic operator")')"
 expect 'every container of the apps runs the image of the tag of the cell' \
-    "$(printf 'ghcr.io/gardenmanager/audit-worker:%s\nghcr.io/gardenmanager/audit:%s\nghcr.io/gardenmanager/identity-worker:%s\nghcr.io/gardenmanager/identity:%s\nghcr.io/gardenmanager/notification:%s\nghcr.io/gardenmanager/web:%s' "$TAG" "$TAG" "$TAG" "$TAG" "$TAG" "$TAG")" \
+    "$(printf 'ghcr.io/gardenmanager/audit-worker:%s\nghcr.io/gardenmanager/audit:%s\nghcr.io/gardenmanager/cell-bootstrap:%s\nghcr.io/gardenmanager/identity-worker:%s\nghcr.io/gardenmanager/identity:%s\nghcr.io/gardenmanager/notification:%s\nghcr.io/gardenmanager/web:%s' "$TAG" "$TAG" "$TAG" "$TAG" "$TAG" "$TAG" "$TAG")" \
     "$(printf '%s\n' "$installed" | yq -N '.. | select(has("containers")) | .containers[].image | select(test("gardenmanager"))' | sort -u)"
 }
 
@@ -783,14 +827,14 @@ renders="$renders $!"
 # shellcheck disable=SC2086
 render $EXPECTED > "$work/expected" &
 renders="$renders $!"
-render --set routing.kind=gateway --set routing.gateway.port=8443 --set routing.gateway.tracesPort=9443 > "$work/gateway" &
+render --set routing.kind=gateway --set routing.gateway.port=8443 --set routing.gateway.internalPort=9443 > "$work/gateway" &
 renders="$renders $!"
 render --set web.tls.secretName=wildcard-tls > "$work/existing" &
 renders="$renders $!"
 render --set redis.mode=installed > "$work/installed" &
 renders="$renders $!"
 # Texts that YAML would read as numbers and booleans.
-render --set-string cell.name=123,images.tag=1e3,oidc.clientId=456,web.host=789,web.tls.clusterIssuer=1,externalSecrets.store.name=2,externalSecrets.redisPassword.key=3,externalSecrets.redisPassword.property=true,externalSecrets.oidcClientSecret.key=4,externalSecrets.oidcClientSecret.property=null1,externalSecrets.smtpUsername.key=5,externalSecrets.smtpPassword.key=6,externalSecrets.notificationPrivateKey.key=7,postgresql.installed.name=true,postgresql.installed.storageClass=8,kafka.installed.storageClass=9,telemetry.installed.traces.storageClass=10,telemetry.installed.traces.host=11 > "$work/digits" &
+render --set-string 'openfga-server.podAnnotations.garden-manager/postgresql=true,temporal-server.server.podAnnotations.garden-manager/postgresql=true' --set-string cell.name=123,images.tag=1e3,oidc.clientId=456,web.host=789,web.tls.clusterIssuer=1,externalSecrets.store.name=2,externalSecrets.redisPassword.key=3,externalSecrets.redisPassword.property=true,externalSecrets.oidcClientSecret.key=4,externalSecrets.oidcClientSecret.property=null1,externalSecrets.smtpUsername.key=5,externalSecrets.smtpPassword.key=6,externalSecrets.notificationPrivateKey.key=7,postgresql.installed.name=true,postgresql.installed.storageClass=8,kafka.installed.storageClass=9,telemetry.installed.traces.storageClass=10,telemetry.installed.traces.host=11 > "$work/digits" &
 renders="$renders $!"
 for render in $renders; do
     if ! wait "$render"; then
@@ -806,7 +850,68 @@ existing=$(cat "$work/existing")
 installed=$(cat "$work/installed")
 digits=$(cat "$work/digits")
 
-SECTIONS='examples settings routing dependencies processes schemas kafka alerts databases email limits edge invitations clients claim links order certificate containers collector'
+section_servers() {
+printf '\n== OpenFGA and Temporal\n'
+# What the check of the cluster in tests/databases does not show: the settings of the official charts and the modes.
+of() { printf '%s\n' "$1" | yq -N "select($2) | $3"; }
+expect 'OpenFGA answers as in the development stack, from the same caches' \
+    "$(yq -N 'explode(.) | .services.openfga.environment | to_entries | .[] | select(.key | test("CACHE|PLAYGROUND")) | .key + "=" + .value' compose.yaml | sort)" \
+    "$(of "$manifests" '.kind == "Deployment" and .metadata.name == "openfga"' '.spec.template.spec.containers[0].env[] | select(.name | test("CACHE|PLAYGROUND_ENABLED")) | .name + "=" + .value' | sort)"
+expect 'the servers are those of the development stack' \
+    "$(yq -N 'explode(.) | .services | (.openfga.image, .temporal.image, .temporal-migrate.image, .temporal-ui.image)' compose.yaml | sort)" \
+    "$(printf '%s\n' "$manifests" | yq -N '.. | select(has("containers")) | .containers[].image | select(test("openfga|temporalio"))' | sort -u)"
+expect 'and the command line of Temporal in the image of the bootstrap comes from its tools' \
+    "$(yq 'explode(.) | .services.temporal-migrate.image' compose.yaml)" "$(sed -n 's/^FROM \(temporalio[^ ]*\) AS temporal$/\1/p' docker/cell-bootstrap/Dockerfile)"
+expect 'OpenFGA asks for the generated key, and the services and the bootstrap send it' \
+    'preshared openfga-api-key
+key openfga-api-key' \
+    "$(of "$manifests" '.kind == "Deployment" and .metadata.name == "openfga"' '.spec.template.spec.containers[0].env | (.[] | select(.name == "OPENFGA_AUTHN_METHOD") | .value) + " " + (.[] | select(.name == "OPENFGA_AUTHN_PRESHARED_KEYS") | .valueFrom.secretKeyRef.name)')
+$(printf '%s\n' "$manifests" | yq -N '.. | select(has("containers")) | .containers[].env[] | select(.name == "OPENFGA_API_TOKEN" or .name == "FGA_API_TOKEN") | .valueFrom.secretKeyRef | .key + " " + .name' | sort -u)"
+expect 'an expected OpenFGA gets the key of its Secret, and without one no key' \
+    'stores-openfga ' \
+    "$(for values in stores-openfga ''; do
+        # shellcheck disable=SC2086
+        render $EXPECTED --set openfga.expected.secretName=$values | yq -N '.. | select(has("containers")) | .containers[].env[] | select(.name == "OPENFGA_API_TOKEN" or .name == "FGA_API_TOKEN") | .valueFrom.secretKeyRef.name' | sort -u
+    done | paste -s -d ' ' -) "
+# What mounts a certificate of the clients of Temporal.
+clients() { printf '%s\n' "$1" | yq -N 'select(.kind == "Deployment" or .kind == "Job") | .metadata.name as $name | .spec.template.spec.volumes[] | select(.name == "temporal-tls") | $name + " " + .secret.secretName' | sort; }
+expect 'the frontend of Temporal requires a certificate of its CA, which each of its clients has' \
+    'true temporal-server-tls
+audit-worker temporal-client-tls
+cell-bootstrap temporal-client-tls
+identity-starter temporal-client-tls
+identity-worker temporal-client-tls
+temporal-ui temporal-client-tls' \
+    "$(of "$manifests" '.kind == "ConfigMap" and .metadata.name == "temporal-config"' '.data["config_template.yaml"]' | sed -n 's/^ *requireClientAuth: //p') $(of "$manifests" '.kind == "Deployment" and .metadata.name == "temporal-frontend"' '.spec.template.spec.volumes[] | select(.name == "frontend-tls") | .secret.secretName')
+$(clients "$manifests")"
+expect 'the clients of an expected Temporal have that of its Secret' 'stores-temporal' "$(clients "$expected" | cut -d ' ' -f 2 | sort -u)"
+# shellcheck disable=SC2086
+plain=$(render $EXPECTED --set temporal.expected.tlsSecretName=)
+expect 'and without a Secret they connect without TLS' ' rr serve --silent' \
+    "$(clients "$plain") $(of "$plain" '.kind == "Deployment" and .metadata.name == "identity-worker"' '.spec.template.spec.containers[0].command | join(" ")')$(environment "$plain" TEMPORAL_TLS_CLIENT_CERT_PATH)"
+expect 'only its clients reach the frontend of Temporal, only Temporal its other ports, and everything its metrics' \
+    'temporal all
+identity-starter,identity-worker,audit-worker,cell-bootstrap,temporal-ui 7233
+everything metrics' \
+    "$(of "$manifests" '.kind == "NetworkPolicy" and .metadata.name == "temporal"' '.spec.ingress[] | ((.from // []) | map(.podSelector.matchLabels["app.kubernetes.io/name"]) | join(",") | select(. != "") // "everything") + " " + ((.ports // []) | map(.port) | join(",") | select(. != "") // "all")')"
+expect 'the bootstrap may write the one ConfigMap of the ids, and no other pod has a token for the API of Kubernetes with rights' \
+    'configmaps openfga-store get,patch cell-bootstrap' \
+    "$(of "$manifests" '.kind == "Role"' '.rules[] | (.resources | join(",")) + " " + (.resourceNames | join(",")) + " " + (.verbs | join(","))') $(of "$manifests" '.kind == "RoleBinding"' '.subjects | map(.name) | join(",")')"
+expect 'the store has the name of the cell' 'garden-manager-example-pooled' \
+    "$(of "$manifests" '.kind == "Job" and .metadata.name == "cell-bootstrap"' '.spec.template.spec.containers[].env[] | select(.name == "OPENFGA_STORE") | .value')"
+expect 'the UI of Temporal signs its users in at the provider and only reads' \
+    'TEMPORAL_AUTH_CALLBACK_URL=https://temporal.cell.example.test/auth/sso/callback
+TEMPORAL_AUTH_ENABLED=true
+TEMPORAL_DISABLE_WRITE_ACTIONS=true' \
+    "$(of "$manifests" '.kind == "Deployment" and .metadata.name == "temporal-ui"' '.spec.template.spec.containers[0].env[] | select(.name | test("AUTH_ENABLED|WRITE|CALLBACK")) | .name + "=" + .value' | sort)"
+expect 'and does not run without a host' '' "$(render --set temporal.installed.ui.host= | yq -N 'select(.metadata.name | test("^temporal-ui")) | .kind')"
+refuses 'the UI requires a client of the provider' 'temporal.installed.ui.oidc.clientId is required' --set temporal.installed.ui.oidc.clientId=
+refuses 'with its secret' 'externalSecrets.temporalUiClientSecret.key is required' --set externalSecrets.temporalUiClientSecret.key=
+expect 'the VictoriaMetrics operator scrapes both, unless a cell turns it off' 'openfga metrics,temporal metrics' \
+    "$(of "$manifests" '.kind == "VMPodScrape"' '.metadata.name + " " + .spec.podMetricsEndpoints[0].port' | sort | paste -s -d , -)$(render --set scrapes.enabled=false | yq -N 'select(.kind == "VMPodScrape") | .kind')"
+}
+
+SECTIONS='examples settings routing dependencies servers processes schemas kafka alerts databases email limits edge invitations clients claim links order certificate containers collector'
 for section in $SECTIONS; do
     "section_$section" > "$work/$section.out" 2>&1 &
 done

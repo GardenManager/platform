@@ -33,10 +33,10 @@
 {{ include "workload.deployment" (dict "root" . "name" "identity-consumer" "container" "consumer" "image" "identity" "command" (list "php" "bin/console" "events:consume") "gracePeriod" 30 "replicas" $identity.consumer.replicas "env" (list $env $system $kafka | join "\n") "resources" $identity.consumer.resources) }}
 ---
 # Starts the workflows that the commands asked for while it holds its leader lock on the system role; the others wait.
-{{ include "workload.deployment" (dict "root" . "name" "identity-starter" "container" "starter" "image" "identity-worker" "command" (list "php" "bin/console" "workflows:start-pending") "gracePeriod" 30 "replicas" $identity.starter.replicas "env" (list $service $system (include "gm.temporalEnv" .) | join "\n") "resources" $identity.starter.resources) }}
+{{ include "workload.deployment" (dict "root" . "name" "identity-starter" "container" "starter" "image" "identity-worker" "command" (list "php" "bin/console" "workflows:start-pending") "gracePeriod" 30 "replicas" $identity.starter.replicas "env" (list $service $system (include "gm.temporalEnv" .) | join "\n") "resources" $identity.starter.resources "volumes" (include "gm.temporalVolumes" .) "volumeMounts" (include "gm.temporalVolumeMounts" .)) }}
 ---
 # Runs the workflows and activities of the task queue identity.
-{{ include "workload.deployment" (dict "root" . "name" "identity-worker" "container" "worker" "image" "identity-worker" "port" 2114 "probes" (include "gm.temporalWorkerProbes" .) "gracePeriod" 40 "replicas" $identity.worker.replicas "env" (list $env (include "gm.temporalWorkerEnv" .) | join "\n") "resources" $identity.worker.resources) }}
+{{ include "workload.deployment" (dict "root" . "name" "identity-worker" "container" "worker" "image" "identity-worker" "command" (include "gm.temporalWorkerCommand" . | fromJsonArray) "port" 2114 "probes" (include "gm.temporalWorkerProbes" .) "gracePeriod" 40 "replicas" $identity.worker.replicas "env" (list $env (include "gm.temporalWorkerEnv" .) | join "\n") "resources" $identity.worker.resources "volumes" (include "gm.temporalVolumes" .) "volumeMounts" (include "gm.temporalVolumeMounts" .)) }}
 ---
 # Repairs the authorization tuples from the rows of identity.
 {{ include "workload.cronJob" (dict "root" . "name" "identity-reconcile" "container" "reconcile" "image" "identity" "command" (list "php" "bin/console" "identity:authz:reconcile") "schedule" $identity.reconcile.schedule "env" (list $env $system (include "gm.oneSeriesEnv" .) | join "\n") "resources" .Values.jobs.resources) }}

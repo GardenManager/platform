@@ -125,7 +125,7 @@
                 "type": "string"
               }
             },
-            "tracesEntryPoints": {
+            "internalEntryPoints": {
               "type": "array",
               "items": {
                 "type": "string"
@@ -148,7 +148,7 @@
               "minimum": 1,
               "maximum": 65535
             },
-            "tracesPort": {
+            "internalPort": {
               "type": [
                 "integer",
                 "null"
@@ -537,6 +537,9 @@
         },
         "notificationPrivateKey": {
           "$ref": "#/$defs/storeItem"
+        },
+        "temporalUiClientSecret": {
+          "$ref": "#/$defs/storeItem"
         }
       }
     },
@@ -813,11 +816,8 @@
             "apiUrl": {
               "$ref": "#/$defs/url"
             },
-            "storeId": {
-              "$ref": "#/$defs/optionalUlid"
-            },
-            "modelId": {
-              "$ref": "#/$defs/optionalUlid"
+            "secretName": {
+              "type": "string"
             }
           }
         }
@@ -844,6 +844,42 @@
             },
             "namespace": {
               "type": "string"
+            },
+            "tlsSecretName": {
+              "type": "string"
+            }
+          }
+        },
+        "installed": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ui": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "host": {
+                  "$ref": "#/$defs/host"
+                },
+                "image": {
+                  "type": "string"
+                },
+                "oidc": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "providerUrl": {
+                      "$ref": "#/$defs/url"
+                    },
+                    "issuer": {
+                      "$ref": "#/$defs/url"
+                    },
+                    "clientId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -932,6 +968,33 @@
           "type": "boolean"
         }
       }
+    },
+    "scrapes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "openfga-server": {
+      "type": "object",
+      "description": "The values of an official chart, which has more of them",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "temporal-server": {
+      "type": "object",
+      "description": "The values of an official chart, which has more of them",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
     }
   },
   "$defs": {
@@ -948,11 +1011,6 @@
     "ulid": {
       "type": "string",
       "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$",
-      "description": "A ULID in canonical form"
-    },
-    "optionalUlid": {
-      "type": "string",
-      "pattern": "^$|^[0-7][0-9A-HJKMNP-TV-Z]{25}$",
       "description": "A ULID in canonical form"
     },
     "schedule": {

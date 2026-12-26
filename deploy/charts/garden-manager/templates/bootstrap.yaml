@@ -1,0 +1,85 @@
+# What the job cell-bootstrap keeps for the services, the ids of the store and the model of OpenFGA. Its data is not in Git.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "cell-bootstrap" "resource" "openfga-store" "wave" -3) | nindent 2 }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "cell-bootstrap" "wave" -3) | nindent 2 }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "cell-bootstrap" "wave" -3) | nindent 2 }}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [openfga-store]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "cell-bootstrap" "wave" -3) | nindent 2 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: cell-bootstrap}
+subjects:
+  - {kind: ServiceAccount, name: cell-bootstrap, namespace: {{ .Release.Namespace }}}
+---
+{{- $openfga := include "gm.openfga" . | fromJson }}
+# A hook of every sync, after OpenFGA and Temporal and before the workloads: it finds or creates the store of the cell,
+# writes the model of the image unless it is the latest one, and creates the namespace of Temporal unless it exists.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  {{- include "workload.metadata" (dict "root" . "name" "cell-bootstrap" "wave" 2 "annotations" "argocd.argoproj.io/hook: Sync\nargocd.argoproj.io/hook-delete-policy: BeforeHookCreation") | nindent 2 }}
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        {{- include "workload.selector" (dict "root" . "name" "cell-bootstrap") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: cell-bootstrap
+      automountServiceAccountToken: true
+      {{- include "workload.podSecurity" . | nindent 6 }}
+      containers:
+        - name: openfga
+          image: {{ include "workload.image" (dict "root" . "image" "cell-bootstrap") | quote }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [sh, /bootstrap/store.sh]
+          {{- include "workload.containerSecurity" . | nindent 10 }}
+          env:
+            - name: FGA_API_URL
+              value: {{ $openfga.apiUrl | quote }}
+            - name: OPENFGA_STORE
+              value: {{ printf "garden-manager-%s" .Values.cell.name | quote }}
+            {{- with $openfga.secretName }}
+            - name: FGA_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: key
+            {{- end }}
+          resources:
+            {{- toYaml .Values.jobs.resources | nindent 12 }}
+        - name: temporal
+          image: {{ include "workload.image" (dict "root" . "image" "cell-bootstrap") | quote }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: [sh, /bootstrap/namespace.sh]
+          {{- include "workload.containerSecurity" . | nindent 10 }}
+          env:
+            {{- include "gm.temporalEnv" . | nindent 12 }}
+          {{- with include "gm.temporalVolumeMounts" . }}
+          volumeMounts:
+            {{- . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.jobs.resources | nindent 12 }}
+      {{- with include "gm.temporalVolumes" . }}
+      volumes:
+        {{- . | nindent 8 }}
+      {{- end }}
