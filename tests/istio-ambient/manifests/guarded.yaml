@@ -1,0 +1,88 @@
+# An enrolled echo server, client and watcher in a namespace whose network policies the checks build up step by step.
+apiVersion: v1
+kind: Namespace
+metadata: {name: guarded, labels: {istio.io/dataplane-mode: ambient}}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: client, namespace: guarded}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: echo, namespace: guarded}
+spec:
+  replicas: 3
+  selector: {matchLabels: {app: echo}}
+  template:
+    metadata: {labels: {app: echo}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      topologySpreadConstraints:
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: DoNotSchedule, labelSelector: {matchLabels: {app: echo}}}
+      containers:
+        - name: echo
+          image: python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+          command: [python, -u, /lab/lab.py, serve]
+          readinessProbe: {httpGet: {path: /, port: 8080}, periodSeconds: 1, failureThreshold: 2}
+          volumeMounts: [{name: lab, mountPath: /lab}]
+      volumes: [{name: lab, configMap: {name: lab}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: echo, namespace: guarded}
+spec:
+  # Answers of a pod that is not ready count here: the checks tell a blocked probe from blocked traffic.
+  publishNotReadyAddresses: true
+  selector: {app: echo}
+  ports: [{name: http, port: 8080}, {name: tcp, port: 9000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: client, namespace: guarded}
+spec:
+  selector: {matchLabels: {app: client}}
+  template:
+    metadata: {labels: {app: client}}
+    spec:
+      serviceAccountName: client
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: client
+          image: python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+          command: [sleep, infinity]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: watch, namespace: guarded}
+spec:
+  selector: {matchLabels: {app: watch}}
+  template:
+    metadata: {labels: {app: watch}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: watch
+          image: python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+          command:
+            - python
+            - -u
+            - /lab/lab.py
+            - watch
+            - service=new=echo.guarded.svc.cluster.local:8080/
+            - session=held=echo.guarded.svc.cluster.local:9000
+            - ingress=new=10.91.0.30/
+          volumeMounts: [{name: lab, mountPath: /lab}]
+      volumes: [{name: lab, configMap: {name: lab}}]
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: {name: echo, namespace: guarded}
+spec:
+  entryPoints: [web]
+  routes:
+    - kind: Rule
+      match: Host(`mesh.lab.test`)
+      services: [{name: echo, port: 8080}]
+    - kind: Rule
+      match: Host(`native.lab.test`)
+      services: [{name: echo, port: 8080, nativeLB: true}]

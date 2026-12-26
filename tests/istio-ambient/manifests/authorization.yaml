@@ -1,0 +1,64 @@
+# Layer 4: who may open a connection to which service of the cell, by the service account of the caller.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata: {name: strict, namespace: cell}
+spec: {mtls: {mode: STRICT}}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata: {name: web, namespace: cell}
+spec:
+  selector: {matchLabels: {app: web}}
+  action: ALLOW
+  rules: [{from: [{source: {principals: [cluster.local/ns/traefik/sa/traefik]}}], to: [{operation: {ports: ["8080"]}}]}]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata: {name: identity, namespace: cell}
+spec:
+  selector: {matchLabels: {app: identity}}
+  action: ALLOW
+  rules: [{from: [{source: {principals: [cluster.local/ns/cell/sa/web, cluster.local/ns/cell/sa/audit]}}], to: [{operation: {ports: ["8080"]}}]}]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata: {name: audit, namespace: cell}
+spec:
+  selector: {matchLabels: {app: audit}}
+  action: ALLOW
+  rules: [{from: [{source: {principals: [cluster.local/ns/cell/sa/web, cluster.local/ns/cell/sa/identity]}}], to: [{operation: {ports: ["8080"]}}]}]
+---
+# No caller: a policy without a rule denies everything but the probes.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata: {name: notification, namespace: cell}
+spec:
+  selector: {matchLabels: {app: notification}}
+  action: ALLOW
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata: {name: strict-traefik, namespace: traefik}
+spec: {mtls: {mode: STRICT}}
+---
+# Traefik outside the mesh: web takes plain connections on its port, from anybody that a network policy lets in.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata: {name: web-plain, namespace: cell}
+spec: {selector: {matchLabels: {app: web}}, mtls: {mode: STRICT}, portLevelMtls: {"8080": {mode: PERMISSIVE}}}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata: {name: web-plain, namespace: cell}
+spec: {selector: {matchLabels: {app: web}}, action: ALLOW, rules: [{to: [{operation: {ports: ["8080"]}}]}]}
+---
+# With web-plain: only Traefik and the probes reach web.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: web-from-traefik, namespace: cell}
+spec:
+  podSelector: {matchLabels: {app: web}}
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik}}}]
+      ports: [{port: 8080}]
+    - from: [{ipBlock: {cidr: 169.254.7.127/32}}]

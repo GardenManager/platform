@@ -219,6 +219,10 @@ tests/workflow-replay/histories.php' \
         'tests/authz-bench/bench.sh
 tests/authz-bench/public/index.php' \
         '' 'cross-cutting test-isolation'
+    expect 'the throwaway cluster of the Istio spike stays manual' \
+        'tests/istio-ambient/run.sh
+tests/istio-ambient/cilium/values.yaml' \
+        '' 'cross-cutting test-isolation'
     expect 'the Makefile runs everything' \
         'Makefile' \
         "$ALL_PROJECTS" "$CHECKS"

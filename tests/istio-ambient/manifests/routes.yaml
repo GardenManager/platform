@@ -1,0 +1,21 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: {name: web, namespace: cell}
+spec:
+  entryPoints: [web, websecure]
+  routes:
+    - kind: Rule
+      match: Host(`web.lab.test`)
+      services: [{name: web, port: http}]
+---
+# Every other host, that of the watchers included.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: {name: echo, namespace: outside}
+spec:
+  entryPoints: [web, websecure, edge]
+  routes:
+    - kind: Rule
+      match: PathPrefix(`/`)
+      priority: 1
+      services: [{name: echo, port: 8080}]

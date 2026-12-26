@@ -1,0 +1,53 @@
+# Workloads that never join the mesh: an echo server on every node and a watcher that calls through every path.
+apiVersion: v1
+kind: Namespace
+metadata: {name: outside}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: echo, namespace: outside}
+spec:
+  selector: {matchLabels: {app: echo}}
+  template:
+    metadata: {labels: {app: echo}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: echo
+          image: &python python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+          command: [python, -u, /lab/lab.py, serve]
+          ports: [{containerPort: 8080}, {containerPort: 9000}]
+          readinessProbe: {httpGet: {path: /, port: 8080}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /, port: 8080}, periodSeconds: 5}
+          volumeMounts: [{name: lab, mountPath: /lab}]
+      volumes: [{name: lab, configMap: {name: lab}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: echo, namespace: outside}
+spec:
+  selector: {app: echo}
+  ports: [{name: http, port: 8080}, {name: tcp, port: 9000}]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: watch, namespace: outside}
+spec:
+  selector: {matchLabels: {app: watch}}
+  template:
+    metadata: {labels: {app: watch}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: watch
+          image: python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+          command:
+            - python
+            - -u
+            - /lab/lab.py
+            - watch
+            - service=new=echo.outside.svc.cluster.local:8080/
+            - session=held=echo.outside.svc.cluster.local:9000
+            - ingress=new=10.91.0.30/
+          volumeMounts: [{name: lab, mountPath: /lab}]
+      volumes: [{name: lab, configMap: {name: lab}}]

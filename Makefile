@@ -417,6 +417,10 @@ bench-authz: .env ## Measure Check and BatchCheck of platform-authz from a Frank
 	@$(QA_RUN) tools/qa install packages/platform-authz
 	@sh tests/authz-bench/bench.sh $(iterations)
 
+.PHONY: spike-istio-ambient
+spike-istio-ambient: ## Build a throwaway K3s cluster of three virtual machines with the Cilium values of a cluster configured like ours, install Istio ambient and check what the Service Mesh page records of both, Traefik, the network and authorization policies and the rollback; everything runs in one container, which it removes on exit. Needs /dev/kvm and 13 GB of memory. Manual only
+	@sh tests/istio-ambient/run.sh
+
 .PHONY: test-isolation
 test-isolation: .env $(ROOT_CA) ## Start identity with OpenFGA, PgBouncer in transaction mode and two identity services of few workers, one connected directly and one through the pooler, then let k6 send the requests of two tenants to both at once and check that neither reads or writes the rows of the other, also when requests die mid-transaction, and that each mutant of the tenant reset, the setting and the entity manager fails the check
 	@$(QA_RUN) tools/qa install apps/identity
