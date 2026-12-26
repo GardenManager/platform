@@ -437,9 +437,9 @@ test-qa: .env ## Check the QA toolchain against the passing and failing fixtures
 	@$(QA_RUN) sh tests/qa/check-qa.sh
 
 .PHONY: test-databases
-test-databases: .env ## Install the chart with Argo CD and CloudNativePG in a throwaway K3s container and check the databases of the cell: the roles and their privileges, the audit log and row-level security as the app role, the leader lock and the standby, a sync without changes, a pending and a failing migration, and a backup restored to a point in time; cache=gha reads the GitHub Actions cache
+test-databases: .env ## Install the chart with Argo CD and CloudNativePG in a throwaway K3s container and check the cell without Kafka: the roles and their privileges, the audit log and row-level security as the app role, the leader lock and the standby, OpenFGA and Temporal with their clients and the bootstrap, a sync without changes, a new Temporal chart, a pending and a failing migration, and a backup restored to a point in time; cache=gha reads the GitHub Actions cache
 	$(if $(filter-out gha,$(cache)),$(error Unknown cache "$(cache)". Caches: gha))
-	@$(MAKE) --no-print-directory build service="identity audit notification" target=prod cache=$(cache)
+	@$(MAKE) --no-print-directory build service="identity audit notification identity-worker audit-worker cell-bootstrap" target=prod cache=$(cache)
 	@sh tests/databases/check.sh
 
 .PHONY: test-chart
@@ -447,7 +447,7 @@ test-chart: ## Lint the chart of deploy/charts with Helm of Argo CD's version an
 	@sh tests/chart/check.sh
 
 .PHONY: publish-images
-publish-images: .env ## Build the prod images of web, identity, audit and notification and of the Temporal workers identity-worker and audit-worker and push them as <registry>/<name>:<tag>; registry= and tag= are required, the registry needs a docker login, and cache=gha or cache=gha-write works on a runner only
+publish-images: .env ## Build the prod images of web, identity, audit and notification, of the Temporal workers identity-worker and audit-worker and of cell-bootstrap and push them as <registry>/<name>:<tag>; registry= and tag= are required, the registry needs a docker login, and cache=gha or cache=gha-write works on a runner only
 	$(if $(registry),,$(error registry= is required, such as ghcr.io/gardenmanager))
 	$(if $(tag),,$(error tag= is required, such as the commit of main))
 	@sh tools/publish-images $(if $(cache),--cache=$(cache)) '$(registry)' '$(tag)'
