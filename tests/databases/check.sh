@@ -117,13 +117,16 @@ synced() {
     wait_for "$1" 'the sync ends' sync_ended
     [ "$(application .status.operationState.phase)" = Succeeded ] || fail "the sync succeeds: $(application .status.operationState.message)"
 }
-# The resources that differ from Git, by kind and name.
-drift() {
+# compare: Argo CD compares the cell with Git anew; $difference is its answer, Synced or OutOfSync with the names of the
+# resources that differ. Not for a substitution, which would hide a failure.
+compare() {
     kubectl --namespace argocd annotate application cell argocd.argoproj.io/refresh=hard --overwrite > /dev/null
     wait_for 60 'Argo CD compares' compared
-    application '.status.resources[?(@.status!="Synced")].name'
+    [ -z "$(application '.status.conditions[?(@.type=="ComparisonError")].message')" ] || fail 'Argo CD compares the cell with Git'
+    difference=$(application .status.sync.status)
+    for resource in $(application '.status.resources[?(@.status!="Synced")].name'); do difference="$difference $resource"; done
 }
-compared() { [ -z "$(application '.metadata.annotations.argocd\.argoproj\.io/refresh')" ]; }
+compared() { refresh=$(application '.metadata.annotations') && [ -n "$refresh" ] && case $refresh in *argoproj.io/refresh*) return 1 ;; esac; }
 created() { cell get "$1" "$2" --output 'jsonpath={.metadata.creationTimestamp}'; }
 # The image of every pod of audit that is ready.
 serving() { cell get pods --selector app.kubernetes.io/name=audit --output 'jsonpath={range .items[?(@.status.containerStatuses[0].ready==true)]}{.spec.containers[0].image}{"\n"}{end}' | sort -u | paste -s -d ' ' -; }
@@ -229,8 +232,8 @@ databases() {
     expect 'app sees no row without a tenant' 0 "$(sql audit_app audit 'SELECT count(*) FROM audit_entry')"
     expect 'nor that of another tenant' 0 "$(sql audit_app audit "BEGIN; SET LOCAL app.tenant_id = '0190a5c0-0000-7000-8000-000000000002'; SELECT count(*) FROM audit_entry; COMMIT")"
     expect 'and sees its own' 1 "$(sql audit_app audit "BEGIN; SET LOCAL app.tenant_id = '$tenant'; SELECT count(*) FROM audit_entry; COMMIT")"
-    expect 'every table with a tenant forces row-level security' '' \
-        "$(for service in identity audit notification; do admin $service "SELECT '$service.' || relname FROM pg_class JOIN pg_attribute ON attrelid = pg_class.oid WHERE attname = 'tenant_id' AND relkind IN ('r', 'p') AND relnamespace = 'public'::regnamespace AND NOT (relrowsecurity AND relforcerowsecurity)"; done)"
+    expect 'every table with a tenant forces row-level security' 't t t' \
+        "$(for service in identity audit notification; do admin $service "SELECT count(*) > 0 AND bool_and(relrowsecurity AND relforcerowsecurity) FROM pg_class JOIN pg_attribute ON attrelid = pg_class.oid WHERE attname = 'tenant_id' AND relkind IN ('r', 'p') AND relnamespace = 'public'::regnamespace"; done | paste -s -d ' ' -)"
 
     step 'The connections'
     wait_for 60 'a relay of audit takes the leader lock' leads 1
@@ -246,7 +249,8 @@ generations() { cell get deployments,clusters.postgresql.cnpg.io,databases.postg
 sync() {
     step 'A sync without changes'
     use "$cluster"
-    expect 'nothing differs from Git after a sync' '' "$(drift)"
+    compare
+    expect 'nothing differs from Git after a sync' Synced "$difference"
     admin audit 'GRANT TEMPORARY ON DATABASE audit TO audit_app; GRANT CREATE ON SCHEMA public TO audit_app' > /dev/null
     migrated=$(versions)
     generation=$(generations)
@@ -258,7 +262,8 @@ sync() {
     expect 'nothing else changes' "$generation" "$(generations)"
     refused 'the jobs take back a privilege that somebody granted' 'permission denied to create temporary tables' audit_app audit 'CREATE TEMPORARY TABLE forbidden (id int)'
     refused 'and one on the schema' 'permission denied for schema public' audit_app audit 'CREATE TABLE forbidden (id int)'
-    expect 'and nothing differs from Git' '' "$(drift)"
+    compare
+    expect 'and nothing differs from Git' Synced "$difference"
 }
 
 migrations() {
@@ -269,7 +274,7 @@ migrations() {
     start_sync
     wait_for 120 'the migration runs' migrating
     expect 'the old pods serve while it runs' "$name.test/audit:v1" "$(serving)"
-    expect 'and no new one exists' '' "$(new_pods v2)"
+    expect 'and no new one exists' v1 "$(versions_of_pods)"
     synced 300
     completed=$(cell get job audit-migrate --output 'jsonpath={.status.completionTime}')
     pod=$(cell get pods --selector app.kubernetes.io/name=audit --output 'jsonpath={.items[0].metadata.creationTimestamp}')
@@ -287,7 +292,7 @@ migrations() {
     wait_for 120 'the sync ends' sync_ended
     expect 'the sync fails' Failed "$(application .status.operationState.phase)"
     expect 'the old version runs on' "$name.test/audit:v2" "$(serving)"
-    expect 'and no pod of the new one was ever made' '' "$(new_pods v3)"
+    expect 'and there is no pod of the new one' v2 "$(versions_of_pods)"
     tag=v2
     commit 'back to the version that runs'
     start_sync
@@ -296,7 +301,7 @@ migrations() {
 }
 migrating() { [ "$(admin audit "SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(15)%' AND usename = 'audit_owner'")" -gt 0 ]; }
 failed_once() { [ "$(cell get job audit-migrate --output 'jsonpath={.status.failed}')" -ge 1 ] && [ "$(cell get job audit-migrate --output 'jsonpath={.spec.template.spec.containers[0].image}')" = "$name.test/audit:v3" ]; }
-new_pods() { cell get pods --selector 'app.kubernetes.io/name in (identity,audit,notification,audit-relay)' --output 'jsonpath={range .items[*]}{.spec.containers[0].image}{"\n"}{end}' | grep ":$1$" || true; }
+versions_of_pods() { cell get pods --selector 'app.kubernetes.io/name in (identity,audit,notification,audit-relay)' --output 'jsonpath={range .items[*]}{.spec.containers[0].image}{"\n"}{end}' | sed 's/.*://' | sort -u | paste -s -d ' ' -; }
 
 restore() {
     step 'A backup and its restore'
@@ -311,18 +316,35 @@ restore() {
     admin audit 'INSERT INTO check_restore VALUES (2)' > /dev/null
     segment=$(admin postgres 'SELECT pg_walfile_name(pg_switch_wal())')
     wait_for 60 'the write-ahead log is archived' archived
+    # The earlier cluster is down, as when it is lost.
+    cell annotate cluster "$cluster" cnpg.io/hibernation=on > /dev/null
+    wait_for 180 'the earlier cluster stops' stopped
     recovery=$cluster
     cluster=postgresql-restored
     commit 'restore a point in time'
     start_sync
-    synced 420
+    wait_for 420 'the services roll over to the new cluster' rolled_over
+    ok 'the services roll over to a new cluster while the earlier one is down'
     use "$cluster"
     expect 'the new cluster holds what was there at the time, and nothing later' 1 "$(admin audit 'SELECT string_agg(id::text, $$ $$) FROM check_restore')"
     expect 'the services connect to it' t "$(admin postgres "SELECT count(*) > 0 FROM pg_stat_activity WHERE usename ~ '_(app|system)\$'")"
     refused 'its privileges are those of before' 'permission denied for schema public' audit_app audit 'CREATE TABLE forbidden (id int)'
     wait_for 180 'the new cluster is backed up' backed_up
     ok 'and it has a backup of its own'
-    expect 'the earlier cluster stays until somebody deletes it, the one difference from Git' "$recovery" "$(drift)"
+    expect 'the earlier cluster stays until somebody deletes it' "$recovery" "$(cell get cluster "$recovery" --output 'jsonpath={.metadata.name}')"
+    cell delete cluster "$recovery" --timeout 120s > /dev/null
+    synced 180
+    compare
+    expect 'and then the sync ends and nothing differs from Git' Synced "$difference"
+}
+stopped() { [ "$(cell get cluster "$cluster" --output 'jsonpath={.status.conditions[?(@.type=="cnpg.io/hibernation")].status}')" = True ]; }
+rolled_over() {
+    for service in identity audit notification; do
+        case $(cell get deployment "$service" --output 'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="DATABASE_URL")].value}') in
+            *"@$cluster-rw:"*) cell rollout status "deployment/$service" --timeout 1s || return 1 ;;
+            *) return 1 ;;
+        esac
+    done
 }
 backed_up() { cell get backups --output "jsonpath={.items[?(@.spec.cluster.name==\"$cluster\")].status.phase}" | grep -q completed; }
 archived() { [ "$(admin postgres "SELECT last_archived_wal >= '$segment' FROM pg_stat_archiver")" = t ]; }
