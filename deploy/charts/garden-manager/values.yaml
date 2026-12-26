@@ -169,7 +169,7 @@ oidc:
   discoveryUrl: ""
   issuer: ""
   clientId: ""
-  # The clients whose tokens identity and audit take for those of a user; empty is clientId alone.
+  # The clients whose tokens identity and audit take for those of a user, clientId among them; empty is clientId alone.
   audiences: []
   subjectClaim: sub
   accessTokenHandler: oidc

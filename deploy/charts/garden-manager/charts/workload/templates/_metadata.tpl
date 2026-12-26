@@ -4,8 +4,8 @@
 app.kubernetes.io/part-of: garden-manager
 app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .root.Chart.Name .root.Chart.Version }}
-garden-manager/cell: {{ required "cell.name is required" .root.Values.cell.name }}
-garden-manager/cell-mode: {{ required "cell.mode is required: pooled or dedicated" .root.Values.cell.mode }}
+garden-manager/cell: {{ required "cell.name is required" .root.Values.cell.name | quote }}
+garden-manager/cell-mode: {{ required "cell.mode is required: pooled or dedicated" .root.Values.cell.mode | quote }}
 {{- end }}
 
 {{/* The labels that select the pods of a workload: dict with root and name. */}}

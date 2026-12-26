@@ -25,9 +25,9 @@ spec:
     volumes:
       - id: 0
         type: persistent-claim
-        size: {{ $kafka.size }}
+        size: {{ $kafka.size | quote }}
         {{- with $kafka.storageClass }}
-        class: {{ . }}
+        class: {{ . | quote }}
         {{- end }}
         deleteClaim: true
         kraftMetadata: shared
@@ -38,7 +38,7 @@ metadata:
   {{- include "workload.metadata" (dict "root" $root "name" "kafka" "wave" -2) | nindent 2 }}
 spec:
   kafka:
-    version: {{ $kafka.version }}
+    version: {{ $kafka.version | quote }}
     listeners:
       - name: plain
         port: 9092

@@ -33,7 +33,7 @@
 - name: {{ .env }}_PASSWORD
   valueFrom:
     secretKeyRef:
-      name: {{ $secret }}
+      name: {{ $secret | quote }}
       key: password
 - name: {{ .env }}
   value: postgresql://{{ .service }}_{{ .role }}:$({{ .env }}_PASSWORD)@{{ $host }}:{{ $port }}/{{ .service }}?serverVersion=19.0&charset=utf8
@@ -55,7 +55,7 @@ from its own namespace. */}}
 - name: REDIS_PASSWORD
   valueFrom:
     secretKeyRef:
-      name: {{ $redis.secretName }}
+      name: {{ $redis.secretName | quote }}
       key: password
 - name: REDIS_URL
   value: redis://:$(REDIS_PASSWORD)@{{ $redis.host }}:{{ $redis.port }}/{{ $redis.database }}
@@ -146,19 +146,23 @@ from its own namespace. */}}
 {{- define "gm.serviceEnv" -}}
 {{- $oidc := .root.Values.oidc -}}
 {{- $clientId := required "oidc.clientId is required" $oidc.clientId -}}
+{{- $audiences := $oidc.audiences | default (list $clientId) -}}
+{{- if not (has $clientId $audiences) -}}
+{{- fail (printf "oidc.audiences must name oidc.clientId, %q, whose tokens web sends" $clientId) -}}
+{{- end -}}
 {{ include "gm.redisEnv" .root }}
 - name: MAILER_DSN
   value: null://null
 {{ include "gm.oidcEnv" .root }}
 - name: OIDC_AUDIENCES
-  value: {{ $oidc.audiences | default (list $clientId) | join "," | quote }}
+  value: {{ $audiences | join "," | quote }}
 - name: OIDC_ACCESS_TOKEN_HANDLER
   value: {{ $oidc.accessTokenHandler | quote }}
 - name: OIDC_SERVICE_CLIENTS
 {{- $clients := list }}
 {{- range $client, $service := $oidc.serviceClients }}
-{{- if eq $client $clientId }}
-{{- fail (printf "oidc.serviceClients: %q is oidc.clientId, whose tokens name users" $client) }}
+{{- if has $client $audiences }}
+{{- fail (printf "oidc.serviceClients: %q is oidc.clientId or one of oidc.audiences, whose tokens name users" $client) }}
 {{- end }}
 {{- $clients = append $clients (printf "%s=%s" $client $service) }}
 {{- end }}

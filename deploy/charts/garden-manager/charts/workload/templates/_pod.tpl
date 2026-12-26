@@ -36,7 +36,7 @@ spec:
   {{- include "workload.podSecurity" . | nindent 2 }}
   containers:
     - name: {{ .container }}
-      image: {{ include "workload.image" . }}
+      image: {{ include "workload.image" . | quote }}
       imagePullPolicy: {{ .root.Values.images.pullPolicy }}
       {{- with .command }}
       command: {{ toJson . }}

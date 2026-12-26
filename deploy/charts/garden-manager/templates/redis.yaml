@@ -8,6 +8,8 @@ metadata:
   {{- include "workload.metadata" (dict "root" . "name" "redis" "wave" -2) | nindent 2 }}
 spec:
   serviceName: redis
+  # Without the Redis its volume goes too, as those of the databases and Kafka do.
+  persistentVolumeClaimRetentionPolicy: {whenDeleted: Delete, whenScaled: Retain}
   replicas: 1
   selector:
     matchLabels:
@@ -20,7 +22,7 @@ spec:
       {{- include "workload.podSecurity" . | nindent 6 }}
       containers:
         - name: valkey
-          image: {{ $redis.image }}
+          image: {{ $redis.image | quote }}
           args:
             - valkey-server
             - --requirepass
@@ -61,11 +63,11 @@ spec:
       spec:
         accessModes: [ReadWriteOnce]
         {{- with $redis.storageClass }}
-        storageClassName: {{ . }}
+        storageClassName: {{ . | quote }}
         {{- end }}
         resources:
           requests:
-            storage: {{ $redis.size }}
+            storage: {{ $redis.size | quote }}
 ---
 apiVersion: v1
 kind: Service
@@ -92,7 +94,7 @@ spec:
         - podSelector: {}
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ $redis.traefikNamespace }}
+              kubernetes.io/metadata.name: {{ $redis.traefikNamespace | quote }}
       ports:
         - {protocol: TCP, port: redis}
 {{- end }}

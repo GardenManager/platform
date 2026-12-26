@@ -19,13 +19,13 @@ metadata:
 spec:
   secretName: web-tls
   dnsNames:
-    - {{ $host }}
+    - {{ $host | quote }}
     {{- with $traces.host }}
-    - {{ . }}
+    - {{ . | quote }}
     {{- end }}
   issuerRef:
     kind: ClusterIssuer
-    name: {{ required "web.tls.clusterIssuer is required without web.tls.secretName" $web.tls.clusterIssuer }}
+    name: {{ required "web.tls.clusterIssuer is required without web.tls.secretName" $web.tls.clusterIssuer | quote }}
 {{- end }}
 ---
 # The Traefik of the cluster counts the requests of a client in the Redis of the cell, one count for all its instances.
@@ -44,7 +44,7 @@ spec:
     redis:
       endpoints: ["{{ $redis.host }}:{{ $redis.port }}"]
       db: {{ $redis.database }}
-      secret: {{ $redis.secretName }}
+      secret: {{ $redis.secretName | quote }}
       dialTimeout: 500ms
       readTimeout: 1s
       writeTimeout: 1s
@@ -90,7 +90,7 @@ spec:
         - name: web
           port: http
   tls:
-    secretName: {{ include "gm.tlsSecret" $root }}
+    secretName: {{ include "gm.tlsSecret" $root | quote }}
 {{- with $traces.host }}
 {{- $entryPoints := $root.Values.routing.traefik.tracesEntryPoints }}
 {{- if not $entryPoints }}
@@ -112,7 +112,7 @@ spec:
         - name: vtsingle-traces
           port: 10428
   tls:
-    secretName: {{ include "gm.tlsSecret" $root }}
+    secretName: {{ include "gm.tlsSecret" $root | quote }}
 {{- end }}
 {{- else }}
 {{- $gateway := .Values.routing.gateway }}
@@ -122,24 +122,24 @@ kind: Gateway
 metadata:
   {{- include "workload.metadata" (dict "root" $root "name" "web" "wave" 1 "annotations" $annotations) | nindent 2 }}
 spec:
-  gatewayClassName: {{ required "routing.gateway.className is required with routing.kind gateway" $gateway.className }}
+  gatewayClassName: {{ required "routing.gateway.className is required with routing.kind gateway" $gateway.className | quote }}
   listeners:
     - name: web
       protocol: HTTPS
       port: {{ required "routing.gateway.port is required with routing.kind gateway" $gateway.port }}
-      hostname: {{ $host }}
+      hostname: {{ $host | quote }}
       tls:
         certificateRefs:
-          - name: {{ include "gm.tlsSecret" $root }}
+          - name: {{ include "gm.tlsSecret" $root | quote }}
     {{- with $traces.host }}
     # The cluster's network only: the API behind it has no authentication.
     - name: traces
       protocol: HTTPS
       port: {{ required "routing.gateway.tracesPort is required with telemetry.installed.traces.host: a port that only the cluster's network reaches" $gateway.tracesPort }}
-      hostname: {{ . }}
+      hostname: {{ . | quote }}
       tls:
         certificateRefs:
-          - name: {{ include "gm.tlsSecret" $root }}
+          - name: {{ include "gm.tlsSecret" $root | quote }}
     {{- end }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
@@ -150,7 +150,7 @@ spec:
   parentRefs:
     - {name: web, sectionName: web}
   hostnames:
-    - {{ $host }}
+    - {{ $host | quote }}
   rules:
     - filters:
         # The Gateway API has no limit of its own; this one needs Traefik as the gateway, with its CRD provider.
@@ -173,7 +173,7 @@ spec:
   parentRefs:
     - {name: web, sectionName: traces}
   hostnames:
-    - {{ . }}
+    - {{ . | quote }}
   rules:
     - matches:
         - path: {type: PathPrefix, value: /select/jaeger}

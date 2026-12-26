@@ -38,7 +38,7 @@ exporters:
       batch:
         flush_timeout: 200ms
   otlp_http/victoriametrics:
-    metrics_endpoint: {{ required "telemetry.installed.collector.metricsEndpoint is required with telemetry.mode installed" .Values.telemetry.installed.collector.metricsEndpoint }}
+    metrics_endpoint: {{ required "telemetry.installed.collector.metricsEndpoint is required with telemetry.mode installed" .Values.telemetry.installed.collector.metricsEndpoint | quote }}
     retry_on_failure: *retry
     sending_queue: *queue
 service:
@@ -62,17 +62,17 @@ metadata:
   {{- include "workload.metadata" (dict "root" $root "name" "traces" "wave" -2) | nindent 2 }}
 spec:
   image:
-    repository: {{ $telemetry.traces.image.repository }}
-    tag: {{ $telemetry.traces.image.tag }}
+    repository: {{ $telemetry.traces.image.repository | quote }}
+    tag: {{ $telemetry.traces.image.tag | quote }}
   retentionPeriod: {{ $telemetry.traces.retention | quote }}
   useStrictSecurity: true
   storage:
     {{- with $telemetry.traces.storageClass }}
-    storageClassName: {{ . }}
+    storageClassName: {{ . | quote }}
     {{- end }}
     resources:
       requests:
-        storage: {{ $telemetry.traces.size }}
+        storage: {{ $telemetry.traces.size | quote }}
   resources:
     requests: {cpu: 20m, memory: 64Mi}
     limits: {memory: 512Mi}
@@ -107,7 +107,7 @@ spec:
       {{- include "workload.podSecurity" . | nindent 6 }}
       containers:
         - name: collector
-          image: {{ $telemetry.collector.image }}
+          image: {{ $telemetry.collector.image | quote }}
           args: [--config=/etc/otelcol/config.yaml]
           ports:
             - {name: otlp-http, containerPort: 4318}
@@ -148,7 +148,7 @@ data:
     apiVersion: 1
     datasources:
       - name: Garden Manager traces ({{ $root.Values.cell.name }})
-        uid: {{ . }}
+        uid: {{ . | quote }}
         type: jaeger
         access: proxy
         url: http://vtsingle-traces.{{ $root.Release.Namespace }}.svc:10428/select/jaeger
