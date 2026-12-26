@@ -19,6 +19,6 @@ final readonly class TenantView
 
     public static function of(Tenant $tenant): self
     {
-        return new self($tenant->tenantId(), $tenant->organizationId(), $tenant->name(), $tenant->status()->value, $tenant->version());
+        return new self($tenant->tenantId(), $tenant->organizationId(), $tenant->name(), $tenant->status()->value, $tenant->revision());
     }
 }

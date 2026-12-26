@@ -24,7 +24,7 @@ final readonly class RestartTenantProvisioningCommandHandler
     {
         $tenant = $this->tenants->findForUpdate($command->tenantId) ?? throw TenantNotFound::tenant($command->tenantId);
         if ($command->takeOver && TenantStatus::Provisioning === $tenant->status()) {
-            $tenant->takeOverProvisioning($this->clock->now());
+            $tenant->takeOverProvisioning();
         } else {
             $tenant->restartProvisioning($this->clock->now());
         }

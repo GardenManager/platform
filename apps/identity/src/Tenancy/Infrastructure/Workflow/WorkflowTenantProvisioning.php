@@ -26,7 +26,7 @@ final readonly class WorkflowTenantProvisioning implements TenantProvisioning
 
     public function restart(Tenant $tenant): void
     {
-        $this->enqueue($tenant, $tenant->tenantId() . '/' . $tenant->provisioningRun());
+        $this->enqueue($tenant, $tenant->tenantId() . '/' . $tenant->workflowRun());
     }
 
     private function enqueue(Tenant $tenant, string $run): void
@@ -37,7 +37,7 @@ final readonly class WorkflowTenantProvisioning implements TenantProvisioning
             TenantProvisioningWorkflow::NAME . '/' . $run,
             $tenant->tenantId(),
             new UuidV5($tenant->founderId()->toRfc4122()),
-            $tenant->provisioningRun(),
+            $tenant->workflowRun(),
         );
     }
 }

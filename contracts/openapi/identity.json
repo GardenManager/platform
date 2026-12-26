@@ -7388,6 +7388,189 @@
                     }
                 ]
             }
+        },
+        "/v1/cell/tenants/{id}/suspension": {
+            "put": {
+                "operationId": "suspend_tenant",
+                "tags": [
+                    "TenantSuspension"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The tenant is suspended.",
+                        "links": {}
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Not a user, or Permission denied.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotAUserProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-a-user": "#/components/schemas/NotAUserProblem",
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found, or Tenant not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/TenantStatusTransitionNotAllowedProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Suspend a tenant.",
+                "description": "Every request of the tenant is refused from the answer on, and a workflow deletes the access of its users. Their memberships, groups and roles stay for the resumption. Only an active tenant can be suspended. A suspended one stays as it is; when the workflow of its suspension was lost, another one takes its place.",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "The id of the tenant.",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            },
+            "delete": {
+                "operationId": "resume_tenant",
+                "tags": [
+                    "TenantSuspension"
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The tenant is active."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/UnauthenticatedProblem"
+                    },
+                    "403": {
+                        "description": "Not a user, or Permission denied.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotAUserProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/PermissionDeniedProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-a-user": "#/components/schemas/NotAUserProblem",
+                                            "permission-denied": "#/components/schemas/PermissionDeniedProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found, or Tenant not found.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/NotFoundProblem"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    ],
+                                    "discriminator": {
+                                        "propertyName": "type",
+                                        "mapping": {
+                                            "not-found": "#/components/schemas/NotFoundProblem",
+                                            "tenant-not-found": "#/components/schemas/TenantNotFoundProblem"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "406": {
+                        "$ref": "#/components/responses/NotAcceptableProblem"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/TenantStatusTransitionNotAllowedProblem"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServiceUnavailableProblem"
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/UnexpectedProblem"
+                    }
+                },
+                "summary": "Resume a suspended tenant.",
+                "description": "The tenant is active again, and a workflow gives its users the access back that their memberships, groups and roles grant, within seconds. An active tenant stays as it is; when the workflow of its resumption was lost, another one takes its place.",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "The id of the tenant.",
+                        "required": true,
+                        "deprecated": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "style": "simple",
+                        "explode": false
+                    }
+                ]
+            }
         }
     },
     "components": {
@@ -9829,6 +10012,31 @@
                     "status"
                 ]
             },
+            "TenantStatusTransitionNotAllowedProblem": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "const": "tenant-status-transition-not-allowed"
+                    },
+                    "title": {
+                        "type": "string",
+                        "const": "Tenant status transition not allowed"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "const": 409
+                    },
+                    "detail": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "title",
+                    "status"
+                ]
+            },
             "TenantSuspendedProblem": {
                 "type": "object",
                 "properties": {
@@ -10144,6 +10352,16 @@
                     }
                 }
             },
+            "TenantStatusTransitionNotAllowedProblem": {
+                "description": "Tenant status transition not allowed.",
+                "content": {
+                    "application/problem+json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/TenantStatusTransitionNotAllowedProblem"
+                        }
+                    }
+                }
+            },
             "TooManyRequestsProblem": {
                 "description": "Too Many Requests.",
                 "content": {
@@ -10351,6 +10569,10 @@
         {
             "name": "TenantSession",
             "description": "Resource 'TenantSession' operations."
+        },
+        {
+            "name": "TenantSuspension",
+            "description": "Resource 'TenantSuspension' operations."
         },
         {
             "name": "Me",

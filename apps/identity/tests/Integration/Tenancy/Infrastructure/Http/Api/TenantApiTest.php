@@ -65,7 +65,7 @@ final class TenantApiTest extends WebTestCase
         );
         self::assertSame([1, []], [TenancyRows::startsOf($tenantId), TenancyRows::membershipsOf($tenantId)]);
         $probe = sprintf('/v1/tenants/%s/tenancy-probe', $tenant['id']);
-        self::assertSame('tenant-access-revoked', self::call($this->client, 'GET', $probe, $this->token)['type'] ?? null, 'Nobody is let into it before its access is written.');
+        self::assertSame('tenant-provisioning', self::call($this->client, 'GET', $probe, $this->token)['type'] ?? null, 'Its founder administers the organization and learns why nobody is let in yet.');
 
         Provisioning::complete(self::getContainer(), Ulid::fromString($tenant['id']));
 

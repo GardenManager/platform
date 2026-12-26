@@ -21,7 +21,7 @@ final class StoredTenants
         $id = IdentityStore::newId();
         IdentityStore::run(
             $database,
-            "INSERT INTO tenant (tenant_id, organization_id, name, founder_id, provisioning_run, status, created_at, updated_at) SELECT ?, id, ?, ?, ?, 'provisioning', now(), now() FROM organization WHERE personal_principal_id = ?",
+            "INSERT INTO tenant (tenant_id, organization_id, name, founder_id, workflow_run, run_started_at, status, created_at, updated_at) SELECT ?, id, ?, ?, ?, now(), 'provisioning', now(), now() FROM organization WHERE personal_principal_id = ?",
             [$id, $name, $principalId, IdentityStore::newId(), $principalId],
         );
 
@@ -36,7 +36,7 @@ final class StoredTenants
         $database = IdentityStore::database();
         $database->beginTransaction();
         IdentityStore::run($database, "SELECT set_config('app.tenant_id', ?, true)", [$id]);
-        $changed = IdentityStore::run($database, "UPDATE tenant SET status = 'failed' WHERE tenant_id = ?", [$id])->rowCount();
+        $changed = IdentityStore::run($database, "UPDATE tenant SET status = 'failed', run_ended_at = now() WHERE tenant_id = ?", [$id])->rowCount();
         $database->commit();
         if (1 !== $changed) {
             throw new \RuntimeException(sprintf('identity has no tenant %s.', $id));

@@ -36,6 +36,15 @@ final class TenancyRows
         return self::read('SELECT tenant_id, name, status FROM tenant WHERE organization_id = ?', [$organizationId]);
     }
 
+    /**
+     * @return list<array{organization_id: string}>
+     */
+    public static function organizationOf(Ulid $tenantId): array
+    {
+        /** @var list<array{organization_id: string}> */
+        return self::read('SELECT organization_id FROM tenant WHERE tenant_id = ?', [$tenantId->toRfc4122()]);
+    }
+
     public static function organizationsNamed(string $name): int
     {
         $count = self::read('SELECT count(*) AS count FROM organization WHERE name = ?', [$name])[0]['count'] ?? null;

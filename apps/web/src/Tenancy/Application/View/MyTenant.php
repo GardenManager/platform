@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GardenManager\Web\Tenancy\Application\View;
 
+use Symfony\Component\Translation\TranslatableMessage;
 use Symfony\Component\Uid\Ulid;
 
 /**
@@ -15,6 +16,8 @@ final readonly class MyTenant
     public const string ACTIVE = 'active';
     public const string PROVISIONING = 'provisioning';
     public const string FAILED = 'failed';
+    public const string SUSPENDED = 'suspended';
+    public const string DELETING = 'deleting';
     public const string ORGANIZATION_ADMIN = 'organization-admin';
 
     /**
@@ -50,6 +53,26 @@ final readonly class MyTenant
     public function hasFailed(): bool
     {
         return self::FAILED === $this->status;
+    }
+
+    /**
+     * Why it takes no request, for a user who asked for a page of it.
+     */
+    public function refusal(): TranslatableMessage
+    {
+        return self::refusalOf($this->status);
+    }
+
+    /**
+     * Why a tenant in the status takes no request; null for a tenant that is none of the user's.
+     */
+    public static function refusalOf(?string $status): TranslatableMessage
+    {
+        return match ($status) {
+            self::SUSPENDED => new TranslatableMessage('tenant.suspended', domain: 'tenancy'),
+            self::DELETING => new TranslatableMessage('tenant.deleting', domain: 'tenancy'),
+            default => new TranslatableMessage('tenant.unavailable', domain: 'tenancy'),
+        };
     }
 
     /**

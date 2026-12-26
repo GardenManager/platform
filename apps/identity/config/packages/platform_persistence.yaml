@@ -1,8 +1,10 @@
 platform_persistence:
     system_connection:
         url: '%env(DATABASE_SYSTEM_URL)%'
-    # InvitedTenant and LeaveTenantProcessor open the transactions of these.
+    # InvitedTenant, LeaveTenantProcessor and OperatedTenant open the transactions of these.
     routes_without_transaction:
         preview_invitation: 'The tenant of the invitation is known only once its token was looked up, and a transaction sees a tenant only when it begins inside it.'
         accept_invitation: 'The tenant of the invitation is known only once its token was looked up, and a transaction sees a tenant only when it begins inside it.'
         leave_tenant: 'A user leaves a suspended tenant too, so the route is tenant-less, and a transaction sees a tenant only when it begins inside it.'
+        suspend_tenant: 'The operator of the cell acts on a tenant from outside of it, and a transaction sees a tenant only when it begins inside it.'
+        resume_tenant: 'The operator of the cell acts on a tenant from outside of it, and a transaction sees a tenant only when it begins inside it.'

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace GardenManager\Identity\Tenancy\Infrastructure\Persistence;
 
+use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\DBAL\Query\QueryBuilder;
 use GardenManager\Identity\Tenancy\Domain\Enum\DefaultRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\MembershipRole;
 use GardenManager\Identity\Tenancy\Domain\Enum\RolePermission;
@@ -17,7 +19,7 @@ use Symfony\Component\Uid\Uuid;
 
 /**
  * The tuples that the rows of the cell and of every tenant and organization grant, read across tenants on the system connection for
- * the reconcile.
+ * the reconcile. The rows of a tenant whose status grants no access, such as a suspended one, grant nothing.
  */
 final readonly class SystemAccessGrants
 {
@@ -34,34 +36,36 @@ final readonly class SystemAccessGrants
         $add = static function (TupleKey $tuple) use (&$grants): void {
             $grants[$tuple->object][] = $tuple;
         };
-        $tenants = $this->connection->createQueryBuilder()->select('tenant_id', 'organization_id')->from('tenant')->where('status <> :failed')->setParameter('failed', TenantStatus::Failed->value);
-        foreach ($tenants->executeQuery()->iterateAssociative() as $row) {
+        $tenants = $this->connection->createQueryBuilder()->select('t.tenant_id', 't.organization_id')->from('tenant', 't')->where('t.status IN (:granting)');
+        foreach (self::granting($tenants)->executeQuery()->iterateAssociative() as $row) {
             $add(TenancyTuples::ofTenant(Ulid::fromString(self::text($row, 'tenant_id')), Ulid::fromString(self::text($row, 'organization_id'))));
         }
-        foreach ($this->rows('membership', 'tenant_id', 'user_id', 'role') as $row) {
+        foreach ($this->tenantRows('membership', 'tenant_id', 'user_id', 'role') as $row) {
             $add(TenancyTuples::ofMembership(Ulid::fromString(self::text($row, 'tenant_id')), Uuid::fromString(self::text($row, 'user_id')), MembershipRole::from(self::text($row, 'role'))));
         }
-        foreach ($this->rows('role', 'tenant_id', 'id', 'default_role', 'permissions') as $row) {
+        foreach ($this->tenantRows('role', 'tenant_id', 'id', 'default_role', 'permissions') as $row) {
             $tenantId = Ulid::fromString(self::text($row, 'tenant_id'));
             $roleId = Ulid::fromString(self::text($row, 'id'));
             $add(TenancyTuples::tenantOfRole($tenantId, $roleId));
             array_map($add, TenancyTuples::rolePermissions($tenantId, $roleId, self::permissions($row)));
         }
-        foreach ($this->rows('tenant_group', 'tenant_id', 'id') as $row) {
+        foreach ($this->tenantRows('tenant_group', 'tenant_id', 'id') as $row) {
             $add(TenancyTuples::tenantOfGroup(Ulid::fromString(self::text($row, 'tenant_id')), Ulid::fromString(self::text($row, 'id'))));
         }
         $members = $this->connection->createQueryBuilder()
             ->select('g.tenant_id', 'g.group_id', 'm.user_id')
             ->from('group_member', 'g')
-            ->join('g', 'membership', 'm', 'm.tenant_id = g.tenant_id AND m.id = g.membership_id');
-        foreach ($members->executeQuery()->iterateAssociative() as $row) {
+            ->join('g', 'membership', 'm', 'm.tenant_id = g.tenant_id AND m.id = g.membership_id')
+            ->join('g', 'tenant', 't', 't.tenant_id = g.tenant_id AND t.status IN (:granting)');
+        foreach (self::granting($members)->executeQuery()->iterateAssociative() as $row) {
             $add(TenancyTuples::ofGroupMember(Ulid::fromString(self::text($row, 'tenant_id')), Ulid::fromString(self::text($row, 'group_id')), Uuid::fromString(self::text($row, 'user_id'))));
         }
         $assignments = $this->connection->createQueryBuilder()
             ->select('a.tenant_id', 'a.role_id', 'a.group_id', 'm.user_id')
             ->from('role_assignment', 'a')
+            ->join('a', 'tenant', 't', 't.tenant_id = a.tenant_id AND t.status IN (:granting)')
             ->leftJoin('a', 'membership', 'm', 'm.tenant_id = a.membership_tenant_id AND m.id = a.membership_id');
-        foreach ($assignments->executeQuery()->iterateAssociative() as $row) {
+        foreach (self::granting($assignments)->executeQuery()->iterateAssociative() as $row) {
             $assignee = null === ($row['group_id'] ?? null) ? Uuid::fromString(self::text($row, 'user_id')) : Ulid::fromString(self::text($row, 'group_id'));
             $add(TenancyTuples::ofRoleAssignment(Ulid::fromString(self::text($row, 'tenant_id')), Ulid::fromString(self::text($row, 'role_id')), $assignee));
         }
@@ -83,6 +87,28 @@ final readonly class SystemAccessGrants
     private function rows(string $table, string ...$columns): iterable
     {
         return $this->connection->createQueryBuilder()->select(...$columns)->from($table)->executeQuery()->iterateAssociative();
+    }
+
+    /**
+     * The rows of a table of the tenants whose status grants access.
+     *
+     * @return iterable<array<string, mixed>>
+     */
+    private function tenantRows(string $table, string ...$columns): iterable
+    {
+        $query = $this->connection->createQueryBuilder()
+            ->select(...array_map(static fn(string $column): string => 'r.' . $column, $columns))
+            ->from($table, 'r')
+            ->join('r', 'tenant', 't', 't.tenant_id = r.tenant_id AND t.status IN (:granting)');
+
+        return self::granting($query)->executeQuery()->iterateAssociative();
+    }
+
+    private static function granting(QueryBuilder $query): QueryBuilder
+    {
+        $statuses = array_filter(TenantStatus::cases(), static fn(TenantStatus $status): bool => $status->grantsAccess());
+
+        return $query->setParameter('granting', array_column($statuses, 'value'), ArrayParameterType::STRING);
     }
 
     /**

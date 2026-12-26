@@ -18,6 +18,6 @@ final readonly class GrantTenantAccessCommandHandler
 
     public function __invoke(GrantTenantAccessCommand $command): void
     {
-        $this->access->provisionTenant($this->tenants->lock($command->tenantId, $command->run));
+        $this->access->grantTenantNow($this->tenants->lock($command->tenantId, $command->run));
     }
 }

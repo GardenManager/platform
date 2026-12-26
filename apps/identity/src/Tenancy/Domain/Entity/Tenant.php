@@ -38,10 +38,19 @@ final class Tenant
         #[ORM\Column(type: Types::STRING, length: 16, enumType: TenantStatus::class)]
         private TenantStatus $status,
         #[ORM\Column(type: 'ulid')]
-        private Ulid $provisioningRun,
+        private Ulid $workflowRun,
+        #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
+        #[Audit\Exclude]
+        private DateTimeImmutable $runStartedAt,
+        #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE, nullable: true)]
+        #[Audit\Exclude]
+        private ?DateTimeImmutable $runEndedAt,
         #[ORM\Column(type: Types::INTEGER, options: ['default' => 1])]
         #[Audit\Exclude]
         private int $version,
+        #[ORM\Column(type: Types::INTEGER, options: ['default' => 1])]
+        #[Audit\Exclude]
+        private int $revision,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
         private DateTimeImmutable $createdAt,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
@@ -59,7 +68,7 @@ final class Tenant
      */
     public static function provision(Ulid $tenantId, Organization $organization, string $name, Uuid $founderId, DateTimeImmutable $now): self
     {
-        return new self($tenantId, $organization, $name, $founderId, TenantStatus::Provisioning, new Ulid(), 1, $now, $now);
+        return new self($tenantId, $organization, $name, $founderId, TenantStatus::Provisioning, new Ulid(), $now, null, 1, 1, $now, $now);
     }
 
     /**
@@ -68,6 +77,7 @@ final class Tenant
     public function failProvisioning(DateTimeImmutable $now): void
     {
         $this->transitionTo(TenantStatus::Failed, $now);
+        $this->runEndedAt = $now;
     }
 
     /**
@@ -78,53 +88,88 @@ final class Tenant
     public function restartProvisioning(DateTimeImmutable $now): void
     {
         $this->transitionTo(TenantStatus::Provisioning, $now);
-        $this->provisioningRun = new Ulid();
+        $this->startRun($now);
     }
 
     /**
-     * Provisions the tenant in another run in place of the one it is in, whose steps are refused from then on.
+     * Provisions the tenant in another run in place of the one it is in, whose steps are refused from then on. The time
+     * since when the tenant waits stays.
      *
      * @throws TenantStatusTransitionNotAllowed unless the tenant is provisioning
      */
-    public function takeOverProvisioning(DateTimeImmutable $now): void
+    public function takeOverProvisioning(): void
     {
         if (TenantStatus::Provisioning !== $this->status) {
             throw TenantStatusTransitionNotAllowed::of($this->tenantId, $this->status, TenantStatus::Provisioning);
         }
-        $this->provisioningRun = new Ulid();
-        $this->updatedAt = $now;
+        $this->workflowRun = new Ulid();
     }
 
     /**
-     * Whether $run is the run that provisions the tenant or was the last to.
-     */
-    public function isProvisionedBy(Ulid $run): bool
-    {
-        return $this->provisioningRun->equals($run);
-    }
-
-    /**
-     * The id of the current run of the provisioning, or of the last one.
-     */
-    public function provisioningRun(): Ulid
-    {
-        return $this->provisioningRun;
-    }
-
-    /**
-     * @throws TenantStatusTransitionNotAllowed unless the tenant is provisioning or suspended
+     * Ends the provisioning.
+     *
+     * @throws TenantStatusTransitionNotAllowed unless the tenant is provisioning
      */
     public function activate(DateTimeImmutable $now): void
     {
+        if (TenantStatus::Provisioning !== $this->status) {
+            throw TenantStatusTransitionNotAllowed::of($this->tenantId, $this->status, TenantStatus::Active);
+        }
         $this->transitionTo(TenantStatus::Active, $now);
+        $this->runEndedAt = $now;
     }
 
     /**
+     * Refuses the tenant to its users at once; a run then takes their access away. It replaces a run that is still giving
+     * the access back.
+     *
      * @throws TenantStatusTransitionNotAllowed unless the tenant is active
      */
     public function suspend(DateTimeImmutable $now): void
     {
         $this->transitionTo(TenantStatus::Suspended, $now);
+        ++$this->version;
+        $this->startRun($now);
+    }
+
+    /**
+     * Makes a suspended tenant active; a run then gives its users their access back. It replaces a run that is still
+     * taking the access away.
+     *
+     * @throws TenantStatusTransitionNotAllowed unless the tenant is suspended
+     */
+    public function resume(DateTimeImmutable $now): void
+    {
+        if (TenantStatus::Suspended !== $this->status) {
+            throw TenantStatusTransitionNotAllowed::of($this->tenantId, $this->status, TenantStatus::Active);
+        }
+        $this->transitionTo(TenantStatus::Active, $now);
+        ++$this->version;
+        $this->startRun($now);
+    }
+
+    /**
+     * Continues a suspension or a resumption in another run in place of the one that was lost, whose steps are refused
+     * from then on. The time since when the tenant waits stays.
+     *
+     * @return bool false when no such run is at work on the tenant
+     */
+    public function takeOverRun(): bool
+    {
+        if (null !== $this->runEndedAt || !in_array($this->status, [TenantStatus::Active, TenantStatus::Suspended], true)) {
+            return false;
+        }
+        $this->workflowRun = new Ulid();
+
+        return true;
+    }
+
+    /**
+     * Ends the run that suspended or resumed the tenant, whose steps are refused from then on.
+     */
+    public function endRun(DateTimeImmutable $now): void
+    {
+        $this->runEndedAt = $now;
     }
 
     /**
@@ -135,13 +180,45 @@ final class Tenant
         $this->transitionTo(TenantStatus::Deleting, $now);
     }
 
+    /**
+     * Whether $run is the run of the workflow that works on the tenant, or was the last to.
+     */
+    public function isInRun(Ulid $run): bool
+    {
+        return $this->workflowRun->equals($run);
+    }
+
+    /**
+     * The id of the current run of the workflow that provisions, suspends or resumes the tenant, or of the last one.
+     */
+    public function workflowRun(): Ulid
+    {
+        return $this->workflowRun;
+    }
+
+    /**
+     * Since when a workflow is or was at work on the tenant, whichever run took it over.
+     */
+    public function runStartedAt(): DateTimeImmutable
+    {
+        return $this->runStartedAt;
+    }
+
+    /**
+     * When the current run ended, or null while it is at work.
+     */
+    public function runEndedAt(): ?DateTimeImmutable
+    {
+        return $this->runEndedAt;
+    }
+
     public function rename(string $name, DateTimeImmutable $now): void
     {
         if ($name === $this->name) {
             return;
         }
         $this->name = $name;
-        ++$this->version;
+        ++$this->revision;
         $this->updatedAt = $now;
     }
 
@@ -174,11 +251,19 @@ final class Tenant
     }
 
     /**
-     * Grows with every change of the name, from 1, and not with the status, which no PATCH changes.
+     * The version of the events of the tenant, from 1 for its creation; it grows with every suspension and resumption.
      */
     public function version(): int
     {
         return $this->version;
+    }
+
+    /**
+     * Grows with every change of the name, from 1, and not with the status, which no PATCH changes.
+     */
+    public function revision(): int
+    {
+        return $this->revision;
     }
 
     public function createdAt(): DateTimeImmutable
@@ -187,11 +272,18 @@ final class Tenant
     }
 
     /**
-     * When the name or the status last changed, or the tenant was provisioned.
+     * When the name or the status last changed.
      */
     public function updatedAt(): DateTimeImmutable
     {
         return $this->updatedAt;
+    }
+
+    private function startRun(DateTimeImmutable $now): void
+    {
+        $this->workflowRun = new Ulid();
+        $this->runStartedAt = $now;
+        $this->runEndedAt = null;
     }
 
     private function transitionTo(TenantStatus $target, DateTimeImmutable $now): void

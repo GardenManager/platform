@@ -53,7 +53,21 @@ final readonly class TenantStatusGate
      */
     public function admit(Ulid $tenantId): void
     {
-        match ($this->statuses->status($tenantId)) {
+        self::assertActive($tenantId, $this->statuses->status($tenantId));
+    }
+
+    /**
+     * @param TenantStatus|null $status null for a tenant that does not exist
+     *
+     * @throws TenantNotFound
+     * @throws TenantProvisioning
+     * @throws TenantProvisioningFailed
+     * @throws TenantSuspended
+     * @throws TenantDeleting
+     */
+    public static function assertActive(Ulid $tenantId, ?TenantStatus $status): void
+    {
+        match ($status) {
             TenantStatus::Active => null,
             TenantStatus::Provisioning => throw TenantProvisioning::tenant($tenantId),
             TenantStatus::Failed => throw TenantProvisioningFailed::tenant($tenantId),

@@ -27,6 +27,14 @@ interface GroupRepository
      */
     public function findForShare(Ulid $tenantId, Ulid $groupId): ?Group;
 
+    /**
+     * The groups of the tenant, their rows locked for share in the order of their ids until the transaction ends, so that
+     * none is removed and their members stay as they are.
+     *
+     * @return list<Group>
+     */
+    public function ofTenantForShare(Ulid $tenantId): array;
+
     public function findNamed(Ulid $tenantId, string $name): ?Group;
 
     /**

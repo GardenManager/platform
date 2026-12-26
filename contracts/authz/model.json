@@ -23,6 +23,7 @@
       "metadata": {
         "module": "identity",
         "relations": {
+          "can_manage_tenants": {},
           "can_view_audit_log": {
             "module": "audit",
             "source_info": {
@@ -42,6 +43,11 @@
         }
       },
       "relations": {
+        "can_manage_tenants": {
+          "computedUserset": {
+            "relation": "operator"
+          }
+        },
         "can_view_audit_log": {
           "computedUserset": {
             "relation": "operator"

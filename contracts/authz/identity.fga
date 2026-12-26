@@ -8,6 +8,7 @@ type service
 type cell
   relations
     define operator: [user]
+    define can_manage_tenants: operator
 
 type organization
   relations

@@ -3,10 +3,12 @@
 declare(strict_types=1);
 
 /*
- * What make test-tenant-provisioning looks at, in the container of identity-probe:
- *   check.php state <tenant>     the status of the tenant, and how many memberships, roles and authorization tuples it has
+ * What make test-tenant-provisioning and make test-tenant-lifecycle look at, in the container of identity-probe:
+ *   check.php state <tenant>     the status of the tenant, and how many memberships, roles and authorization tuples it has,
+ *                                those of its roles and groups included
  *   check.php owner <tenant>     the principal ids that own the tenant in OpenFGA
  *   check.php uuid <tenant>      the id of the tenant as PostgreSQL has it
+ *   check.php ulid <uuid>        the ULID of an id of PostgreSQL
  *   check.php history <tenant>   reads the JSON history of a workflow of the tenant from the standard input, fails when it
  *                                holds anything but ids and the names of the code, and prints the activities in the order
  *                                they were scheduled
@@ -100,11 +102,18 @@ switch ($argv[1] ?? null) {
         foreach ($roles as $role) {
             $tuples += count(tuples(sprintf('role:%s/%s', $tenant, Ulid::fromString($role)->toBase32())));
         }
+        foreach ($database->fetchFirstColumn('SELECT id FROM tenant_group WHERE tenant_id = ?', [$id]) as $group) {
+            $tuples += count(tuples(sprintf('group:%s/%s', $tenant, Ulid::fromString($group)->toBase32())));
+        }
         printf("%s %d %d %d\n", false === $status ? 'missing' : $status, $database->fetchOne('SELECT count(*) FROM membership WHERE tenant_id = ?', [$id]), count($roles), $tuples);
         break;
 
     case 'uuid':
         echo Ulid::fromString($tenant)->toRfc4122(), "\n";
+        break;
+
+    case 'ulid':
+        echo Ulid::fromString($tenant)->toBase32(), "\n";
         break;
 
     case 'owner':
@@ -132,7 +141,7 @@ switch ($argv[1] ?? null) {
         foreach ($history['events'] ?? [] as $event) {
             $name = $event['activityTaskScheduledEventAttributes']['activityType']['name'] ?? null;
             if (null !== $name) {
-                echo substr($name, strlen('tenant-provisioning.')), "\n";
+                echo substr($name, strpos($name, '.') + 1), "\n";
             }
         }
         break;
@@ -197,5 +206,5 @@ switch ($argv[1] ?? null) {
         break;
 
     default:
-        fail('Usage: check.php state|owner|uuid|history|trace|metric <tenant or query>');
+        fail('Usage: check.php state|owner|uuid|ulid|history|trace|metric <tenant or query>');
 }

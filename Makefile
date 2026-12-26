@@ -287,6 +287,12 @@ test-tenant-provisioning: .env $(ROOT_CA) ## Check in a private stack how the wo
 	@$(QA_RUN) tools/qa install apps/identity
 	@sh tests/tenant-provisioning/check.sh $(if $(histories),--histories=$(histories))
 
+.PHONY: test-tenant-lifecycle
+test-tenant-lifecycle: .env $(ROOT_CA) ## Check in a private stack how the workflows of identity suspend and resume a tenant: without a tuple soon after the suspension, also after the projector and the reconcile ran, and with every tuple back after the resumption, a second time for the same tenant, with a step that fails until its cause is gone, a worker that dies before it answers, an OpenFGA that is away and runs that another one replaces; histories=write records its runs in contracts/temporal
+	$(if $(filter-out write,$(histories)),$(error Unknown histories "$(histories)". Values: write))
+	@$(QA_RUN) tools/qa install apps/identity
+	@sh tests/tenant-lifecycle/check.sh $(if $(histories),--histories=$(histories))
+
 .PHONY: test-workflow-replay
 test-workflow-replay: .env $(ROOT_CA) ## Replay the recorded histories of contracts/temporal against the workflows of every service with a worker, against a throwaway development server of Temporal, require a history of each workflow and of each activity, and check with a workflow of its own that two swapped activities, but not the same change behind a version, and a workflow without a history fail
 	@$(QA_RUN) tools/qa install $(patsubst %/.rr.yaml,%,$(wildcard apps/*/.rr.yaml))

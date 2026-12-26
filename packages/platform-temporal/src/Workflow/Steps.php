@@ -15,8 +15,8 @@ use Temporal\Workflow;
 
 /**
  * How the steps of a workflow are retried, as the consumers of events retry: a transient failure for as long as it takes,
- * 1 s to 60 s apart, and any other until it failed ATTEMPTS times. A compensation is retried until it succeeds, whatever
- * its failure.
+ * 1 s to 60 s apart, and any other until it failed ATTEMPTS times. A compensation, and a step that nothing undoes, is
+ * retried until it succeeds, whatever its failure.
  */
 final class Steps
 {
@@ -38,6 +38,17 @@ final class Steps
      * @param int $timeout the seconds of one attempt
      */
     public static function compensationOptions(int $timeout = 30): ActivityOptions
+    {
+        return self::persistentOptions($timeout);
+    }
+
+    /**
+     * For the activities of a workflow that nothing undoes, or not any more: each is retried until it succeeds, whatever
+     * its failure, without attempt().
+     *
+     * @param int $timeout the seconds of one attempt
+     */
+    public static function persistentOptions(int $timeout = 30): ActivityOptions
     {
         return self::retried($timeout, RetryOptions::new());
     }

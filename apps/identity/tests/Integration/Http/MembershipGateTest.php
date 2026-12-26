@@ -87,7 +87,7 @@ final class MembershipGateTest extends WebTestCase
         self::assertSame($ofOthers->headers->get('Content-Type'), $unknown->headers->get('Content-Type'));
     }
 
-    public function testARefusedRequestRunsNoStatementButTheRecordOfItsDenialAndLogsItsTenantAndPrincipal(): void
+    public function testARefusedRequestReadsWhetherThePrincipalBelongsToTheTenantAndRecordsItsDenialAndLogsItsTenantAndPrincipal(): void
     {
         $tenant = StoredTenants::create(self::getContainer(), owner: Uuid::v4());
         CapturedLog::clear();
@@ -102,13 +102,16 @@ final class MembershipGateTest extends WebTestCase
         foreach (CapturedLog::records() as $record) {
             $context = $record['context'] ?? null;
             if ('doctrine' === ($record['channel'] ?? null) && is_array($context) && is_string($context['sql'] ?? null)) {
-                $statements[] = strtok($context['sql'], '(');
+                $statements[] = 1 === preg_match('/^SELECT .* FROM (\w+)/', $context['sql'], $match) ? 'SELECT ' . $match[1] : strtok($context['sql'], '(');
             }
         }
         self::assertSame(
-            ['SELECT set_config', 'SAVEPOINT DOCTRINE_2', 'INSERT INTO outbox ', 'RELEASE SAVEPOINT DOCTRINE_2'],
+            [
+                ...['SELECT set_config', 'SET TRANSACTION READ ONLY', 'SELECT tenant', 'SELECT membership', 'SELECT organization_admin'],
+                ...['SELECT set_config', 'SAVEPOINT DOCTRINE_2', 'INSERT INTO outbox ', 'RELEASE SAVEPOINT DOCTRINE_2'],
+            ],
             $statements,
-            'The refused request read nothing and wrote only the record of its denial, in a transaction of its own.',
+            'The refused request read only whether its principal belongs to the tenant, and wrote only the record of its denial, each in a transaction of its own.',
         );
         $refusals = array_values(array_filter(CapturedLog::records(), static fn(array $record): bool => is_array($record['context'] ?? null) && 'tenant-access-revoked' === ($record['context']['problem_type'] ?? null)));
         self::assertCount(1, $refusals);

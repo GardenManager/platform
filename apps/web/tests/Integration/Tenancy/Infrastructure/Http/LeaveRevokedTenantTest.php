@@ -15,6 +15,7 @@ use GardenManager\Web\Tests\Fixture\StubIdentityApi;
 use GardenManager\Web\Tests\Fixture\StubOidcProvider;
 use GardenManager\Web\Tests\Fixture\Valkey;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use Redis;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -73,6 +74,19 @@ final class LeaveRevokedTenantTest extends WebTestCase
         self::assertCount(1, $notices);
         self::assertStringStartsWith(sprintf('A service API refused the tenant %s to the user; web returns to the landing page: GET %s', self::TENANT, StubAuditApi::entriesUrl(self::TENANT)), $notices[0]);
         self::assertStringEndsWith('answered 403 tenant-access-revoked: You are no member of this tenant.', $notices[0]);
+    }
+
+    #[TestWith([403, 'tenant-suspended', 'That tenant is suspended. Ask the people who run this installation when it will be available again.'])]
+    #[TestWith([410, 'tenant-deleting', 'That tenant is being deleted.'])]
+    public function testATenantThatIsNoMoreActiveLeadsToTheLandingPageWithItsReason(int $status, string $type, string $warning): void
+    {
+        StubAuditApi::answer(self::TENANT, StubIdentityApi::problem($status, ['type' => $type, 'title' => 'Refused', 'status' => $status]));
+
+        $this->browser->request('GET', self::AUDIT_LOG);
+
+        self::assertResponseRedirects('/', Response::HTTP_SEE_OTHER);
+        self::assertFalse($this->redis->get(LastUsedTenant::PREFIX . self::PRINCIPAL_ID));
+        self::assertSame([['warning', $warning]], array_slice(FlashToasts::typesAndTitles($this->browser->followRedirect()), 0, 1));
     }
 
     public function testATenantWhoseCallIsRefusedOnTheFirstPageWasNotEntered(): void

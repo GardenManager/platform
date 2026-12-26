@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GardenManager\Web\Tenancy\Infrastructure\Http;
 
 use GardenManager\Platform\Tenancy\TenantContext;
+use GardenManager\Web\Tenancy\Application\View\MyTenant;
 use GardenManager\Web\Tenancy\Infrastructure\Session\LastUsedTenant;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
@@ -13,11 +14,10 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
-use Symfony\Component\Translation\TranslatableMessage;
 
 /**
  * Lets a signed-in user into a tenant page only when the tenant of the URL is one of the user's tenants and active.
- * Any other tenant redirects to the landing page, which lists the user's tenants, with a warning, and is no longer the
+ * Any other tenant redirects to the landing page, which lists the user's tenants, with a warning that says why, and is no longer the
  * last-used tenant. A tenant it lets in becomes CurrentTenant and the last-used tenant. A prefetch that does not open
  * the page, by OpenedPages, changes neither the last-used tenant nor the flash messages. The links that enter another
  * tenant are not prefetched, so that opening one is a request of its own. ReportTenantSwitch reports a tenant that was
@@ -70,7 +70,7 @@ final readonly class TenantAccessGate
             $this->lastUsed->forget($principalId, $tenantId);
         }
         if ($opened && $session instanceof FlashBagAwareSessionInterface) {
-            $session->getFlashBag()->add('warning', new TranslatableMessage('tenant.unavailable', domain: 'tenancy'));
+            $session->getFlashBag()->add('warning', $tenant?->refusal() ?? MyTenant::refusalOf(null));
         }
         $event->setResponse(new RedirectResponse($this->urls->generate('home_landing'), Response::HTTP_SEE_OTHER));
     }

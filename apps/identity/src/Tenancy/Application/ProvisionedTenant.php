@@ -36,6 +36,6 @@ final readonly class ProvisionedTenant
     {
         $tenant = $this->tenants->findForUpdate($tenantId);
 
-        return TenantStatus::Provisioning === $tenant?->status() && $tenant->isProvisionedBy($run) ? $tenant : null;
+        return TenantStatus::Provisioning === $tenant?->status() && $tenant->isInRun($run) ? $tenant : null;
     }
 }

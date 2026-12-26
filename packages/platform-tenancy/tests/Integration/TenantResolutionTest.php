@@ -5,13 +5,17 @@ declare(strict_types=1);
 namespace GardenManager\Platform\Tenancy\Tests\Integration;
 
 use GardenManager\Platform\Tenancy\Exception\TenantAccessRevoked;
+use GardenManager\Platform\Tenancy\Exception\TenantDeleting;
 use GardenManager\Platform\Tenancy\Exception\TenantNotAvailable;
+use GardenManager\Platform\Tenancy\Exception\TenantProvisioning;
+use GardenManager\Platform\Tenancy\Exception\TenantProvisioningFailed;
 use GardenManager\Platform\Tenancy\Exception\TenantSuspended;
 use GardenManager\Platform\Tenancy\Http\TenantResolver;
 use GardenManager\Platform\Tenancy\Http\TenantStatusGate;
 use GardenManager\Platform\Tenancy\PlatformTenancyBundle;
 use GardenManager\Platform\Tenancy\Status\TenantStatus;
 use GardenManager\Platform\Tenancy\TenantContext;
+use GardenManager\Platform\Tenancy\Tests\Fixture\FixedMemberTenantStatuses;
 use GardenManager\Platform\Tenancy\Tests\Fixture\FixedTenantMembership;
 use GardenManager\Platform\Tenancy\Tests\Fixture\FixedTenantStatuses;
 use GardenManager\Platform\Tenancy\Tests\Fixture\TestKernel;
@@ -160,6 +164,35 @@ final class TenantResolutionTest extends TestCase
         self::assertInstanceOf(TenantAccessRevoked::class, $failure);
         self::assertSame('tenant-less', $this->content('/v1/tenant-less'));
         self::assertSame([$tenant->toString()], $membership->asked);
+    }
+
+    /**
+     * @return iterable<string, array{TenantStatus, class-string<Throwable>}>
+     */
+    public static function refusedMembers(): iterable
+    {
+        yield 'provisioning' => [TenantStatus::Provisioning, TenantProvisioning::class];
+        yield 'failed' => [TenantStatus::Failed, TenantProvisioningFailed::class];
+        yield 'suspended' => [TenantStatus::Suspended, TenantSuspended::class];
+        yield 'deleting' => [TenantStatus::Deleting, TenantDeleting::class];
+        yield 'active, whose access is not written yet' => [TenantStatus::Active, TenantAccessRevoked::class];
+    }
+
+    /**
+     * @param class-string<Throwable> $problem
+     */
+    #[DataProvider('refusedMembers')]
+    public function testAMemberWhomTheMembershipGateRefusesLearnsTheStatusOfTheTenant(TenantStatus $status, string $problem): void
+    {
+        $tenant = new Ulid();
+        $membership = $this->kernel->getContainer()->get(FixedTenantMembership::class);
+        $statuses = $this->kernel->getContainer()->get(FixedMemberTenantStatuses::class);
+        self::assertInstanceOf(FixedTenantMembership::class, $membership);
+        self::assertInstanceOf(FixedMemberTenantStatuses::class, $statuses);
+        $membership->refuse($tenant);
+        $statuses->set($tenant, $status);
+
+        self::assertInstanceOf($problem, $this->failure('/v1/tenants/' . $tenant . '/probe'));
     }
 
     public function testTheServicesResetterEmptiesTheContextAfterARequest(): void

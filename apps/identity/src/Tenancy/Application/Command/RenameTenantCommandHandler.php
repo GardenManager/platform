@@ -21,7 +21,7 @@ final readonly class RenameTenantCommandHandler
     public function __invoke(RenameTenantCommand $command): void
     {
         $tenant = $this->tenants->findForUpdate($command->tenantId) ?? throw TenantNotFound::tenant($command->tenantId);
-        VersionStale::unlessCurrent($command->expectedVersion, $tenant->version());
+        VersionStale::unlessCurrent($command->expectedVersion, $tenant->revision());
         $tenant->rename(trim($command->name), $this->clock->now());
     }
 }

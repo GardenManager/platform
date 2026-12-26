@@ -8,14 +8,17 @@ tests:
         object: cell:green-valley
         assertions:
           operator: true
+          can_manage_tenants: true
       - user: user:carol
         object: cell:green-valley
         assertions:
           operator: false
+          can_manage_tenants: false
       - user: user:olga
         object: cell:other
         assertions:
           operator: false
+          can_manage_tenants: false
       - user: user:olga
         object: organization:acme
         assertions:

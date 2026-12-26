@@ -29,6 +29,8 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
 {
     public const string ORGANIZATION_CREATED = 'identity.organization.created.v1';
     public const string TENANT_CREATED = 'identity.tenant.created.v1';
+    public const string TENANT_SUSPENDED = 'identity.tenant.suspended.v1';
+    public const string TENANT_RESUMED = 'identity.tenant.resumed.v1';
     public const string MEMBERSHIP_CREATED = 'identity.membership.created.v1';
     public const string MEMBERSHIP_CHANGED = 'identity.membership.changed.v1';
     public const string MEMBERSHIP_REVOKED = 'identity.membership.revoked.v1';
@@ -75,6 +77,16 @@ final readonly class OutboxTenancyEvents implements TenancyEvents
             'organizationId' => $tenant->organizationId()->toBase32(),
             'status' => $tenant->status()->value,
         ]);
+    }
+
+    public function tenantSuspended(Tenant $tenant): void
+    {
+        $this->outbox->emitIn($tenant->tenantId(), self::TENANT_SUSPENDED, $tenant->tenantId(), $tenant->version(), []);
+    }
+
+    public function tenantResumed(Tenant $tenant): void
+    {
+        $this->outbox->emitIn($tenant->tenantId(), self::TENANT_RESUMED, $tenant->tenantId(), $tenant->version(), []);
     }
 
     public function membershipCreated(Membership $membership): void

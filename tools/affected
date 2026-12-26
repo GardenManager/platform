@@ -6,7 +6,7 @@
 
 set -u
 
-CHECKS='cross-cutting test-images test-build-cache test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-notification test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz test-temporal test-workflow-start test-tenant-provisioning test-workflow-replay'
+CHECKS='cross-cutting test-images test-build-cache test-edge test-new-service test-qa test-infra test-kafka test-relay test-consumer test-identity-events test-audit-consumer test-audit-partitions test-notification test-events test-login test-obs test-conformance test-assets test-e2e test-isolation test-rls test-chart fga-test test-authz test-temporal test-workflow-start test-tenant-provisioning test-tenant-lifecycle test-workflow-replay'
 
 usage() {
     echo 'usage: tools/affected <base>|--all|-' >&2
@@ -146,12 +146,16 @@ classify() {
         apps/identity/* | contracts/events/* | tests/workflow-start/* | docker/temporal/* | docker/kafka/* | \
         docker/postgres/* | docker/frankenphp/* | docker/otel-collector/* | docker/vmalert/*) turn_on test-workflow-start ;;
     esac
-    # The tenant provisioning check runs the starter, the worker, the relay and the consumer of identity with kafka-init,
-    # PostgreSQL, OpenFGA and Temporal, and reads their telemetry behind the Collector.
+    # The checks of the provisioning and of the lifecycle of a tenant run the starter, the worker, the relay and the consumer
+    # of identity with kafka-init, PostgreSQL, OpenFGA and Temporal, and read their telemetry behind the Collector.
     case $1 in
-        apps/identity/* | contracts/events/* | contracts/authz/* | tests/tenant-provisioning/* | docker/temporal/* | \
+        apps/identity/* | contracts/events/* | contracts/authz/* | docker/temporal/* | \
         docker/openfga/* | docker/kafka/* | docker/postgres/* | docker/frankenphp/* | docker/otel-collector/* | \
-        tools/record-history | tests/workflow-replay/histories.php) turn_on test-tenant-provisioning ;;
+        tools/record-history | tests/workflow-replay/histories.php) turn_on test-tenant-provisioning test-tenant-lifecycle ;;
+        # The lifecycle check looks with the script of the provisioning check.
+        tests/tenant-provisioning/check.php) turn_on test-tenant-provisioning test-tenant-lifecycle ;;
+        tests/tenant-provisioning/*) turn_on test-tenant-provisioning ;;
+        tests/tenant-lifecycle/*) turn_on test-tenant-lifecycle ;;
     esac
     # The replay check runs the worker of every service that has one against the recorded histories.
     case $1 in
@@ -223,7 +227,7 @@ classify() {
         tests/kafka/* | docker/kafka/*) turn_on test-kafka ;;
         tests/relay/* | tests/consumer/* | tests/identity-events/* | tests/audit-consumer/* | tests/audit-partitions/* | \
         tests/notification/* | tests/temporal/* | tests/workflow-start/* | \
-        tests/tenant-provisioning/* | tests/workflow-replay/* | docker/temporal/*) ;;
+        tests/tenant-provisioning/* | tests/tenant-lifecycle/* | tests/workflow-replay/* | docker/temporal/*) ;;
         templates/* | tests/template/*) turn_on test-new-service ;;
         tests/rls/*) turn_on test-rls ;;
         tests/qa/*) turn_on test-qa ;;
@@ -398,7 +402,7 @@ EOF
                 turn_on test-identity-events
             fi
             if [ -n "$changed_packages" ] && requires_changed_package apps/identity; then
-                turn_on test-temporal test-workflow-start test-tenant-provisioning
+                turn_on test-temporal test-workflow-start test-tenant-provisioning test-tenant-lifecycle
             fi
             if [ -n "$changed_packages" ]; then
                 for file in apps/*/.rr.yaml; do

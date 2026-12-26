@@ -1,0 +1,16 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "description": "A suspended tenant is active again, and its users have the access back that its memberships, groups and roles grant. The subject is the tenant itself, whose version grows with every suspension and resumption; a resumption that a suspension replaced before it ended has no event.",
+    "allOf": [{ "$ref": "../envelope.schema.json" }],
+    "type": "object",
+    "required": ["tenant"],
+    "properties": {
+        "type": { "const": "identity.tenant.resumed.v1" },
+        "tenant": { "$ref": "../envelope.schema.json#/definitions/ulid" },
+        "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {}
+        }
+    }
+}

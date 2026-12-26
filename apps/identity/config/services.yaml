@@ -37,6 +37,9 @@ services:
     GardenManager\Identity\Tenancy\Infrastructure\Observability\ProvisioningMetrics:
         arguments: *meters
 
+    GardenManager\Identity\Tenancy\Infrastructure\Observability\TenantRunMetrics:
+        arguments: *meters
+
     GardenManager\Platform\Api\Health\Check\DatabaseCheck: ~
     GardenManager\Platform\Api\Health\Check\RedisCheck: ~
 
@@ -45,6 +48,7 @@ services:
 
     # The statuses of the tenants identity stores, in every environment.
     GardenManager\Platform\Tenancy\Status\TenantStatuses: '@GardenManager\Identity\Tenancy\Infrastructure\Tenancy\StoredTenantStatuses'
+    GardenManager\Platform\Tenancy\Status\MemberTenantStatuses: '@GardenManager\Identity\Tenancy\Infrastructure\Tenancy\StoredMemberTenantStatuses'
 
     # OpenFGA answers the permission checks, in every environment.
     GardenManager\Platform\Cqrs\Authorization\PermissionChecker: '@GardenManager\Platform\Authz\Checker\OpenFgaPermissionChecker'
@@ -54,7 +58,8 @@ services:
             $selfSignUp: '%env(bool:SELF_SIGNUP)%'
 
 # The probe of make test-isolation, the hello workflow of make test-temporal and the probes of make
-# test-workflow-start and make test-tenant-provisioning, which run identity in the dev environment.
+# test-workflow-start, make test-tenant-provisioning and make test-tenant-lifecycle, which run identity in the dev
+# environment.
 when@dev:
     services: &probes
         GardenManager\Identity\Tests\Fixture\Isolation\WorkerMemory: ~
@@ -76,6 +81,7 @@ when@dev:
         GardenManager\Identity\Tests\Fixture\Workflow\ProbeWorkflow: *workflow
         GardenManager\Identity\Tests\Fixture\Workflow\RecordProbeCommandHandler: *workflow
         GardenManager\Identity\Tests\Fixture\Workflow\SignUpConsoleCommand: *workflow
+        GardenManager\Identity\Tests\Fixture\Workflow\SuspendTenantConsoleCommand: *workflow
 
 when@test:
     services:

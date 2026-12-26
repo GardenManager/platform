@@ -24,7 +24,7 @@ interface TenancyAccess
 {
     /**
      * Writes the access of new rows once the transaction of the command commits, that of a role with its permissions,
-     * unless another command revoked it meanwhile.
+     * unless another command revoked it or suspended the tenant meanwhile.
      * A write that fails is logged; the projector writes it from the event of the command.
      */
     public function grantAfterCommit(Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember ...$rows): void;
@@ -46,25 +46,26 @@ interface TenancyAccess
     /**
      * Writes the access of a member and then deletes that of an owner at once, before the commit, as revokeNow() does. An
      * owner is a member too, so the first write grants nothing that the rows do not, and the user keeps the tenant
-     * throughout.
+     * throughout. In a tenant that was suspended meanwhile it writes nothing.
      */
     public function demoteNow(Membership $member): void;
 
     /**
-     * Writes at once, before the commit, what the rows of a provisioning tenant grant so far, its roles included. A failure
-     * fails the command, whose step of the provisioning runs again. It runs inside the tenant.
+     * Writes at once, before the commit, what the rows of the tenant grant, its roles, their assignments and its groups
+     * included. A failure fails the command, whose step of a workflow runs again. It runs inside the tenant.
      */
-    public function provisionTenant(Tenant $tenant): void;
+    public function grantTenantNow(Tenant $tenant): void;
 
     /**
-     * Deletes every tuple of a tenant that identity owns at once, before the commit, under the rules of revokeNow().
+     * Deletes every tuple of a tenant and of its roles and groups that identity owns at once, before the commit, under the
+     * rules of revokeNow(). It runs inside the tenant.
      */
     public function removeTenantNow(Tenant $tenant): void;
 
     /**
      * Makes the tuples of the tenant what its row, its memberships and the permissions of its roles grant, those rows
      * locked for share until the transaction ends. A provisioning tenant stays as its provisioning left it, and one whose
-     * provisioning failed grants nothing. It runs inside the tenant.
+     * provisioning failed, that is suspended or being deleted grants nothing. It runs inside the tenant.
      */
     public function syncTenant(Ulid $tenantId): AccessRepair;
 

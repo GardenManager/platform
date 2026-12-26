@@ -21,6 +21,7 @@ use GardenManager\Identity\Tenancy\Domain\Persistence\GroupMemberRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\GroupRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\MembershipRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\OrganizationAdminRepository;
+use GardenManager\Identity\Tenancy\Domain\Persistence\RoleAssignmentRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\RoleRepository;
 use GardenManager\Identity\Tenancy\Domain\Persistence\TenantRepository;
 use GardenManager\Platform\Authz\TupleKey;
@@ -44,9 +45,11 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
         private RoleRepository $roles,
         private GroupRepository $groups,
         private GroupMemberRepository $groupMembers,
+        private RoleAssignmentRepository $assignments,
         private OrganizationAdminRepository $organizationAdmins,
         private CellBootstrapRepository $cells,
         private EntityManagerInterface $entityManager,
+        private GrantingTenants $granting,
     ) {}
 
     public function grantAfterCommit(Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember ...$rows): void
@@ -76,7 +79,9 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
     public function demoteNow(Membership $member): void
     {
         $this->entityManager->flush();
-        $this->tuples->write([TenancyTuples::of($member)]);
+        if ($this->granting->has($member->tenantId())) {
+            $this->tuples->write([TenancyTuples::of($member)]);
+        }
         $this->tuples->write([], TenancyTuples::ofOtherRoles($member));
     }
 
@@ -87,24 +92,35 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
 
         return match ($tenant?->status()) {
             TenantStatus::Provisioning => new AccessRepair(0, 0),
-            TenantStatus::Failed, null => $this->writer->repair([], $actual),
-            default => $this->writer->repair($this->granted($tenant), $actual),
+            TenantStatus::Active => $this->writer->repair($this->granted($tenant), $actual),
+            TenantStatus::Failed, TenantStatus::Suspended, TenantStatus::Deleting, null => $this->writer->repair([], $actual),
         };
     }
 
-    public function provisionTenant(Tenant $tenant): void
+    public function grantTenantNow(Tenant $tenant): void
     {
         $tenantId = $tenant->tenantId();
-        $this->tuples->write([
-            ...$this->granted($tenant),
-            ...array_map(static fn(Role $role): TupleKey => TenancyTuples::tenantOfRole($tenantId, $role->id()), $this->roles->ofTenantForShare($tenantId)),
-        ]);
+        $tuples = $this->granted($tenant);
+        foreach ($this->groups->ofTenantForShare($tenantId) as $group) {
+            array_push($tuples, TenancyTuples::of($group), ...array_map(TenancyTuples::of(...), $this->groupMembers->ofGroup($tenantId, $group->id())));
+        }
+        foreach ($this->roles->ofTenantForShare($tenantId) as $role) {
+            array_push($tuples, TenancyTuples::tenantOfRole($tenantId, $role->id()), ...array_map(TenancyTuples::of(...), $this->assignments->ofRoleForShare($tenantId, $role->id())));
+        }
+        $this->tuples->write($tuples);
     }
 
     public function removeTenantNow(Tenant $tenant): void
     {
         $this->entityManager->flush();
-        $this->tuples->write([], array_values(array_filter($this->tuples->ofObject(TenancyTuples::tenant($tenant->tenantId())), TenancyTuples::isOwned(...))));
+        $tenantId = $tenant->tenantId();
+        $objects = [
+            TenancyTuples::tenant($tenantId),
+            ...array_map(static fn(Group $group): string => TenancyTuples::group($tenantId, $group->id()), $this->groups->ofTenantForShare($tenantId)),
+            ...array_map(static fn(Role $role): string => TenancyTuples::role($tenantId, $role->id()), $this->roles->ofTenantForShare($tenantId)),
+        ];
+        $tuples = array_merge(...array_map($this->tuples->ofObject(...), $objects));
+        $this->tuples->write([], array_values(array_filter($tuples, TenancyTuples::isOwned(...))));
     }
 
     public function syncOrganization(Ulid $organizationId): AccessRepair
@@ -142,12 +158,15 @@ final readonly class OpenFgaTenancyAccess implements TenancyAccess
     }
 
     /**
-     * What the row grants now, read again with its lock for share: nothing once it is gone.
+     * What the row grants now, read again with its lock for share: nothing once it is gone, or its tenant grants no access.
      *
      * @return list<TupleKey>
      */
     private function standing(Membership|OrganizationAdmin|CellBootstrap|Role|Group|GroupMember $row): array
     {
+        if (!$row instanceof OrganizationAdmin && !$row instanceof CellBootstrap && !$this->granting->has($row->tenantId())) {
+            return [];
+        }
         $current = match (true) {
             $row instanceof OrganizationAdmin => $this->organizationAdmins->ofUserForShare($row->organizationId(), $row->userId()),
             $row instanceof Membership => $this->memberships->ofUserForShare($row->tenantId(), $row->userId()),
